@@ -1,0 +1,112 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: shiffa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shiffa
+      POSTGRES_USER: mohamed
+      POSTGRES_PASSWORD: shiffa
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - shiffa-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mohamed -d shiffa"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres-global:
+    image: postgres:16
+    container_name: postgres-global
+    environment:
+      POSTGRES_DB: globaldb
+      POSTGRES_USER: mohamed
+      POSTGRES_PASSWORD: globalpass
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_global_data:/var/lib/postgresql/data
+    networks:
+      - shiffa-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mohamed -d globaldb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis-cache:
+    image: redis:7
+    container_name: redis-cache
+    command: ["redis-server", "--appendonly", "no", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    networks:
+      - shiffa-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis-geo:
+    image: redis:7
+    container_name: redis-geo
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6380:6379"
+    networks:
+      - shiffa-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shiffa-app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: host.docker.internal
+      DB_PORT: 5432
+      DB_USERNAME: mohamed
+      DB_PASSWORD: shiffa
+      DB_NAME: shiffa
+      GLOBAL_DB_HOST: host.docker.internal
+      GLOBAL_DB_PORT: 5433
+      GLOBAL_DB_USERNAME: mohamed
+      GLOBAL_DB_PASSWORD: globalpass
+      GLOBAL_DB_NAME: globaldb
+      REDIS_CACHE_HOST: host.docker.internal
+      REDIS_CACHE_PORT: 6379
+      REDIS_GEO_HOST: host.docker.internal
+      REDIS_GEO_PORT: 6380
+    volumes:
+      - .:/usr/src/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-global:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-geo:
+        condition: service_healthy
+    networks:
+      - shiffa-network
+
+volumes:
+  postgres_data:
+  postgres_global_data:
+
+networks:
+  shiffa-network:
+    driver: bridge
