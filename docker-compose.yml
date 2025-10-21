@@ -66,43 +66,6 @@ services:
       timeout: 5s
       retries: 10
 
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: shiffa-app
-    restart: unless-stopped
-    ports:
-      - "3000:3000"
-    environment:
-      DB_HOST: host.docker.internal
-      DB_PORT: 5432
-      DB_USERNAME: mohamed
-      DB_PASSWORD: shiffa
-      DB_NAME: shiffa
-      GLOBAL_DB_HOST: host.docker.internal
-      GLOBAL_DB_PORT: 5433
-      GLOBAL_DB_USERNAME: mohamed
-      GLOBAL_DB_PASSWORD: globalpass
-      GLOBAL_DB_NAME: globaldb
-      REDIS_CACHE_HOST: host.docker.internal
-      REDIS_CACHE_PORT: 6379
-      REDIS_GEO_HOST: host.docker.internal
-      REDIS_GEO_PORT: 6380
-    volumes:
-      - .:/usr/src/app
-    depends_on:
-      postgres:
-        condition: service_healthy
-      postgres-global:
-        condition: service_healthy
-      redis-cache:
-        condition: service_healthy
-      redis-geo:
-        condition: service_healthy
-    networks:
-      - shiffa-network
-
 volumes:
   postgres_data:
   postgres_global_data:

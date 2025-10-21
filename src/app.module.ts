@@ -51,6 +51,7 @@ import { PrescriptionHistoryModule } from './prescription_history/prescription_h
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_NAME'),
         autoLoadEntities: true,
+        entities: [__dirname + '/**/*.entity{.ts,.js}'],
         synchronize: true,
         logging: true,
         retryAttempts: 10,

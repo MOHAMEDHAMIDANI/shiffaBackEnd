@@ -1,8 +1,66 @@
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { stock_status } from 'src/common/enum/all.enum';
+import { MedicationCatalogEntity } from 'src/medication_catalog/entity/medication_catalog.entity';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
 @Entity('clinic_medication_stock')
+@Index(['clinicId', 'medicationId', 'dosage'], { unique: true })
 export class ClinicMedicationStockEntity {
-  @PrimaryGeneratedColumn()
-  id: number;
-  // Add your columns here
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @ManyToOne(() => ClinicEntity)
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  @Column({ name: 'clinic_id' })
+  clinicId: string;
+
+  @ManyToOne(() => MedicationCatalogEntity)
+  @JoinColumn({ name: 'medication_id' })
+  medication: MedicationCatalogEntity;
+
+  @Column({ name: 'medication_id' })
+  medicationId: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  dosage: string;
+
+  @Column({ type: 'int', default: 0 })
+  quantity: number;
+
+  @Column({ type: 'varchar', length: 50 })
+  unit: string;
+
+  @Column({ type: 'date', nullable: true })
+  @Index()
+  expiryDate: Date;
+
+  // @ManyToOne(() => Category, { nullable: true })
+  // @JoinColumn({ name: 'category_id' })
+  // category: Category;
+
+  @Column({ name: 'category_id', nullable: true })
+  categoryId: string;
+
+  @Column({ type: 'int', default: 0 })
+  threshold: number;
+
+  @Column({ type: 'enum', enum: stock_status, default: stock_status.IN_STOCK })
+  status: stock_status;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  batchNumber: string;
+
+  @Column({ type: 'date', nullable: true })
+  purchaseDate: Date;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  supplier: string;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
 }
