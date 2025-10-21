@@ -74,3 +74,8 @@ export enum notification_type {
     PRESCRIPTION_READY,
     GENERAL_ALERT
 }
+export enum CategoryType {
+    CLINIC_STOCK = 'CLINIC_STOCK',
+    CLINIC_MEDICATION = 'CLINIC_MEDICATION',
+    GENERAL = 'GENERAL'
+}

@@ -1,5 +1,5 @@
+import { ClinicChatMessageEntity } from 'src/clinic_chat_message/entity/clinic_chat_message.entity';
 import { EntityRepository, Repository } from 'typeorm';
-import { ChatMessageEntity } from './entity/chat_message.entity';
 
-@EntityRepository(ChatMessageEntity)
-export class ChatMessageRepository extends Repository<ChatMessageEntity> {}
+@EntityRepository(ClinicChatMessageEntity)
+export class ChatMessageRepository extends Repository<ClinicChatMessageEntity> {}
