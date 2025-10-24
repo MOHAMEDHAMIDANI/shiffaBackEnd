@@ -4,5 +4,4 @@ import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 export class OtpEntity {
   @PrimaryGeneratedColumn()
   id: number;
-  // Add your columns here
 }

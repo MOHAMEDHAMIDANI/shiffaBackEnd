@@ -34,6 +34,10 @@ import { ClinicChatMemberModule } from './clinic_chat_member/clinic_chat_member.
 import { PrescriptionModule } from './prescription/prescription.module';
 import { PrescriptionItemModule } from './prescription_item/prescription_item.module';
 import { PrescriptionHistoryModule } from './prescription_history/prescription_history.module';
+import { PatientModule } from './patient/patient.module';
+import { ClinicQueueController } from './clinic_queue/clinic_queue.controller';
+import { ClinicQueueService } from './clinic_queue/clinic_queue.service';
+import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
 
 @Module({
   imports: [
@@ -107,8 +111,10 @@ import { PrescriptionHistoryModule } from './prescription_history/prescription_h
     PrescriptionModule,
     PrescriptionItemModule,
     PrescriptionHistoryModule,
+    PatientModule,
+    ClinicQueueModule,
   ],
-  controllers: [],
-  providers: [],
+  controllers: [ClinicQueueController],
+  providers: [ClinicQueueService],
 })
 export class AppModule { }
