@@ -24,6 +24,7 @@ export class PermissionAuditLogEntity {
   changedBy: UserEntity;
 
   @Column({ name: 'changed_by' })
+  @Index()
   changedById: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

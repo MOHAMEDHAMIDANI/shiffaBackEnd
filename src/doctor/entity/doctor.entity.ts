@@ -4,6 +4,8 @@ import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, Primary
 
 
 @Entity('doctor')
+@Index(['email'], { unique: true })
+@Index(['phoneNumber'], { unique: true })
 export class DoctorEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -37,10 +39,21 @@ export class DoctorEntity {
   @Column({ type: 'enum', enum: gender_type })
   gender: gender_type;
 
+  @Column({ type: 'date', nullable: true })
+  dateOfBirth: Date;
+
   @Column({ type: 'varchar', length: 100 })
+  @Index()
   specialization: string;
 
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  subSpecializations: string[];
+
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  languages: string[]; // ["Arabic", "French", "English"]
+
   @Column({ type: 'double precision', default: 0 })
+  @Index()
   rating: number;
 
   @Column({ type: 'int', default: 0 })
@@ -56,7 +69,13 @@ export class DoctorEntity {
   verifiedAt: Date;
 
   @Column({ type: 'text', nullable: true })
-  description: string;
+  bio: string;
+
+  @Column({ type: 'text', nullable: true })
+  education: string; // JSON or text
+
+  @Column({ type: 'text', nullable: true })
+  certifications: string;
 
   @Column({ type: 'double precision', nullable: true })
   longitude: number;
@@ -70,26 +89,29 @@ export class DoctorEntity {
   @Column({ type: 'int', default: 30 })
   appointmentDuration: number;
 
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  consultationFee: number;
+
   @Column({ type: 'boolean', default: true })
   isAvailable: boolean;
 
   @ManyToOne(() => ClinicEntity)
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @JoinColumn({ name: 'primary_clinic_id' })
+  primaryClinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'primary_clinic_id', nullable: true })
   @Index()
-  clinicId: string;
+  primaryClinicId: string;
+
+  @Column({ type: 'int', nullable: true })
+  yearsOfExperience: number;
+
+  @Column({ type: 'text', nullable: true })
+  profileImageUrl: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
-
-  @Column({ type: 'varchar', length: 50, nullable: true })
-  licenseNumber: string;
-
-  @Column({ type: 'int', nullable: true })
-  yearsOfExperience: number;
 }

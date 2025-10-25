@@ -18,19 +18,11 @@ import { CategoryModule } from './category/category.module';
 import { ClinicStockModule } from './clinic_stock/clinic_stock.module';
 import { ClinicMedicationStockModule } from './clinic_medication_stock/clinic_medication_stock.module';
 import { DoctorLeaveModule } from './doctor_leave/doctor_leave.module';
-import { ChatMessageModule } from './chat_message/chat_message.module';
-import { EventSeriesModule } from './event_series/event_series.module';
-import { RecurrencePatternModule } from './recurrence_pattern/recurrence_pattern.module';
-import { EventSeriesRecurrenceModule } from './event_series_recurrence/event_series_recurrence.module';
-import { RecurrenceExceptionModule } from './recurrence_exception/recurrence_exception.module';
+import { ChatSystemModule } from './chat_message/chat_system.module';
 import { DoctorAvailabilityModule } from './doctor_availability/doctor_availability.module';
-import { AppointmentSlotModule } from './appointment_slot/appointment_slot.module';
 import { NoteModule } from './note/note.module';
 import { MedicationCatalogModule } from './medication_catalog/medication_catalog.module';
 import { VideoConsultationModule } from './video_consultation/video_consultation.module';
-import { ClinicChatRoomModule } from './clinic_chat_room/clinic_chat_room.module';
-import { ClinicChatMessageModule } from './clinic_chat_message/clinic_chat_message.module';
-import { ClinicChatMemberModule } from './clinic_chat_member/clinic_chat_member.module';
 import { PrescriptionModule } from './prescription/prescription.module';
 import { PrescriptionItemModule } from './prescription_item/prescription_item.module';
 import { PrescriptionHistoryModule } from './prescription_history/prescription_history.module';
@@ -38,6 +30,9 @@ import { PatientModule } from './patient/patient.module';
 import { ClinicQueueController } from './clinic_queue/clinic_queue.controller';
 import { ClinicQueueService } from './clinic_queue/clinic_queue.service';
 import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
+import { ClinicOwnerModule } from './clinic_owner/clinic_owner.module';
+import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
+import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 
 @Module({
   imports: [
@@ -95,24 +90,19 @@ import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
     ClinicStockModule,
     ClinicMedicationStockModule,
     DoctorLeaveModule,
-    ChatMessageModule,
-    EventSeriesModule,
-    RecurrencePatternModule,
-    EventSeriesRecurrenceModule,
-    RecurrenceExceptionModule,
+    ChatSystemModule,
     DoctorAvailabilityModule,
-    AppointmentSlotModule,
     NoteModule,
     MedicationCatalogModule,
     VideoConsultationModule,
-    ClinicChatRoomModule,
-    ClinicChatMessageModule,
-    ClinicChatMemberModule,
     PrescriptionModule,
     PrescriptionItemModule,
     PrescriptionHistoryModule,
     PatientModule,
     ClinicQueueModule,
+    ClinicOwnerModule,
+    ClinicBranchModule,
+    DoctorClinicModule,
   ],
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],

@@ -1,4 +1,4 @@
-import { AppointmentSlotEntity } from 'src/appointment_slot/entity/appointment_slot.entity';
+import { AppointmentSlotEntity } from 'src/appointment/entity/appointment_slot.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';

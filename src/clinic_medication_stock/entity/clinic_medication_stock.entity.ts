@@ -14,6 +14,7 @@ export class ClinicMedicationStockEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
+  @Index()
   clinicId: string;
 
   @ManyToOne(() => MedicationCatalogEntity)
@@ -21,6 +22,7 @@ export class ClinicMedicationStockEntity {
   medication: MedicationCatalogEntity;
 
   @Column({ name: 'medication_id' })
+  @Index()
   medicationId: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
@@ -36,10 +38,6 @@ export class ClinicMedicationStockEntity {
   @Index()
   expiryDate: Date;
 
-  // @ManyToOne(() => Category, { nullable: true })
-  // @JoinColumn({ name: 'category_id' })
-  // category: Category;
-
   @Column({ name: 'category_id', nullable: true })
   categoryId: string;
 
@@ -47,6 +45,7 @@ export class ClinicMedicationStockEntity {
   threshold: number;
 
   @Column({ type: 'enum', enum: stock_status, default: stock_status.IN_STOCK })
+  @Index()
   status: stock_status;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
@@ -57,6 +56,9 @@ export class ClinicMedicationStockEntity {
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   supplier: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  unitCost: number;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

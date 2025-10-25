@@ -13,18 +13,20 @@ export class DoctorAvailabilityEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
+  @Index()
   doctorId: string;
 
-  @ManyToOne(() => ClinicEntity)
+  @ManyToOne(() => ClinicEntity, { nullable: true })
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', nullable: true })
+  @Index()
   clinicId: string;
 
   @Column({ type: 'int' })
-  dayOfWeek: number;
-
+  dayOfWeek: number; 
+  
   @Column({ type: 'time' })
   startTime: string;
 
@@ -38,7 +40,10 @@ export class DoctorAvailabilityEntity {
   slotDuration: string;
 
   @Column({ type: 'int', default: 1 })
-  maxPatients: number;
+  maxPatientsPerSlot: number;
+
+  @Column({ type: 'json', nullable: true })
+  breaks: any; 
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

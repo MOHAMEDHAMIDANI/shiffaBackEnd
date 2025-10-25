@@ -1,4 +1,4 @@
-import { AppointmentSlotEntity } from 'src/appointment_slot/entity/appointment_slot.entity';
+import { AppointmentSlotEntity } from 'src/appointment/entity/appointment_slot.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index, OneToMany } from 'typeorm';

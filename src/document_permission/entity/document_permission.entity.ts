@@ -13,9 +13,11 @@ export class DocumentPermissionEntity {
   document: MedicalDocumentEntity;
 
   @Column({ name: 'document_id', nullable: true })
+  @Index()
   documentId: string;
 
   @Column({ type: 'uuid' })
+  @Index()
   granteeId: string;
 
   @Column({ type: 'enum', enum: uploader_type })

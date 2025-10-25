@@ -69,6 +69,7 @@ export class NoteEntity {
   diagnosisCodes: string[];
 
   @Column({ type: 'enum', enum: document_status, default: document_status.DRAFT })
+  @Index()
   status: document_status;
 
   @Column({ type: 'text', nullable: true })

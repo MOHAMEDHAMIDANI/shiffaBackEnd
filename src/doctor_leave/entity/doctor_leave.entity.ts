@@ -1,11 +1,12 @@
 
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
-import { leave_type } from 'src/common/enum/all.enum';
+import { leave_request_status, leave_type } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
-@Entity('doctor_leave')
-export class DoctorLeaveEntity {
+@Entity('doctor_leave_request')
+export class DoctorLeaveRequestEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -14,26 +15,47 @@ export class DoctorLeaveEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
+  @Index()
   doctorId: string;
 
-  @ManyToOne(() => ClinicEntity)
+  @ManyToOne(() => ClinicEntity, { nullable: true })
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', nullable: true })
+  @Index()
   clinicId: string;
 
   @Column({ type: 'date' })
+  @Index()
   startDate: Date;
 
   @Column({ type: 'date' })
+  @Index()
   endDate: Date;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'text', nullable: true })
   reason: string;
 
   @Column({ type: 'enum', enum: leave_type, default: leave_type.SICK })
   leaveType: leave_type;
+
+  @Column({ type: 'enum', enum: leave_request_status, default: leave_request_status.PENDING })
+  @Index()
+  status: leave_request_status;
+
+  @ManyToOne(() => UserEntity, { nullable: true })
+  @JoinColumn({ name: 'approved_by' })
+  approvedBy: UserEntity;
+
+  @Column({ name: 'approved_by', nullable: true })
+  approvedById: string;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  approvedAt: Date;
+
+  @Column({ type: 'text', nullable: true })
+  rejectionReason: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

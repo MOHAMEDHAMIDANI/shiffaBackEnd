@@ -1,12 +1,13 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany } from 'typeorm';
 import { RecurringAppointmentEntity } from './recurring-appointment.entity';
+import { frequency_type } from 'src/common/enum/all.enum';
 
 @Entity('recurring_pattern')
 export class RecurringPatternEntity {
     @PrimaryGeneratedColumn('uuid')
     id: string;
 
-    @Column({ type: 'varchar', length: 20 }) // DAILY, WEEKLY, MONTHLY
+    @Column({ type: 'enum', enum: frequency_type , default: frequency_type.WEEKLY }) 
     frequency: string;
 
     @Column({ type: 'int', default: 1 })
