@@ -1,3 +1,4 @@
+import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
@@ -33,24 +34,31 @@ export class VideoConsultationEntity {
   @Index()
   clinicId: string;
 
+  @ManyToOne(() => AppointmentEntity, { nullable: true })
+  @JoinColumn({ name: 'appointment_id' })
+  appointment: AppointmentEntity;
+
+  @Column({ name: 'appointment_id', nullable: true })
+  appointmentId: string;
+
   @Column({ type: 'varchar', length: 50 })
+  @Index()
   status: string;
 
   @Column({ type: 'varchar', length: 50 })
   consultationType: string;
 
-  @Column({ type: 'timestamp' })
+  @Column({ type: 'timestamptz' })
   @Index()
   scheduledAt: Date;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   startedAt: Date;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   endedAt: Date;
 
   @Column({ type: 'int' })
-  @Index()
   duration: number;
 
   @Column({ type: 'text', nullable: true })
@@ -74,12 +82,6 @@ export class VideoConsultationEntity {
   @Column({ type: 'text', nullable: true })
   meetingUrl: string;
 
-  @CreateDateColumn({ type: 'timestamptz' })
-  createdAt: Date;
-
-  @UpdateDateColumn({ type: 'timestamptz' })
-  updatedAt: Date;
-
   @Column({ type: 'text', nullable: true })
   recordingUrl: string;
 
@@ -88,4 +90,13 @@ export class VideoConsultationEntity {
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   invoiceId: string;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  consultationFee: number;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
 }

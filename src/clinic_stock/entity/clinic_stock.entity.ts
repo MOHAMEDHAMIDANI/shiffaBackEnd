@@ -11,6 +11,7 @@ export class ClinicStockEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
+  @Index()
   clinicId: string;
 
   @Column({ type: 'varchar', length: 255 })
@@ -23,10 +24,6 @@ export class ClinicStockEntity {
   @Column({ type: 'varchar', length: 50 })
   unit: string;
 
-  // @ManyToOne(() => Category, { nullable: true })
-  // @JoinColumn({ name: 'category_id' })
-  // category: Category;
-
   @Column({ name: 'category_id', nullable: true })
   categoryId: string;
 
@@ -35,7 +32,11 @@ export class ClinicStockEntity {
   threshold: number;
 
   @Column({ type: 'enum', enum: stock_status, default: stock_status.IN_STOCK })
+  @Index()
   status: stock_status;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  unitCost: number;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

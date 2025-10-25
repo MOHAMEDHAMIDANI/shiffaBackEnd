@@ -13,6 +13,7 @@ export class CategoryEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
+  @Index()
   clinicId: string;
 
   @Column({ type: 'varchar', length: 100 })

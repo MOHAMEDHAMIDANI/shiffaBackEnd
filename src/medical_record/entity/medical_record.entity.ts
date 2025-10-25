@@ -16,13 +16,18 @@ export class MedicalRecordEntity {
   userId: string;
 
   @Column({ type: 'varchar', length: 100 })
+  @Index()
   recordType: string;
 
   @Column({ type: 'json' })
   data: any;
 
   @Column({ type: 'uuid' })
+  @Index()
   createdBy: string;
+
+  @Column({ type: 'varchar', length: 50 })
+  createdByType: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

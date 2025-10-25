@@ -1,6 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
 @Entity('medication_catalog')
+@Index(['name'], { unique: true })
 export class MedicationCatalogEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
