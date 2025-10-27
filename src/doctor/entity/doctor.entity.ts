@@ -1,11 +1,16 @@
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { gender_type, role_type } from "src/common/enum/all.enum";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
-
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { gender_type, role_type } from 'src/common/enum/all.enum';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('doctor')
-@Index(['email'], { unique: true })
-@Index(['phoneNumber'], { unique: true })
 export class DoctorEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -14,11 +19,9 @@ export class DoctorEntity {
   fullName: string;
 
   @Column({ type: 'varchar', length: 100, unique: true })
-  @Index()
   email: string;
 
   @Column({ type: 'varchar', length: 20, unique: true })
-  @Index()
   phoneNumber: string;
 
   @Column({ type: 'text', nullable: true })
@@ -43,7 +46,6 @@ export class DoctorEntity {
   dateOfBirth: Date;
 
   @Column({ type: 'varchar', length: 100 })
-  @Index()
   specialization: string;
 
   @Column({ type: 'text', array: true, default: () => "'{}'" })
@@ -53,7 +55,6 @@ export class DoctorEntity {
   languages: string[]; // ["Arabic", "French", "English"]
 
   @Column({ type: 'double precision', default: 0 })
-  @Index()
   rating: number;
 
   @Column({ type: 'int', default: 0 })
@@ -100,7 +101,6 @@ export class DoctorEntity {
   primaryClinic: ClinicEntity;
 
   @Column({ name: 'primary_clinic_id', nullable: true })
-  @Index()
   primaryClinicId: string;
 
   @Column({ type: 'int', nullable: true })

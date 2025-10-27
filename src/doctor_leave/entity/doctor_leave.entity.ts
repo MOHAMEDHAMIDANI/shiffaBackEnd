@@ -1,9 +1,16 @@
-
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { leave_request_status, leave_type } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('doctor_leave_request')
 export class DoctorLeaveRequestEntity {
@@ -15,7 +22,6 @@ export class DoctorLeaveRequestEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity, { nullable: true })
@@ -23,15 +29,12 @@ export class DoctorLeaveRequestEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id', nullable: true })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'date' })
-  @Index()
   startDate: Date;
 
   @Column({ type: 'date' })
-  @Index()
   endDate: Date;
 
   @Column({ type: 'text', nullable: true })
@@ -40,8 +43,11 @@ export class DoctorLeaveRequestEntity {
   @Column({ type: 'enum', enum: leave_type, default: leave_type.SICK })
   leaveType: leave_type;
 
-  @Column({ type: 'enum', enum: leave_request_status, default: leave_request_status.PENDING })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: leave_request_status,
+    default: leave_request_status.PENDING,
+  })
   status: leave_request_status;
 
   @ManyToOne(() => UserEntity, { nullable: true })

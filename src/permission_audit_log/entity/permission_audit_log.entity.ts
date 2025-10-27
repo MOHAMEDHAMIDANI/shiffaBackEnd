@@ -1,7 +1,13 @@
 import { DocumentPermissionEntity } from 'src/document_permission/entity/document_permission.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, Index } from 'typeorm';
-
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+} from 'typeorm';
 
 @Entity('permission_audit_log')
 export class PermissionAuditLogEntity {
@@ -13,7 +19,6 @@ export class PermissionAuditLogEntity {
   permission: DocumentPermissionEntity;
 
   @Column({ name: 'permission_id', nullable: true })
-  @Index()
   permissionId: string;
 
   @Column({ type: 'varchar', length: 20 })
@@ -24,11 +29,9 @@ export class PermissionAuditLogEntity {
   changedBy: UserEntity;
 
   @Column({ name: 'changed_by' })
-  @Index()
   changedById: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
-  @Index()
   changedAt: Date;
 
   @Column({ type: 'json', nullable: true })

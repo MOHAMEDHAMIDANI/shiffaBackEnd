@@ -1,8 +1,14 @@
-
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { security_level, uploader_type } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+} from 'typeorm';
 
 @Entity('medical_document')
 export class MedicalDocumentEntity {
@@ -14,11 +20,9 @@ export class MedicalDocumentEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @Column({ type: 'uuid' })
-  @Index()
   uploaderId: string;
 
   @Column({ type: 'enum', enum: uploader_type })
@@ -34,14 +38,12 @@ export class MedicalDocumentEntity {
   fileUrl: string;
 
   @Column({ type: 'text', unique: true })
-  @Index()
   fileHash: string;
 
   @Column({ type: 'text', nullable: true })
   thumbnailUrl: string;
 
   @Column({ type: 'int' })
-  @Index()
   fileSize: number;
 
   @Column({ type: 'varchar', length: 10 })
@@ -55,7 +57,6 @@ export class MedicalDocumentEntity {
   appointment: AppointmentEntity;
 
   @Column({ name: 'appointment_id', nullable: true })
-  @Index()
   appointmentId: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
@@ -64,8 +65,12 @@ export class MedicalDocumentEntity {
   @Column({ type: 'timestamptz', nullable: true })
   expiresAt: Date;
 
-  @Column({ type: 'enum', enum: security_level, default: security_level.PRIVATE })
-  securityLevel: security_level ;
+  @Column({
+    type: 'enum',
+    enum: security_level,
+    default: security_level.PRIVATE,
+  })
+  securityLevel: security_level;
 
   @Column({ type: 'boolean', default: false })
   isVerified: boolean;
@@ -81,7 +86,6 @@ export class MedicalDocumentEntity {
   tags: string[];
 
   @Column({ type: 'int', default: 1 })
-  @Index()
   pages: number;
 
   @Column({ type: 'date' })

@@ -3,11 +3,18 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index, OneToOne } from 'typeorm';
-
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  OneToOne,
+} from 'typeorm';
 
 @Entity('appointment_slot')
-@Index(['appointmentDayId', 'startTime'], { unique: true })
 export class AppointmentSlotEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -17,7 +24,6 @@ export class AppointmentSlotEntity {
   appointmentDay: AppointmentDayEntity;
 
   @Column({ name: 'appointment_day_id' })
-  @Index()
   appointmentDayId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -25,7 +31,6 @@ export class AppointmentSlotEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -33,19 +38,19 @@ export class AppointmentSlotEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @Column({ type: 'timestamptz' })
-  @Index()
   startTime: Date;
 
   @Column({ type: 'timestamptz' })
-  @Index()
   endTime: Date;
 
-  @Column({ type: 'enum', enum: appointment_status, default: appointment_status.PENDING })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: appointment_status,
+    default: appointment_status.PENDING,
+  })
   status: appointment_status;
 
   @ManyToOne(() => UserEntity, { nullable: true })
@@ -53,7 +58,6 @@ export class AppointmentSlotEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id', nullable: true })
-  @Index()
   userId: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })

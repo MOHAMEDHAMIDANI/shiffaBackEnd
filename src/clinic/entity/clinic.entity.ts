@@ -1,9 +1,13 @@
 import { clinic_type, role_type } from 'src/common/enum/all.enum';
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('clinic')
-@Index(['phone'], { unique: true })
-@Index(['subdomain'], { unique: true })
 export class ClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -21,7 +25,6 @@ export class ClinicEntity {
   commune: string;
 
   @Column({ type: 'varchar', length: 20, unique: true })
-  @Index()
   phone: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
@@ -40,7 +43,6 @@ export class ClinicEntity {
   verificationExpiresAt: Date;
 
   @Column({ type: 'double precision', default: 0 })
-  @Index()
   rating: number;
 
   @Column({ type: 'int', default: 0 })
@@ -80,7 +82,6 @@ export class ClinicEntity {
   closingTime: string;
 
   @Column({ type: 'enum', enum: clinic_type, default: clinic_type.GENERAL })
-  @Index()
   type: clinic_type;
 
   @Column({ type: 'varchar', length: 50, default: 'FREE' })
@@ -90,14 +91,12 @@ export class ClinicEntity {
   openStatus: boolean;
 
   @Column({ type: 'varchar', length: 50, default: 'ACTIVE' })
-  @Index()
   status: string; // ACTIVE, SUSPENDED, PENDING, CLOSED
 
   @Column({ type: 'json', nullable: true })
   documents: any;
 
   @Column({ type: 'varchar', length: 100, unique: true })
-  @Index()
   subdomain: string;
 
   @Column({ type: 'boolean', default: true })

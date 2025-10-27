@@ -3,7 +3,16 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index, OneToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  OneToOne,
+} from 'typeorm';
 
 @Entity('appointment')
 export class AppointmentEntity {
@@ -15,7 +24,6 @@ export class AppointmentEntity {
   slot: AppointmentSlotEntity;
 
   @Column({ name: 'slot_id', unique: true })
-  @Index()
   slotId: string;
 
   @ManyToOne(() => UserEntity)
@@ -23,7 +31,6 @@ export class AppointmentEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -31,7 +38,6 @@ export class AppointmentEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -39,11 +45,13 @@ export class AppointmentEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
-  @Column({ type: 'enum', enum: appointment_status, default: appointment_status.PENDING })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: appointment_status,
+    default: appointment_status.PENDING,
+  })
   status: appointment_status;
 
   @Column({ type: 'timestamptz', nullable: true })

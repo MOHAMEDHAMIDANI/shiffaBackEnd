@@ -1,8 +1,16 @@
-import { AppointmentEntity } from "src/appointment/entity/appointment.entity";
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { DoctorEntity } from "src/doctor/entity/doctor.entity";
-import { UserEntity } from "src/user/entity/user.entity";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
+import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('clinic_queue')
 export class ClinicQueueEntity {
@@ -14,7 +22,6 @@ export class ClinicQueueEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => UserEntity)
@@ -22,7 +29,6 @@ export class ClinicQueueEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
@@ -30,7 +36,6 @@ export class ClinicQueueEntity {
   appointment: AppointmentEntity;
 
   @Column({ name: 'appointment_id', nullable: true })
-  @Index()
   appointmentId: string;
 
   @ManyToOne(() => DoctorEntity, { nullable: true })
@@ -38,15 +43,12 @@ export class ClinicQueueEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id', nullable: true })
-  @Index()
   doctorId: string;
 
   @Column({ type: 'int' })
-  @Index()
   queueNumber: number;
 
   @Column({ type: 'varchar', length: 50 })
-  @Index()
   status: string;
 
   @Column({ type: 'varchar', length: 50, default: 'NORMAL' })
@@ -56,11 +58,9 @@ export class ClinicQueueEntity {
   queueType: string;
 
   @Column({ type: 'date' })
-  @Index()
   queueDate: Date;
 
   @Column({ type: 'timestamptz' })
-  @Index()
   checkInTime: Date;
 
   @Column({ type: 'timestamptz', nullable: true })

@@ -1,9 +1,16 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('doctor_availability')
-@Index(['doctorId', 'clinicId', 'dayOfWeek'], { unique: true })
 export class DoctorAvailabilityEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -13,7 +20,6 @@ export class DoctorAvailabilityEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity, { nullable: true })
@@ -21,12 +27,11 @@ export class DoctorAvailabilityEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id', nullable: true })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'int' })
-  dayOfWeek: number; 
-  
+  dayOfWeek: number;
+
   @Column({ type: 'time' })
   startTime: string;
 
@@ -43,7 +48,7 @@ export class DoctorAvailabilityEntity {
   maxPatientsPerSlot: number;
 
   @Column({ type: 'json', nullable: true })
-  breaks: any; 
+  breaks: any;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

@@ -1,10 +1,15 @@
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { DoctorEntity } from "src/doctor/entity/doctor.entity";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
-
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity('doctor_clinic')
-@Index(['doctorId', 'clinicId'], { unique: true })
 export class DoctorClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -14,7 +19,6 @@ export class DoctorClinicEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity, { onDelete: 'CASCADE' })
@@ -22,7 +26,6 @@ export class DoctorClinicEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })

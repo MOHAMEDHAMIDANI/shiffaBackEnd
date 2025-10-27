@@ -1,9 +1,16 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { CategoryType } from 'src/common/enum/all.enum';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('category')
-@Index(['clinicId', 'name', 'type'], { unique: true })
 export class CategoryEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -13,7 +20,6 @@ export class CategoryEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'varchar', length: 100 })
