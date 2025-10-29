@@ -1,4 +1,46 @@
-import { Controller } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { ParseUUIDPipe } from '@nestjs/common';
+import { ClinicStockService } from './clinic_stock.service';
+import { CreateClinicStockDto } from './dto/create-clinic_stock.dto';
+import { UpdateClinicStockDto } from './dto/update-clinic_stock.dto';
 
 @Controller('clinic-stock')
-export class ClinicStockController {}
+export class ClinicStockController {
+  constructor(private readonly service: ClinicStockService) {}
+
+  @Post()
+  create(@Body() dto: CreateClinicStockDto) {
+    return this.service.create(dto);
+  }
+
+  @Get()
+  findAll() {
+    return this.service.findAll();
+  }
+
+  @Get(':id')
+  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.service.findOne(id);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateClinicStockDto,
+  ) {
+    return this.service.update(id, dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.service.remove(id);
+  }
+}

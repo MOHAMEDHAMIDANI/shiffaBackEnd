@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('medication_catalog')
@@ -23,18 +24,22 @@ export class MedicationCatalogEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   strengths: string[];
 
+  @Index()
   @Column({ type: 'varchar', length: 200, nullable: true })
   manufacturer: string;
 
   @Column({ type: 'text', nullable: true })
   description: string;
 
+  @Index()
   @Column({ type: 'varchar', length: 100, nullable: true })
   therapeuticClass: string;
 
+  @Index()
   @Column({ type: 'varchar', length: 50, nullable: true })
   atcCode: string;
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 

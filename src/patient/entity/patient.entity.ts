@@ -8,6 +8,7 @@ import {
   OneToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('patient')
@@ -22,9 +23,11 @@ export class PatientEntity {
   @Column({ name: 'user_id', unique: true })
   userId: string;
 
+  @Index()
   @Column({ type: 'date' })
   dateOfBirth: Date;
 
+  @Index()
   @Column({ type: 'enum', enum: gender_type })
   gender: gender_type;
 

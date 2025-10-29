@@ -5,6 +5,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('clinic')
@@ -18,9 +19,11 @@ export class ClinicEntity {
   @Column({ type: 'text' })
   address: string;
 
+  @Index()
   @Column({ type: 'varchar', length: 100, nullable: true })
   wilaya: string;
 
+  @Index()
   @Column({ type: 'varchar', length: 100, nullable: true })
   commune: string;
 
@@ -81,12 +84,14 @@ export class ClinicEntity {
   @Column({ type: 'time', default: '17:00:00' })
   closingTime: string;
 
+  @Index()
   @Column({ type: 'enum', enum: clinic_type, default: clinic_type.GENERAL })
   type: clinic_type;
 
   @Column({ type: 'varchar', length: 50, default: 'FREE' })
   subscriptionPlan: string; // FREE, BASIC, PREMIUM, ENTERPRISE
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   openStatus: boolean;
 

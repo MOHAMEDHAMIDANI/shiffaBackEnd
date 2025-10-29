@@ -9,8 +9,13 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
+@Index(['clinicId', 'medicationId'])
+@Index(['clinicId', 'status'])
+@Index(['clinicId', 'expiryDate'])
+@Index(['clinicId', 'batchNumber'])
 @Entity('clinic_medication_stock')
 export class ClinicMedicationStockEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -20,6 +25,7 @@ export class ClinicMedicationStockEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
+  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
@@ -27,6 +33,7 @@ export class ClinicMedicationStockEntity {
   @JoinColumn({ name: 'medication_id' })
   medication: MedicationCatalogEntity;
 
+  @Index()
   @Column({ name: 'medication_id' })
   medicationId: string;
 
@@ -42,6 +49,7 @@ export class ClinicMedicationStockEntity {
   @Column({ type: 'date', nullable: true })
   expiryDate: Date;
 
+  @Index()
   @Column({ name: 'category_id', nullable: true })
   categoryId: string;
 

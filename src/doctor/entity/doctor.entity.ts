@@ -8,6 +8,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('doctor')
@@ -45,6 +46,7 @@ export class DoctorEntity {
   @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;
 
+  @Index()
   @Column({ type: 'varchar', length: 100 })
   specialization: string;
 
@@ -60,9 +62,11 @@ export class DoctorEntity {
   @Column({ type: 'int', default: 0 })
   ratingCount: number;
 
+  @Index()
   @Column({ type: 'boolean', default: false })
   isPremium: boolean;
 
+  @Index()
   @Column({ type: 'boolean', default: false })
   isVerified: boolean;
 
@@ -93,6 +97,7 @@ export class DoctorEntity {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   consultationFee: number;
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   isAvailable: boolean;
 
@@ -100,6 +105,7 @@ export class DoctorEntity {
   @JoinColumn({ name: 'primary_clinic_id' })
   primaryClinic: ClinicEntity;
 
+  @Index()
   @Column({ name: 'primary_clinic_id', nullable: true })
   primaryClinicId: string;
 

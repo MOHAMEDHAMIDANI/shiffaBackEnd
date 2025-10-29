@@ -12,8 +12,14 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToOne,
+  Index,
 } from 'typeorm';
 
+@Index(['clinicId', 'status'])
+@Index(['doctorId', 'status'])
+@Index(['userId', 'status'])
+@Index(['clinicId', 'createdAt'])
+@Index(['doctorId', 'createdAt'])
 @Entity('appointment')
 export class AppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -30,6 +36,7 @@ export class AppointmentEntity {
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
+  @Index()
   @Column({ name: 'user_id' })
   userId: string;
 
@@ -37,6 +44,7 @@ export class AppointmentEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
+  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
@@ -44,6 +52,7 @@ export class AppointmentEntity {
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
+  @Index()
   @Column({ name: 'doctor_id' })
   doctorId: string;
 

@@ -8,7 +8,10 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
+@Index(['clinicId', 'itemName'])
+@Index(['clinicId', 'status'])
 @Entity('clinic_stock')
 export class ClinicStockEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -18,6 +21,7 @@ export class ClinicStockEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
+  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
@@ -30,6 +34,7 @@ export class ClinicStockEntity {
   @Column({ type: 'varchar', length: 50 })
   unit: string;
 
+  @Index()
   @Column({ name: 'category_id', nullable: true })
   categoryId: string;
 

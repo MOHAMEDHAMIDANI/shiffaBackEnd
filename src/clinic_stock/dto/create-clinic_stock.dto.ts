@@ -1,0 +1,49 @@
+import {
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { stock_status } from 'src/common/enum/all.enum';
+
+export class CreateClinicStockDto {
+  @IsUUID()
+  @IsNotEmpty()
+  clinicId: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  itemName: string;
+
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  quantity?: number;
+
+  @IsString()
+  @IsNotEmpty()
+  unit: string;
+
+  @IsUUID()
+  @IsOptional()
+  categoryId?: string;
+
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  threshold?: number;
+
+  @IsEnum(stock_status)
+  @IsOptional()
+  status?: stock_status;
+
+  @IsNumber()
+  @IsOptional()
+  unitCost?: number;
+}

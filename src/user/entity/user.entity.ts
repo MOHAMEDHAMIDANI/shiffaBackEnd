@@ -9,6 +9,7 @@ import {
   OneToOne,
   OneToMany,
   JoinColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('user')
@@ -31,6 +32,7 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 6, nullable: true })
   otp: string;
 
+  @Index()
   @Column({ type: 'enum', enum: role_type, default: role_type.USER })
   role: role_type;
 
@@ -46,6 +48,7 @@ export class UserEntity {
   @Column({ type: 'text', nullable: true })
   profileImageUrl: string;
 
+  @Index()
   @Column({ type: 'timestamptz', nullable: true })
   lastLogin: Date;
 
@@ -55,6 +58,7 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 10, default: 'ar' })
   preferredLanguage: string; // ar, fr, en
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 

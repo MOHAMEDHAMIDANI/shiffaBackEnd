@@ -8,8 +8,10 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
+@Index(['clinicId', 'name'], { unique: true })
 @Entity('category')
 export class CategoryEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -19,12 +21,14 @@ export class CategoryEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
+  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
+  @Index()
   @Column({ type: 'enum', enum: CategoryType, default: CategoryType.GENERAL })
   type: CategoryType;
 
