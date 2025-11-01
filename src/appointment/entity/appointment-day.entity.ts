@@ -14,7 +14,6 @@ export class AppointmentDayEntity {
     clinic: ClinicEntity;
 
     @Column({ name: 'clinic_id' })
-    @Index()
     clinicId: string;
 
     @ManyToOne(() => DoctorEntity)
@@ -22,7 +21,6 @@ export class AppointmentDayEntity {
     doctor: DoctorEntity;
 
     @Column({ name: 'doctor_id' })
-    @Index()
     doctorId: string;
 
     @Column({ type: 'date' })
@@ -44,7 +42,7 @@ export class AppointmentDayEntity {
     isActive: boolean;
 
     @Column({ type: 'json', nullable: true })
-    breaks: any; // { start: "12:00", end: "13:00", reason: "Lunch break" }
+    breaks: any;
 
     @CreateDateColumn({ type: 'timestamptz' })
     createdAt: Date;

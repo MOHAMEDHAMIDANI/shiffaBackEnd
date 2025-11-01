@@ -17,7 +17,6 @@ export class AppointmentSlotEntity {
   appointmentDay: AppointmentDayEntity;
 
   @Column({ name: 'appointment_day_id' })
-  @Index()
   appointmentDayId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -37,7 +36,6 @@ export class AppointmentSlotEntity {
   doctorId: string;
 
   @Column({ type: 'timestamptz' })
-  @Index()
   startTime: Date;
 
   @Column({ type: 'timestamptz' })

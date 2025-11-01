@@ -7,7 +7,6 @@ export class MedicationCatalogEntity {
   id: string;
 
   @Column({ type: 'varchar', length: 255, unique: true })
-  @Index()
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })

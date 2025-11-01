@@ -21,7 +21,6 @@ export class ClinicEntity {
   commune: string;
 
   @Column({ type: 'varchar', length: 20, unique: true })
-  @Index()
   phone: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
@@ -97,7 +96,6 @@ export class ClinicEntity {
   documents: any;
 
   @Column({ type: 'varchar', length: 100, unique: true })
-  @Index()
   subdomain: string;
 
   @Column({ type: 'boolean', default: true })

@@ -14,7 +14,6 @@ export class DoctorClinicEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity, { onDelete: 'CASCADE' })
@@ -22,7 +21,6 @@ export class DoctorClinicEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })

@@ -14,7 +14,6 @@ export class ClinicMedicationStockEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => MedicationCatalogEntity)
@@ -22,7 +21,6 @@ export class ClinicMedicationStockEntity {
   medication: MedicationCatalogEntity;
 
   @Column({ name: 'medication_id' })
-  @Index()
   medicationId: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })

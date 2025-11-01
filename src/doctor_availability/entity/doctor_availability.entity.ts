@@ -13,7 +13,6 @@ export class DoctorAvailabilityEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity, { nullable: true })
@@ -21,7 +20,6 @@ export class DoctorAvailabilityEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id', nullable: true })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'int' })

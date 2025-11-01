@@ -13,12 +13,10 @@ export class ConversationParticipantEntity {
   conversation: ConversationEntity;
 
   @Column({ name: 'conversation_id' })
-  @Index()
   conversationId: string;
 
   // Polymorphic relationship
   @Column({ type: 'uuid' })
-  @Index()
   participantId: string; // ID of User/Doctor/Admin
 
   @Column({ type: 'enum', enum: ParticipantType })
