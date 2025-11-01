@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { RedisModule } from './redis/redis.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { OtpModule } from './otp/otp.module';
 import { SearchModule } from './search/search.module';
 import { AuthModule } from './auth/auth.module';
 import { UserModule } from './user/user.module';
@@ -74,7 +73,6 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
         retryDelay: 3000,
       }),
     }),
-    OtpModule,
     SearchModule,
     AuthModule,
     UserModule,
