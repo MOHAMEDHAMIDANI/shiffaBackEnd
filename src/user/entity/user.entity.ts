@@ -15,11 +15,9 @@ export class UserEntity {
   lastName: string;
 
   @Column({ type: 'varchar', length: 20, unique: true })
-  @Index()
   phoneNumber: string;
 
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
-  @Index()
   email: string;
 
   @Column({ type: 'varchar', length: 6, nullable: true })

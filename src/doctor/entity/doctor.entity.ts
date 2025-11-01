@@ -14,11 +14,9 @@ export class DoctorEntity {
   fullName: string;
 
   @Column({ type: 'varchar', length: 100, unique: true })
-  @Index()
   email: string;
 
   @Column({ type: 'varchar', length: 20, unique: true })
-  @Index()
   phoneNumber: string;
 
   @Column({ type: 'text', nullable: true })

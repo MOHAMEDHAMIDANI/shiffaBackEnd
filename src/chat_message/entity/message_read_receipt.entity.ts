@@ -13,11 +13,9 @@ export class MessageReadReceiptEntity {
     message: MessageEntity;
 
     @Column({ name: 'message_id' })
-    @Index()
     messageId: string;
 
     @Column({ type: 'uuid' })
-    @Index()
     participantId: string;
 
     @Column({ type: 'enum', enum: ParticipantType })
