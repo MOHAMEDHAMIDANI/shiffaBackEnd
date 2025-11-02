@@ -1,6 +1,12 @@
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index, ManyToOne, JoinColumn } from 'typeorm';
-
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
 
 @Entity('medical_record')
 export class MedicalRecordEntity {
@@ -12,18 +18,15 @@ export class MedicalRecordEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @Column({ type: 'varchar', length: 100 })
-  @Index()
   recordType: string;
 
   @Column({ type: 'json' })
   data: any;
 
   @Column({ type: 'uuid' })
-  @Index()
   createdBy: string;
 
   @Column({ type: 'varchar', length: 50 })

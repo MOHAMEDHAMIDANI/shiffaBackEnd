@@ -3,7 +3,15 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { document_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('note')
 export class NoteEntity {
@@ -17,7 +25,6 @@ export class NoteEntity {
   content: string;
 
   @Column({ type: 'varchar', length: 50 })
-  @Index()
   noteType: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
@@ -25,7 +32,6 @@ export class NoteEntity {
   appointment: AppointmentEntity;
 
   @Column({ name: 'appointment_id', nullable: true })
-  @Index()
   appointmentId: string;
 
   @ManyToOne(() => UserEntity)
@@ -33,7 +39,6 @@ export class NoteEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -41,7 +46,6 @@ export class NoteEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity, { nullable: true })
@@ -49,11 +53,9 @@ export class NoteEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id', nullable: true })
-  @Index()
   doctorId: string;
 
   @Column({ type: 'boolean', default: false })
-  @Index()
   isAfterVisitNote: boolean;
 
   @Column({ type: 'text', nullable: true })
@@ -68,8 +70,11 @@ export class NoteEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   diagnosisCodes: string[];
 
-  @Column({ type: 'enum', enum: document_status, default: document_status.DRAFT })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: document_status,
+    default: document_status.DRAFT,
+  })
   status: document_status;
 
   @Column({ type: 'text', nullable: true })

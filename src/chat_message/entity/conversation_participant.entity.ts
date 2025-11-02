@@ -1,9 +1,15 @@
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 import { ConversationEntity } from './conversation.entity';
 import { ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
 
 @Entity('conversation_participant')
-@Index(['conversationId', 'participantId', 'participantType'], { unique: true })
 export class ConversationParticipantEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -22,7 +28,11 @@ export class ConversationParticipantEntity {
   @Column({ type: 'enum', enum: ParticipantType })
   participantType: ParticipantType;
 
-  @Column({ type: 'enum', enum: ParticipantRole, default: ParticipantRole.MEMBER })
+  @Column({
+    type: 'enum',
+    enum: ParticipantRole,
+    default: ParticipantRole.MEMBER,
+  })
   role: ParticipantRole;
 
   // For typing indicators and presence

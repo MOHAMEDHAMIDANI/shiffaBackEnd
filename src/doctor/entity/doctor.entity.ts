@@ -1,11 +1,17 @@
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { gender_type, role_type } from "src/common/enum/all.enum";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
-
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { gender_type, role_type } from 'src/common/enum/all.enum';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
 @Entity('doctor')
-@Index(['email'], { unique: true })
-@Index(['phoneNumber'], { unique: true })
 export class DoctorEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -40,8 +46,8 @@ export class DoctorEntity {
   @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;
 
-  @Column({ type: 'varchar', length: 100 })
   @Index()
+  @Column({ type: 'varchar', length: 100 })
   specialization: string;
 
   @Column({ type: 'text', array: true, default: () => "'{}'" })
@@ -51,15 +57,16 @@ export class DoctorEntity {
   languages: string[]; // ["Arabic", "French", "English"]
 
   @Column({ type: 'double precision', default: 0 })
-  @Index()
   rating: number;
 
   @Column({ type: 'int', default: 0 })
   ratingCount: number;
 
+  @Index()
   @Column({ type: 'boolean', default: false })
   isPremium: boolean;
 
+  @Index()
   @Column({ type: 'boolean', default: false })
   isVerified: boolean;
 
@@ -90,6 +97,7 @@ export class DoctorEntity {
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   consultationFee: number;
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   isAvailable: boolean;
 
@@ -97,8 +105,8 @@ export class DoctorEntity {
   @JoinColumn({ name: 'primary_clinic_id' })
   primaryClinic: ClinicEntity;
 
-  @Column({ name: 'primary_clinic_id', nullable: true })
   @Index()
+  @Column({ name: 'primary_clinic_id', nullable: true })
   primaryClinicId: string;
 
   @Column({ type: 'int', nullable: true })

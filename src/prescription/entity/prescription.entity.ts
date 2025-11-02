@@ -4,7 +4,16 @@ import { prescription_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, OneToMany, CreateDateColumn, UpdateDateColumn, Index, JoinColumn, ManyToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  OneToMany,
+  CreateDateColumn,
+  UpdateDateColumn,
+  JoinColumn,
+  ManyToOne,
+} from 'typeorm';
 
 @Entity('prescription')
 export class PrescriptionEntity {
@@ -16,7 +25,6 @@ export class PrescriptionEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -24,7 +32,6 @@ export class PrescriptionEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -32,7 +39,6 @@ export class PrescriptionEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
@@ -40,22 +46,22 @@ export class PrescriptionEntity {
   appointment: AppointmentEntity;
 
   @Column({ name: 'appointment_id', nullable: true })
-  @Index()
   appointmentId: string;
 
   @Column({ type: 'varchar', length: 100, unique: true })
-  @Index()
   prescriptionNumber: string;
 
   @Column({ type: 'date' })
-  @Index()
   prescriptionDate: Date;
 
   @Column({ type: 'date', nullable: true })
   expiryDate: Date;
 
-  @Column({ type: 'enum', enum: prescription_status, default: prescription_status.ACTIVE })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: prescription_status,
+    default: prescription_status.ACTIVE,
+  })
   status: prescription_status;
 
   @Column({ type: 'text', nullable: true })
@@ -97,7 +103,7 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
 
-  @OneToMany(() => PrescriptionItemEntity, item => item.prescription)
+  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
   items: PrescriptionItemEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

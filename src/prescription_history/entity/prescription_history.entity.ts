@@ -1,5 +1,12 @@
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index, ManyToOne, JoinColumn } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
 
 @Entity('prescription_history')
 export class PrescriptionHistoryEntity {
@@ -11,14 +18,12 @@ export class PrescriptionHistoryEntity {
   prescription: PrescriptionEntity;
 
   @Column({ name: 'prescription_id' })
-  @Index()
   prescriptionId: string;
 
   @Column({ type: 'varchar', length: 50 })
   action: string;
 
   @Column({ type: 'uuid' })
-  @Index()
   performedBy: string;
 
   @Column({ type: 'varchar', length: 50 })
@@ -37,6 +42,5 @@ export class PrescriptionHistoryEntity {
   userAgent: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
-  @Index()
   timestamp: Date;
 }

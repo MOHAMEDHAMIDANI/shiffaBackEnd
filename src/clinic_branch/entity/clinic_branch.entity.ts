@@ -1,7 +1,15 @@
-import { AppointmentEntity } from "src/appointment/entity/appointment.entity";
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm";
-
+import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('clinic_branch')
 export class ClinicBranchEntity {
@@ -13,7 +21,6 @@ export class ClinicBranchEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @Column({ type: 'varchar', length: 200 })

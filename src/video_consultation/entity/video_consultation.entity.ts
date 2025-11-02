@@ -2,8 +2,15 @@ import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
-
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
 @Entity('video_consultation')
 export class VideoConsultationEntity {
@@ -15,7 +22,6 @@ export class VideoConsultationEntity {
   user: UserEntity;
 
   @Column({ name: 'user_id' })
-  @Index()
   userId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -23,7 +29,6 @@ export class VideoConsultationEntity {
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
-  @Index()
   doctorId: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -31,7 +36,6 @@ export class VideoConsultationEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
-  @Index()
   clinicId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
@@ -42,14 +46,12 @@ export class VideoConsultationEntity {
   appointmentId: string;
 
   @Column({ type: 'varchar', length: 50 })
-  @Index()
   status: string;
 
   @Column({ type: 'varchar', length: 50 })
   consultationType: string;
 
   @Column({ type: 'timestamptz' })
-  @Index()
   scheduledAt: Date;
 
   @Column({ type: 'timestamptz', nullable: true })

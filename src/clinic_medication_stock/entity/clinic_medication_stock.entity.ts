@@ -1,10 +1,22 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { stock_status } from 'src/common/enum/all.enum';
 import { MedicationCatalogEntity } from 'src/medication_catalog/entity/medication_catalog.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
+@Index(['clinicId', 'medicationId'])
+@Index(['clinicId', 'status'])
+@Index(['clinicId', 'expiryDate'])
+@Index(['clinicId', 'batchNumber'])
 @Entity('clinic_medication_stock')
-@Index(['clinicId', 'medicationId', 'dosage'], { unique: true })
 export class ClinicMedicationStockEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,9 +45,9 @@ export class ClinicMedicationStockEntity {
   unit: string;
 
   @Column({ type: 'date', nullable: true })
-  @Index()
   expiryDate: Date;
 
+  @Index()
   @Column({ name: 'category_id', nullable: true })
   categoryId: string;
 
@@ -43,7 +55,6 @@ export class ClinicMedicationStockEntity {
   threshold: number;
 
   @Column({ type: 'enum', enum: stock_status, default: stock_status.IN_STOCK })
-  @Index()
   status: stock_status;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
