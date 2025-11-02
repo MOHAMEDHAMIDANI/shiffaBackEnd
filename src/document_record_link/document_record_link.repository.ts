@@ -1,5 +1,9 @@
-import { EntityRepository, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { DocumentRecordLinkEntity } from './entity/document_record_link.entity';
 
-@EntityRepository(DocumentRecordLinkEntity)
-export class DocumentRecordLinkRepository extends Repository<DocumentRecordLinkEntity> {}
+
+export class DocumentRecordLinkRepository {
+    constructor(
+        private readonly documentRecordLinkRepository: Repository<DocumentRecordLinkEntity>,
+    ) {}
+}

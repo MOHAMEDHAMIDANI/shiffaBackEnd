@@ -1,5 +1,12 @@
-import { EntityRepository, Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { SearchEntity } from './entity/search.entity';
 
-@EntityRepository(SearchEntity)
-export class SearchRepository extends Repository<SearchEntity> {}
+@Injectable()
+export class SearchRepository  {
+    constructor(
+        @InjectRepository(SearchEntity)
+        private readonly searchRepository: Repository<SearchEntity>,
+    ) {}
+}
