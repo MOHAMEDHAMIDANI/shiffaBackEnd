@@ -19,6 +19,7 @@ export enum DaysOfTheWeek {
     SATURDAY = 'SATURDAY'
 }
 export enum role_type {
+    ADMIN = 'ADMIN',
     USER = 'USER',
     PATIENT = 'PATIENT',
     DOCTOR = 'DOCTOR',
@@ -202,3 +203,8 @@ export enum MessageType {
     APPOINTMENT_CREATED = 'APPOINTMENT_CREATED',
     PRESCRIPTION = 'PRESCRIPTION'
 }
+export enum SubscriptionPlan {
+    MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments
+    STANDARD = 'STANDARD',     // Management + online appointments, displayed in search
+    PREMIUM = 'PREMIUM'        // All features, promoted everywhere
+} 

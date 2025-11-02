@@ -21,7 +21,6 @@ export class CategoryEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 

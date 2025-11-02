@@ -18,11 +18,11 @@ export class MessageReadReceiptEntity {
   @JoinColumn({ name: 'message_id' })
   message: MessageEntity;
 
-  @Column({ name: 'message_id' })
-  messageId: string;
+    @Column({ name: 'message_id' })
+    messageId: string;
 
-  @Column({ type: 'uuid' })
-  participantId: string;
+    @Column({ type: 'uuid' })
+    participantId: string;
 
   @Column({ type: 'enum', enum: ParticipantType })
   participantType: ParticipantType;

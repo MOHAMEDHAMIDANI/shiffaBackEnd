@@ -25,7 +25,6 @@ export class ClinicMedicationStockEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
@@ -33,7 +32,6 @@ export class ClinicMedicationStockEntity {
   @JoinColumn({ name: 'medication_id' })
   medication: MedicationCatalogEntity;
 
-  @Index()
   @Column({ name: 'medication_id' })
   medicationId: string;
 
