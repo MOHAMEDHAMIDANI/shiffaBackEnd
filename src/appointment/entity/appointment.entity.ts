@@ -3,8 +3,23 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn, UpdateDateColumn, Index, OneToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  OneToOne,
+  Index,
+} from 'typeorm';
 
+@Index(['clinicId', 'status'])
+@Index(['doctorId', 'status'])
+@Index(['userId', 'status'])
+@Index(['clinicId', 'createdAt'])
+@Index(['doctorId', 'createdAt'])
 @Entity('appointment')
 export class AppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -15,35 +30,37 @@ export class AppointmentEntity {
   slot: AppointmentSlotEntity;
 
   @Column({ name: 'slot_id', unique: true })
-  @Index()
   slotId: string;
 
   @ManyToOne(() => UserEntity)
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id' })
   @Index()
+  @Column({ name: 'user_id' })
   userId: string;
 
   @ManyToOne(() => ClinicEntity)
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
   @Index()
+  @Column({ name: 'clinic_id' })
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
-  @Column({ name: 'doctor_id' })
   @Index()
+  @Column({ name: 'doctor_id' })
   doctorId: string;
 
-  @Column({ type: 'enum', enum: appointment_status, default: appointment_status.PENDING })
-  @Index()
+  @Column({
+    type: 'enum',
+    enum: appointment_status,
+    default: appointment_status.PENDING,
+  })
   status: appointment_status;
 
   @Column({ type: 'timestamptz', nullable: true })

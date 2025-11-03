@@ -1,9 +1,15 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicMedicationStockController } from './clinic_medication_stock.controller';
 import { ClinicMedicationStockService } from './clinic_medication_stock.service';
+import { ClinicMedicationStockEntity } from './entity/clinic_medication_stock.entity';
+import { ClinicMedicationStockRepository } from './clinic_medication_stock.repository';
 
 @Module({
+  imports: [
+    TypeOrmModule.forFeature([ClinicMedicationStockEntity], 'globalDB'),
+  ],
   controllers: [ClinicMedicationStockController],
-  providers: [ClinicMedicationStockService]
+  providers: [ClinicMedicationStockService, ClinicMedicationStockRepository],
 })
 export class ClinicMedicationStockModule {}

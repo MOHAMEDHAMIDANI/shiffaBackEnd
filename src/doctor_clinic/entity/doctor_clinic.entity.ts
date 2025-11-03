@@ -1,10 +1,15 @@
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
-import { DoctorEntity } from "src/doctor/entity/doctor.entity";
-import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
-
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity('doctor_clinic')
-@Index(['doctorId', 'clinicId'], { unique: true })
 export class DoctorClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

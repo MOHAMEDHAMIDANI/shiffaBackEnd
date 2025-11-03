@@ -1,17 +1,24 @@
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
-import { Entity, PrimaryGeneratedColumn, Column, UpdateDateColumn, CreateDateColumn, Index, JoinColumn, ManyToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  UpdateDateColumn,
+  CreateDateColumn,
+  JoinColumn,
+  ManyToOne,
+} from 'typeorm';
 
 @Entity('prescription_item')
 export class PrescriptionItemEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => PrescriptionEntity, prescription => prescription.items)
+  @ManyToOne(() => PrescriptionEntity, (prescription) => prescription.items)
   @JoinColumn({ name: 'prescription_id' })
   prescription: PrescriptionEntity;
 
   @Column({ name: 'prescription_id' })
-  @Index()
   prescriptionId: string;
 
   @Column({ type: 'varchar', length: 255 })

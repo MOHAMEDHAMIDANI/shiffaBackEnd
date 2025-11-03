@@ -1,7 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
 @Entity('medication_catalog')
-@Index(['name'], { unique: true })
 export class MedicationCatalogEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -10,7 +16,6 @@ export class MedicationCatalogEntity {
   name: string;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-  @Index()
   genericName: string;
 
   @Column({ type: 'text', array: true, default: () => "'{}'" })
@@ -19,19 +24,22 @@ export class MedicationCatalogEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   strengths: string[];
 
+  @Index()
   @Column({ type: 'varchar', length: 200, nullable: true })
   manufacturer: string;
 
   @Column({ type: 'text', nullable: true })
   description: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
   @Index()
+  @Column({ type: 'varchar', length: 100, nullable: true })
   therapeuticClass: string;
 
+  @Index()
   @Column({ type: 'varchar', length: 50, nullable: true })
   atcCode: string;
 
+  @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 

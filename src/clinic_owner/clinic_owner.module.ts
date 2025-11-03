@@ -7,6 +7,6 @@ import { ClinicOwnerEntity } from './entity/clinic_owner.entity';
 @Module({
   imports: [TypeOrmModule.forFeature([ClinicOwnerEntity])],
   controllers: [ClinicOwnerController],
-  providers: [ClinicOwnerService]
+  providers: [ClinicOwnerService],
 })
 export class ClinicOwnerModule {}
