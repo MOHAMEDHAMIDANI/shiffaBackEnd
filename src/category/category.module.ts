@@ -6,7 +6,7 @@ import { CategoryEntity } from './entity/category.entity';
 import { CategoryRepository } from './category.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([CategoryEntity], 'globalDB')],
+  imports: [TypeOrmModule.forFeature([CategoryEntity])],
   controllers: [CategoryController],
   providers: [CategoryService, CategoryRepository],
 })
