@@ -32,6 +32,7 @@ import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
 import { ClinicOwnerModule } from './clinic_owner/clinic_owner.module';
 import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
 import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
+import { OtpModule } from './otp/otp.module';
 
 @Module({
   imports: [
@@ -40,7 +41,6 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      name: 'globalDB',
       useFactory: (configService: ConfigService) => ({
         type: 'postgres',
         host: configService.get<string>('DB_HOST'),
@@ -101,6 +101,7 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
     ClinicOwnerModule,
     ClinicBranchModule,
     DoctorClinicModule,
+    OtpModule,
   ],
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],

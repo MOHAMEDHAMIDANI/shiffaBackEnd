@@ -1,5 +1,9 @@
-import { EntityRepository, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { MedicationCatalogEntity } from './entity/medication_catalog.entity';
 
-@EntityRepository(MedicationCatalogEntity)
-export class MedicationCatalogRepository extends Repository<MedicationCatalogEntity> {}
+
+export class MedicationCatalogRepository {
+    constructor(
+        private readonly medicationCatalogRepository: Repository<MedicationCatalogEntity>,
+    ) {}
+}
