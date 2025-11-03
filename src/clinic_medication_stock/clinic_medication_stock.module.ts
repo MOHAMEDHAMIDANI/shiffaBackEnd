@@ -7,7 +7,7 @@ import { ClinicMedicationStockRepository } from './clinic_medication_stock.repos
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ClinicMedicationStockEntity], 'globalDB'),
+    TypeOrmModule.forFeature([ClinicMedicationStockEntity]),
   ],
   controllers: [ClinicMedicationStockController],
   providers: [ClinicMedicationStockService, ClinicMedicationStockRepository],
