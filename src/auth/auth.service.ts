@@ -8,6 +8,9 @@ import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { role_type } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { OtpService } from 'src/otp/otp.service';
+import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
+import { OTPExpiredException } from 'src/common/exceptions/custom.exceptions';
+import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 @Injectable()
 export class AuthService {
     constructor(
@@ -24,20 +27,28 @@ export class AuthService {
         if (!user) {
             throw new BadRequestException("User does not exist");
         }
+
+        this.logger.log(`Logging in user with email: ${user.email}, phoneNumber: ${user.phoneNumber} firstName: ${user.firstName} lastName: ${user.lastName} `);
+        // generate otp and send it to user
+        const otp = await this.OtpService.generateOtp();
+        this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${user.phoneNumber}`);
+        const hashedOtp = await bcrypt.hash(String(otp), 10);
+        await this.userRepository.update(user.id, { otp: hashedOtp, verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000) });
+        return res.send({ message: 'OTP sent to your phone number' });
     }
 
     async register(createUserDto: signUpDto, res: Response): Promise<void> {
-        const { email, PhoneNumber, firstName, lastName } = createUserDto;
-        this.logger.log(`Registering user with email: ${email}, PhoneNumber: ${PhoneNumber} firstName: ${firstName} lastName: ${lastName} `);
+        const { email, phoneNumber, firstName, lastName } = createUserDto;
+        this.logger.log(`Registering user with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
         const otp = this.OtpService.generateOtp()
-        this.logger.log(`Generated OTP: ${otp} for PhoneNumber: ${PhoneNumber}`);
-        const hashedOtp = await bcrypt.hash(otp, 10);
+        this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
+        const hashedOtp = await bcrypt.hash(String(otp), 10);
         const user = await this.userRepository.create({
-            firstName,
-            lastName,
-            email,
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
             role: role_type.PATIENT,
-            phoneNumber: PhoneNumber,
+            phoneNumber: phoneNumber,
             otp: hashedOtp,
         });
         await this.issueTokens(user, res);
@@ -172,5 +183,18 @@ export class AuthService {
     async deleteUser(id: string) {
         await this.userRepository.delete(id);
     }
-
+    async verifyOtp (verifyOtpDto: VerifyOtpDto, res: Response) {
+        const { phoneNumber, otp } = verifyOtpDto;
+        const isVerified = await this.OtpService.VerifyOtp(verifyOtpDto ,res);
+        if(isVerified){
+            const user = await this.userRepository.findOneByphoneNumber(phoneNumber);
+            await this.issueTokens(user, res);
+        }else {
+            throw new OTPExpiredException("OTP verification failed or its not valid try again");
+        }
+    }
+    async regenerateOtp (signUpDto: SendOtpDto, res: Response) {
+        const message = await this.OtpService.regenerateOtp(signUpDto);
+        return res.send({ message });
+    }
 }

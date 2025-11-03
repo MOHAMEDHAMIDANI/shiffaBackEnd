@@ -1,22 +1,31 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { UserEntity } from './entity/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { createUserDto } from 'src/auth/dto/auth.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { createUserDto } from 'src/auth/dto/auth.dto';
+import { UserNotFoundException } from 'src/common/exceptions/custom.exceptions';
 @Injectable()
 export class UserRepository {
     constructor(
         @InjectRepository(UserEntity)
         private readonly repository: Repository<UserEntity>
     ) { }
-
+    logger = new Logger(UserRepository.name);
     async findOneById(id: string): Promise<UserEntity | null> {
         return this.repository.findOne({ where: { id } });
     }
 
-    async findOneByPhoneNumber(phoneNumber: string): Promise<UserEntity | null> {
-        return this.repository.findOne({ where: { phoneNumber } });
+    async findOneByphoneNumber(phoneNumber: string): Promise<UserEntity | null> {
+        this.logger.log(`Finding user with phoneNumber: ${phoneNumber}`);
+        const user = await this.repository.findOne({ where: { phoneNumber: phoneNumber } });
+        if (user) {
+            this.logger.log(`User found with phoneNumber: ${phoneNumber}`);
+            return user;
+        } else {
+            this.logger.log(`No user found with phoneNumber: ${phoneNumber}`);
+            throw new UserNotFoundException('User not found');
+        }
     }
 
 
@@ -35,13 +44,18 @@ export class UserRepository {
     }
 
     async create(createUserDto: createUserDto): Promise<UserEntity> {
+        this.logger.log(`Creating user with email: ${createUserDto.email}, phoneNumber: ${createUserDto.phoneNumber} firstName: ${createUserDto.firstName} lastName: ${createUserDto.lastName}`);
         const user = this.repository.create({
             id: uuidv4(),
+            email: createUserDto.email,
             firstName: createUserDto.firstName,
             lastName: createUserDto.lastName,
             phoneNumber: createUserDto.phoneNumber,
             otp: createUserDto.otp,
             role: createUserDto.role,
+            isPhoneVerified: false,
+            isEmailVerified: false,
+            verificationExpiresAt : new Date(Date.now() + 10 * 60 * 1000)
         });
         return this.repository.save(user);
     }

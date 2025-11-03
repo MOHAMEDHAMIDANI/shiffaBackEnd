@@ -6,6 +6,7 @@ import { UserEntity } from 'src/user/entity/user.entity';
 import { UserRepository } from 'src/user/user.repository';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { Response } from 'express';
 @Injectable()
 export class OtpService {
     constructor(
@@ -17,28 +18,20 @@ export class OtpService {
         const otpGenerator = customAlphabet('0123456789', 6);
         return otpGenerator();
     }
-
-    async regenerateOtp(regenerateOtpDto: SendOtpDto, userId?: string): Promise<string> {
+    async regenerateOtp(regenerateOtpDto: SendOtpDto): Promise<string> {
         const { phoneNumber } = regenerateOtpDto;
+        this.logger.log(`Regenerating OTP for phoneNumber: ${phoneNumber}`);
         try {
-            let user: UserEntity;
-
-            if (userId) {
-                user = await this.userRepository.findOneById(userId);
-                if (!user || user.phoneNumber !== phoneNumber) {
-                    throw new UnauthorizedException('You can only regenerate OTP for your own phone number');
-                }
-            } else {
-                user = await this.userRepository.findOneByPhoneNumber(phoneNumber);
-                if (!user) {
-                    throw new UserNotFoundException();
-                }
+            const user = await this.userRepository.findOneByphoneNumber(phoneNumber);
+            if (!user) {
+                throw new UserNotFoundException();
             }
             const otp = await this.generateOtp();
+            this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
             const hashedOtp = await bcrypt.hash(otp, 10);
             user.otp = hashedOtp;
+            user.verificationExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
             await this.userRepository.save(user);
-
             // await this.sendOtp(phoneNumber, otp);
             this.logger.log(`OTP regenerated for ${phoneNumber}: ${otp}`);
             return 'A new OTP has been sent to your phone number.';
@@ -54,7 +47,7 @@ export class OtpService {
     async VerifyOtp(VerifyOtpDto: VerifyOtpDto, res: Response): Promise<{ msg: string }> {
         const { phoneNumber, otp } = VerifyOtpDto;
         try {
-            const user = await this.userRepository.findOneByPhoneNumber(phoneNumber);
+            const user = await this.userRepository.findOneByphoneNumber(phoneNumber);
             if (!user) {
                 throw new UserNotFoundException();
             }

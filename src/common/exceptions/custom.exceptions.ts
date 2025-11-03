@@ -30,7 +30,7 @@ export class OTPExpiredException extends HttpException {
   }
 }
 
-export class PhoneNumberAlreadyExistsException extends HttpException {
+export class phoneNumberAlreadyExistsException extends HttpException {
   constructor(message?: string) {
     super(message || 'Phone number already exists', HttpStatus.CONFLICT);
   }

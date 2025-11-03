@@ -20,7 +20,7 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
   email: string;
 
-  @Column({ type: 'varchar', length: 6, nullable: true })
+  @Column({ type: 'varchar', nullable: true })
   otp: string;
 
   @Column({ type: 'enum', enum: role_type, default: role_type.USER })

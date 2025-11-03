@@ -1,12 +1,13 @@
 import { registerDecorator, ValidationOptions, ValidatorConstraint, ValidatorConstraintInterface } from 'class-validator';
-import { isValidPhoneNumber, parsePhoneNumberFromString } from 'libphonenumber-js';
+import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
+
 
 @ValidatorConstraint({ async: false })
 export class IsAlgerianPhoneNumberConstraint implements ValidatorConstraintInterface {
     validate(phoneNumber: string): boolean {
         try {
             const parsedPhoneNumber = parsePhoneNumberFromString(phoneNumber, 'DZ');
-            return parsedPhoneNumber?.isValid() ?? false; // Ensure number is valid for Algeria
+            return parsedPhoneNumber?.isValid() ?? false;
         } catch (error) {
             return false;
         }
