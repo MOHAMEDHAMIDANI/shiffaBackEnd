@@ -7,6 +7,8 @@ import { UserRepository } from 'src/user/user.repository';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { Response } from 'express';
+//TODO add twilio to send otp to user's phone number
+//TODO ann notifications service to handle sending otp via sms or in the app notification
 @Injectable()
 export class OtpService {
     constructor(
