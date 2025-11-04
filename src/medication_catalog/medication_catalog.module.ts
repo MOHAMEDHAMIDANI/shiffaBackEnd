@@ -6,7 +6,7 @@ import { MedicationCatalogEntity } from './entity/medication_catalog.entity';
 import { MedicationCatalogRepository } from './medication_catalog.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([MedicationCatalogEntity], 'globalDB')],
+  imports: [TypeOrmModule.forFeature([MedicationCatalogEntity])],
   controllers: [MedicationCatalogController],
   providers: [MedicationCatalogService, MedicationCatalogRepository],
 })
