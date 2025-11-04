@@ -5,11 +5,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { v4 as uuidv4 } from 'uuid';
 import { createUserDto } from 'src/auth/dto/auth.dto';
 import { UserNotFoundException } from 'src/common/exceptions/custom.exceptions';
+import { patientRepository } from 'src/patient/patient.repository';
 @Injectable()
 export class UserRepository {
     constructor(
         @InjectRepository(UserEntity)
-        private readonly repository: Repository<UserEntity>
+        private readonly repository: Repository<UserEntity>,
+        private readonly patientsRepository: patientRepository,
     ) { }
     logger = new Logger(UserRepository.name);
     async findOneById(id: string): Promise<UserEntity | null> {
@@ -55,9 +57,11 @@ export class UserRepository {
             role: createUserDto.role,
             isPhoneVerified: false,
             isEmailVerified: false,
-            verificationExpiresAt : new Date(Date.now() + 10 * 60 * 1000)
+            verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000)
         });
-        return this.repository.save(user);
+        const savedUser = await this.repository.save(user);
+        await this.patientsRepository.attachUserToPatient(savedUser.id);
+        return savedUser;
     }
 
     async update(id: string, attrs: Partial<UserEntity>): Promise<UserEntity> {

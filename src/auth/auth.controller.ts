@@ -32,4 +32,8 @@ export class AuthController {
     async regenerateOtp(@Body() sendOtpDto: SendOtpDto, @Res() response: Response) {
         return await this.authService.regenerateOtp(sendOtpDto, response)
     }
+    @Post('/logout')
+    async logout(@Res() response: Response) {
+        return await this.authService.logout(response)
+    }
 }
