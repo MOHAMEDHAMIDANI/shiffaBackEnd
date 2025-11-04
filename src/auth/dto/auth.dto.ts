@@ -9,7 +9,6 @@ export class signUpDto {
   lastName: string;
   @IsNotEmpty()
   @IsAlgerianPhoneNumber()
-
   phoneNumber: string;
   @IsNotEmpty()
   @IsString()

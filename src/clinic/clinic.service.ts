@@ -8,8 +8,8 @@ import { ClinicRepository } from './clinic.repository';
 export class ClinicService {
   constructor(private readonly repository: ClinicRepository) {}
 
-  async create(dto: CreateClinicDto): Promise<ClinicEntity> {
-    return this.repository.create(dto);
+  async create(createClinicDto: CreateClinicDto): Promise<ClinicEntity> {
+    return this.repository.create(createClinicDto);
   }
 
   async findAll(): Promise<ClinicEntity[]> {
