@@ -6,7 +6,7 @@ import { ClinicStockEntity } from './entity/clinic_stock.entity';
 import { ClinicStockRepository } from './clinic_stock.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ClinicStockEntity], 'globalDB')],
+  imports: [TypeOrmModule.forFeature([ClinicStockEntity])],
   controllers: [ClinicStockController],
   providers: [ClinicStockService, ClinicStockRepository],
 })

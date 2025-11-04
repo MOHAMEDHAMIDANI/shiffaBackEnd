@@ -1,5 +1,12 @@
-import { EntityRepository, Repository } from 'typeorm';
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { PrescriptionEntity } from './entity/prescription.entity';
 
-@EntityRepository(PrescriptionEntity)
-export class PrescriptionRepository extends Repository<PrescriptionEntity> {}
+@Injectable()
+export class PrescriptionRepository {
+    constructor(
+        @InjectRepository(PrescriptionEntity)
+        private readonly prescriptionRepository: Repository<PrescriptionEntity>,
+    ) {}
+}
