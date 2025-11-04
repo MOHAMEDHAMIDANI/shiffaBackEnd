@@ -1,0 +1,66 @@
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
+import { blood_type, gender_type } from 'src/common/enum/all.enum';
+
+export class CreatePatientDto {
+    @IsUUID()
+    @IsNotEmpty()
+    userId: string;
+
+    @IsDateString()
+    @IsOptional()
+    dateOfBirth?: string;
+
+    @IsEnum(gender_type)
+    @IsOptional()
+    gender?: gender_type;
+
+    @IsEnum(blood_type)
+    @IsOptional()
+    bloodType?: blood_type;
+
+    @IsNumber()
+    @IsOptional()
+    height?: number;
+
+    @IsNumber()
+    @IsOptional()
+    weight?: number;
+
+    @IsArray()
+    @IsOptional()
+    allergies?: string[];
+
+    @IsArray()
+    @IsOptional()
+    chronicConditions?: string[];
+
+    @IsNumber()
+    @IsOptional()
+    longitude?: number;
+
+    @IsNumber()
+    @IsOptional()
+    latitude?: number;
+
+    @IsString()
+    @IsOptional()
+    address?: string;
+
+    @IsString()
+    @IsOptional()
+    emergencyContactName?: string;
+
+    @IsString()
+    @IsOptional()
+    emergencyContactPhone?: string;
+
+    @IsString()
+    @IsOptional()
+    emergencyContactRelation?: string;
+
+    @IsBoolean()
+    @IsOptional()
+    documentConsent?: boolean;
+}
+
+

@@ -24,11 +24,11 @@ export class PatientEntity {
   userId: string;
 
   @Index()
-  @Column({ type: 'date' })
+  @Column({ type: 'date' ,nullable: true})
   dateOfBirth: Date;
 
   @Index()
-  @Column({ type: 'enum', enum: gender_type })
+  @Column({ type: 'enum', enum: gender_type , nullable: true})
   gender: gender_type;
 
   @Column({ type: 'enum', enum: blood_type, nullable: true })
@@ -40,10 +40,10 @@ export class PatientEntity {
   @Column({ type: 'double precision', nullable: true })
   weight: number;
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  @Column({ type: 'text', array: true, default: () => "'{}'" , nullable: true})
   allergies: string[];
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  @Column({ type: 'text', array: true, default: () => "'{}'" , nullable: true})
   chronicConditions: string[];
 
   @Column({ type: 'double precision', nullable: true })

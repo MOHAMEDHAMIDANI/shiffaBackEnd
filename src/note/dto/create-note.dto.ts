@@ -1,0 +1,72 @@
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { document_status } from 'src/common/enum/all.enum';
+
+export class CreateNoteDto {
+    @IsString()
+    @IsNotEmpty()
+    @MaxLength(200)
+    title: string;
+
+    @IsString()
+    @IsNotEmpty()
+    content: string;
+
+    @IsString()
+    @IsNotEmpty()
+    @MaxLength(50)
+    noteType: string;
+
+    @IsUUID()
+    @IsOptional()
+    appointmentId?: string;
+
+    @IsUUID()
+    @IsNotEmpty()
+    userId: string;
+
+    @IsUUID()
+    @IsNotEmpty()
+    clinicId: string;
+
+    @IsUUID()
+    @IsOptional()
+    doctorId?: string;
+
+    @IsBoolean()
+    @IsOptional()
+    isAfterVisitNote?: boolean;
+
+    @IsString()
+    @IsOptional()
+    summary?: string;
+
+    @IsString()
+    @IsOptional()
+    followUpInstructions?: string;
+
+    @IsString()
+    @IsOptional()
+    prescriptionDetails?: string;
+
+    @IsArray()
+    @IsOptional()
+    diagnosisCodes?: string[];
+
+    @IsEnum(document_status)
+    @IsOptional()
+    status?: document_status;
+
+    @IsString()
+    @IsOptional()
+    signatureUrl?: string;
+
+    @IsBoolean()
+    @IsOptional()
+    isPatientAcknowledged?: boolean;
+
+    @IsDateString()
+    @IsOptional()
+    nextAppointmentDate?: string;
+}
+
+
