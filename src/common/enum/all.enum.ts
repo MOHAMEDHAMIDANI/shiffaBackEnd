@@ -3,12 +3,6 @@ export enum permission_type {
     WRITE,
     READ_WRITE
 }
-export enum notification_type {
-    APPOINTMENT_REMINDER,
-    NEW_MESSAGE,
-    PRESCRIPTION_READY,
-    GENERAL_ALERT
-}
 export enum DaysOfTheWeek {
     SUNDAY = 'SUNDAY',
     MONDAY = 'MONDAY',
@@ -207,4 +201,59 @@ export enum SubscriptionPlan {
     MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments
     STANDARD = 'STANDARD',     // Management + online appointments, displayed in search
     PREMIUM = 'PREMIUM'        // All features, promoted everywhere
-} 
+}
+export enum notification_type {
+    SYSTEM,
+    APPOINTMENT,
+    DOCUMENT,
+    CHAT,
+}
+
+export enum notification_category {
+    // Appointment Related
+    APPOINTMENT_REMINDER = 'APPOINTMENT_REMINDER',           // Upcoming appointment reminder
+    APPOINTMENT_CONFIRMED = 'APPOINTMENT_CONFIRMED',         // When appointment is confirmed
+    APPOINTMENT_CANCELLED = 'APPOINTMENT_CANCELLED',         // When appointment is cancelled
+    APPOINTMENT_RESCHEDULED = 'APPOINTMENT_RESCHEDULED',    // When appointment is rescheduled
+    APPOINTMENT_CHECK_IN = 'APPOINTMENT_CHECK_IN',          // When patient checks in
+    APPOINTMENT_DOCTOR_READY = 'APPOINTMENT_DOCTOR_READY',  // When doctor is ready to see patient
+
+    // Chat & Communication
+    NEW_MESSAGE = 'NEW_MESSAGE',                           // New chat message received
+    NEW_GROUP_MESSAGE = 'NEW_GROUP_MESSAGE',               // New message in group chat
+    VIDEO_CALL_STARTED = 'VIDEO_CALL_STARTED',            // Video consultation started
+    VIDEO_CALL_REMINDER = 'VIDEO_CALL_REMINDER',          // Upcoming video call reminder
+
+    // Medical Records & Documents
+    PRESCRIPTION_READY = 'PRESCRIPTION_READY',             // New prescription is ready
+    PRESCRIPTION_UPDATED = 'PRESCRIPTION_UPDATED',         // Prescription was modified
+    LAB_RESULTS_READY = 'LAB_RESULTS_READY',              // Lab test results are available
+    MEDICAL_RECORD_UPDATED = 'MEDICAL_RECORD_UPDATED',     // Updates to medical records
+    DOCUMENT_SHARED = 'DOCUMENT_SHARED',                   // Medical document shared
+    
+    // Administrative
+    PAYMENT_RECEIVED = 'PAYMENT_RECEIVED',                 // Payment confirmation
+    PAYMENT_DUE = 'PAYMENT_DUE',                          // Payment reminder
+    INSURANCE_EXPIRING = 'INSURANCE_EXPIRING',            // Insurance about to expire
+    REGISTRATION_COMPLETE = 'REGISTRATION_COMPLETE',       // Account registration completed
+    PROFILE_UPDATED = 'PROFILE_UPDATED',                  // Profile information updated
+
+    // Doctor Specific
+    LEAVE_REQUEST_STATUS = 'LEAVE_REQUEST_STATUS',        // Leave request approved/rejected
+    NEW_PATIENT_ASSIGNED = 'NEW_PATIENT_ASSIGNED',        // New patient assigned to doctor
+    SCHEDULE_CHANGED = 'SCHEDULE_CHANGED',                // Doctor's schedule was modified
+
+    // Clinic Related
+    CLINIC_ANNOUNCEMENT = 'CLINIC_ANNOUNCEMENT',          // General clinic announcements
+    STOCK_ALERT = 'STOCK_ALERT',                         // Low stock or inventory alerts
+    MAINTENANCE_ALERT = 'MAINTENANCE_ALERT',              // System maintenance notifications
+
+    // System & Security
+    SYSTEM_UPDATE = 'SYSTEM_UPDATE',                     // System updates or changes
+    SECURITY_ALERT = 'SECURITY_ALERT',                   // Security related notifications
+    LOGIN_ALERT = 'LOGIN_ALERT',                         // New device login
+    PASSWORD_CHANGED = 'PASSWORD_CHANGED',               // Password was changed
+
+    // General
+    GENERAL_ALERT = 'GENERAL_ALERT'                      // Other general notifications
+}

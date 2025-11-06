@@ -33,6 +33,7 @@ import { ClinicOwnerModule } from './clinic_owner/clinic_owner.module';
 import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
 import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
+import { RealtimeModule } from './realtime/realtime.module';
 
 @Module({
   imports: [
@@ -102,6 +103,7 @@ import { OtpModule } from './otp/otp.module';
     ClinicBranchModule,
     DoctorClinicModule,
     OtpModule,
+    RealtimeModule,
   ],
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],
