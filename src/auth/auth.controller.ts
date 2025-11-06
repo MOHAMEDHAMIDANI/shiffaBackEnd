@@ -36,4 +36,9 @@ export class AuthController {
     async logout(@Res() response: Response) {
         return await this.authService.logout(response)
     }
+
+    @Post('/createAdminUser')
+    async createAdminUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
+        return await this.authService.createAdminUser(signUpDto, response)
+    }
 }

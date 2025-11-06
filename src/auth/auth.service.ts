@@ -11,12 +11,14 @@ import { OtpService } from 'src/otp/otp.service';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import { OTPExpiredException } from 'src/common/exceptions/custom.exceptions';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
+import { patientRepository } from 'src/patient/patient.repository';
 @Injectable()
 export class AuthService {
     constructor(
         private readonly configService: ConfigService,
         private readonly jwtService: JwtService,
         private readonly userRepository: UserRepository,
+        private readonly patientRepository: patientRepository,
         private readonly OtpService: OtpService
     ) { }
     logger = new Logger(AuthService.name);
@@ -37,7 +39,7 @@ export class AuthService {
         return res.send({ message: 'OTP sent to your phone number' });
     }
 
-    async register(createUserDto: signUpDto, res: Response): Promise<void> {
+    async register(createUserDto: signUpDto, res: Response): Promise<Response> {
         const { email, phoneNumber, firstName, lastName } = createUserDto;
         this.logger.log(`Registering user with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
         const otp = this.OtpService.generateOtp()
@@ -51,7 +53,10 @@ export class AuthService {
             phoneNumber: phoneNumber,
             otp: hashedOtp,
         });
-        await this.issueTokens(user, res);
+        if(user.role === role_type.PATIENT) {
+            await this.patientRepository.attachUserToPatient(user.id);
+        }
+        return res.send({ message: 'OTP sent to your phone number' });
     }
 
     async logout(res: Response) {
@@ -183,18 +188,34 @@ export class AuthService {
     async deleteUser(id: string) {
         await this.userRepository.delete(id);
     }
-    async verifyOtp (verifyOtpDto: VerifyOtpDto, res: Response) {
+    async verifyOtp(verifyOtpDto: VerifyOtpDto, res: Response) {
         const { phoneNumber, otp } = verifyOtpDto;
-        const isVerified = await this.OtpService.VerifyOtp(verifyOtpDto ,res);
-        if(isVerified){
+        const isVerified = await this.OtpService.VerifyOtp(verifyOtpDto, res);
+        if (isVerified) {
             const user = await this.userRepository.findOneByphoneNumber(phoneNumber);
             await this.issueTokens(user, res);
-        }else {
+        } else {
             throw new OTPExpiredException("OTP verification failed or its not valid try again");
         }
     }
-    async regenerateOtp (signUpDto: SendOtpDto, res: Response) {
+    async regenerateOtp(signUpDto: SendOtpDto, res: Response) {
         const message = await this.OtpService.regenerateOtp(signUpDto);
         return res.send({ message });
+    }
+    async createAdminUser(createUserDto: signUpDto, res: Response): Promise<Response> {
+        const { email, phoneNumber, firstName, lastName } = createUserDto;
+        this.logger.log(`Registering user as admin  with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
+        const otp = this.OtpService.generateOtp()
+        this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
+        const hashedOtp = await bcrypt.hash(String(otp), 10);
+        const user = await this.userRepository.create({
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
+            role: role_type.ADMIN,
+            phoneNumber: phoneNumber,
+            otp: hashedOtp,
+        });
+        return res.send({ message: 'OTP sent to your phone number' });
     }
 }

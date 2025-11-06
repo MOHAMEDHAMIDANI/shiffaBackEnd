@@ -11,7 +11,6 @@ export class UserRepository {
     constructor(
         @InjectRepository(UserEntity)
         private readonly repository: Repository<UserEntity>,
-        private readonly patientsRepository: patientRepository,
     ) { }
     logger = new Logger(UserRepository.name);
     async findOneById(id: string): Promise<UserEntity | null> {
@@ -55,15 +54,11 @@ export class UserRepository {
             phoneNumber: createUserDto.phoneNumber,
             otp: createUserDto.otp,
             role: createUserDto.role,
-            isPhoneVerified: false,
-            isEmailVerified: false,
             verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000)
         });
         const savedUser = await this.repository.save(user);
-        await this.patientsRepository.attachUserToPatient(savedUser.id);
         return savedUser;
     }
-
     async update(id: string, attrs: Partial<UserEntity>): Promise<UserEntity> {
         const user = await this.findOneById(id);
         if (!user) {

@@ -13,6 +13,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { clinic_type } from 'src/common/enum/all.enum';
+import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicDto {
   @IsString()
@@ -26,18 +27,16 @@ export class CreateClinicDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(20)
+  @IsAlgerianPhoneNumber()
   phone: string;
 
   @IsEmail()
   @IsOptional()
   email?: string;
 
-  @IsNumber()
   @IsNotEmpty()
   longitude: number;
 
-  @IsNumber()
   @IsNotEmpty()
   latitude: number;
 
