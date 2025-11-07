@@ -8,9 +8,13 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
 import { AppointmentsGateway } from './appointments.gateway';
 import { AppointmentEntity } from './entity/appointment.entity';
 import { AppointmentRepository } from './appointment.repository';
+import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
+import { AppointmentDayEntity } from './entity/appointment-day.entity';
+import { RecurringAppointmentEntity } from './entity/recurring-appointment.entity';
+import { RecurringPatternEntity } from './entity/recurring-pattern.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AppointmentEntity]), forwardRef(() => RealtimeModule)],
+  imports: [TypeOrmModule.forFeature([AppointmentEntity , AppointmentSlotEntity , AppointmentDayEntity , RecurringAppointmentEntity , RecurringPatternEntity]), forwardRef(() => RealtimeModule)],
   controllers: [AppointmentController],
   providers: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, EventPublisher, AppointmentsGateway],
   exports: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, AppointmentsGateway]

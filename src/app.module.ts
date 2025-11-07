@@ -34,7 +34,7 @@ import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
 import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
-
+import { BullModule } from '@nestjs/bullmq';
 @Module({
   imports: [
     RedisModule,
@@ -104,6 +104,13 @@ import { RealtimeModule } from './realtime/realtime.module';
     DoctorClinicModule,
     OtpModule,
     RealtimeModule,
+    BullModule.forRoot({
+      connection: {
+        host: 'localhost',
+        port: 6379,
+      },
+    }),
+
   ],
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],
