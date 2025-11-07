@@ -50,24 +50,117 @@ $ npm run start:prod
 ```bash
 # unit tests
 $ npm run test
+# Shiffa (Clinic Management Backend)
 
-# e2e tests
-$ npm run test:e2e
+A NestJS-based backend for clinic/medical management — appointments, patients, doctors, clinics, prescriptions, medical records and related services.
 
-# test coverage
-$ npm run test:cov
+This repository contains the API server (NestJS + TypeORM) used during development of the Shiffa platform.
+
+## Quick overview
+
+- Framework: NestJS (TypeScript)
+- ORM: TypeORM (v0.3+ expected)
+- DB: PostgreSQL (used in app configuration)
+
+## What's included
+
+- Core domains: Users, Patients, Doctors, Clinics, Appointments, Prescriptions, Medical Records, Documents
+- Example modules: auth, otp, user, patient, doctor, clinic, appointment, prescription, medical_document
+- Multiple TypeORM connections configured (see `AppModule`) and `autoLoadEntities` is enabled for convenience
+
+## Prerequisites
+
+- Node.js 18+ recommended
+- npm or yarn
+- PostgreSQL running (local or remote)
+
+## Required environment variables
+
+Create a `.env` file at the project root (or provide values through your environment). Common variables used by this project include:
+
+- DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_NAME
+- GLOBAL_DB_HOST, GLOBAL_DB_PORT, GLOBAL_DB_USERNAME, GLOBAL_DB_PASSWORD, GLOBAL_DB_NAME (for second connection)
+- ACCESS_TOKEN_SECRET, REFRESH_TOKEN_SECRET
+- REDIS_URL (if using Redis module)
+
+Refer to the `TypeOrmModule.forRootAsync` usage in `src/app.module.ts` for the exact env keys used.
+
+## Setup (Windows PowerShell)
+
+Open a PowerShell terminal in the repository root and run:
+
+```powershell
+# install dependencies
+npm install
+
+# create .env from template (example)
+copy .env.example .env
+
+# start in development mode (with hot reload)
+npm run start:dev
 ```
 
-## Support
+Notes:
+- If using Docker/Postgres locally, ensure the DB connection values in `.env` match the container settings.
+- `synchronize: true` is enabled for quick dev iteration — avoid enabling in production.
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+## Database & Migrations
 
-## Stay in touch
+- The project currently uses `autoLoadEntities` and `synchronize: true` for development convenience.
+- For production-ready deployments, switch off `synchronize` and use TypeORM migrations instead.
 
-- Author - [Kamil Myśliwiec](https://kamilmysliwiec.com)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+## Running tests
+
+```powershell
+# unit tests
+npm run test
+
+# e2e tests
+npm run test:e2e
+
+# coverage
+npm run test:cov
+```
+
+## Development notes / current status
+
+- A number of repositories in the codebase were created as thin wrapper classes around TypeORM repositories. TypeORM v0.3+ changed repository patterns — ensure modules import `TypeOrmModule.forFeature([YourEntity])` and register providers properly. Avoid deprecated `@EntityRepository()` usage.
+- Several entity files exist under `src/**/entity`. An audit (in the project todo list) is in progress to standardize entity base classes and relationships.
+- The `auth` flow uses OTP and JWT cookies. Check `src/auth` and `src/otp` for details.
+
+## Contributing
+
+1. Create an issue describing the change.
+2. Create a feature branch named `feature/your-topic`.
+3. Open a PR against the `MrMH` branch.
+
+Please follow existing TypeScript style and lint rules (if enabled). Add unit tests for new behavior.
+
+## Useful commands
+
+```powershell
+# start dev server
+npm run start:dev
+
+# build
+npm run build
+
+# run lint (if configured)
+npm run lint
+```
+
+## Contacts
+
+- Repo owner: MOHAMEDHAMIDANI
 
 ## License
 
-Nest is [MIT licensed](LICENSE).
+This project is available under the MIT License — see `LICENSE`.
+
+---
+If you want, I can also:
+
+- generate a `LICENSE` file for the repository (MIT),
+- add a `CONTRIBUTING.md` template,
+- create a `.env.example` with the expected env keys,
+- add a short developer checklist to the README.

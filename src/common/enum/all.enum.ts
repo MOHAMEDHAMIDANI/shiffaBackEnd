@@ -36,11 +36,18 @@ export enum appointment_status {
     PENDING = 'PENDING',
     CONFIRMED = 'CONFIRMED',
     CHECKED_IN = 'CHECKED_IN',
+    CHECKED_OUT = 'CHECKED_OUT',
+    PAID = 'PAID',
+    UNPAID = 'UNPAID',
+    PAID_PARTIALLY = 'PAID_PARTIALLY',
+    UNPAID_PARTIALLY = 'UNPAID_PARTIALLY',
+    BOOKED = 'BOOKED',
     IN_PROGRESS = 'IN_PROGRESS',
     COMPLETED = 'COMPLETED',
     CANCELLED = 'CANCELLED',
     NO_SHOW = 'NO_SHOW',
-    RESCHEDULED = 'RESCHEDULED'
+    RESCHEDULED = 'RESCHEDULED',
+    AVAILABLE = 'AVAILABLE'
 }
 
 export enum prescription_status {
@@ -230,7 +237,7 @@ export enum notification_category {
     LAB_RESULTS_READY = 'LAB_RESULTS_READY',              // Lab test results are available
     MEDICAL_RECORD_UPDATED = 'MEDICAL_RECORD_UPDATED',     // Updates to medical records
     DOCUMENT_SHARED = 'DOCUMENT_SHARED',                   // Medical document shared
-    
+
     // Administrative
     PAYMENT_RECEIVED = 'PAYMENT_RECEIVED',                 // Payment confirmation
     PAYMENT_DUE = 'PAYMENT_DUE',                          // Payment reminder

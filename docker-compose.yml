@@ -8,13 +8,13 @@ services:
       POSTGRES_USER: mohamed
       POSTGRES_PASSWORD: shiffa
     ports:
-      - "5432:5432"
+      - '5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - shiffa-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mohamed -d shiffa"]
+      test: ['CMD-SHELL', 'pg_isready -U mohamed -d shiffa']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -27,13 +27,13 @@ services:
       POSTGRES_USER: mohamed
       POSTGRES_PASSWORD: globalpass
     ports:
-      - "5433:5432"
+      - '5433:5432'
     volumes:
       - postgres_global_data:/var/lib/postgresql/data
     networks:
       - shiffa-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mohamed -d globaldb"]
+      test: ['CMD-SHELL', 'pg_isready -U mohamed -d globaldb']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -41,27 +41,66 @@ services:
   redis-cache:
     image: redis:7
     container_name: redis-cache
-    command: ["redis-server", "--appendonly", "no", "--maxmemory-policy", "allkeys-lru"]
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'no',
+        '--maxmemory-policy',
+        'allkeys-lru',
+      ]
     ports:
-      - "6379:6379"
+      - '6379:6379'
     networks:
       - shiffa-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 10
 
-  redis-geo:
+  redis-queue:
     image: redis:7
-    container_name: redis-geo
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    container_name: redis-queue
+    command: [
+        'redis-server',
+        '--appendonly',
+        'yes', # Persist to disk
+        '--appendfsync',
+        'everysec', # Balance performance/safety
+        '--maxmemory-policy',
+        'noeviction', # Never evict jobs
+      ]
     ports:
-      - "6380:6379"
+      - '6381:6379'
+    volumes:
+      - redis_queue_data:/data # Persist queue data
     networks:
       - shiffa-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis-geo:
+    image: redis:7
+    container_name: redis-geo
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    ports:
+      - '6380:6379'
+    volumes:
+      - redis_geo_data:/data
+    networks:
+      - shiffa-network
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -69,6 +108,8 @@ services:
 volumes:
   postgres_data:
   postgres_global_data:
+  redis_queue_data:
+  redis_geo_data:
 
 networks:
   shiffa-network:
