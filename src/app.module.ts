@@ -35,6 +35,7 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { BullModule } from '@nestjs/bullmq';
+import { ThrottlerModule } from '@nestjs/throttler';
 @Module({
   imports: [
     RedisModule,
@@ -110,7 +111,15 @@ import { BullModule } from '@nestjs/bullmq';
         port: 6379,
       },
     }),
-
+    //TODO: adjust the throttling settings as per requirements ad opt dynamic settings if needed don't forget to document the settings and skip for specific routes if needed and set it globally
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          ttl: 60000,
+          limit: 10,
+        },
+      ],
+    }),
   ],
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],
