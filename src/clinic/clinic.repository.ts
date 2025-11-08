@@ -11,9 +11,9 @@ export class ClinicRepository {
         @InjectRepository(ClinicEntity)
         private readonly clinicRepository: Repository<ClinicEntity>
     ) { }
-    async create(dto: CreateClinicDto): Promise<ClinicEntity> {
-        const entity = this.clinicRepository.create(dto as any);
-        return this.clinicRepository.save(entity as any);
+    async create(createClinicDto: CreateClinicDto): Promise<ClinicEntity> {
+        const entity = this.clinicRepository.create(createClinicDto);
+        return this.clinicRepository.save(entity);
     }
 
     async findAll(): Promise<ClinicEntity[]> {
@@ -35,5 +35,8 @@ export class ClinicRepository {
     async remove(id: string): Promise<void> {
         const res = await this.clinicRepository.delete(id);
         if (!res.affected) throw new NotFoundException('Clinic not found');
+    }
+    async save(clinic: ClinicEntity): Promise<ClinicEntity> {
+        return this.clinicRepository.save(clinic);
     }
 }

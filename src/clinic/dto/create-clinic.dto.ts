@@ -1,55 +1,55 @@
 import {
-  IsArray,
-  IsBoolean,
-  IsEmail,
-  IsEnum,
-  IsInt,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsPhoneNumber,
-  IsString,
-  IsUrl,
-  MaxLength,
+  IsString, IsBoolean, IsOptional, IsEnum, IsArray,
+  MinLength, MaxLength, Matches,
+  isNotEmpty,
+  IsNotEmpty
 } from 'class-validator';
+import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { clinic_type } from 'src/common/enum/all.enum';
-import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicDto {
   @IsString()
   @IsNotEmpty()
+  @MinLength(2)
   @MaxLength(200)
   name: string;
 
   @IsString()
   @IsNotEmpty()
-  address: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @IsAlgerianPhoneNumber()
-  phone: string;
-
-  @IsEmail()
-  @IsOptional()
-  email?: string;
-
-  @IsNotEmpty()
-  longitude: number;
-
-  @IsNotEmpty()
-  latitude: number;
-
-  @IsString()
-  @IsNotEmpty()
+  @MinLength(10)
+  @MaxLength(1000)
   description: string;
 
+  @IsEnum(clinic_type)
+  @IsNotEmpty()
+  type: clinic_type;
+
   @IsString()
   @IsNotEmpty()
-  @MaxLength(100)
+  @Matches(/^[a-z0-9-]+$/, {
+    message: 'Subdomain can only contain lowercase letters, numbers, and hyphens'
+  })
+  @MinLength(3)
+  @MaxLength(50)
   subdomain: string;
 
-  @IsEnum(clinic_type)
-  @IsOptional()
-  type?: clinic_type;
+  @IsNotEmpty()
+  @IsArray()
+  @IsString({ each: true })
+  services?: string[];
+
+  @IsNotEmpty()
+  @IsString()
+  logoImageUrl?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  bannerImageUrl?: string;
+
+  @IsNotEmpty()
+  @IsBoolean()
+  documentUploadEnabled?: boolean ;
+
+  @IsNotEmpty()
+  firstBranch: CreateBranchDto;
 }

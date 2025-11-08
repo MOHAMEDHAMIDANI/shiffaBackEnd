@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   OneToMany,
@@ -16,15 +17,15 @@ export class ClinicBranchEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Column({ type: 'boolean', default: false })
+  isMainBranch: boolean;
+
   @ManyToOne(() => ClinicEntity, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
-
-  @Column({ type: 'varchar', length: 200 })
-  name: string;
 
   @Column({ type: 'varchar', length: 255 })
   address: string;
@@ -52,4 +53,51 @@ export class ClinicBranchEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email: string;
+
+  @Column({ type: 'double precision', default: 0 })
+  rating: number;
+
+  @Column({ type: 'int', default: 0 })
+  ratingCount: number;
+
+  @Column({ type: 'json', nullable: true })
+  openDays: any;
+
+  @Column({ type: 'json', nullable: true })
+  closedDays: any;
+
+  @Column({ type: 'interval', default: '30 minutes' })
+  appointmentDuration: string;
+
+  @Column({ type: 'boolean', default: true })
+  openState: boolean;
+
+  @Column({ type: 'time', default: '08:00:00' })
+  openingTime: string;
+
+  @Column({ type: 'time', default: '17:00:00' })
+  closingTime: string;
+
+  @Index()
+  @Column({ type: 'boolean', default: true })
+  openStatus: boolean;
+
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  acceptedInsurance: string[];
+
+  @Column({ type: 'boolean', default: true })
+  onlineBookingEnabled: boolean;
+
+  @Column({ type: 'int', default: 30 })
+  defaultSlotDuration: number;
+
+  @Column({ type: 'int', default: 100 })
+  maxDailyAppointments: number;
+
+  @Column({ type: 'int', default: 1 })
+  maxPatientsPerSlot: number;
+
 }

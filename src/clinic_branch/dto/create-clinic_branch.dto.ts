@@ -1,46 +1,75 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+    IsString, IsNumber, IsBoolean, IsOptional, IsArray,
+    MinLength, MaxLength, Min, Max, IsEmail, Matches
+} from 'class-validator';
 
-export class CreateClinicBranchDto {
-    @IsUUID()
-    @IsNotEmpty()
-    clinicId: string;
-
+export class CreateBranchDto {
     @IsString()
-    @IsNotEmpty()
-    @MaxLength(200)
-    name: string;
-
-    @IsString()
-    @IsNotEmpty()
+    @MinLength(5)
     @MaxLength(255)
     address: string;
 
-    @IsString()
     @IsOptional()
+    @IsString()
     @MaxLength(100)
     wilaya?: string;
 
-    @IsString()
     @IsOptional()
+    @IsString()
     @MaxLength(100)
     commune?: string;
 
     @IsNumber()
-    @IsNotEmpty()
+    @Min(-90)
+    @Max(90)
     latitude: number;
 
     @IsNumber()
-    @IsNotEmpty()
+    @Min(-180)
+    @Max(180)
     longitude: number;
 
-    @IsString()
     @IsOptional()
-    @MaxLength(20)
+    @IsString()
+    @Matches(/^[\+]?[0-9\s\-\(\)]{10,20}$/)
     phoneNumber?: string;
 
-    @IsBoolean()
     @IsOptional()
-    isActive?: boolean;
+    @IsEmail()
+    @MaxLength(255)
+    email?: string;
+
+    @IsOptional()
+    @IsBoolean()
+    isActive?: boolean = true;
+
+    @IsOptional()
+    @IsBoolean()
+    isMainBranch?: boolean = false;
+
+    @IsOptional()
+    openDays?: any;
+
+    @IsOptional()
+    @IsString()
+    appointmentDuration?: string = '30 minutes';
+
+    @IsOptional()
+    @IsString()
+    @Matches(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/)
+    openingTime?: string = '08:00';
+
+    @IsOptional()
+    @IsString()
+    @Matches(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/)
+    closingTime?: string = '17:00';
+
+    @IsOptional()
+    @IsBoolean()
+    onlineBookingEnabled?: boolean = true;
+
+    @IsOptional()
+    @IsArray()
+    @IsString({ each: true })
+    acceptedInsurance?: string[];
 }
-
-
