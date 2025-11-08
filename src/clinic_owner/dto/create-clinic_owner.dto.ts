@@ -1,22 +1,20 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsString, IsBoolean, IsOptional, IsInt, Min } from 'class-validator';
 
 export class CreateClinicOwnerDto {
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
-
     @IsString()
     @IsOptional()
-    @MaxLength(100)
     businessLicense?: string;
 
     @IsString()
     @IsOptional()
     taxId?: string;
 
-    @IsBoolean()
     @IsOptional()
-    isVerified?: boolean;
+    @IsBoolean()
+    isVerified?: boolean = false;
+
+    @IsOptional()
+    @IsInt()
+    @Min(1)
+    maxClinics?: number = 1;
 }
-
-

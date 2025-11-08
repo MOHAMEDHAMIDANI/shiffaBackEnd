@@ -12,11 +12,19 @@ import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
 import { AppointmentDayEntity } from './entity/appointment-day.entity';
 import { RecurringAppointmentEntity } from './entity/recurring-appointment.entity';
 import { RecurringPatternEntity } from './entity/recurring-pattern.entity';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { DoctorAvailabilityModule } from 'src/doctor_availability/doctor_availability.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AppointmentEntity , AppointmentSlotEntity , AppointmentDayEntity , RecurringAppointmentEntity , RecurringPatternEntity]), forwardRef(() => RealtimeModule)],
+  imports: [TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity]), forwardRef(() => RealtimeModule), forwardRef(() => DoctorAvailabilityModule)],
   controllers: [AppointmentController],
-  providers: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, EventPublisher, AppointmentsGateway],
+  providers: [
+    AppointmentService,
+    AppointmentRepository,
+    AppointmentServiceEvents,
+    EventPublisher,
+    AppointmentsGateway
+  ],
   exports: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, AppointmentsGateway]
 })
-export class AppointmentModule {}
+export class AppointmentModule { }

@@ -1,3 +1,4 @@
+import { IsMilitaryTime, Matches } from 'class-validator';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
@@ -47,8 +48,15 @@ export class DoctorAvailabilityEntity {
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
 
-  @Column({ type: 'json', nullable: true })
-  breaks: any;
+  @Column({ type: 'time' })
+  @IsMilitaryTime()
+  @Matches(/^([01]\d|2[0-3]):00$/, { message: 'breakStartTime must be in HH:00 format (hourly only)', })
+  breakStartTime: string;
+  
+  @Column({ type: 'time' })
+  @IsMilitaryTime()
+  @Matches(/^([01]\d|2[0-3]):00$/, { message: 'breakEndTime must be in HH:00 format (hourly only)', })
+  breakEndTime: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

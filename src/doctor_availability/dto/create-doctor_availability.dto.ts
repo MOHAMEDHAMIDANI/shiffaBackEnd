@@ -1,4 +1,31 @@
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, Min, ValidateNested, IsArray } from 'class-validator';
+import { Type } from 'class-transformer';
+
+class DayScheduleDto {
+    @IsInt()
+    @Min(0)
+    @Max(6)
+    dayOfWeek: number;
+
+    @IsString()
+    @IsNotEmpty()
+    startTime: string;
+
+    @IsString()
+    @IsNotEmpty()
+    endTime: string;
+
+    @IsString()
+    @IsNotEmpty()
+    breakStarts: string;
+
+    @IsString()
+    @IsNotEmpty()
+    breakEnds: string;
+
+    @IsBoolean()
+    isAvailable: boolean;
+}
 
 export class CreateDoctorAvailabilityDto {
     @IsUUID()
@@ -9,22 +36,10 @@ export class CreateDoctorAvailabilityDto {
     @IsOptional()
     clinicId?: string;
 
-    @IsInt()
-    @Min(0)
-    @Max(6)
-    dayOfWeek: number;
-
-    @IsString()
-    @IsNotEmpty()
-    startTime: string; // HH:mm:ss
-
-    @IsString()
-    @IsNotEmpty()
-    endTime: string; // HH:mm:ss
-
-    @IsBoolean()
-    @IsOptional()
-    isAvailable?: boolean;
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => DayScheduleDto)
+    schedule: DayScheduleDto[];
 
     @IsString()
     @IsOptional()
@@ -33,9 +48,4 @@ export class CreateDoctorAvailabilityDto {
     @IsInt()
     @IsOptional()
     maxPatientsPerSlot?: number;
-
-    @IsOptional()
-    breaks?: any;
 }
-
-
