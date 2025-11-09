@@ -10,6 +10,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToMany,
+  JoinTable,
 } from 'typeorm';
 
 @Entity('appointment_day')
@@ -50,7 +51,7 @@ export class AppointmentDayEntity {
   isActive: boolean;
 
   @Column({ type: 'json', nullable: true })
-  breaks: any; // { start: "12:00", end: "13:00", reason: "Lunch break" }
+  breaks: any; 
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
