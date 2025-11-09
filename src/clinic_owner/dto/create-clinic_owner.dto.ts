@@ -1,20 +1,11 @@
-import { IsString, IsBoolean, IsOptional, IsInt, Min } from 'class-validator';
+import { IsString, IsBoolean, IsOptional, IsInt, Min, IsNotEmpty } from 'class-validator';
+import { createUserDto } from 'src/auth/dto/auth.dto';
 
 export class CreateClinicOwnerDto {
     @IsString()
     @IsOptional()
     businessLicense?: string;
 
-    @IsString()
-    @IsOptional()
-    taxId?: string;
-
-    @IsOptional()
-    @IsBoolean()
-    isVerified?: boolean = false;
-
-    @IsOptional()
-    @IsInt()
-    @Min(1)
-    maxClinics?: number = 1;
+    @IsNotEmpty()
+    user: createUserDto
 }

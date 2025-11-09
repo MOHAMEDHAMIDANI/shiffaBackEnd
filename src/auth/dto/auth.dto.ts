@@ -38,7 +38,7 @@ export class createUserDto {
   @IsNotEmpty()
   @IsString()
   lastName: string;
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   otp: string;
   @IsNotEmpty()

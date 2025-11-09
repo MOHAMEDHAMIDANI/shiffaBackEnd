@@ -12,6 +12,12 @@ import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import { OTPExpiredException } from 'src/common/exceptions/custom.exceptions';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 import { patientRepository } from 'src/patient/patient.repository';
+import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.dto';
+import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
+//TODO: Implement proper error handling and logging
+//TODO: Implement rate limiting for login and OTP generation
+//TODO: Ensure secure storage and transmission of OTPs
+//TODO: add notifications and sms service integration
 @Injectable()
 export class AuthService {
     constructor(
@@ -19,19 +25,17 @@ export class AuthService {
         private readonly jwtService: JwtService,
         private readonly userRepository: UserRepository,
         private readonly patientRepository: patientRepository,
-        private readonly OtpService: OtpService
+        private readonly OtpService: OtpService,
+        private readonly clinicOwnerRepository: ClinicOwnerRepository,
     ) { }
     logger = new Logger(AuthService.name);
     async login(loginDto: LoginUserDto, res: Response) {
         const { firstName, lastName, phoneNumber } = loginDto;
         const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(firstName, lastName, phoneNumber);
-
         if (!user) {
             throw new BadRequestException("User does not exist");
         }
-
         this.logger.log(`Logging in user with email: ${user.email}, phoneNumber: ${user.phoneNumber} firstName: ${user.firstName} lastName: ${user.lastName} `);
-        // generate otp and send it to user
         const otp = await this.OtpService.generateOtp();
         this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${user.phoneNumber}`);
         const hashedOtp = await bcrypt.hash(String(otp), 10);
@@ -53,7 +57,7 @@ export class AuthService {
             phoneNumber: phoneNumber,
             otp: hashedOtp,
         });
-        if(user.role === role_type.PATIENT) {
+        if (user.role === role_type.PATIENT) {
             await this.patientRepository.attachUserToPatient(user.id);
         }
         return res.send({ message: 'OTP sent to your phone number' });
@@ -217,5 +221,23 @@ export class AuthService {
             otp: hashedOtp,
         });
         return res.send({ message: 'OTP sent to your phone number' });
+    }
+
+    async createClinicOwnerUser(createClinicOwnerDto: CreateClinicOwnerDto, res: Response): Promise<Response> {
+        const { user: createUserDto, businessLicense } = createClinicOwnerDto;
+        this.logger.log(`Registering user as clinic owner with email: ${createUserDto} , with business license: ${businessLicense} `);
+        const { email, phoneNumber, firstName, lastName } = createUserDto;
+        const createdUser = await this.userRepository.create({
+            firstName: firstName,
+            lastName: lastName,
+            email: email,
+            role: role_type.CLINIC_OWNER,
+            phoneNumber: phoneNumber,
+            otp: null,
+        });
+        const clinicOwner = await this.clinicOwnerRepository.createCLinicOwner(businessLicense, createdUser);
+        await this.clinicOwnerRepository.save(clinicOwner);
+        if(!clinicOwner) throw new BadRequestException("Unable to create clinic owner user");
+        return res.send({ message: 'Clinic owner user created successfully' });
     }
 }

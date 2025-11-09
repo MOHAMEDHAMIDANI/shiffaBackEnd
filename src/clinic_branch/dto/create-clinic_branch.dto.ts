@@ -20,8 +20,7 @@ export class CreateBranchDto {
     commune?: string;
 
     @IsNumber()
-    @Min(-90)
-    @Max(90)
+
     latitude: number;
 
     @IsNumber()

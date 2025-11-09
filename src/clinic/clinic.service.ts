@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
@@ -8,40 +8,46 @@ import { Request, Response } from 'express';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { ClinicNotFoundException } from 'src/common/exceptions/custom.exceptions';
+import { error } from 'console';
 
 @Injectable()
 export class ClinicService {
   constructor(private readonly clinicRepository: ClinicRepository, private readonly clinicBranchRepository: ClinicBranchRepository, private readonly clinicOwnerRepository: ClinicOwnerRepository) { }
 
+  private readonly logger = new Logger(ClinicService.name);
+
   async createClinicWithFirstBranch(createClinicDto: CreateClinicDto, request: Request): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOne(request.user.sub);
+    this.logger.log(`Creating clinic with first branch for the user with ID: ${request.user.sub}`);
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
       throw new Error('Clinic owner not found');
     }
     if (clinic_owner.clinics.length >= clinic_owner.maxClinics) {
       throw new Error('Clinic owner has reached the maximum number of clinics allowed');
     }
-    const clinic = await this.clinicRepository.create(createClinicDto);
+    const clinic = await this.clinicRepository.createClinic(createClinicDto, clinic_owner);
     const branch = await this.clinicBranchRepository.createBranchAndAttachToAClinic(createClinicDto.firstBranch, clinic, createClinicDto.firstBranch.isMainBranch);
     clinic_owner.clinics.push(clinic);
     clinic.branches = [branch];
     await this.clinicOwnerRepository['clinicOwnerRepository'].save(clinic_owner);
-    return this.clinicRepository.create(createClinicDto);
+    return this.clinicRepository.save(clinic);
   }
 
-  async updateBranch(clinicId: string, branchId: string, updateBranchDto: UpdateClinicBranchDto, request: Request): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOne(request.user.sub);
+  async updateBranch(clinicId: string, branchId: string, updateBranchDto: UpdateClinicBranchDto, request: Request): Promise<ClinicBranchEntity> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
       throw new Error('Clinic owner not found');
     }
-    const clinic = await this.clinicRepository.findOne(clinicId);
+    const clinic = await this.clinicRepository.findOneById(clinicId, clinic_owner.id);
     if (!clinic) {
       throw new Error('Clinic not found');
     }
-    await this.clinicBranchRepository.updateBranch(branchId, updateBranchDto);
+    const updatedBranch = await this.clinicBranchRepository.updateBranch(branchId, updateBranchDto);
     clinic.branches = clinic.branches.map(branch => {
       if (branch.id === branchId) {
-        return { ...branch, ...updateBranchDto };
+        return { ...branch, ...updatedBranch };
       }
       return branch;
     });
@@ -51,31 +57,33 @@ export class ClinicService {
       }
       return clinicItem;
     });
-    return this.clinicRepository.save(clinic);
+    await this.clinicRepository.save(clinic);
+    return updatedBranch
   }
-  async createBranch(clinicId: string, createBranchDto: CreateBranchDto, request: Request): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOne(request.user.sub);
+  async createBranch(clinicId: string, createBranchDto: CreateBranchDto, request: Request): Promise<ClinicBranchEntity> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
+      throw new error('Clinic owner not found from createBranch');
     }
 
-    const clinic = await this.clinicRepository.findOne(clinicId);
+    const clinic = await this.clinicRepository.findOneById(clinicId, clinic_owner.id);
     if (!clinic) {
-      throw new Error('Clinic not found');
+      throw new ClinicNotFoundException('Clinic not found');
     }
     if (clinic_owner.clinics.find(c => c.id === clinicId).branches.length >= clinic.maxBranches) {
       throw new Error('Clinic has reached the maximum number of branches allowed');
     }
     const branch = await this.clinicBranchRepository.createBranchAndAttachToAClinic(createBranchDto, clinic, createBranchDto.isMainBranch);
     clinic.branches.push(branch);
-    return this.clinicRepository.save(clinic);
+    await this.clinicRepository.save(clinic);
+    return branch;
   }
-  async deleteBranch(clinicId: string, branchId: string, request: Request): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOne(request.user.sub);
+  async deleteBranch(clinicId: string, branchId: string, request: Request, response: Response): Promise<Response> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
       throw new Error('Clinic owner not found');
     }
-    const clinic = await this.clinicRepository.findOne(clinicId);
+    const clinic = await this.clinicRepository.findOneById(clinicId, clinic_owner.id);
     if (!clinic) {
       throw new Error('Clinic not found');
     }
@@ -84,21 +92,58 @@ export class ClinicService {
       throw new Error('Branch could not be deleted');
     }
     clinic.branches = clinic.branches.filter(branch => branch.id !== branchId);
-    return this.clinicRepository.save(clinic);
+    await this.clinicRepository.save(clinic);
+    return response.send({ message: 'Branch deleted successfully' });
   }
-  async findAll(): Promise<ClinicEntity[]> {
-    return this.clinicRepository.findAll();
+  async findAllClinics(request: Request): Promise<ClinicEntity[]> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
+    if (!clinic_owner) {
+      throw new Error('Clinic owner not found');
+    }
+    // const clinics: ClinicEntity[] = await this.clinicRepository['clinicRepository'].createQueryBuilder('clinic')
+    //   .where('clinic.id IN (:...ids)', { ids: clinic_owner.clinics.map(c => c.id) })
+    //   .orderBy('clinic.createdAt', 'DESC')
+    //   .getMany();
+    //TODO optimize this query and compare it to the commented one 
+    const clinics: ClinicEntity[] = clinic_owner.clinics;
+    return clinics;
+  }
+  async findAllBranches(request: Request, clinic_id: string): Promise<ClinicBranchEntity[]> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
+    if (!clinic_owner) {
+      throw new Error('Clinic owner not found');
+    }
+    const clinic = await this.clinicRepository.findOneById(clinic_id, clinic_owner.id);
+    if (!clinic) {
+      throw new Error('Clinic not found');
+    }
+    return clinic.branches;
   }
 
-  async findOne(id: string): Promise<ClinicEntity> {
-    return this.clinicRepository.findOne(id);
+  async findOneById(id: string, request: Request): Promise<ClinicEntity> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
+    if (!clinic_owner) {
+      throw new Error('Clinic owner not found');
+    }
+    return this.clinicRepository.findOneById(id, clinic_owner.id);
   }
 
-  async update(id: string, dto: UpdateClinicDto): Promise<ClinicEntity> {
-    return this.clinicRepository.update(id, dto);
+  async updateClinic(clinicId: string, userId: string, dto: UpdateClinicDto): Promise<ClinicEntity> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
+    if (!clinic_owner) {
+      throw new Error('Clinic owner not found');
+    }
+    return this.clinicRepository.update(clinicId, clinic_owner.id, dto);
   }
 
-  async remove(id: string): Promise<void> {
-    return this.clinicRepository.remove(id);
+  async deleteClinic(id: string, request: Request, response: Response): Promise<Response> {
+    const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
+    const ownerHasClinic = this.clinicRepository.checkIfClinicOwnerHasSpecificClinic(id, clinic_owner.id);
+    if (!ownerHasClinic) {
+      throw new Error('You do not own this clinic');
+    }
+    await this.clinicRepository.delete(id);
+    return response.send({ message: 'Clinic deleted successfully' });
   }
+
 }
