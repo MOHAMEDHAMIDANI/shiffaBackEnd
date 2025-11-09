@@ -36,6 +36,7 @@ export class UserEntity {
   @Column({ type: 'enum', enum: role_type, default: role_type.USER })
   role: role_type;
 
+  
   @Column({ type: 'boolean', default: false })
   isPhoneVerified: boolean;
 

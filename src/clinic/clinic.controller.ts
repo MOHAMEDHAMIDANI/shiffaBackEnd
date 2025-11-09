@@ -20,66 +20,63 @@ import { role_type } from 'src/common/enum/all.enum';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
-import { Request } from 'express';
+import { Request, Response } from 'express';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { ClinicEntity } from './entity/clinic.entity';
 
 @Controller('clinic')
 @UseGuards(AuthGuard)
+@UseGuards(RolesGuard)
+@Roles(role_type.CLINIC_OWNER)
 export class ClinicController {
   constructor(private readonly clinicService: ClinicService) { }
 
   @Post('createClinicWithFirstBranch')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
-  createClinicWithFirstBranch(@Body() createClinicDto: CreateClinicDto, @Req() req: Request) {
+  createClinicWithFirstBranch(@Body() createClinicDto: CreateClinicDto, @Req() req: Request): Promise<ClinicEntity> {
     return this.clinicService.createClinicWithFirstBranch(createClinicDto, req);
   }
+
   @Post('createBranchToClinic/:clinicId')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
-  createBranch(@Body() createBranchDto: CreateBranchDto, @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Req() req : Request) {
+  createBranch(@Body() createBranchDto: CreateBranchDto, @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Req() req: Request): Promise<ClinicBranchEntity> {
     return this.clinicService.createBranch(clinicId, createBranchDto, req);
   }
+
   @Patch('updateBranch/:clinicId/:branchId')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
-  updateBranch(
-    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
-    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
-    @Body() updateBranchDto: UpdateClinicBranchDto,
-    @Req() req : Request,
-  ) {
+  updateBranch(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string, @Body() updateBranchDto: UpdateClinicBranchDto, @Req() req: Request,): Promise<ClinicBranchEntity> {
     return this.clinicService.updateBranch(clinicId, branchId, updateBranchDto, req);
   }
+
   @Delete('removeBranch/:clinicId/:branchId')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
-  deleteBranch(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string, @Req() req : Request) {
-    return this.clinicService.deleteBranch(clinicId, branchId, req);
+  deleteBranch(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string, @Req() req: Request, @Res() res: Response) {
+    return this.clinicService.deleteBranch(clinicId, branchId, req, res);
   }
-  @Get()
-  findAll() {
-    return this.clinicService.findAll();
+
+  @Get('findAllClinics')
+  findAllClinics(@Req() req: Request) {
+    return this.clinicService.findAllClinics(req);
+  }
+
+  @Get('findAllClinicBranches/:clinicId')
+  findAllBranches(@Req() req: Request, @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string) {
+    return this.clinicService.findAllBranches(req, clinicId);
   }
 
   @Get(':id')
-  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.clinicService.findOne(id);
+  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+    return this.clinicService.findOneById(id, req);
   }
 
   @Patch(':id')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.ADMIN)
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() dto: UpdateClinicDto,
+    @Body() updateClinicDto: UpdateClinicDto,
+    @Req() req: Request
   ) {
-    return this.clinicService.update(id, dto);
+    return this.clinicService.updateClinic(id, req.user.sub, updateClinicDto);
   }
 
-  @UseGuards(RolesGuard)
-  @Roles(role_type.ADMIN)
   @Delete(':id')
-  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.clinicService.remove(id);
+  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request, @Res() res: Response) {
+    return this.clinicService.deleteClinic(id, req, res);
   }
 }

@@ -38,15 +38,15 @@ export class CreateClinicDto {
   @IsString({ each: true })
   services?: string[];
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   logoImageUrl?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
   bannerImageUrl?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsBoolean()
   documentUploadEnabled?: boolean ;
 

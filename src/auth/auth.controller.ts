@@ -1,9 +1,14 @@
-import { Body, Controller, Post, Res } from '@nestjs/common';
+import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Response, response } from 'express';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
+import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.dto';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { AuthGuard } from './auth.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Controller('auth')
 export class AuthController {
@@ -36,9 +41,18 @@ export class AuthController {
     async logout(@Res() response: Response) {
         return await this.authService.logout(response)
     }
-
+    
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
     @Post('/createAdminUser')
     async createAdminUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
         return await this.authService.createAdminUser(signUpDto, response)
+    }
+
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/createClinicOwnerUser')
+    async createClinicOwnerUser(@Body() createClinicOwnerDto: CreateClinicOwnerDto, @Res() response: Response) {
+        return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
     }
 }

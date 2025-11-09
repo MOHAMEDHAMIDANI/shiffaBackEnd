@@ -30,10 +30,7 @@ export class ClinicOwnerEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   businessLicense: string;
 
-  @Column({ type: 'text', nullable: true })
-  taxId: string;
-
-  @Column({ type: 'boolean', default: false })
+  @Column({ type: 'boolean', default: true })
   isVerified: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })

@@ -13,16 +13,18 @@ import { UserModule } from 'src/user/user.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { patientRepository } from 'src/patient/patient.repository';
+import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
+import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserEntity, DoctorEntity, ClinicEntity , PatientEntity]), JwtModule.registerAsync({
+  imports: [TypeOrmModule.forFeature([UserEntity, DoctorEntity, ClinicEntity , PatientEntity , ClinicOwnerEntity]), JwtModule.registerAsync({
     imports: [ConfigModule],
     useFactory: async (ConfigService: ConfigService) => ({
       secret: ConfigService.get<string>('ACCESS_TOKEN_SECRET'),
       signOptions: { expiresIn: '1H' }
     }),
     inject: [ConfigService]
-  }), UserModule, OtpModule],
+  }), UserModule, OtpModule , ClinicOwnerModule],
   controllers: [AuthController],
   providers: [AuthService , patientRepository],
   exports: []

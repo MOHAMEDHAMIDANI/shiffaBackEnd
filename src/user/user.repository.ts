@@ -13,6 +13,7 @@ export class UserRepository {
         private readonly repository: Repository<UserEntity>,
     ) { }
     logger = new Logger(UserRepository.name);
+
     async findOneById(id: string): Promise<UserEntity | null> {
         return this.repository.findOne({ where: { id } });
     }
@@ -28,7 +29,6 @@ export class UserRepository {
             throw new UserNotFoundException('User not found');
         }
     }
-
 
     async findOneByFirsNameAndLastNameAndPhone(
         firstName: string,
@@ -52,7 +52,7 @@ export class UserRepository {
             firstName: createUserDto.firstName,
             lastName: createUserDto.lastName,
             phoneNumber: createUserDto.phoneNumber,
-            otp: createUserDto.otp,
+            otp: createUserDto.otp ? createUserDto.otp : null,
             role: createUserDto.role,
             verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000)
         });
