@@ -9,8 +9,10 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  OneToMany,
 } from 'typeorm';
 import { RecurringPatternEntity } from './recurring-pattern.entity';
+import { AppointmentEntity } from './appointment.entity';
 @Entity('recurring_appointment')
 export class RecurringAppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -23,19 +25,19 @@ export class RecurringAppointmentEntity {
   @Column({ name: 'user_id' })
   userId: string;
 
-  @ManyToOne(() => ClinicEntity)
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
-
-  @Column({ name: 'clinic_id' })
-  clinicId: string;
-
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
   @Column({ name: 'doctor_id' })
   doctorId: string;
+
+  @ManyToOne(() => ClinicEntity)
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  @Column({ name: 'clinic_id' })
+  clinicId: string;
 
   @ManyToOne(() => RecurringPatternEntity)
   @JoinColumn({ name: 'pattern_id' })
@@ -44,11 +46,14 @@ export class RecurringAppointmentEntity {
   @Column({ name: 'pattern_id' })
   patternId: string;
 
-  @Column({ type: 'time' })
-  startTime: string;
+  @OneToMany(() => AppointmentEntity, apt => apt.recurringAppointment)
+  appointments: AppointmentEntity[];
 
   @Column({ type: 'time' })
-  endTime: string;
+  preferredStartTime: string; 
+
+  @Column({ type: 'time' })
+  preferredEndTime: string;
 
   @Column({ type: 'varchar', length: 50 })
   appointmentType: string;
@@ -61,6 +66,21 @@ export class RecurringAppointmentEntity {
 
   @Column({ type: 'date', nullable: true })
   endDate: Date;
+
+  @Column({ type: 'date', nullable: true })
+  lastGeneratedDate: Date;
+
+  @Column({ type: 'int', default: 0 })
+  totalOccurrences: number;
+
+  @Column({ type: 'int', default: 0 })
+  skippedOccurrences: number;
+
+  @Column({ type: 'boolean', default: false })
+  autoReschedule: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  notifyOnConflict: boolean;
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;

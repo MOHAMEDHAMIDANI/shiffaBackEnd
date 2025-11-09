@@ -14,6 +14,7 @@ import {
   OneToOne,
   Index,
 } from 'typeorm';
+import { RecurringAppointmentEntity } from './recurring-appointment.entity';
 
 @Index(['clinicId', 'status'])
 @Index(['doctorId', 'status'])
@@ -94,13 +95,10 @@ export class AppointmentEntity {
   insuranceDetails: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })
-  bookingSource: string; // ONLINE, WALK_IN, PHONE
+  bookingSource: string; 
 
   @Column({ type: 'int', default: 1 })
   queueNumber: number;
-
-  @Column({ type: 'boolean', default: false })
-  isRecurring: boolean;
 
   @Column({ type: 'uuid', nullable: true })
   recurringPatternId: string;
@@ -110,4 +108,26 @@ export class AppointmentEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
+
+  @ManyToOne(() => RecurringAppointmentEntity, series => series.appointments, { nullable: true })
+  @JoinColumn({ name: 'recurring_appointment_id' })
+  recurringAppointment: RecurringAppointmentEntity;
+
+  @Column({ name: 'recurring_appointment_id', nullable: true })
+  recurringAppointmentId: string;
+
+  @Column({ type: 'int', nullable: true })
+  occurrenceNumber: number;
+
+  @Column({ type: 'date', nullable: true })
+  originalScheduledDate: Date;
+
+  @Column({ type: 'boolean', default: false })
+  isRescheduled: boolean; 
+
+  @Column({ type: 'text', nullable: true })
+  rescheduledReason: string; 
+
+  @Column({ type: 'boolean', default: false })
+  isRecurring: boolean;
 }
