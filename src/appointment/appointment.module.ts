@@ -21,15 +21,17 @@ import { AppointmentDayRepository } from './repositories/appointmentDay.reposito
 import { AppointmentSlotRepository } from './repositories/appointmentSlot.repository';
 import { UserModule } from 'src/user/user.module';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { JwtModule } from '@nestjs/jwt';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity , UserEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity]),
+    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity , UserEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity ,]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
     forwardRef(() => RealtimeModule),
     forwardRef(() => DoctorAvailabilityModule),
     RedisModule,
-    UserModule
+    UserModule,
+    JwtModule
   ],
   controllers: [AppointmentController],
   providers: [
