@@ -46,7 +46,7 @@ export class AuthService {
     async register(createUserDto: signUpDto, res: Response): Promise<Response> {
         const { email, phoneNumber, firstName, lastName } = createUserDto;
         this.logger.log(`Registering user with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
-        const otp = this.OtpService.generateOtp()
+        const otp = await this.OtpService.generateOtp()
         this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
         const hashedOtp = await bcrypt.hash(String(otp), 10);
         const user = await this.userRepository.create({
@@ -73,6 +73,7 @@ export class AuthService {
         const payload = {
             role: user.role,
             phoneNumber: user.phoneNumber,
+            email : user.email,
             sub: user.id
         }
         const accessToken = this.jwtService.sign(payload, {
