@@ -1,46 +1,58 @@
-import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { leave_request_status, leave_type } from 'src/common/enum/all.enum';
 
 export class CreateDoctorLeaveRequestDto {
-    @IsUUID()
-    @IsNotEmpty()
-    doctorId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  doctorId: string;
 
-    @IsUUID()
-    @IsOptional()
-    clinicId?: string;
+  @IsUUID()
+  @IsOptional()
+  clinicId?: string;
 
-    @IsDateString()
-    @IsNotEmpty()
-    startDate: string;
+  @IsDateString()
+  @IsNotEmpty()
+  startDate: string;
 
-    @IsDateString()
-    @IsNotEmpty()
-    endDate: string;
+  @IsDateString()
+  @IsNotEmpty()
+  endDate: string;
 
-    @IsString()
-    @IsOptional()
-    reason?: string;
+  @IsString()
+  @IsOptional()
+  reason?: string;
 
-    @IsEnum(leave_type)
-    @IsOptional()
-    leaveType?: leave_type;
+  @IsEnum(leave_type)
+  @IsOptional()
+  leaveType?: leave_type;
 
-    @IsEnum(leave_request_status)
-    @IsOptional()
-    status?: leave_request_status;
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID('4', { each: true })
+  clinicBranchIds: string[];
 
-    @IsUUID()
-    @IsOptional()
-    approvedById?: string;
+  @IsEnum(leave_request_status)
+  @IsOptional()
+  status?: leave_request_status;
 
-    @IsDateString()
-    @IsOptional()
-    approvedAt?: string;
+  @IsUUID()
+  @IsOptional()
+  approvedById?: string;
 
-    @IsString()
-    @IsOptional()
-    rejectionReason?: string;
+  @IsDateString()
+  @IsOptional()
+  approvedAt?: string;
+
+  @IsString()
+  @IsOptional()
+  rejectionReason?: string;
 }
-
-

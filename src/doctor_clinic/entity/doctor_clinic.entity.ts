@@ -1,3 +1,4 @@
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
@@ -27,6 +28,13 @@ export class DoctorClinicEntity {
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'clinic_branch_id' })
+  clinicBranch?: ClinicBranchEntity;
+
+  @Column({ name: 'clinic_branch_id', nullable: true })
+  clinicBranchId?: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   consultationFee: number;

@@ -1,14 +1,30 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
 import { DoctorController } from './doctor.controller';
 import { DoctorService } from './doctor.service';
 import { DoctorEntity } from './entity/doctor.entity';
 import { DoctorRepository } from './doctor.repository';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
+import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
+import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DoctorEntity])],
+  imports: [
+    TypeOrmModule.forFeature([DoctorEntity, DoctorClinicEntity]),
+    JwtModule,
+    ClinicOwnerModule,
+  ],
   controllers: [DoctorController],
-  providers: [DoctorService, DoctorRepository],
-  exports: [DoctorService, DoctorRepository]
+  providers: [
+    DoctorService,
+    DoctorRepository,
+    DoctorClinicRepository,
+    AuthGuard,
+    RolesGuard,
+  ],
+  exports: [DoctorService, DoctorRepository, DoctorClinicRepository],
 })
 export class DoctorModule {}
