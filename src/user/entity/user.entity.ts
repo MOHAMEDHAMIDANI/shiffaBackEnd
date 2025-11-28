@@ -28,7 +28,7 @@ export class UserEntity {
 
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
   email: string;
-  
+
   @Column({ type: 'varchar', nullable: true })
   otp: string;
 
@@ -36,7 +36,7 @@ export class UserEntity {
   @Column({ type: 'enum', enum: role_type, default: role_type.USER })
   role: role_type;
 
-  
+
   @Column({ type: 'boolean', default: false })
   isPhoneVerified: boolean;
 
@@ -52,6 +52,12 @@ export class UserEntity {
   @Index()
   @Column({ type: 'timestamptz', nullable: true })
   lastLogin: Date;
+  
+  @Column({ type: 'double precision', nullable: true })
+  longitude: number;
+
+  @Column({ type: 'double precision', nullable: true })
+  latitude: number;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   deviceToken: string; // For push notifications

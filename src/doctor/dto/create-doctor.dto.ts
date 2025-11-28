@@ -13,51 +13,20 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { createUserDto } from 'src/auth/dto/auth.dto';
 import { gender_type, role_type } from 'src/common/enum/all.enum';
 
 export class CreateDoctorDto {
-  @IsString()
+  @IsOptional()
+  @IsUUID()
+  primaryBranchId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  branchIds?: string[];
   @IsNotEmpty()
-  @MaxLength(200)
-  fullName: string;
-
-  @IsEmail()
-  @IsNotEmpty()
-  email: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(20)
-  phoneNumber: string;
-
-  @IsString()
-  @IsOptional()
-  password?: string;
-
-  @IsString()
-  @IsOptional()
-  @MaxLength(6)
-  otp?: string;
-
-  @IsEnum(role_type)
-  @IsOptional()
-  role?: role_type;
-
-  @IsBoolean()
-  @IsOptional()
-  isPhoneVerified?: boolean;
-
-  @IsDateString()
-  @IsOptional()
-  verificationExpiresAt?: string;
-
-  @IsEnum(gender_type)
-  @IsNotEmpty()
-  gender: gender_type;
-
-  @IsDateString()
-  @IsOptional()
-  dateOfBirth?: string;
+  user: createUserDto
 
   @IsString()
   @IsNotEmpty()
@@ -126,15 +95,6 @@ export class CreateDoctorDto {
   @IsBoolean()
   @IsOptional()
   isAvailable?: boolean;
-
-  @IsUUID()
-  @IsOptional()
-  primaryClinicId?: string;
-
-  @IsArray()
-  @IsUUID('4', { each: true })
-  @IsOptional()
-  clinicBranchIds?: string[];
 
   @IsInt()
   @IsOptional()

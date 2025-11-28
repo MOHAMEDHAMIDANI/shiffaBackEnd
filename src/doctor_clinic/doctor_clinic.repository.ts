@@ -36,11 +36,14 @@ export class DoctorClinicRepository {
   async findDoctorIdsByClinicIds(clinicIds: string[]): Promise<string[]> {
     if (!clinicIds.length) return [];
 
-    const rows = await this.repository.find({
-      where: { clinicId: In(clinicIds) },
-      select: ['doctorId'],
-    });
+    const associations = await this.repository
+      .createQueryBuilder('assoc')
+      .innerJoin('assoc.branch', 'branch')
+      .where('branch.clinicId IN (:...clinicIds)', { clinicIds })
+      .andWhere('assoc.isActive = :isActive', { isActive: true })
+      .select('assoc.doctorId')
+      .getMany();
 
-    return [...new Set(rows.map((row) => row.doctorId))];
+    return [...new Set(associations.map((assoc) => assoc.doctorId))];
   }
 }

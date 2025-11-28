@@ -12,6 +12,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AppointmentModule } from 'src/appointment/appointment.module';
 import { DoctorLeaveBranchRepository } from './doctor_leave_branch.repository';
 import { DoctorLeaveBranchEntity } from './entity/doctor_leave_branch.entity';
+import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { DoctorLeaveBranchEntity } from './entity/doctor_leave_branch.entity';
     DoctorModule,
     ClinicOwnerModule,
     AppointmentModule,
+    DoctorBranchAssociationModule
   ],
   controllers: [DoctorLeaveController],
   providers: [

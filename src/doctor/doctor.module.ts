@@ -10,12 +10,14 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
 import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
+import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([DoctorEntity, DoctorClinicEntity]),
     JwtModule,
     ClinicOwnerModule,
+    DoctorBranchAssociationModule
   ],
   controllers: [DoctorController],
   providers: [

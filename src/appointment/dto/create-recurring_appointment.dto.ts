@@ -19,14 +19,6 @@ export class CreateRecurringAppointmentDto {
 
     @IsString()
     @IsNotEmpty()
-    startTime: string; // HH:mm:ss
-
-    @IsString()
-    @IsNotEmpty()
-    endTime: string; // HH:mm:ss
-
-    @IsString()
-    @IsNotEmpty()
     @MaxLength(50)
     appointmentType: string;
 
@@ -36,11 +28,11 @@ export class CreateRecurringAppointmentDto {
 
     @IsDateString()
     @IsNotEmpty()
-    startDate: string;
+    startDate: Date;
 
     @IsDateString()
     @IsOptional()
-    endDate?: string;
+    endDate?: Date;
 
     @IsBoolean()
     @IsOptional()

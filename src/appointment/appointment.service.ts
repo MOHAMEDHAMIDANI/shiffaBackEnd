@@ -51,6 +51,7 @@ export class AppointmentService {
     private readonly events: AppointmentServiceEvents,
     private readonly userRepository: UserRepository,
     private calenderService: CalenderService,
+    private readonly doctorRepository: DoctorRepository,
     
     @InjectQueue('appointment-generation') private queue: Queue,
   ) { }
@@ -131,51 +132,53 @@ export class AppointmentService {
   }
 
   async bookRecurringAppointment(createRecurringAppointmentDto: CreateRecurringPatternDto, req: Request, res: Response) {
-    //TODO: fix fix fix ungentle
-    // try {
-    //   const user = await this.userRepository.findOneById(req.user.sub);
-    //   if (!user) {
-    //     return res.status(404).send({ message: 'User not found' });
-    //   }
-    //   const doctor = await this.doctorRepository.get(user.id);
-    //   // Create pattern first
-    //   const pattern = await this.recurringAppointmentRepository.createPattern({
-    //     frequency: createRecurringAppointmentDto.frequency,
-    //     interval: createRecurringAppointmentDto.interval,
-    //     daysOfWeek: createRecurringAppointmentDto.daysOfWeek,
-    //     dayOfMonth: createRecurringAppointmentDto.dayOfMonth,
-    //     endDate: createRecurringAppointmentDto.endDate,
-    //     timezone: createRecurringAppointmentDto.timezone
-    //   });
+    // TODO: fix fix fix ungentle
+    try {
+      const user = await this.userRepository.findOneById(req.user.sub);
+      if (!user) {
+        return res.status(404).send({ message: 'User not found' });
+      }
+      const doctor = await this.doctorRepository.findOne(user.id);
+      if (!doctor) {
+        return res.status(404).send({ message: 'Doctor not found' });
+      }
+      const pattern = await this.recurringAppointmentRepository.createPattern({
+        frequency: createRecurringAppointmentDto.frequency,
+        interval: createRecurringAppointmentDto.interval,
+        daysOfWeek: createRecurringAppointmentDto.daysOfWeek,
+        dayOfMonth: createRecurringAppointmentDto.dayOfMonth,
+        endDate: createRecurringAppointmentDto.endDate,
+        timezone: createRecurringAppointmentDto.timezone
+      });
 
-    //   // Create recurring appointment
-    //   const recurringAppointment = await this.recurringAppointmentRepository.createRecurringAppointment({
-    //     userId: user.id,
-    //     clinicId: createRecurringAppointmentDto.clinicId,
-    //     doctorId: createRecurringAppointmentDto.doctorId,
-    //     patternId: pattern.id,
-    //     startTime: createRecurringAppointmentDto.startTime,
-    //     endTime: createRecurringAppointmentDto.endTime,
-    //     startDate: createRecurringAppointmentDto.startDate,
-    //     endDate: createRecurringAppointmentDto.endDate,
-    //     isActive: createRecurringAppointmentDto.isActive
-    //   });
+      // Create recurring appointment
+      const recurringAppointment = await this.recurringAppointmentRepository.createRecurringAppointment({
+        //TODO: fix fix fix ungentle make it passable from the end point
+        clinicId: '1112',
+        doctorId: doctor.id,
+        patternId: pattern.id,
+        startDate: createRecurringAppointmentDto.startDate,
+        endDate: createRecurringAppointmentDto.endDate,
+        isActive: createRecurringAppointmentDto.isActive ?? true,
+        userId: user.id,
+        appointmentType: 'ONLINE',
+      });
 
-    //   // Generate initial occurrences
-    //   await this.queue.add('generate-recurring-initial', {
-    //     recurringAppointmentId: recurringAppointment.id,
-    //     count: 5, // Generate 5 initial appointments
-    //   });
+      // Generate initial occurrences
+      await this.queue.add('generate-recurring-initial', {
+        recurringAppointmentId: recurringAppointment.id,
+        count: 5, // Generate 5 initial appointments
+      });
 
-    //   return res.send({
-    //     message: 'Recurring appointment scheduled successfully',
-    //     recurringAppointmentId: recurringAppointment.id,
-    //     patternId: pattern.id
-    //   });
-    // } catch (err) {
-    //   console.error('bookRecurringAppointment error:', err);
-    //   return res.status(500).send({ message: 'Failed to book recurring appointment', error: err?.message });
-    // }
+      return res.send({
+        message: 'Recurring appointment scheduled successfully',
+        recurringAppointmentId: recurringAppointment.id,
+        patternId: pattern.id
+      });
+    } catch (err) {
+      console.error('bookRecurringAppointment error:', err);
+      return res.status(500).send({ message: 'Failed to book recurring appointment', error: err?.message });
+    }
   }
 
   async userCancelRecurringAppointment(id: string, req: Request, res: Response) {

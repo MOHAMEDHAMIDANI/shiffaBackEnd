@@ -5,7 +5,7 @@ export class CreateRecurringPatternDto {
     @IsEnum(frequency_type)
     @IsOptional()
     frequency?: frequency_type;
-
+    
     @IsInt()
     @IsOptional()
     @Min(1)
