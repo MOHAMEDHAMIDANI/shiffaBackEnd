@@ -22,6 +22,12 @@ export class RecurringPatternEntity {
     @Column({ type: 'int', array: true, default: () => "'{}'" }) // 0-6 for days of week (Sunday=0)
     daysOfWeek: number[];
 
+    @Column({ type: 'date', nullable: true })
+    startDate: Date;
+
+    @Column({ type: 'date', nullable: true })
+    endDate: Date;
+
     @Column({ type: 'int', nullable: true }) // Day of month
     dayOfMonth: number;
 

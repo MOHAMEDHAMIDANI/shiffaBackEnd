@@ -11,7 +11,7 @@ export class CreateAppointmentDayDto {
 
     @IsDateString()
     @IsNotEmpty()
-    date: string;
+    date: Date;
 
     @IsString()
     @IsNotEmpty()

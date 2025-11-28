@@ -35,6 +35,14 @@ export class CreateRecurringPatternDto {
     @IsBoolean()
     @IsOptional()
     isActive?: boolean;
+
+    @IsDateString()
+    @IsOptional()
+    startDate?: Date;
+
+    @IsDateString()
+    @IsOptional()
+    endDate?: Date;
 }
 
 
