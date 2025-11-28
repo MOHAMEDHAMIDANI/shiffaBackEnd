@@ -190,7 +190,7 @@ export class AuthService {
     async createAdminUser(createUserDto: signUpDto, res: Response): Promise<Response> {
         const { email, phoneNumber, firstName, lastName } = createUserDto;
         this.logger.log(`Registering user as admin  with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
-        const otp = this.OtpService.generateOtp()
+        const otp = await this.OtpService.generateOtp()
         this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
         const hashedOtp = await bcrypt.hash(String(otp), 10);
         const user = await this.userRepository.create({
@@ -205,9 +205,9 @@ export class AuthService {
     }
 
     async createClinicOwnerUser(createClinicOwnerDto: CreateClinicOwnerDto, res: Response): Promise<Response> {
-        const { user: createUserDto, businessLicense } = createClinicOwnerDto;
-        this.logger.log(`Registering user as clinic owner with email: ${createUserDto} , with business license: ${businessLicense} `);
-        const { email, phoneNumber, firstName, lastName } = createUserDto;
+        const { user, businessLicense } = createClinicOwnerDto;
+        this.logger.log(`Registering user as clinic owner with email: ${user} , with business license: ${businessLicense} `);
+        const { email, phoneNumber, firstName, lastName } = user;
         const createdUser = await this.userRepository.create({
             firstName: firstName,
             lastName: lastName,

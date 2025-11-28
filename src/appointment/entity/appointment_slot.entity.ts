@@ -2,6 +2,7 @@ import { AppointmentDayEntity } from 'src/appointment/entity/appointment-day.ent
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -53,9 +54,9 @@ export class AppointmentSlotEntity {
   })
   status: appointment_status;
 
-  @ManyToOne(() => UserEntity, { nullable: true })
-  @JoinColumn({ name: 'user_id' })
-  user: UserEntity;
+  @ManyToOne(() => PatientEntity, { nullable: true })
+  @JoinColumn({ name: 'patient_id' })
+  user: PatientEntity;
 
   @Column({ name: 'user_id', nullable: true })
   userId: string;

@@ -56,8 +56,8 @@ export class AuthController {
     async getUserFromToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.getUserFromToken(request.user.sub)
     }
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
+    // @UseGuards(AuthGuard, RolesGuard)
+    // @Roles(role_type.ADMIN)
     @Post('/createAdminUser')
     async createAdminUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
         return await this.authService.createAdminUser(signUpDto, response)

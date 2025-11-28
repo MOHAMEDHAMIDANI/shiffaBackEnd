@@ -26,14 +26,11 @@ export class DoctorController {
   constructor(private readonly service: DoctorService) {}
 
   @Post()
-  create(@Req() req: Request, @Body() dto: CreateDoctorDto) {
-    const ownerId = req.user?.sub;
-    return this.service.create(dto, ownerId);
-  }
-
-  @Post('raw')
-  createRaw(@Body() payload: Record<string, any>) {
-    return this.service.createRaw(payload);
+  @UseGuards(AuthGuard , RolesGuard)
+  @Roles(role_type.CLINIC_OWNER)
+  create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
+    const userId = req.user?.sub;
+    return this.service.create(CreateDoctorDto, userId);
   }
 
   @Get()

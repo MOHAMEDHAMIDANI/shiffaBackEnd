@@ -104,3 +104,4 @@ export class CreateDoctorDto {
   @IsOptional()
   profileImageUrl?: string;
 }
+

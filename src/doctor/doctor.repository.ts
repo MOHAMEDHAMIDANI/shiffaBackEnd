@@ -1,20 +1,29 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { DoctorEntity } from './entity/doctor.entity';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
-
+import { UserEntity } from 'src/user/entity/user.entity';
+import { v4 as uuidv4 } from 'uuid';
 @Injectable()
 export class DoctorRepository {
   constructor(
     @InjectRepository(DoctorEntity)
     private readonly repository: Repository<DoctorEntity>,
   ) { }
+  logger = new Logger(DoctorRepository.name);
+  async create(user : UserEntity ,dto: CreateDoctorDto): Promise<DoctorEntity> {
+    this.logger.log(`Creating doctor for user: ${user?.id} with name: ${user?.firstName} ${user?.lastName} and primaryBranchId: ${dto.primaryBranchId} and branchIds: ${dto.branchIds} and isVerified: ${dto.isVerified} `);
+    const entity = this.repository.create({
+      id: uuidv4(),
+      ...dto,
+      user: user,
+      userId: user?.id,
+    } as any);
 
-  async create(dto: CreateDoctorDto): Promise<DoctorEntity> {
-    const entity = this.repository.create(dto);
-    return this.repository.save(entity as any);
+    const saved = await this.repository.save(entity as any);
+    return saved as DoctorEntity;
   }
 
   async findAll(): Promise<DoctorEntity[]> {

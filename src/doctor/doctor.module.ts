@@ -11,13 +11,15 @@ import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entit
 import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+import { UserModule } from 'src/user/user.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([DoctorEntity, DoctorClinicEntity]),
     JwtModule,
     ClinicOwnerModule,
-    DoctorBranchAssociationModule
+    DoctorBranchAssociationModule,
+    UserModule
   ],
   controllers: [DoctorController],
   providers: [
