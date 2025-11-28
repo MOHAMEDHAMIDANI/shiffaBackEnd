@@ -43,12 +43,17 @@ export class AuthController {
     }
 
     @Post('/refreshToken')
-    async refreshToken(@Res() response: Response , @Req () request: Request) {
+    async refreshToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.refreshToken(request, response)
     }
-    
+
+    @UseGuards(AuthGuard)
+    @Post('/verifyToken')
+    async verifyToken() {
+        return true;
+    }
     @Post('/getUserFromToken')
-    async getUserFromToken(@Res() response: Response , @Req () request: Request) {
+    async getUserFromToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.getUserFromToken(request.user.sub)
     }
     @UseGuards(AuthGuard, RolesGuard)

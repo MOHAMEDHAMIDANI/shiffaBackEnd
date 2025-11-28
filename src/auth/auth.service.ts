@@ -87,17 +87,23 @@ export class AuthService {
         const IS_Production = this.configService.get('IS_Production')
         this.logger.warn(IS_Production)
         res.cookie('access_token', accessToken, {
-            httpOnly: true,
+            httpOnly: false,
             secure: IS_Production,
             sameSite: IS_Production ? 'none' : 'lax',
+            maxAge: 24 * 60 * 60 * 1000 // 1 day
         });
 
         res.cookie('refresh_token', refreshToken, {
-            httpOnly: true,
+            httpOnly: false,
             secure: IS_Production,
             sameSite: IS_Production ? 'none' : 'lax',
+            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
         });
-        res.send(user);
+        res.json({
+            user: user,
+            access_token: accessToken,
+            refresh_token: refreshToken
+        })
     }
 
     async refreshToken(req: Request, res: Response) {

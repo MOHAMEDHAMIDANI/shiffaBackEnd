@@ -9,17 +9,19 @@ import { RecurringPatternEntity } from '../entity/recurring-pattern.entity';
 import { CreateAppointmentDto } from '../dto/create-appointment.dto';
 import { UpdateAppointmentDto } from '../dto/update-appointment.dto';
 import { appointment_status } from 'src/common/enum/all.enum';
+import { AppointmentRepository } from './appointment.repository';
+import { AppointmentDayRepository } from './appointmentDay.repository';
+import { RecurringAppointmentRepository } from './recurringAppointment.repository';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 //TODO : improve the logic and add more methods as needed for the repository 
 //TODO : separate the repository into multiple repositories if it gets too large
 //TODO : make it scalable for future features and add queue via bullmq and setup up the process to handle the queues 
 @Injectable()
 export class AppointmentSlotRepository {
     constructor(
-        @InjectRepository(AppointmentEntity) private readonly appointmentRepository: Repository<AppointmentEntity>,
         @InjectRepository(AppointmentSlotEntity) private readonly appointmentSlotRepository: Repository<AppointmentSlotEntity>,
-        @InjectRepository(AppointmentDayEntity) private readonly appointmentDayRepository: Repository<AppointmentDayEntity>,
-        @InjectRepository(RecurringAppointmentEntity) private readonly recurringAppointmentRepository: Repository<RecurringAppointmentEntity>,
-        @InjectRepository(RecurringPatternEntity) private readonly recurringPatternRepository: Repository<RecurringPatternEntity>
+        @InjectQueue('appointment-generation') private queue: Queue,
     ) { }
     // ==================== APPOINTMENT SLOT CRUD ====================
 
@@ -27,7 +29,13 @@ export class AppointmentSlotRepository {
         const entity = this.appointmentSlotRepository.create(data as any);
         return this.appointmentSlotRepository.save(entity as any);
     }
-
+    async createSlots(slots: Partial<AppointmentSlotEntity>[]): Promise<AppointmentSlotEntity[]> {
+        const entities = this.appointmentSlotRepository.create(slots);
+        return this.appointmentSlotRepository.save(entities as any);
+    }
+    async findSlotByDayAndTime(doctorId: string, clinicId: string, startTime: string, endTime: string, appointmentDayId: string): Promise<AppointmentSlotEntity> {
+        return this.appointmentSlotRepository.findOne({ where: { doctorId, clinicId, startTime, endTime, appointmentDayId: appointmentDayId } });
+    }
     async findSlotById(id: string): Promise<AppointmentSlotEntity | null> {
         return this.appointmentSlotRepository.findOne({ where: { id } as any, relations: ['appointmentDay', 'user', 'doctor', 'clinic'] });
     }
@@ -94,20 +102,19 @@ export class AppointmentSlotRepository {
         if (!slot) throw new NotFoundException('Slot not found');
         if (slot.isBooked) throw new Error('Slot is already booked');
         if (slot.isBlocked) throw new Error('Slot is blocked');
-
         slot.isBooked = true;
         slot.userId = userId;
         slot.status = appointment_status.BOOKED as any;
         return this.appointmentSlotRepository.save(slot as any);
     }
 
-    async unbookSlot(slotId: string): Promise<AppointmentSlotEntity> {
+    async unBookSlot(slotId: string): Promise<AppointmentSlotEntity> {
         const slot = await this.findSlotById(slotId);
         if (!slot) throw new NotFoundException('Slot not found');
 
         slot.isBooked = false;
         slot.userId = null;
-        slot.status = appointment_status.PENDING as any;
+        slot.status = appointment_status.AVAILABLE as any;
         return this.appointmentSlotRepository.save(slot as any);
     }
 
@@ -118,5 +125,8 @@ export class AppointmentSlotRepository {
         slot.isBlocked = true;
         if (reason) slot.blockedReason = reason;
         return this.appointmentSlotRepository.save(slot as any);
+    }
+    createQueryBuilder(alias: string) {
+        return this.appointmentSlotRepository.createQueryBuilder(alias);
     }
 }

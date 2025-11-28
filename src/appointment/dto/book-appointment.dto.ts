@@ -2,16 +2,16 @@ import { IsDateString, IsMilitaryTime, IsNotEmpty, IsTimeZone } from "class-vali
 
 export class BookAppointmentDto {
     @IsNotEmpty()
-    clinic_id: number;
+    clinicId: string;
     @IsNotEmpty()
-    doctor_id: number;
+    doctorId: string;
     @IsNotEmpty()
     @IsDateString()
     date: Date;
     @IsMilitaryTime()
     @IsNotEmpty()
-    start_time: string;
+    startTime: string;
     @IsMilitaryTime()
     @IsNotEmpty()
-    end_time: string;
+    endTime: string;
 }
