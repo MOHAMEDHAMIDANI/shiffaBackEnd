@@ -10,7 +10,6 @@ import { DoctorAvailabilityRepository } from './doctor_availability.repository';
 import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
 import { DoctorLeaveRepository } from 'src/doctor_leave/doctor_leave.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
-import { AppointmentRepository } from 'src/appointment/appointment.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import {
   appointment_status,
@@ -19,6 +18,7 @@ import {
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
+import { AppointmentRepository } from 'src/appointment/repositories/appointment.repository';
 
 interface TimeInterval {
   start: Date;

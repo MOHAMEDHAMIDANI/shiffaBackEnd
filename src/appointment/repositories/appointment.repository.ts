@@ -244,4 +244,46 @@ export class AppointmentRepository {
     createQueryBuilder(alias: string) {
         return this.appointmentRepository.createQueryBuilder(alias);
     }
+
+    async countDoctorAppointmentsInRange(
+        doctorId: string,
+        startDate: Date,
+        endDate: Date,
+        statuses: appointment_status[],
+    ): Promise<number> {
+        if (!statuses?.length) {
+            return 0;
+        }
+
+        return this.appointmentRepository
+            .createQueryBuilder('appointment')
+            .leftJoin('appointment.slot', 'slot')
+            .where('appointment.doctorId = :doctorId', { doctorId })
+            .andWhere('slot.startTime BETWEEN :startDate AND :endDate', {
+                startDate,
+                endDate,
+            })
+            .andWhere('appointment.status IN (:...statuses)', { statuses })
+            .getCount();
+    }
+
+    async findDoctorAppointmentsWithSlotsInRange(
+        doctorId: string,
+        startDate: Date,
+        endDate: Date,
+        statuses: appointment_status[],
+    ): Promise<AppointmentEntity[]> {
+        if (!statuses?.length) {
+            return [];
+        }
+
+        return this.appointmentRepository
+            .createQueryBuilder('appointment')
+            .leftJoinAndSelect('appointment.slot', 'slot')
+            .where('appointment.doctorId = :doctorId', { doctorId })
+            .andWhere('slot.startTime < :endDate', { endDate })
+            .andWhere('slot.endTime > :startDate', { startDate })
+            .andWhere('appointment.status IN (:...statuses)', { statuses })
+            .getMany();
+    }
 }
