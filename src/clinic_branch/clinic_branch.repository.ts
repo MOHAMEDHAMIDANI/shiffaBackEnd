@@ -1,53 +1,134 @@
-import { Injectable } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
-import { ClinicBranchEntity } from "./entity/clinic_branch.entity";
-import { CreateBranchDto } from "./dto/create-clinic_branch.dto";
-import { ClinicEntity } from "src/clinic/entity/clinic.entity";
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { ClinicBranchEntity } from './entity/clinic_branch.entity';
+import { CreateBranchDto } from './dto/create-clinic_branch.dto';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { v4 as uuidv4 } from 'uuid';
-import { UpdateClinicBranchDto } from "./dto/update-clinic_branch.dto";
-
+import { UpdateClinicBranchDto } from './dto/update-clinic_branch.dto';
 
 @Injectable()
 export class ClinicBranchRepository {
-    constructor(
-        @InjectRepository(ClinicBranchEntity)
-        private readonly clinicBranchRepository: Repository<ClinicBranchEntity>,
-    ) { }
-    normalizeTime(t?: string, fallback = '08:00') {
-        if (!t) return fallback;
-        const cleaned = t.replace(/\s+/g, '');
-        if (/^([0-1]?\d|2[0-3])$/.test(cleaned)) return `${cleaned.padStart(2, '0')}:00`;
-        const m = cleaned.match(/^([0-1]?\d|2[0-3]):([0-5]\d)(:?\d{0,2})?$/);
-        if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
-        return fallback;
-    };
+  constructor(
+    @InjectRepository(ClinicBranchEntity)
+    private readonly clinicBranchRepository: Repository<ClinicBranchEntity>,
+  ) {}
+  normalizeTime(t?: string, fallback = '08:00') {
+    if (!t) return fallback;
+    const cleaned = t.replace(/\s+/g, '');
+    if (/^([0-1]?\d|2[0-3])$/.test(cleaned))
+      return `${cleaned.padStart(2, '0')}:00`;
+    const m = cleaned.match(/^([0-1]?\d|2[0-3]):([0-5]\d)(:?\d{0,2})?$/);
+    if (m) return `${m[1].padStart(2, '0')}:${m[2]}`;
+    return fallback;
+  }
 
-    async createBranchAndAttachToAClinic(createBranchDto: CreateBranchDto, clinic: ClinicEntity, isMainBranch: boolean = false): Promise<ClinicBranchEntity> {
-        const { address, acceptedInsurance, openingTime, openDays, closingTime, appointmentDuration, commune, email, isActive, latitude, longitude, phoneNumber, wilaya, onlineBookingEnabled } = createBranchDto;
+  async createBranchAndAttachToAClinic(
+    createBranchDto: CreateBranchDto,
+    clinic: ClinicEntity,
+    isMainBranch: boolean = false,
+  ): Promise<ClinicBranchEntity> {
+    const {
+      address,
+      acceptedInsurance,
+      openingTime,
+      openDays,
+      closingTime,
+      appointmentDuration,
+      commune,
+      email,
+      isActive,
+      latitude,
+      longitude,
+      phoneNumber,
+      wilaya,
+      onlineBookingEnabled,
+    } = createBranchDto;
 
-        const safeOpeningTime = this.normalizeTime(openingTime, '08:00');
-        const safeClosingTime = this.normalizeTime(closingTime, '17:00');
+    const safeOpeningTime = this.normalizeTime(openingTime, '08:00');
+    const safeClosingTime = this.normalizeTime(closingTime, '17:00');
 
-        const branch = this.clinicBranchRepository.create({ id: uuidv4(), clinicId: clinic.id, clinic, address, acceptedInsurance, appointmentDuration, commune, email, isActive, latitude, longitude, phoneNumber, wilaya, isMainBranch: isMainBranch, openingTime: safeOpeningTime, openDays, closingTime: safeClosingTime, onlineBookingEnabled });
-        return this.clinicBranchRepository.save(branch);
+    const branch = this.clinicBranchRepository.create({
+      id: uuidv4(),
+      clinicId: clinic.id,
+      clinic,
+      address,
+      acceptedInsurance,
+      appointmentDuration,
+      commune,
+      email,
+      isActive,
+      latitude,
+      longitude,
+      phoneNumber,
+      wilaya,
+      isMainBranch: isMainBranch,
+      openingTime: safeOpeningTime,
+      openDays,
+      closingTime: safeClosingTime,
+      onlineBookingEnabled,
+    });
+    return this.clinicBranchRepository.save(branch);
+  }
+  async updateBranch(
+    branchId: string,
+    updateBranchDto: UpdateClinicBranchDto,
+  ): Promise<ClinicBranchEntity> {
+    const existingBranch = await this.clinicBranchRepository.findOne({
+      where: { id: branchId },
+    });
+    if (!existingBranch) {
+      throw new Error('Branch not found');
     }
-    async updateBranch(branchId: string, updateBranchDto: UpdateClinicBranchDto): Promise<ClinicBranchEntity> {
-        const existingBranch = await this.clinicBranchRepository.findOne({ where: { id: branchId } });
-        if (!existingBranch) {
-            throw new Error('Branch not found');
-        }
-        const { address, acceptedInsurance, openingTime, openDays, closingTime, appointmentDuration, commune, email, isActive, latitude, longitude, phoneNumber, wilaya, onlineBookingEnabled } = updateBranchDto;
+    const {
+      address,
+      acceptedInsurance,
+      openingTime,
+      openDays,
+      closingTime,
+      appointmentDuration,
+      commune,
+      email,
+      isActive,
+      latitude,
+      longitude,
+      phoneNumber,
+      wilaya,
+      onlineBookingEnabled,
+    } = updateBranchDto;
 
-        const safeOpening = this.normalizeTime(openingTime);
-        const safeClosing = this.normalizeTime(closingTime);
+    const safeOpening = this.normalizeTime(openingTime);
+    const safeClosing = this.normalizeTime(closingTime);
 
-        Object.assign(existingBranch, { address, acceptedInsurance, openingTime: safeOpening ?? existingBranch.openingTime, openDays, closingTime: safeClosing ?? existingBranch.closingTime, appointmentDuration, commune, email, isActive, latitude, longitude, phoneNumber, wilaya, onlineBookingEnabled });
-        return this.clinicBranchRepository.save(existingBranch);
+    Object.assign(existingBranch, {
+      address,
+      acceptedInsurance,
+      openingTime: safeOpening ?? existingBranch.openingTime,
+      openDays,
+      closingTime: safeClosing ?? existingBranch.closingTime,
+      appointmentDuration,
+      commune,
+      email,
+      isActive,
+      latitude,
+      longitude,
+      phoneNumber,
+      wilaya,
+      onlineBookingEnabled,
+    });
+    return this.clinicBranchRepository.save(existingBranch);
+  }
+  async removeBranch(branchId: string): Promise<boolean> {
+    const res = await this.clinicBranchRepository.delete(branchId);
+    if (!res.affected) throw new Error('Branch not found');
+    return !!res.affected;
+  }
+
+  async findByIds(branchIds: string[]): Promise<ClinicBranchEntity[]> {
+    if (!branchIds.length) {
+      return [];
     }
-    async removeBranch(branchId: string): Promise<boolean> {
-        const res = await this.clinicBranchRepository.delete(branchId);
-        if (!res.affected) throw new Error('Branch not found');
-        return !!res.affected
-    }
+
+    return this.clinicBranchRepository.find({ where: { id: In(branchIds) } });
+  }
 }

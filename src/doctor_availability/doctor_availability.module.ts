@@ -1,15 +1,35 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { DoctorAvailabilityController } from './doctor_availability.controller';
 import { DoctorAvailabilityService } from './doctor_availability.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
 import { DoctorAvailabilityRepository } from './doctor_availability.repository';
-
+import { DoctorLeaveRequestEntity } from 'src/doctor_leave/entity/doctor_leave.entity';
+import { DoctorLeaveBranchEntity } from 'src/doctor_leave/entity/doctor_leave_branch.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { AppointmentModule } from 'src/appointment/appointment.module';
+import { DoctorModule } from 'src/doctor/doctor.module';
+import { DoctorLeaveRepository } from 'src/doctor_leave/doctor_leave.repository';
+import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DoctorAvailabilityEntity])],
+  imports: [
+    TypeOrmModule.forFeature([
+      DoctorAvailabilityEntity,
+      DoctorLeaveRequestEntity,
+      DoctorLeaveBranchEntity,
+      ClinicBranchEntity,
+    ]),
+    forwardRef(() => AppointmentModule),
+    DoctorModule,
+  ],
   controllers: [DoctorAvailabilityController],
-  providers: [DoctorAvailabilityService, DoctorAvailabilityRepository],
+  providers: [
+    DoctorAvailabilityService,
+    DoctorAvailabilityRepository,
+    DoctorLeaveRepository,
+    ClinicBranchRepository,
+  ],
   exports: [DoctorAvailabilityService, DoctorAvailabilityRepository],
 })
-export class DoctorAvailabilityModule { }
+export class DoctorAvailabilityModule {}

@@ -1,90 +1,108 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
-import { UpdateDoctorAvailabilityDto } from './dto/update-doctor_availability.dto';
 import { CreateDoctorAvailabilityDto } from './dto/create-doctor_availability.dto';
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { UpdateDoctorAvailabilityDto } from './dto/update-doctor_availability.dto';
 
 @Injectable()
 export class DoctorAvailabilityRepository {
-    constructor(
-        @InjectRepository(DoctorAvailabilityEntity)
-        private readonly doctorAvailabilityRepository: Repository<DoctorAvailabilityEntity>,
-    ) { }
-    async getDoctorAvailability(doctor_id: string, clinic_id: string) {
-        const doctor = await this.doctorAvailabilityRepository.findOne({
-            where: {
-                clinicId: clinic_id,
-                doctorId: doctor_id
-            }
-        })
-        return doctor;
+  constructor(
+    @InjectRepository(DoctorAvailabilityEntity)
+    private readonly repository: Repository<DoctorAvailabilityEntity>,
+  ) {}
+
+  async create(
+    payload: CreateDoctorAvailabilityDto,
+  ): Promise<DoctorAvailabilityEntity> {
+    const entity = this.repository.create({
+      doctorId: payload.doctorId,
+      clinicId: payload.clinicId ?? null,
+      dayOfWeek: payload.dayOfWeek,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      isAvailable: payload.isAvailable ?? true,
+      slotDuration: payload.slotDuration ?? '30 minutes',
+      maxPatientsPerSlot: payload.maxPatientsPerSlot ?? 1,
+      breakStartTime: payload.breakStartTime ?? '12:00',
+      breakEndTime: payload.breakEndTime ?? '13:00',
+    });
+
+    return this.repository.save(entity);
+  }
+
+  async findAll(): Promise<DoctorAvailabilityEntity[]> {
+    return this.repository.find({ order: { createdAt: 'DESC' } });
+  }
+
+  async findById(id: string): Promise<DoctorAvailabilityEntity> {
+    const availability = await this.repository.findOne({ where: { id } });
+    if (!availability) {
+      throw new NotFoundException('Doctor availability not found');
     }
-    async updateDoctorAvailability(id: string, doctor_id: string, clinic_id: string, updateDoctorAvailabilityDto: UpdateDoctorAvailabilityDto): Promise<DoctorAvailabilityEntity> {
-        updateDoctorAvailabilityDto.schedule.forEach(async (daySchedule) => {
-            const existing = await this.doctorAvailabilityRepository.findOne({
-                where: {
-                    clinicId: clinic_id,
-                    doctorId: doctor_id,
-                    dayOfWeek: daySchedule.dayOfWeek,
-                }
-            });
-            if (existing) {
-                Object.assign(existing, {
-                    startTime: daySchedule.startTime,
-                    endTime: daySchedule.endTime,
-                    isAvailable: daySchedule.isAvailable,
-                    slotDuration: updateDoctorAvailabilityDto.slotDuration,
-                    maxPatientsPerSlot: updateDoctorAvailabilityDto.maxPatientsPerSlot,
-                    breakStartTime: daySchedule.breakStarts,
-                    breakEndTime: daySchedule.breakEnds,
-                });
-                await this.doctorAvailabilityRepository.save(existing);
-            }
-        });
-        return this.getDoctorAvailability(doctor_id, clinic_id);
+    return availability;
+  }
+
+  async update(
+    id: string,
+    payload: UpdateDoctorAvailabilityDto,
+    existing?: DoctorAvailabilityEntity,
+  ): Promise<DoctorAvailabilityEntity> {
+    const availability = existing ?? (await this.findById(id));
+
+    if (payload.doctorId !== undefined) {
+      availability.doctorId = payload.doctorId;
     }
-    async createDoctorAvailability(doctorAvailabilityData: CreateDoctorAvailabilityDto): Promise<DoctorAvailabilityEntity> {
-        const { clinicId, doctorId, schedule, slotDuration, maxPatientsPerSlot } = doctorAvailabilityData;
-        schedule.forEach(async (daySchedule) => {
-            const doctorAvailability = this.doctorAvailabilityRepository.create({
-                clinicId,
-                doctorId,
-                dayOfWeek: daySchedule.dayOfWeek,
-                startTime: daySchedule.startTime,
-                endTime: daySchedule.endTime,
-                isAvailable: daySchedule.isAvailable,
-                slotDuration,
-                maxPatientsPerSlot,
-                breakStartTime: daySchedule.breakStarts,
-                breakEndTime: daySchedule.breakEnds,
-            });
-            await this.doctorAvailabilityRepository.save(doctorAvailability);
-        });
-        return this.getDoctorAvailability(doctorId, clinicId);
+    if (payload.clinicId !== undefined) {
+      availability.clinicId = payload.clinicId;
     }
-    async deleteDoctorAvailability(doctor_id: string, clinic_id: string): Promise<void> {
-        await this.doctorAvailabilityRepository.delete({
-            clinicId: clinic_id,
-            doctorId: doctor_id
-        });
+    if (payload.dayOfWeek !== undefined) {
+      availability.dayOfWeek = payload.dayOfWeek;
     }
-    async findAllDoctorAvailabilityPerClinic(clinic_id: string, isAvailable: boolean = false): Promise<DoctorAvailabilityEntity[]> {
-        if (isAvailable === false) {
-            return this.doctorAvailabilityRepository.find({ where: { clinicId: clinic_id }, order: { createdAt: 'DESC' } });
-        }
-        return this.doctorAvailabilityRepository.find({ where: { clinicId: clinic_id, isAvailable: isAvailable }, order: { createdAt: 'DESC' } });
+    if (payload.startTime !== undefined) {
+      availability.startTime = payload.startTime;
     }
-    async isDOctorAvailableInClinicAtDay(doctor_id: string, clinic_id: string, day: Date,): Promise<boolean> {
-        const dayOfWeek = day.getUTCDay();
-        const availability = await this.doctorAvailabilityRepository.findOne({
-            where: {
-                doctorId: doctor_id,
-                clinicId: clinic_id,
-                dayOfWeek: dayOfWeek,
-                isAvailable: true,
-            },
-        });
-        return !!availability;
+    if (payload.endTime !== undefined) {
+      availability.endTime = payload.endTime;
     }
+    if (payload.isAvailable !== undefined) {
+      availability.isAvailable = payload.isAvailable;
+    }
+    if (payload.slotDuration !== undefined) {
+      availability.slotDuration = payload.slotDuration;
+    }
+    if (payload.maxPatientsPerSlot !== undefined) {
+      availability.maxPatientsPerSlot = payload.maxPatientsPerSlot;
+    }
+    if (payload.breakStartTime !== undefined) {
+      availability.breakStartTime = payload.breakStartTime;
+    }
+    if (payload.breakEndTime !== undefined) {
+      availability.breakEndTime = payload.breakEndTime;
+    }
+
+    return this.repository.save(availability);
+  }
+
+  async remove(id: string): Promise<void> {
+    const result = await this.repository.delete(id);
+    if (!result.affected) {
+      throw new NotFoundException('Doctor availability not found');
+    }
+  }
+
+  async findSchedulesForDoctor(
+    doctorId: string,
+    clinicId?: string,
+  ): Promise<DoctorAvailabilityEntity[]> {
+    const where: Partial<DoctorAvailabilityEntity> = { doctorId };
+    if (clinicId) {
+      where.clinicId = clinicId;
+    }
+
+    return this.repository.find({
+      where: where as any,
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' } as any,
+    });
+  }
 }

@@ -10,7 +10,9 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  OneToMany,
 } from 'typeorm';
+import { DoctorLeaveBranchEntity } from './doctor_leave_branch.entity';
 
 @Entity('doctor_leave_request')
 export class DoctorLeaveRequestEntity {
@@ -68,4 +70,9 @@ export class DoctorLeaveRequestEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
+
+  @OneToMany(() => DoctorLeaveBranchEntity, (branch) => branch.leave, {
+    cascade: true,
+  })
+  branches: DoctorLeaveBranchEntity[];
 }

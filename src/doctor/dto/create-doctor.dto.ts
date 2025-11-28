@@ -1,129 +1,146 @@
-import { IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { gender_type, role_type } from 'src/common/enum/all.enum';
 
 export class CreateDoctorDto {
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(200)
-    fullName: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  fullName: string;
 
-    @IsEmail()
-    @IsNotEmpty()
-    email: string;
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(20)
-    phoneNumber: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  phoneNumber: string;
 
-    @IsString()
-    @IsOptional()
-    password?: string;
+  @IsString()
+  @IsOptional()
+  password?: string;
 
-    @IsString()
-    @IsOptional()
-    @MaxLength(6)
-    otp?: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(6)
+  otp?: string;
 
-    @IsEnum(role_type)
-    @IsOptional()
-    role?: role_type;
+  @IsEnum(role_type)
+  @IsOptional()
+  role?: role_type;
 
-    @IsBoolean()
-    @IsOptional()
-    isPhoneVerified?: boolean;
+  @IsBoolean()
+  @IsOptional()
+  isPhoneVerified?: boolean;
 
-    @IsDateString()
-    @IsOptional()
-    verificationExpiresAt?: string;
+  @IsDateString()
+  @IsOptional()
+  verificationExpiresAt?: string;
 
-    @IsEnum(gender_type)
-    @IsNotEmpty()
-    gender: gender_type;
+  @IsEnum(gender_type)
+  @IsNotEmpty()
+  gender: gender_type;
 
-    @IsDateString()
-    @IsOptional()
-    dateOfBirth?: string;
+  @IsDateString()
+  @IsOptional()
+  dateOfBirth?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    specialization: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  specialization: string;
 
-    @IsArray()
-    @IsOptional()
-    subSpecializations?: string[];
+  @IsArray()
+  @IsOptional()
+  subSpecializations?: string[];
 
-    @IsArray()
-    @IsOptional()
-    languages?: string[];
+  @IsArray()
+  @IsOptional()
+  languages?: string[];
 
-    @IsNumber()
-    @IsOptional()
-    rating?: number;
+  @IsNumber()
+  @IsOptional()
+  rating?: number;
 
-    @IsInt()
-    @IsOptional()
-    @Min(0)
-    ratingCount?: number;
+  @IsInt()
+  @IsOptional()
+  @Min(0)
+  ratingCount?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isPremium?: boolean;
+  @IsBoolean()
+  @IsOptional()
+  isPremium?: boolean;
 
-    @IsBoolean()
-    @IsOptional()
-    isVerified?: boolean;
+  @IsBoolean()
+  @IsOptional()
+  isVerified?: boolean;
 
-    @IsDateString()
-    @IsOptional()
-    verifiedAt?: string;
+  @IsDateString()
+  @IsOptional()
+  verifiedAt?: string;
 
-    @IsString()
-    @IsOptional()
-    bio?: string;
+  @IsString()
+  @IsOptional()
+  bio?: string;
 
-    @IsString()
-    @IsOptional()
-    education?: string;
+  @IsString()
+  @IsOptional()
+  education?: string;
 
-    @IsString()
-    @IsOptional()
-    certifications?: string;
+  @IsString()
+  @IsOptional()
+  certifications?: string;
 
-    @IsNumber()
-    @IsOptional()
-    longitude?: number;
+  @IsNumber()
+  @IsOptional()
+  longitude?: number;
 
-    @IsNumber()
-    @IsOptional()
-    latitude?: number;
+  @IsNumber()
+  @IsOptional()
+  latitude?: number;
 
-    @IsOptional()
-    workingHours?: any;
+  @IsOptional()
+  workingHours?: any;
 
-    @IsInt()
-    @IsOptional()
-    appointmentDuration?: number;
+  @IsInt()
+  @IsOptional()
+  appointmentDuration?: number;
 
-    @IsOptional()
-    consultationFee?: number;
+  @IsOptional()
+  consultationFee?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isAvailable?: boolean;
+  @IsBoolean()
+  @IsOptional()
+  isAvailable?: boolean;
 
-    @IsUUID()
-    @IsOptional()
-    primaryClinicId?: string;
+  @IsUUID()
+  @IsOptional()
+  primaryClinicId?: string;
 
-    @IsInt()
-    @IsOptional()
-    yearsOfExperience?: number;
+  @IsArray()
+  @IsUUID('4', { each: true })
+  @IsOptional()
+  clinicBranchIds?: string[];
 
-    @IsString()
-    @IsOptional()
-    profileImageUrl?: string;
+  @IsInt()
+  @IsOptional()
+  yearsOfExperience?: number;
+
+  @IsString()
+  @IsOptional()
+  profileImageUrl?: string;
 }
-
-
