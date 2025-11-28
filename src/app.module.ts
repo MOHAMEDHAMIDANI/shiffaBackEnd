@@ -36,8 +36,10 @@ import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 @Module({
-  imports: [
+  imports: [DoctorBranchAssociationModule,
+
     RedisModule,
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRootAsync({

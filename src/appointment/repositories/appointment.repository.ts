@@ -97,10 +97,6 @@ export class AppointmentRepository {
     async findAppointmentsBySlotId(slotId: string): Promise<AppointmentEntity | null> {
         return this.appointmentRepository.findOne({ where: { slotId } as any });
     }
-    async createAppointmentForOccurrence(recurring: RecurringAppointmentEntity, occurrence: { date: Date, time: Date }) {
-        // const day = this.appointmentDayRepository.createDay({ clinicId: recurring.clinicId, date: occurrence.date, doctorId: recurring.doctorId })
-        // const nextSlot = this.appointmentSlotRepository.createSlot({})
-    }
     async maintainRecurringAppointments() {
         const sevenDaysAhead = new Date();
         sevenDaysAhead.setDate(sevenDaysAhead.getDate() + 7);

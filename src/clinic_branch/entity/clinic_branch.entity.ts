@@ -1,11 +1,13 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
   Index,
   JoinColumn,
+  ManyToMany,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -81,7 +83,6 @@ export class ClinicBranchEntity {
   @Column({ type: 'time', default: '17:00:00' })
   closingTime: string;
 
-  @Index()
   @Column({ type: 'boolean', default: true })
   openStatus: boolean;
 
@@ -99,5 +100,4 @@ export class ClinicBranchEntity {
 
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
-
 }

@@ -1,5 +1,7 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
-import { gender_type, role_type } from 'src/common/enum/all.enum';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Column,
   CreateDateColumn,
@@ -9,42 +11,25 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   Index,
+  OneToOne,
+  ManyToMany,
+  JoinTable,
+  OneToMany,
 } from 'typeorm';
 
 @Entity('doctor')
 export class DoctorEntity {
+  @Index()
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 200 })
-  fullName: string;
+  @OneToOne(() => UserEntity, { onDelete: 'CASCADE', eager: true })
+  @JoinColumn({ name: 'user_id' })
+  user: UserEntity;
 
-  @Column({ type: 'varchar', length: 100, unique: true })
-  email: string;
-
-  @Column({ type: 'varchar', length: 20, unique: true })
-  phoneNumber: string;
-
-  @Column({ type: 'text', nullable: true })
-  password: string;
-
-  @Column({ type: 'varchar', length: 6, nullable: true })
-  otp: string;
-
-  @Column({ type: 'enum', enum: role_type, default: role_type.DOCTOR })
-  role: role_type;
-
-  @Column({ type: 'boolean', default: false })
-  isPhoneVerified: boolean;
-
-  @Column({ type: 'timestamp', nullable: true })
-  verificationExpiresAt: Date;
-
-  @Column({ type: 'enum', enum: gender_type })
-  gender: gender_type;
-
-  @Column({ type: 'date', nullable: true })
-  dateOfBirth: Date;
+  @Index()
+  @Column({ name: 'user_id' })
+  userId: string;
 
   @Index()
   @Column({ type: 'varchar', length: 100 })
@@ -54,7 +39,7 @@ export class DoctorEntity {
   subSpecializations: string[];
 
   @Column({ type: 'text', array: true, default: () => "'{}'" })
-  languages: string[]; // ["Arabic", "French", "English"]
+  languages: string[];
 
   @Column({ type: 'double precision', default: 0 })
   rating: number;
@@ -77,43 +62,33 @@ export class DoctorEntity {
   bio: string;
 
   @Column({ type: 'text', nullable: true })
-  education: string; // JSON or text
+  education: string;
 
   @Column({ type: 'text', nullable: true })
   certifications: string;
 
-  @Column({ type: 'double precision', nullable: true })
-  longitude: number;
-
-  @Column({ type: 'double precision', nullable: true })
-  latitude: number;
-
-  @Column({ type: 'json', nullable: true })
-  workingHours: any;
-
-  @Column({ type: 'int', default: 30 })
-  appointmentDuration: number;
-
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
-  consultationFee: number;
-
   @Index()
   @Column({ type: 'boolean', default: true })
   isAvailable: boolean;
-
-  @ManyToOne(() => ClinicEntity)
-  @JoinColumn({ name: 'primary_clinic_id' })
-  primaryClinic: ClinicEntity;
-
-  @Index()
-  @Column({ name: 'primary_clinic_id', nullable: true })
-  primaryClinicId: string;
 
   @Column({ type: 'int', nullable: true })
   yearsOfExperience: number;
 
   @Column({ type: 'text', nullable: true })
   profileImageUrl: string;
+
+  @OneToMany(
+    () => DoctorBranchAssociationEntity,
+    association => association.doctor,
+  )
+  associations: DoctorBranchAssociationEntity[];
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'primary_branch_id' })
+  primaryBranch: ClinicBranchEntity;
+
+  @Index()
+  @Column({ name: 'primary_branch_id', nullable: true })
+  primaryBranchId: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
