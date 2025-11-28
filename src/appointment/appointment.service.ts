@@ -21,6 +21,8 @@ import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
 import { UpdateRecurringPatternDto } from './dto/update-recurring_pattern.dto';
 import { DoctorService } from 'src/doctor/doctor.service';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
+import { patientRepository } from 'src/patient/patient.repository';
+import { CreateAppointmentDayDto } from './dto/create-appointment_day.dto';
 
 @Injectable()
 export class AppointmentServiceEvents {
@@ -52,17 +54,22 @@ export class AppointmentService {
     private readonly userRepository: UserRepository,
     private calenderService: CalenderService,
     private readonly doctorRepository: DoctorRepository,
+    private readonly patientRepository : patientRepository,
     
     @InjectQueue('appointment-generation') private queue: Queue,
   ) { }
 
   async userBookAppointment(bookAppointmentDto: BookAppointmentDto, req: Request, res: Response) {
+    //TODO: modify the code here so it can accept the clinic branch not the clinic id
     try {
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
-
+      const patient = await this.patientRepository.findPatientByUserId(user.id);
+      if (!patient) {
+        throw new BadRequestException("Patient profile not found for user");
+      }
       const { clinicId, doctorId, startTime, endTime, date } = bookAppointmentDto;
       const dayDate = new Date(date);
 
@@ -70,17 +77,16 @@ export class AppointmentService {
       let appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(doctorId, dayDate);
       if (!appointmentDay) {
         // create using DTO shape expected by repository
-        const createDayDto: any = {
+        const createDayDto: CreateAppointmentDayDto = {
           clinicId,
           doctorId,
-          date: dayDate.toISOString(),
+          date: dayDate,
           startTime,
           endTime,
         };
         appointmentDay = await this.appointmentDayRepository.createDay(createDayDto);
       }
 
-      // find or create slot
       let slot = await this.appointmentSlotRepository.findSlotByDayAndTime(doctorId, clinicId, startTime, endTime, appointmentDay.id);
       if (!slot) {
         slot = await this.appointmentSlotRepository.createSlot({
@@ -93,8 +99,7 @@ export class AppointmentService {
         } as any);
       }
 
-      // book the slot (this will set isBooked=true and associate user)
-      const bookedSlot = await this.appointmentSlotRepository.bookSlot(slot.id, user.id);
+      const bookedSlot = await this.appointmentSlotRepository.bookSlot(slot.id, patient.id);
 
       // create appointment record referencing the booked slot
       const appointmentDto: any = {
@@ -109,7 +114,7 @@ export class AppointmentService {
       // emit events
       this.events.emitCreated({ appointmentId: appointment.id, userId: user.id, doctorId, clinicId });
 
-      return res.send({ message: 'Appointment Booked Successfully', appointmentId: appointment.id });
+      return res.send({ message: 'Appointment Booked Successfully', appointment: appointment });
     } catch (err) {
       // log and return generic error
       console.error('userBookAppointment error:', err);

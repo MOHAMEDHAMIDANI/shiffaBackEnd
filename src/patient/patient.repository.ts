@@ -15,4 +15,7 @@ export class patientRepository {
             .values({ userId: user_id })
             .execute();
     }
+    async findPatientByUserId(userId: string): Promise<PatientEntity | null> {
+        return this.patientRepository.findOne({ where: { userId }, relations: ['user'] });
+    }
 }

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { DoctorEntity } from './entity/doctor.entity';
@@ -12,34 +13,48 @@ import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.reposito
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
+import { UserRepository } from 'src/user/user.repository';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class DoctorService {
   constructor(
-    private readonly repository: DoctorRepository,
+    private readonly DoctorRepository: DoctorRepository,
     private readonly doctorClinicRepository: DoctorClinicRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
+    private readonly userRepository: UserRepository,
   ) { }
-
-  async create(dto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
+  logger = new Logger(DoctorService.name);
+  async create(CreateDoctorDto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
-    
+
     // ✅ CORRECTED: Use branchIds instead of clinicBranchIds
-    const { branchIds = [], ...rest } = dto;
-    
+    const { branchIds = [], ...rest } = CreateDoctorDto;
+
     // ✅ CORRECTED: Use primaryBranchId from the DTO
     const primaryBranchId = this.resolvePrimaryBranchId(
       rest.primaryBranchId, // ✅ Now using primaryBranchId
       ownerContext,
     );
-
+    const { firstName, lastName, email, phoneNumber } = CreateDoctorDto.user;
+    const createdUser = await this.userRepository.create({
+      firstName: firstName,
+      lastName: lastName,
+      email: email,
+      role: role_type.DOCTOR,
+      phoneNumber: phoneNumber,
+      otp: null,
+    });
+    this.logger.log(`Created user for doctor with ID: ${createdUser.id} ` );
+    if (!createdUser) {
+      throw new BadRequestException('Failed to create user for doctor');
+    }
     const doctorPayload = {
       ...rest,
       primaryBranchId,
     } as CreateDoctorDto;
-
-    const doctor = await this.repository.create(doctorPayload);
+    const doctor = await this.DoctorRepository.create(createdUser, doctorPayload);
 
     await this.syncDoctorBranchAssociations(
       doctor.id,
@@ -52,11 +67,11 @@ export class DoctorService {
   }
 
   async findAll(): Promise<DoctorEntity[]> {
-    return this.repository.findAll();
+    return this.DoctorRepository.findAll();
   }
 
   async findOne(id: string): Promise<DoctorEntity> {
-    return this.repository.findOne(id);
+    return this.DoctorRepository.findOne(id);
   }
 
   async update(
@@ -65,7 +80,7 @@ export class DoctorService {
     ownerId?: string,
   ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
-    const existingDoctor = await this.repository.findOne(id);
+    const existingDoctor = await this.DoctorRepository.findOne(id);
 
     // 🆕 UPDATED: Check ownership through primary branch's clinic
     if (!await this.isDoctorOwnedByClinics(existingDoctor, ownerContext)) {
@@ -80,7 +95,7 @@ export class DoctorService {
       ownerContext,
     );
 
-    const doctor = await this.repository.update(id, {
+    const doctor = await this.DoctorRepository.update(id, {
       ...rest,
       primaryBranchId, // 🆕 UPDATED: Now using primaryBranchId
     } as UpdateDoctorDto);
@@ -99,18 +114,14 @@ export class DoctorService {
   }
 
   async remove(id: string): Promise<void> {
-    return this.repository.remove(id);
-  }
-
-  async createRaw(payload: Record<string, any>): Promise<DoctorEntity> {
-    return this.repository.create(payload as CreateDoctorDto);
+    return this.DoctorRepository.remove(id);
   }
 
   async updateRaw(
     id: string,
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
-    return this.repository.update(id, payload as UpdateDoctorDto);
+    return this.DoctorRepository.update(id, payload as UpdateDoctorDto);
   }
 
   private async syncDoctorBranchAssignments(
@@ -224,12 +235,17 @@ export class DoctorService {
     );
   }
 
-  private async resolveOwnerContext(ownerId?: string): Promise<OwnerContext> {
-    if (!ownerId) {
+  private async resolveOwnerContext(userId?: string): Promise<OwnerContext> {
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) {
+      throw new ForbiddenException('User not found');
+    }
+
+    if (!user.id) {
       throw new ForbiddenException('Clinic owner context is required');
     }
 
-    const owner = await this.clinicOwnerRepository.findOneById(ownerId);
+    const owner = await this.clinicOwnerRepository.findOneById(user.id);
     if (!owner) throw new NotFoundException('Clinic owner not found');
 
     if (!owner.clinics?.length) {
@@ -244,7 +260,7 @@ export class DoctorService {
         branchToClinic.set(branch.id, clinic.id);
       });
     });
-
+    this.logger.debug(`Resolved owner context for userId=${userId}: clinics=${[...clinicIds].join(', ')} branches=${[...branchToClinic.keys()].join(', ')}`);
     return { owner, clinicIds, branchToClinic };
   }
 
