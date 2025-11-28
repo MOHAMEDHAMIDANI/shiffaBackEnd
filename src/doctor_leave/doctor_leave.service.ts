@@ -18,9 +18,9 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ReviewDoctorLeaveRequestDto } from './dto/review-doctor_leave.dto';
-import { AppointmentRepository } from 'src/appointment/appointment.repository';
 import { DoctorLeaveBranchRepository } from './doctor_leave_branch.repository';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
+import { AppointmentRepository } from 'src/appointment/repositories/appointment.repository';
 
 interface RequestUser {
   sub?: string;
