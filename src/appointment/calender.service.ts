@@ -1,0 +1,573 @@
+// ============================================
+// COMPLETE CALENDAR SERVICE
+// src/appointment/calendar.service.ts
+// ============================================
+
+import { Injectable, Inject } from '@nestjs/common';
+import { Response } from 'express';
+import { appointment_status } from 'src/common/enum/all.enum';
+import { AppointmentSlotRepository } from './repositories/appointmentSlot.repository';
+import { AppointmentDayRepository } from './repositories/appointmentDay.repository';
+import { AppointmentRepository } from './repositories/appointment.repository';
+import { REDIS_CLIENTS } from 'src/redis/redis.module';
+import Redis from 'ioredis';
+
+interface CalendarSlot {
+    id: string;
+    startTime: string;
+    endTime: string;
+    status: 'available' | 'booked' | 'blocked';
+    isBooked: boolean;
+    appointment?: {
+        id: string;
+        patientName: string;
+        patientId: string;
+        appointmentType: string;
+        notes?: string;
+        status: appointment_status;
+    };
+}
+interface AvailabilitySummary {
+    startDate: string;
+    endDate: string;
+    totalWorkingDays: number;
+    totalAvailableSlots: number;
+    totalBookedSlots: number;
+    averageAvailabilityPerDay: number;
+    availabilityByDay: Array<{
+        date: string;
+        availableSlots: number;
+        bookedSlots: number;
+        totalSlots: number;
+    }>;
+}
+interface CalendarDay {
+    date: Date;
+    dayOfWeek: number;
+    dayName: string;
+    isToday: boolean;
+    isPast: boolean;
+    isWeekend: boolean;
+    slots: CalendarSlot[];
+    stats: {
+        totalSlots: number;
+        availableSlots: number;
+        bookedSlots: number;
+        blockedSlots: number;
+    };
+}
+
+interface CalendarMonth {
+    year: number;
+    month: number;
+    monthName: string;
+    days: Array<{
+        date: string;
+        dayOfWeek: number;
+        dayName: string;
+        appointmentCount: number;
+        availableSlotsCount: number;
+        hasAvailability: boolean;
+        isToday: boolean;
+        isPast: boolean;
+        isWeekend: boolean;
+        isCurrentMonth: boolean;
+    }>;
+    stats: {
+        totalAppointments: number;
+        totalAvailableSlots: number;
+        workingDays: number;
+    };
+}
+
+@Injectable()
+export class CalenderService {
+    constructor(
+        private readonly appointmentSlotRepository: AppointmentSlotRepository,
+        @Inject(REDIS_CLIENTS.CACHE) private redis: Redis,
+        private readonly appointmentDayRepository: AppointmentDayRepository,
+        private readonly appointmentRepository: AppointmentRepository,
+    ) { }
+
+    // ==================== MONTH VIEW ====================
+
+    async getMonthView(
+        clinicId: string,
+        doctorId: string,
+        year: number,
+        month: number,
+        res: Response,
+    ) {
+        try {
+            const cacheKey = `calendar:month:${clinicId}:${doctorId}:${year}:${month}`;
+
+            const cachedData = await this.redis.get(cacheKey);
+            let monthData: CalendarMonth;
+
+            if (cachedData) {
+                monthData = JSON.parse(cachedData);
+            } else {
+                monthData = await this.generateMonthView(clinicId, doctorId, year, month);
+                await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900); // 15 minutes
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: monthData,
+            });
+        } catch (error) {
+            console.error('Error getting month view:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to get month view',
+                error: error.message,
+            });
+        }
+    }
+
+    private async generateMonthView(
+        clinicId: string,
+        doctorId: string,
+        year: number,
+        month: number,
+    ): Promise<CalendarMonth> {
+        const firstDay = new Date(year, month - 1, 1);
+        const lastDay = new Date(year, month, 0);
+
+        const startDate = new Date(firstDay);
+        startDate.setDate(startDate.getDate() - firstDay.getDay());
+
+        const endDate = new Date(lastDay);
+        endDate.setDate(endDate.getDate() + (6 - lastDay.getDay()));
+
+        const appointmentDays = await this.appointmentDayRepository.findDaysByDoctor(
+            doctorId,
+            startDate,
+            endDate,
+        );
+
+        const appointments = await this.appointmentRepository
+            .createQueryBuilder('apt')
+            .leftJoinAndSelect('apt.slot', 'slot')
+            .where('apt.doctorId = :doctorId', { doctorId })
+            .andWhere('apt.clinicId = :clinicId', { clinicId })
+            .andWhere('slot.startTime BETWEEN :start AND :end', {
+                start: startDate,
+                end: endDate,
+            })
+            .getMany();
+
+        const appointmentsByDate = new Map<string, number>();
+        appointments.forEach((apt) => {
+            if (apt.slot?.startTime) {
+                const dateKey = new Date(apt.slot.startTime).toISOString().split('T')[0];
+                appointmentsByDate.set(dateKey, (appointmentsByDate.get(dateKey) || 0) + 1);
+            }
+        });
+
+        const appointmentDaysByDate = new Map(
+            appointmentDays
+                .filter((d) => d.clinicId === clinicId)
+                .map((d) => [new Date(d.date).toISOString().split('T')[0], d]),
+        );
+
+        const days = [];
+        let currentDate = new Date(startDate);
+        let totalAppointments = 0;
+        let totalAvailableSlots = 0;
+        let workingDays = 0;
+
+        while (currentDate <= endDate) {
+            const dateKey = currentDate.toISOString().split('T')[0];
+            const appointmentDay = appointmentDaysByDate.get(dateKey);
+            const appointmentCount = appointmentsByDate.get(dateKey) || 0;
+            const isCurrentMonth = currentDate.getMonth() === month - 1;
+            const isPast = this.isPastDate(currentDate);
+            const isToday = this.isToday(currentDate);
+            const dayOfWeek = currentDate.getDay();
+
+            let availableSlotsCount = 0;
+            if (appointmentDay) {
+                const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
+                availableSlotsCount = slots.filter(
+                    (slot) => !slot.isBooked && !slot.isBlocked,
+                ).length;
+            }
+
+            if (isCurrentMonth) {
+                totalAppointments += appointmentCount;
+                totalAvailableSlots += availableSlotsCount;
+                if (appointmentDay) workingDays++;
+            }
+
+            days.push({
+                date: dateKey,
+                dayOfWeek,
+                dayName: this.getDayName(dayOfWeek),
+                appointmentCount,
+                availableSlotsCount,
+                hasAvailability: availableSlotsCount > 0 && !isPast,
+                isToday,
+                isPast,
+                isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+                isCurrentMonth,
+            });
+
+            currentDate.setDate(currentDate.getDate() + 1);
+        }
+
+        return {
+            year,
+            month,
+            monthName: this.getMonthName(month),
+            days,
+            stats: {
+                totalAppointments,
+                totalAvailableSlots,
+                workingDays,
+            },
+        };
+    }
+
+    // ==================== WEEK VIEW ====================
+
+    async getWeekView(clinicId: string, doctorId: string, startDate: Date, res: Response) {
+        try {
+            const cacheKey = `calendar:week:${clinicId}:${doctorId}:${startDate.toISOString().split('T')[0]}`;
+
+            const cachedData = await this.redis.get(cacheKey);
+            let weekData: CalendarDay[];
+
+            if (cachedData) {
+                weekData = JSON.parse(cachedData);
+            } else {
+                weekData = await this.generateWeekView(clinicId, doctorId, startDate);
+                await this.redis.set(cacheKey, JSON.stringify(weekData), 'EX', 600); // 10 minutes
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: weekData,
+            });
+        } catch (error) {
+            console.error('Error getting week view:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to get week view',
+                error: error.message,
+            });
+        }
+    }
+
+    private async generateWeekView(
+        clinicId: string,
+        doctorId: string,
+        startDate: Date,
+    ): Promise<CalendarDay[]> {
+        const endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + 6);
+
+        const weekDays = [];
+        let currentDate = new Date(startDate);
+
+        while (currentDate <= endDate) {
+            const dayData = await this.generateDayData(clinicId, doctorId, currentDate);
+            weekDays.push(dayData);
+            currentDate.setDate(currentDate.getDate() + 1);
+        }
+
+        return weekDays;
+    }
+
+    // ==================== DAY VIEW ====================
+
+    async getDayView(clinicId: string, doctorId: string, date: Date, res: Response) {
+        try {
+            const cacheKey = `calendar:day:${clinicId}:${doctorId}:${date.toISOString().split('T')[0]}`;
+
+            const cachedData = await this.redis.get(cacheKey);
+            let dayData: CalendarDay;
+
+            if (cachedData) {
+                dayData = JSON.parse(cachedData);
+            } else {
+                dayData = await this.generateDayData(clinicId, doctorId, date);
+                await this.redis.set(cacheKey, JSON.stringify(dayData), 'EX', 300); // 5 minutes
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: dayData,
+            });
+        } catch (error) {
+            console.error('Error getting day view:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to get day view',
+                error: error.message,
+            });
+        }
+    }
+
+    private async generateDayData(
+        clinicId: string,
+        doctorId: string,
+        date: Date,
+    ): Promise<CalendarDay> {
+
+        let appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(
+            doctorId,
+            date,
+        );
+
+        // If no appointment day exists, return empty day data
+        if (!appointmentDay) {
+            return {
+                date: date,
+                dayOfWeek: date.getDay(),
+                dayName: this.getDayName(date.getDay()),
+                isToday: this.isToday(date),
+                isPast: this.isPastDate(date),
+                isWeekend: date.getDay() === 0 || date.getDay() === 6,
+                slots: [],
+                stats: {
+                    totalSlots: 0,
+                    availableSlots: 0,
+                    bookedSlots: 0,
+                    blockedSlots: 0,
+                },
+            };
+        }
+
+        const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
+
+        const slotIds = slots.map((s) => s.id);
+        const appointments =
+            slotIds.length > 0
+                ? await this.appointmentRepository
+                    .createQueryBuilder('apt')
+                    .where('apt.slotId IN (:...slotIds)', { slotIds })
+                    .leftJoinAndSelect('apt.user', 'user')
+                    .getMany()
+                : [];
+
+        const appointmentsBySlot = new Map(appointments.map((apt) => [apt.slotId, apt]));
+
+        const calendarSlots: CalendarSlot[] = slots.map((slot) => {
+            const appointment = appointmentsBySlot.get(slot.id);
+
+            return {
+                id: slot.id,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                status: slot.isBlocked ? 'blocked' : slot.isBooked ? 'booked' : 'available',
+                isBooked: slot.isBooked,
+                appointment: appointment
+                    ? {
+                        id: appointment.id,
+                        patientName: `${appointment.user?.firstName || ''} ${appointment.user?.lastName || ''}`.trim() || 'Unknown',
+                        patientId: appointment.userId,
+                        appointmentType: appointment.appointmentType,
+                        notes: appointment.notes,
+                        status: appointment.status,
+                    }
+                    : undefined,
+            };
+        });
+
+        const stats = {
+            totalSlots: calendarSlots.length,
+            availableSlots: calendarSlots.filter((s) => s.status === 'available').length,
+            bookedSlots: calendarSlots.filter((s) => s.status === 'booked').length,
+            blockedSlots: calendarSlots.filter((s) => s.status === 'blocked').length,
+        };
+
+        return {
+            date: date,
+            dayOfWeek: date.getDay(),
+            dayName: this.getDayName(date.getDay()),
+            isToday: this.isToday(date),
+            isPast: this.isPastDate(date),
+            isWeekend: date.getDay() === 0 || date.getDay() === 6,
+            slots: calendarSlots,
+            stats,
+        };
+    }
+
+    // ==================== AVAILABILITY GRID ====================
+
+    async getAvailabilityGrid(
+        clinicId: string,
+        doctorId: string,
+        startDate: Date,
+        endDate: Date,
+        res: Response,
+    ) {
+        try {
+            const cacheKey = `calendar:grid:${clinicId}:${doctorId}:${startDate.toISOString().split('T')[0]}:${endDate.toISOString().split('T')[0]}`;
+
+            const cachedData = await this.redis.get(cacheKey);
+            let gridData: any;
+
+            if (cachedData) {
+                gridData = JSON.parse(cachedData);
+            } else {
+                gridData = await this.generateAvailabilityGrid(clinicId, doctorId, startDate, endDate);
+                await this.redis.set(cacheKey, JSON.stringify(gridData), 'EX', 600); // 10 minutes
+            }
+
+            return res.status(200).json({
+                success: true,
+                data: gridData,
+            });
+        } catch (error) {
+            console.error('Error getting availability grid:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to get availability grid',
+                error: error.message,
+            });
+        }
+    }
+
+    private async generateAvailabilityGrid(
+        clinicId: string,
+        doctorId: string,
+        startDate: Date,
+        endDate: Date,
+    ) {
+        const days = [];
+        let currentDate = new Date(startDate);
+
+        while (currentDate <= endDate) {
+            const dateKey = currentDate.toISOString().split('T')[0];
+
+            const appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(
+                doctorId,
+                currentDate,
+            );
+
+            let availableCount = 0;
+            let bookedCount = 0;
+            let totalCount = 0;
+
+            if (appointmentDay && appointmentDay.clinicId === clinicId) {
+                const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
+                totalCount = slots.length;
+                availableCount = slots.filter((s) => !s.isBooked && !s.isBlocked).length;
+                bookedCount = slots.filter((s) => s.isBooked).length;
+            }
+
+            days.push({
+                date: dateKey,
+                dayOfWeek: currentDate.getDay(),
+                totalSlots: totalCount,
+                availableSlots: availableCount,
+                bookedSlots: bookedCount,
+                availabilityPercentage: totalCount > 0 ? (availableCount / totalCount) * 100 : 0,
+                hasAvailability: availableCount > 0,
+                isWorkingDay: !!appointmentDay,
+            });
+
+            currentDate.setDate(currentDate.getDate() + 1);
+        }
+
+        return {
+            startDate: startDate.toISOString().split('T')[0],
+            endDate: endDate.toISOString().split('T')[0],
+            days,
+            summary: {
+                totalWorkingDays: days.filter((d) => d.isWorkingDay).length,
+                totalSlots: days.reduce((sum, d) => sum + d.totalSlots, 0),
+                totalAvailable: days.reduce((sum, d) => sum + d.availableSlots, 0),
+                totalBooked: days.reduce((sum, d) => sum + d.bookedSlots, 0),
+            },
+        };
+    }
+
+    // ==================== HELPER METHODS ====================
+
+    private isPastDate(date: Date): boolean {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const checkDate = new Date(date);
+        checkDate.setHours(0, 0, 0, 0);
+        return checkDate < today;
+    }
+
+    private isToday(date: Date): boolean {
+        const today = new Date();
+        return (
+            date.getDate() === today.getDate() &&
+            date.getMonth() === today.getMonth() &&
+            date.getFullYear() === today.getFullYear()
+        );
+    }
+
+    private getDayName(dayOfWeek: number): string {
+        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        return days[dayOfWeek];
+    }
+
+    private getMonthName(month: number): string {
+        const months = [
+            'January',
+            'February',
+            'March',
+            'April',
+            'May',
+            'June',
+            'July',
+            'August',
+            'September',
+            'October',
+            'November',
+            'December',
+        ];
+        return months[month - 1];
+    }
+
+    async invalidateDayCache(clinicId: string, doctorId: string, date: Date) {
+        const dateKey = date.toISOString().split('T')[0];
+        const year = date.getFullYear();
+        const month = date.getMonth() + 1;
+
+        await this.redis.del(`calendar:day:${clinicId}:${doctorId}:${dateKey}`);
+        await this.redis.del(`calendar:month:${clinicId}:${doctorId}:${year}:${month}`);
+
+        const weekStart = new Date(date);
+        weekStart.setDate(date.getDate() - date.getDay());
+        await this.redis.del(
+            `calendar:week:${clinicId}:${doctorId}:${weekStart.toISOString().split('T')[0]}`,
+        );
+    }
+
+    async getAvailabilitySummary(
+        clinicId: string,
+        doctorId: string,
+        startDate: Date,
+        endDate: Date,
+    ): Promise<AvailabilitySummary> {
+        const gridData = await this.generateAvailabilityGrid(clinicId, doctorId, startDate, endDate);
+
+        const totalDays = gridData.days.length;
+        const totalAvailable = gridData.summary.totalAvailable;
+        const totalBooked = gridData.summary.totalBooked;
+        const totalWorkingDays = gridData.summary.totalWorkingDays;
+
+        return {
+            startDate: startDate.toISOString().split('T')[0],
+            endDate: endDate.toISOString().split('T')[0],
+            totalWorkingDays,
+            totalAvailableSlots: totalAvailable,
+            totalBookedSlots: totalBooked,
+            averageAvailabilityPerDay: totalWorkingDays > 0 ? totalAvailable / totalWorkingDays : 0,
+            availabilityByDay: gridData.days.map(day => ({
+                date: day.date,
+                availableSlots: day.availableSlots,
+                bookedSlots: day.bookedSlots,
+                totalSlots: day.totalSlots,
+            })),
+        };
+    }
+}

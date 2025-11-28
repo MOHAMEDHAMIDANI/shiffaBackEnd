@@ -46,7 +46,7 @@ export class AuthService {
     async register(createUserDto: signUpDto, res: Response): Promise<Response> {
         const { email, phoneNumber, firstName, lastName } = createUserDto;
         this.logger.log(`Registering user with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `);
-        const otp = this.OtpService.generateOtp()
+        const otp = await this.OtpService.generateOtp()
         this.logger.log(`Generated OTP: ${otp} for phoneNumber: ${phoneNumber}`);
         const hashedOtp = await bcrypt.hash(String(otp), 10);
         const user = await this.userRepository.create({
@@ -73,6 +73,7 @@ export class AuthService {
         const payload = {
             role: user.role,
             phoneNumber: user.phoneNumber,
+            email: user.email,
             sub: user.id
         }
         const accessToken = this.jwtService.sign(payload, {
@@ -83,49 +84,29 @@ export class AuthService {
             secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
             expiresIn: '7d'
         });
+        const IS_Production = this.configService.get('IS_Production')
+        this.logger.warn(IS_Production)
         res.cookie('access_token', accessToken, {
-            secure: true,
-            sameSite: 'none',
+            httpOnly: false,
+            secure: IS_Production,
+            sameSite: IS_Production ? 'none' : 'lax',
+            maxAge: 24 * 60 * 60 * 1000 // 1 day
         });
+
         res.cookie('refresh_token', refreshToken, {
-            secure: true,
-            sameSite: 'none',
+            httpOnly: false,
+            secure: IS_Production,
+            sameSite: IS_Production ? 'none' : 'lax',
+            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
         });
-        res.send(user);
+        res.json({
+            user: user,
+            access_token: accessToken,
+            refresh_token: refreshToken
+        })
     }
 
     async refreshToken(req: Request, res: Response) {
-        // const refreshToken = req.cookies['refresh_token'];
-
-        // if (!refreshToken) {
-        //     throw new UnauthorizedException('Refresh token not found');
-        // }
-        // let payload;
-
-        // try {
-        //     payload = this.jwtService.verify(refreshToken, {
-        //         secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
-        //     });
-        // } catch (error) {
-        //     throw new UnauthorizedException('Invalid or expired refresh token');
-        // }
-        // const userExists = await this.userService.findOneById(payload.sub);
-
-        // if (!userExists) {
-        //     throw new BadRequestException('User no longer exists');
-        // }
-
-        // const expiresIn = 15000;
-        // const expiration = Math.floor(Date.now() / 1000) + expiresIn;
-        // const accessToken = this.jwtService.sign(
-        //     { ...payload, exp: expiration },
-        //     {
-        //         secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
-        //     },
-        // );
-        // res.cookie('access_token', accessToken, { httpOnly: true });
-
-        // return accessToken;
         const refreshToken = req.cookies['refresh_token'];
         console.log(refreshToken);
         if (!refreshToken) {
@@ -237,7 +218,14 @@ export class AuthService {
         });
         const clinicOwner = await this.clinicOwnerRepository.createCLinicOwner(businessLicense, createdUser);
         await this.clinicOwnerRepository.save(clinicOwner);
-        if(!clinicOwner) throw new BadRequestException("Unable to create clinic owner user");
+        if (!clinicOwner) throw new BadRequestException("Unable to create clinic owner user");
         return res.send({ message: 'Clinic owner user created successfully' });
+    }
+    async getUserFromToken(id: string) {
+        const user = await this.userRepository.findOneById(id);
+        if (!user) {
+            throw new BadRequestException("User not found");
+        }
+        return user;
     }
 }

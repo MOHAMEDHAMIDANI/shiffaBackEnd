@@ -1,7 +1,7 @@
-import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
-import { Response, response } from 'express';
+import { Request, Response, response } from 'express';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.dto';
@@ -41,7 +41,21 @@ export class AuthController {
     async logout(@Res() response: Response) {
         return await this.authService.logout(response)
     }
-    
+
+    @Post('/refreshToken')
+    async refreshToken(@Res() response: Response, @Req() request: Request) {
+        return await this.authService.refreshToken(request, response)
+    }
+
+    @UseGuards(AuthGuard)
+    @Post('/verifyToken')
+    async verifyToken() {
+        return true;
+    }
+    @Post('/getUserFromToken')
+    async getUserFromToken(@Res() response: Response, @Req() request: Request) {
+        return await this.authService.getUserFromToken(request.user.sub)
+    }
     @UseGuards(AuthGuard, RolesGuard)
     @Roles(role_type.ADMIN)
     @Post('/createAdminUser')

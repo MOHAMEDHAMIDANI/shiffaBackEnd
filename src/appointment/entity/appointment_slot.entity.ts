@@ -19,7 +19,7 @@ export class AppointmentSlotEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => AppointmentDayEntity , (AppointmentDayEntity) => AppointmentDayEntity.slots)
+  @ManyToOne(() => AppointmentDayEntity, (AppointmentDayEntity) => AppointmentDayEntity.slots)
   @JoinColumn({ name: 'appointment_day_id' })
   appointmentDay: AppointmentDayEntity;
 
@@ -40,11 +40,11 @@ export class AppointmentSlotEntity {
   @Column({ name: 'doctor_id' })
   doctorId: string;
 
-  @Column({ type: 'timestamptz' })
-  startTime: Date;
+  @Column({ type: 'time' }) // Stores only time (HH:MM:SS)
+  startTime: string; // "03:30:00"
 
-  @Column({ type: 'timestamptz' })
-  endTime: Date;
+  @Column({ type: 'time' }) // Stores only time (HH:MM:SS)
+  endTime: string; // "04:00:00"
 
   @Column({
     type: 'enum',
