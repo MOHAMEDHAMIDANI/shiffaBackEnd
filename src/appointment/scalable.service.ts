@@ -1349,7 +1349,7 @@
 //     }) {
 //         let pattern = await this.patternRepo.findOne({
 //             where: {
-//                 frequency: data.frequency as any,
+//                 frequency: data.frequency ,
 //                 interval: data.interval,
 //                 // Note: Can't directly compare arrays in TypeORM, so we'll create new
 //             },
@@ -1357,7 +1357,7 @@
 
 //         if (!pattern) {
 //             pattern = await this.patternRepo.save({
-//                 frequency: data.frequency as any,
+//                 frequency: data.frequency ,
 //                 interval: data.interval,
 //                 daysOfWeek: data.daysOfWeek,
 //                 timezone: data.timezone,

@@ -26,7 +26,7 @@ export class NotificationRepository {
     }
 
     async findForUser(userId: string, limit = 50): Promise<NotificationEntity[]> {
-        return this.notificationRepository.find({ where: { userId } as any, order: { createdAt: 'DESC' } as any, take: limit });
+        return this.notificationRepository.find({ where: { userId } , order: { createdAt: 'DESC' } , take: limit });
     }
 
     async update(id: string, dto: UpdateNotificationDto): Promise<NotificationEntity> {

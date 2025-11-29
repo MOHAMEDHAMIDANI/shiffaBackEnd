@@ -37,23 +37,23 @@ export class AppointmentDayRepository {
             maxPatientsPerSlot: maxPatientsPerSlot || 1,
             isActive: typeof isActive === 'boolean' ? isActive : true,
             breaks: breaks || null,
-        } as any);
-        return this.appointmentDayRepository.save(entity as any);
+        } );
+        return this.appointmentDayRepository.save(entity );
     }
 
     async findDayById(id: string): Promise<AppointmentDayEntity | null> {
-        return this.appointmentDayRepository.findOne({ where: { id } as any, relations: ['slots', 'doctor', 'clinic'] });
+        return this.appointmentDayRepository.findOne({ where: { id } , relations: ['slots', 'doctor', 'clinic'] });
     }
 
     async findAllDays(): Promise<AppointmentDayEntity[]> {
-        return this.appointmentDayRepository.find({ order: { date: 'DESC' } as any });
+        return this.appointmentDayRepository.find({ order: { date: 'DESC' }  });
     }
 
     async updateDay(id: string, attrs: Partial<AppointmentDayEntity>): Promise<AppointmentDayEntity> {
         const existing = await this.findDayById(id);
         if (!existing) throw new NotFoundException('Day not found');
         Object.assign(existing, attrs);
-        return this.appointmentDayRepository.save(existing as any);
+        return this.appointmentDayRepository.save(existing );
     }
 
     async removeDay(id: string): Promise<void> {
@@ -66,8 +66,8 @@ export class AppointmentDayRepository {
         return this.appointmentDayRepository.findOne({
             where: {
                 doctorId,
-                date: date as any,
-            } as any,
+                date: date ,
+            } ,
         });
     }
 
@@ -82,8 +82,8 @@ export class AppointmentDayRepository {
         }
 
         return this.appointmentDayRepository.find({
-            where: where as any,
-            order: { date: 'ASC' } as any,
+            where: where ,
+            order: { date: 'ASC' } ,
         });
     }
 
@@ -92,8 +92,8 @@ export class AppointmentDayRepository {
             where: {
                 doctorId,
                 isActive: true,
-            } as any,
-            order: { date: 'ASC' } as any,
+            } ,
+            order: { date: 'ASC' } ,
         });
     }
     createQueryBuilder(alias: string) {

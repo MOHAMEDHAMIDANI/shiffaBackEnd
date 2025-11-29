@@ -12,6 +12,9 @@ import { CreateRecurringAppointmentDto } from './dto/create-recurring_appointmen
 import { UpdateRecurringAppointmentDto } from './dto/update-recurring_appointment.dto';
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
 import { UpdateRecurringPatternDto } from './dto/update-recurring_pattern.dto';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles, ROLES_KEY } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Controller('appointment')
 export class AppointmentController {
@@ -109,7 +112,8 @@ export class AppointmentController {
      * Get user's appointments with pagination
      */
     @Get('my-appointments')
-    @UseGuards(AuthGuard)
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.PATIENT)
     async getUserAppointments(
         @Query('page', ParseIntPipe) page: number = 1,
         @Query('limit', ParseIntPipe) limit: number = 20,

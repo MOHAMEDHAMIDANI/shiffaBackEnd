@@ -20,9 +20,9 @@ export class DoctorRepository {
       ...dto,
       user: user,
       userId: user?.id,
-    } as any);
+    } );
 
-    const saved = await this.repository.save(entity as any);
+    const saved = await this.repository.save(entity );
     return saved as DoctorEntity;
   }
 

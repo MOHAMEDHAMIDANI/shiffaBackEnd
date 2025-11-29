@@ -96,7 +96,7 @@ export class AppointmentService {
           startTime,
           endTime,
           isBooked: false,
-        } as any);
+        });
       }
 
       const bookedSlot = await this.appointmentSlotRepository.bookSlot(slot.id, patient.id);

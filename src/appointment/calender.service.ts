@@ -108,7 +108,7 @@ export class CalenderService {
                 monthData = JSON.parse(cachedData);
             } else {
                 monthData = await this.generateMonthView(clinicId, doctorId, year, month);
-                await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900); // 15 minutes
+                await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900);
             }
 
             return res.status(200).json({
@@ -134,11 +134,9 @@ export class CalenderService {
         const firstDay = new Date(year, month - 1, 1);
         const lastDay = new Date(year, month, 0);
 
+        // Microsoft Calendar style: show only the current month (no padding from adjacent months)
         const startDate = new Date(firstDay);
-        startDate.setDate(startDate.getDate() - firstDay.getDay());
-
         const endDate = new Date(lastDay);
-        endDate.setDate(endDate.getDate() + (6 - lastDay.getDay()));
 
         const appointmentDays = await this.appointmentDayRepository.findDaysByDoctor(
             doctorId,
@@ -149,9 +147,10 @@ export class CalenderService {
         const appointments = await this.appointmentRepository
             .createQueryBuilder('apt')
             .leftJoinAndSelect('apt.slot', 'slot')
+            .leftJoinAndSelect('slot.appointmentDay', 'day')
             .where('apt.doctorId = :doctorId', { doctorId })
             .andWhere('apt.clinicId = :clinicId', { clinicId })
-            .andWhere('slot.startTime BETWEEN :start AND :end', {
+            .andWhere('day.date BETWEEN :start AND :end', {
                 start: startDate,
                 end: endDate,
             })
@@ -159,8 +158,9 @@ export class CalenderService {
 
         const appointmentsByDate = new Map<string, number>();
         appointments.forEach((apt) => {
-            if (apt.slot?.startTime) {
-                const dateKey = new Date(apt.slot.startTime).toISOString().split('T')[0];
+            const dayDate = apt.slot?.appointmentDay?.date ?? apt.slot?.startTime;
+            if (dayDate) {
+                const dateKey = new Date(dayDate).toISOString().split('T')[0];
                 appointmentsByDate.set(dateKey, (appointmentsByDate.get(dateKey) || 0) + 1);
             }
         });

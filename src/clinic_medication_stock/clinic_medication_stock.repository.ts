@@ -13,8 +13,8 @@ export class ClinicMedicationStockRepository {
     async create(
         dto: CreateClinicMedicationStockDto,
     ): Promise<ClinicMedicationStockEntity> {
-        const entity = this.clinicMedicationStockRepository.create(dto as any);
-        return this.clinicMedicationStockRepository.save(entity as any);
+        const entity = this.clinicMedicationStockRepository.create(dto );
+        return this.clinicMedicationStockRepository.save(entity );
     }
 
     async findAll(): Promise<ClinicMedicationStockEntity[]> {
