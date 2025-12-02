@@ -131,4 +131,11 @@ export class ClinicBranchRepository {
 
     return this.clinicBranchRepository.find({ where: { id: In(branchIds) } });
   }
+
+  async findById(branchId: string): Promise<ClinicBranchEntity | null> {
+    return this.clinicBranchRepository.findOne({
+      where: { id: branchId },
+      relations: ['clinic'],
+    });
+  }
 }
