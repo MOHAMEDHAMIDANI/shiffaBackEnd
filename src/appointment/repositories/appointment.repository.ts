@@ -15,9 +15,6 @@ import { v4 as uuid } from 'uuid'
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
 import { AppointmentDayRepository } from './appointmentDay.repository';
 import { AppointmentSlotRepository } from './appointmentSlot.repository';
-//TODO : improve the logic and add more methods as needed for the repository 
-//TODO : separate the repository into multiple repositories if it gets too large
-//TODO : make it scalable for future features and add queue via bullmq and setup up the process to handle the queues 
 @Injectable()
 export class AppointmentRepository {
     constructor(
@@ -107,14 +104,15 @@ export class AppointmentRepository {
     async maintainRecurringAppointments() {
         const sevenDaysAhead = new Date();
         sevenDaysAhead.setDate(sevenDaysAhead.getDate() + 7);
+        const futureDateStr = sevenDaysAhead.toISOString().split('T')[0];
         const upcomingAppointments = await this.appointmentRepository
             .createQueryBuilder('apt')
             .innerJoin('apt.slot', 'slot')
+            .innerJoin('slot.appointmentDay', 'day')
             .where('apt.isRecurring = :recurring', { recurring: true })
             .andWhere('apt.recurringPatternId IS NOT NULL')
-            //TODO: this should change to the date not the start time 
-            // compare using time-only string because slot.startTime column is type 'time'
-            .andWhere('slot.startTime <= :future', { future: this.formatTime(sevenDaysAhead) })
+            // compare using the appointment_day.date to handle date ranges correctly
+            .andWhere('day.date <= :futureDate', { futureDate: futureDateStr })
             .andWhere('apt.status IN (:...statuses)', {
                 statuses: [appointment_status.CONFIRMED, appointment_status.PENDING],
             })
@@ -199,38 +197,49 @@ export class AppointmentRepository {
     }
 
     async findAppointmentsByDoctorAndDateRange(doctorId: string, startDate: Date, endDate: Date, skip: number, limit: number): Promise<AppointmentEntity[]> {
+        const startDateStr = startDate.toISOString().split('T')[0];
+        const endDateStr = endDate.toISOString().split('T')[0];
         return this.appointmentRepository
             .createQueryBuilder('apt')
             .innerJoinAndSelect('apt.slot', 'slot')
+            .innerJoinAndSelect('slot.appointmentDay', 'day')
             .leftJoinAndSelect('apt.user', 'user')
             .where('apt.doctorId = :doctorId', { doctorId })
-                .andWhere('slot.startTime BETWEEN :start AND :end', { start: this.formatTime(startDate), end: this.formatTime(endDate) })
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
             .skip(skip)
             .take(limit)
-            .orderBy('slot.startTime', 'ASC')
+            .orderBy('day.date', 'ASC')
+            .addOrderBy('slot.startTime', 'ASC')
             .getMany();
     }
 
     async findAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, skip: number, limit: number): Promise<AppointmentEntity[]> {
+        const startDateStr = startDate.toISOString().split('T')[0];
+        const endDateStr = endDate.toISOString().split('T')[0];
         return this.appointmentRepository
             .createQueryBuilder('apt')
             .innerJoinAndSelect('apt.slot', 'slot')
+            .innerJoinAndSelect('slot.appointmentDay', 'day')
             .leftJoinAndSelect('apt.user', 'user')
             .leftJoinAndSelect('apt.doctor', 'doctor')
             .where('apt.clinicId = :clinicId', { clinicId })
-                .andWhere('slot.startTime BETWEEN :start AND :end', { start: this.formatTime(startDate), end: this.formatTime(endDate) })
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
             .skip(skip)
             .take(limit)
-            .orderBy('slot.startTime', 'ASC')
+            .orderBy('day.date', 'ASC')
+            .addOrderBy('slot.startTime', 'ASC')
             .getMany();
     }
 
     async countAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, statuses?: appointment_status[]): Promise<number> {
+        const startDateStr = startDate.toISOString().split('T')[0];
+        const endDateStr = endDate.toISOString().split('T')[0];
         const query = this.appointmentRepository
             .createQueryBuilder('apt')
             .innerJoin('apt.slot', 'slot')
+            .innerJoin('slot.appointmentDay', 'day')
             .where('apt.clinicId = :clinicId', { clinicId })
-            .andWhere('slot.startTime BETWEEN :start AND :end', { start: this.formatTime(startDate), end: this.formatTime(endDate) });
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr });
 
         if (statuses && statuses.length > 0) {
             query.andWhere('apt.status IN (:...statuses)', { statuses });
@@ -263,18 +272,15 @@ export class AppointmentRepository {
         if (!statuses?.length) {
             return 0;
         }
-
-        const startTimeStr = this.formatTime(startDate);
-        const endTimeStr = this.formatTime(endDate);
+        const startDateStr = startDate.toISOString().split('T')[0];
+        const endDateStr = endDate.toISOString().split('T')[0];
 
         return this.appointmentRepository
             .createQueryBuilder('appointment')
             .leftJoin('appointment.slot', 'slot')
+            .leftJoin('slot.appointmentDay', 'day')
             .where('appointment.doctorId = :doctorId', { doctorId })
-            .andWhere('slot.startTime BETWEEN :startDate AND :endDate', {
-                startDate: startTimeStr,
-                endDate: endTimeStr,
-            })
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
             .andWhere('appointment.status IN (:...statuses)', { statuses })
             .getCount();
     }
@@ -288,16 +294,15 @@ export class AppointmentRepository {
         if (!statuses?.length) {
             return [];
         }
-
-        const startTimeStr = this.formatTime(startDate);
-        const endTimeStr = this.formatTime(endDate);
+        const startDateStr = startDate.toISOString().split('T')[0];
+        const endDateStr = endDate.toISOString().split('T')[0];
 
         return this.appointmentRepository
             .createQueryBuilder('appointment')
             .leftJoinAndSelect('appointment.slot', 'slot')
+            .leftJoinAndSelect('slot.appointmentDay', 'day')
             .where('appointment.doctorId = :doctorId', { doctorId })
-            .andWhere('slot.startTime < :endDate', { endDate: endTimeStr })
-            .andWhere('slot.endTime > :startDate', { startDate: startTimeStr })
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
             .andWhere('appointment.status IN (:...statuses)', { statuses })
             .getMany();
     }

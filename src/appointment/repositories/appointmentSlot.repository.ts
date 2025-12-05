@@ -14,9 +14,6 @@ import { AppointmentDayRepository } from './appointmentDay.repository';
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-//TODO : improve the logic and add more methods as needed for the repository 
-//TODO : separate the repository into multiple repositories if it gets too large
-//TODO : make it scalable for future features and add queue via bullmq and setup up the process to handle the queues 
 @Injectable()
 export class AppointmentSlotRepository {
     constructor(
@@ -58,34 +55,33 @@ export class AppointmentSlotRepository {
     // ==================== APPOINTMENT SLOT QUERY METHODS ====================
 
     async findAvailableSlots(doctorId: string, clinicId: string, date: Date): Promise<AppointmentSlotEntity[]> {
-        const startOfDay = new Date(date);
-        startOfDay.setHours(0, 0, 0, 0);
-        const endOfDay = new Date(date);
-        endOfDay.setHours(23, 59, 59, 999);
+        // Query slots joined with appointment_day so we can filter by date.
+        const target = new Date(date);
+        target.setHours(0, 0, 0, 0);
+        const isoDate = target.toISOString().split('T')[0];
 
-        const formatTime = (d: Date) => {
-            const hh = String(d.getHours()).padStart(2, '0');
-            const mm = String(d.getMinutes()).padStart(2, '0');
-            const ss = String(d.getSeconds()).padStart(2, '0');
-            return `${hh}:${mm}:${ss}`;
-        };
-
-        return this.appointmentSlotRepository.find({
-            where: {
-                doctorId,
-                clinicId,
-                // `startTime` column is type 'time' (HH:MM:SS) so compare using time-only strings
-                startTime: Between(formatTime(startOfDay), formatTime(endOfDay)),
-                isBooked: false,
-                isBlocked: false,
-            } ,
-            order: { startTime: 'ASC' } ,
-        });
+        return await this.appointmentSlotRepository
+            .createQueryBuilder('slot')
+            .innerJoin('slot.appointmentDay', 'day')
+            .where('slot.doctorId = :doctorId', { doctorId })
+            .andWhere('slot.clinicId = :clinicId', { clinicId })
+            .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
+            .andWhere('slot.status = :status', { status: appointment_status.AVAILABLE })
+            .andWhere('slot.isBooked = :isBooked', { isBooked: false })
+            .andWhere('slot.isBlocked = :isBlocked', { isBlocked: false })
+            .orderBy('slot.startTime', 'ASC')
+            .getMany();
     }
 
     async findSlotsByDay(appointmentDayId: string): Promise<AppointmentSlotEntity[]> {
         return this.appointmentSlotRepository.find({
             where: { appointmentDayId } ,
+            order: { slotNumber: 'ASC' } ,
+        });
+    }
+    async findBookedSlotsByDay(appointmentDayId: string): Promise<AppointmentSlotEntity[]> {
+        return this.appointmentSlotRepository.find({
+            where: { appointmentDayId, isBooked: true } ,
             order: { slotNumber: 'ASC' } ,
         });
     }
@@ -113,24 +109,43 @@ export class AppointmentSlotRepository {
     }
 
     async bookSlot(slotId: string, userId: string): Promise<AppointmentSlotEntity> {
-        const slot = await this.findSlotById(slotId);
-        if (!slot) throw new NotFoundException('Slot not found');
-        if (slot.isBooked) throw new Error('Slot is already booked');
-        if (slot.isBlocked) throw new Error('Slot is blocked');
-        slot.isBooked = true;
-        slot.userId = userId;
-        slot.status = appointment_status.BOOKED ;
-        return this.appointmentSlotRepository.save(slot );
+        // Perform an atomic update to mark slot as booked if it is not already booked/blocked
+        const res = await this.appointmentSlotRepository.createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({ isBooked: true, userId: userId, status: appointment_status.BOOKED })
+            .where('id = :id', { id: slotId })
+            .andWhere('isBooked = :isBooked', { isBooked: false })
+            .andWhere('isBlocked = :isBlocked', { isBlocked: false })
+            .execute();
+
+        if (!res.affected || res.affected === 0) {
+            // re-check to give clear error
+            const existing = await this.findSlotById(slotId);
+            if (!existing) throw new NotFoundException('Slot not found');
+            if (existing.isBlocked) throw new Error('Slot is blocked');
+            if (existing.isBooked) throw new Error('Slot is already booked');
+            throw new Error('Failed to book slot');
+        }
+
+        return this.findSlotById(slotId) as Promise<AppointmentSlotEntity>;
     }
 
     async unBookSlot(slotId: string): Promise<AppointmentSlotEntity> {
-        const slot = await this.findSlotById(slotId);
-        if (!slot) throw new NotFoundException('Slot not found');
+        const res = await this.appointmentSlotRepository.createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({ isBooked: false, userId: null, status: appointment_status.AVAILABLE })
+            .where('id = :id', { id: slotId })
+            .andWhere('isBooked = :isBooked', { isBooked: true })
+            .execute();
 
-        slot.isBooked = false;
-        slot.userId = null;
-        slot.status = appointment_status.AVAILABLE ;
-        return this.appointmentSlotRepository.save(slot );
+        if (!res.affected || res.affected === 0) {
+            const existing = await this.findSlotById(slotId);
+            if (!existing) throw new NotFoundException('Slot not found');
+            // If it was already unbooked, return as-is
+            return existing;
+        }
+
+        return this.findSlotById(slotId) as Promise<AppointmentSlotEntity>;
     }
 
     async blockSlot(slotId: string, reason?: string): Promise<AppointmentSlotEntity> {

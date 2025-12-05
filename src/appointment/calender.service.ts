@@ -315,31 +315,45 @@ export class CalenderService {
         date: Date,
     ): Promise<CalendarDay> {
 
+        // Try to find an appointment day for this doctor/date
         let appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(
             doctorId,
             date,
         );
 
-        // If no appointment day exists, return empty day data
+        // If no appointment day exists, create it and generate slots using repository helper
         if (!appointmentDay) {
-            return {
-                date: date,
-                dayOfWeek: date.getDay(),
-                dayName: this.getDayName(date.getDay()),
-                isToday: this.isToday(date),
-                isPast: this.isPastDate(date),
-                isWeekend: date.getDay() === 0 || date.getDay() === 6,
-                slots: [],
-                stats: {
-                    totalSlots: 0,
-                    availableSlots: 0,
-                    bookedSlots: 0,
-                    blockedSlots: 0,
-                },
-            };
+            try {
+                appointmentDay = await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date);
+            } catch (err) {
+                console.error('Error ensuring appointment day and slots:', err);
+                // Return empty day data on failure
+                return {
+                    date: date,
+                    dayOfWeek: date.getDay(),
+                    dayName: this.getDayName(date.getDay()),
+                    isToday: this.isToday(date),
+                    isPast: this.isPastDate(date),
+                    isWeekend: date.getDay() === 0 || date.getDay() === 6,
+                    slots: [] as CalendarSlot[],
+                    stats: {
+                        totalSlots: 0,
+                        availableSlots: 0,
+                        bookedSlots: 0,
+                        blockedSlots: 0,
+                    },
+                };
+            }
         }
 
+        // If day exists but slots are not present in the relation, fetch slots and ensure generation if needed
         const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
+        if ((!slots || slots.length === 0) && appointmentDay) {
+            // ensureDayWithSlots already generates slots when missing, call it defensively
+            await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date);
+        }
+
+        const freshSlots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
 
         const slotIds = slots.map((s) => s.id);
         const appointments =

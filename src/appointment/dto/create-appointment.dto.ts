@@ -80,6 +80,10 @@ export class CreateAppointmentDto {
     @IsUUID()
     @IsOptional()
     recurringPatternId?: string;
+
+    @IsUUID()
+    @IsOptional()
+    recurringAppointmentId?: string;
 }
 
 

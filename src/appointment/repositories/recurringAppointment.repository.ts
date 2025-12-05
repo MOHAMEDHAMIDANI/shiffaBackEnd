@@ -11,9 +11,6 @@ import { AppointmentSlotRepository } from './appointmentSlot.repository';
 import { AppointmentDayRepository } from './appointmentDay.repository';
 import { CreateRecurringPatternDto } from '../dto/create-recurring_pattern.dto';
 import { CreateRecurringAppointmentDto } from '../dto/create-recurring_appointment.dto';
-//TODO : improve the logic and add more methods as needed for the repository 
-//TODO : separate the repository into multiple repositories if it gets too large
-//TODO : make it scalable for future features and add queue via bullmq and setup up the process to handle the queues 
 @Injectable()
 export class RecurringAppointmentRepository {
     constructor(
@@ -53,7 +50,7 @@ export class RecurringAppointmentRepository {
 
     async createRecurringAppointment(createRecurringPatternDto: CreateRecurringAppointmentDto): Promise<RecurringAppointmentEntity> {
         const entity = this.recurringAppointmentRepository.create(createRecurringPatternDto);
-        return this.recurringAppointmentRepository.save(entity );
+        return this.recurringAppointmentRepository.save(entity);
     }
 
     async findRecurringAppointmentById(id: string): Promise<RecurringAppointmentEntity | null> {

@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, IsUUID } from 'class-validator';
 import { frequency_type } from 'src/common/enum/all.enum';
 
 export class CreateRecurringPatternDto {
@@ -27,10 +27,26 @@ export class CreateRecurringPatternDto {
     @IsOptional()
     dayOfMonth?: number;
 
+    @IsUUID()
+    @IsOptional()
+    clinicId?: string;
+
+    @IsUUID()
+    @IsOptional()
+    branchId?: string;
+
     @IsString()
     @IsNotEmpty()
     @MaxLength(50)
     timezone: string;
+
+    @IsString()
+    @IsNotEmpty()
+    preferredStartTime: string;
+
+    @IsString()
+    @IsNotEmpty()
+    preferredEndTime: string;
 
     @IsBoolean()
     @IsOptional()

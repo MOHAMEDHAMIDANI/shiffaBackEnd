@@ -1,4 +1,5 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
@@ -38,6 +39,13 @@ export class RecurringAppointmentEntity {
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @ManyToOne(() => ClinicBranchEntity)
+  @JoinColumn({ name: 'clinic_branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'clinic_branch_id', nullable: true })
+  branchId: string;
 
   @ManyToOne(() => RecurringPatternEntity)
   @JoinColumn({ name: 'pattern_id' })

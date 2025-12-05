@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AppointmentController } from './appointment.controller';
 import { AppointmentService } from './appointment.service';
 import { AppointmentServiceEvents } from './appointment.service';
@@ -25,17 +26,24 @@ import { JwtModule } from '@nestjs/jwt';
 import { CalenderService } from './calender.service';
 import { DoctorModule } from 'src/doctor/doctor.module';
 import { PatientModule } from 'src/patient/patient.module';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
+import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
+import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
+import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookahead.scheduler';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity , RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
+    ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
     forwardRef(() => DoctorAvailabilityModule),
     RedisModule,
     forwardRef(() => UserModule),
     JwtModule,
     DoctorModule,
+    // provide branch defaults (opening/closing times, slot duration)
+    ClinicBranchModule,
     PatientModule
   ],
   controllers: [AppointmentController],
@@ -48,7 +56,10 @@ import { PatientModule } from 'src/patient/patient.module';
     AppointmentsGateway,
     RecurringAppointmentRepository,
     AppointmentDayRepository,
-    AppointmentSlotRepository
+    AppointmentSlotRepository,
+    RecurringGenerationProcessor,
+    RecurringAppointmentScheduler,
+    AvailabilityLookaheadScheduler,
   ],
   exports: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, AppointmentsGateway, RecurringAppointmentRepository, AppointmentDayRepository, AppointmentSlotRepository]
 })

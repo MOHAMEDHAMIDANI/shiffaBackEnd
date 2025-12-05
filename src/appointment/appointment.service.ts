@@ -23,6 +23,10 @@ import { DoctorService } from 'src/doctor/doctor.service';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { patientRepository } from 'src/patient/patient.repository';
 import { CreateAppointmentDayDto } from './dto/create-appointment_day.dto';
+import { DataSource } from 'typeorm';
+import { AppointmentDayEntity } from './entity/appointment-day.entity';
+import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
+import { AppointmentEntity } from './entity/appointment.entity';
 
 @Injectable()
 export class AppointmentServiceEvents {
@@ -54,9 +58,10 @@ export class AppointmentService {
     private readonly userRepository: UserRepository,
     private calenderService: CalenderService,
     private readonly doctorRepository: DoctorRepository,
-    private readonly patientRepository : patientRepository,
-    
+    private readonly patientRepository: patientRepository,
+
     @InjectQueue('appointment-generation') private queue: Queue,
+    private readonly dataSource: DataSource,
   ) { }
 
   async userBookAppointment(bookAppointmentDto: BookAppointmentDto, req: Request, res: Response) {
@@ -73,48 +78,80 @@ export class AppointmentService {
       const { clinicId, doctorId, startTime, endTime, date } = bookAppointmentDto;
       const dayDate = new Date(date);
 
-      // find or create appointment day
-      let appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(doctorId, dayDate);
-      if (!appointmentDay) {
-        // create using DTO shape expected by repository
-        const createDayDto: CreateAppointmentDayDto = {
-          clinicId,
-          doctorId,
-          date: dayDate,
-          startTime,
-          endTime,
-        };
-        appointmentDay = await this.appointmentDayRepository.createDay(createDayDto);
-      }
+      // Perform the booking + appointment creation inside a DB transaction
+      let appointment;
+      try {
+        appointment = await this.dataSource.transaction(async (manager) => {
+          const isoDate = dayDate.toISOString().split('T')[0];
 
-      let slot = await this.appointmentSlotRepository.findSlotByDayAndTime(doctorId, clinicId, startTime, endTime, appointmentDay.id);
-      if (!slot) {
-        slot = await this.appointmentSlotRepository.createSlot({
-          appointmentDayId: appointmentDay.id,
-          doctorId,
-          clinicId,
-          startTime,
-          endTime,
-          isBooked: false,
+          // find existing day (date-only compare)
+          let appointmentDay = await manager.createQueryBuilder(AppointmentDayEntity, 'day')
+            .where('day.doctorId = :doctorId', { doctorId })
+            .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
+            .getOne();
+
+          if (!appointmentDay) {
+            const createDay = manager.create(AppointmentDayEntity, {
+              clinicId,
+              doctorId,
+              date: dayDate,
+              startTime,
+              endTime,
+            });
+            appointmentDay = await manager.save(createDay);
+          }
+
+          // find or create slot for the day/time
+          let slot = await manager.getRepository(AppointmentSlotEntity).findOne({
+            where: { doctorId, clinicId, startTime, endTime, appointmentDayId: appointmentDay.id }
+          });
+
+          if (!slot) {
+            const slotEntity = manager.create(AppointmentSlotEntity, {
+              appointmentDayId: appointmentDay.id,
+              doctorId,
+              clinicId,
+              startTime,
+              endTime,
+              isBooked: false,
+            });
+            slot = await manager.save(slotEntity);
+          }
+
+          // atomic update to book the slot within the transaction
+          const result = await manager.createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({ isBooked: true, userId: patient.id, status: appointment_status.BOOKED })
+            .where('id = :id', { id: slot.id })
+            .andWhere('isBooked = :isBooked', { isBooked: false })
+            .andWhere('isBlocked = :isBlocked', { isBlocked: false })
+            .execute();
+
+          if (!result.affected || result.affected === 0) {
+            throw new Error('Failed to book slot (already booked or blocked)');
+          }
+
+          // create appointment record referencing the booked slot
+          const appointmentDto: any = {
+            slotId: slot.id,
+            userId: user.id,
+            clinicId,
+            doctorId,
+            appointmentType: 'ONLINE',
+          };
+
+          const created = await manager.save(manager.create(AppointmentEntity, appointmentDto));
+          return created;
         });
+      } catch (txErr) {
+        console.error('Transaction failed while booking appointment:', txErr);
+        return res.status(400).send({ message: 'Failed to book appointment', error: txErr?.message });
       }
-
-      const bookedSlot = await this.appointmentSlotRepository.bookSlot(slot.id, patient.id);
-
-      // create appointment record referencing the booked slot
-      const appointmentDto: any = {
-        slotId: bookedSlot.id,
-        userId: user.id,
-        clinicId,
-        doctorId,
-        appointmentType: 'ONLINE',
-      };
-      const appointment = await this.appointmentRepository.createAppointment(appointmentDto);
 
       // emit events
       this.events.emitCreated({ appointmentId: appointment.id, userId: user.id, doctorId, clinicId });
 
-      return res.send({ message: 'Appointment Booked Successfully', appointment: appointment });
+      return res.send({ message: 'Appointment Booked Successfully', appointment });
     } catch (err) {
       // log and return generic error
       console.error('userBookAppointment error:', err);
@@ -131,48 +168,82 @@ export class AppointmentService {
     if (!appointment) {
       throw new BadRequestException("Appointment not found");
     }
-    await this.appointmentSlotRepository.unBookSlot(appointment.slotId);
+
+    // Ensure ownership
+    if (appointment.userId !== user.id) {
+      return res.status(403).send({ message: 'Forbidden: cannot cancel appointment you do not own' });
+    }
+
+    // Do cancel inside a transaction to keep appointment status and slot consistent
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        await manager.update(AppointmentEntity, { id }, { status: appointment_status.CANCELLED } as any);
+
+        if (appointment.slotId) {
+          await manager.createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({ isBooked: false, userId: null, status: appointment_status.AVAILABLE })
+            .where('id = :id', { id: appointment.slotId })
+            .andWhere('isBooked = :isBooked', { isBooked: true })
+            .execute();
+        }
+      });
+    } catch (txErr) {
+      console.error('Failed to cancel appointment inside transaction:', txErr);
+      return res.status(500).send({ message: 'Failed to cancel appointment', error: txErr?.message });
+    }
+
     this.events.emitStatusChanged({ appointmentId: id, userId: user.id, doctorId: appointment.doctorId, clinicId: appointment.clinicId, status: 'CANCELLED' });
     return res.send({ message: 'Appointment Cancelled Successfully' });
   }
 
-  async bookRecurringAppointment(createRecurringAppointmentDto: CreateRecurringPatternDto, req: Request, res: Response) {
-    // TODO: fix fix fix ungentle
+  async bookRecurringAppointment(createRecurringPatternDto: CreateRecurringPatternDto, req: Request, res: Response) {
     try {
       const user = await this.userRepository.findOneById(req.user.sub);
-      if (!user) {
+      if (!user) { 
         return res.status(404).send({ message: 'User not found' });
       }
-      const doctor = await this.doctorRepository.findOne(user.id);
+      const doctor = await this.doctorRepository.findByUserId(user.id);
       if (!doctor) {
         return res.status(404).send({ message: 'Doctor not found' });
       }
+
+      // clinicId and branchId are required in the DTO
+      if (!createRecurringPatternDto.clinicId || !createRecurringPatternDto.branchId) {
+        return res.status(400).send({ message: 'clinicId and branchId are required' });
+      }
+
       const pattern = await this.recurringAppointmentRepository.createPattern({
-        frequency: createRecurringAppointmentDto.frequency,
-        interval: createRecurringAppointmentDto.interval,
-        daysOfWeek: createRecurringAppointmentDto.daysOfWeek,
-        dayOfMonth: createRecurringAppointmentDto.dayOfMonth,
-        endDate: createRecurringAppointmentDto.endDate,
-        timezone: createRecurringAppointmentDto.timezone
+        frequency: createRecurringPatternDto.frequency,
+        interval: createRecurringPatternDto.interval,
+        daysOfWeek: createRecurringPatternDto.daysOfWeek,
+        dayOfMonth: createRecurringPatternDto.dayOfMonth,
+        endDate: createRecurringPatternDto.endDate,
+        timezone: createRecurringPatternDto.timezone,
+        clinicId: createRecurringPatternDto.clinicId,
+        branchId: createRecurringPatternDto.branchId,
+        preferredStartTime: createRecurringPatternDto.preferredStartTime,
+        preferredEndTime: createRecurringPatternDto.preferredEndTime,
       });
 
-      // Create recurring appointment
       const recurringAppointment = await this.recurringAppointmentRepository.createRecurringAppointment({
-        //TODO: fix fix fix ungentle make it passable from the end point
-        clinicId: '1112',
+        clinicId: createRecurringPatternDto.clinicId,
+        branchId: createRecurringPatternDto.branchId,
         doctorId: doctor.id,
         patternId: pattern.id,
-        startDate: createRecurringAppointmentDto.startDate,
-        endDate: createRecurringAppointmentDto.endDate,
-        isActive: createRecurringAppointmentDto.isActive ?? true,
+        startDate: createRecurringPatternDto.startDate,
+        endDate: createRecurringPatternDto.endDate,
+        isActive: createRecurringPatternDto.isActive ?? true,
         userId: user.id,
         appointmentType: 'ONLINE',
+        preferredStartTime: createRecurringPatternDto.preferredStartTime,
+        preferredEndTime: createRecurringPatternDto.preferredEndTime,
       });
 
-      // Generate initial occurrences
+      // Generate first two occurrences immediately
       await this.queue.add('generate-recurring-initial', {
         recurringAppointmentId: recurringAppointment.id,
-        count: 5, // Generate 5 initial appointments
+        count: 2,
       });
 
       return res.send({
@@ -292,31 +363,58 @@ export class AppointmentService {
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
+      // perform the reschedule inside a transaction to ensure atomicity
+      try {
+        await this.dataSource.transaction(async (manager) => {
+          // lock and fetch appointment inside transaction
+          const apt = await manager.createQueryBuilder(AppointmentEntity, 'apt')
+            .setLock('pessimistic_write')
+            .where('apt.id = :id', { id })
+            .getOne();
 
-      const appointment = await this.appointmentRepository.findAppointmentById(id);
-      if (!appointment || appointment.userId !== user.id) {
-        return res.status(404).send({ message: 'Appointment not found' });
+          if (!apt || apt.userId !== user.id) {
+            throw new Error('Appointment not found or permission denied');
+          }
+
+          // attempt to book the new slot atomically
+          const bookResult = await manager.createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({ isBooked: true, userId: user.id, status: appointment_status.BOOKED })
+            .where('id = :id', { id: newSlotId })
+            .andWhere('isBooked = :isBooked', { isBooked: false })
+            .andWhere('isBlocked = :isBlocked', { isBlocked: false })
+            .execute();
+
+          if (!bookResult.affected || bookResult.affected === 0) {
+            throw new Error('Requested slot is not available');
+          }
+
+          // update appointment to reference the new slot
+          await manager.update(AppointmentEntity, { id }, {
+            slotId: newSlotId,
+            rescheduleReason: reason,
+          } as any);
+
+          // unbook old slot if present
+          if (apt.slotId) {
+            await manager.createQueryBuilder()
+              .update(AppointmentSlotEntity)
+              .set({ isBooked: false, userId: null, status: appointment_status.AVAILABLE })
+              .where('id = :id', { id: apt.slotId })
+              .andWhere('isBooked = :isBooked', { isBooked: true })
+              .execute();
+          }
+        });
+      } catch (txErr) {
+        if ((txErr as any).message && (txErr as any).message.includes('permission')) {
+          return res.status(404).send({ message: 'Appointment not found' });
+        }
+        return res.status(400).send({ message: 'Failed to reschedule appointment', error: txErr?.message });
       }
 
-      const newSlot = await this.appointmentSlotRepository.findSlotById(newSlotId);
-      if (!newSlot || newSlot.isBooked) {
-        return res.status(400).send({ message: 'Slot not available' });
-      }
-
-      // Free old slot
-      await this.appointmentSlotRepository.unBookSlot(appointment.slotId);
-
-      // Book new slot
-      await this.appointmentSlotRepository.bookSlot(newSlotId, user.id);
-
-      // Update appointment with new slot
-      await this.appointmentRepository.updateAppointment(id, {
-        slotId: newSlotId,
-        rescheduleReason: reason
-      } as any);
-
-      this.events.emitUpdated({ appointmentId: id, userId: user.id, doctorId: appointment.doctorId, clinicId: appointment.clinicId });
-
+      // re-fetch appointment for event payload
+      const updated = await this.appointmentRepository.findAppointmentById(id);
+      this.events.emitUpdated({ appointmentId: id, userId: user.id, doctorId: updated?.doctorId, clinicId: updated?.clinicId });
       return res.send({ message: 'Appointment rescheduled successfully' });
     } catch (err) {
       console.error('rescheduleAppointment error:', err);
@@ -504,7 +602,29 @@ export class AppointmentService {
 
   async getAvailableSlots(clinicId: string, doctorId: string, date: Date, res: Response) {
     try {
-      const slots = await this.appointmentSlotRepository.findAvailableSlots(doctorId, clinicId, date);
+      // Determine branch for doctor within this clinic (prefer association matching clinic)
+      let branchId: string | undefined = undefined;
+      try {
+        const doctor = await this.doctorRepository.findWithBranches(doctorId);
+        if (doctor) {
+          // prefer primary branch if it belongs to this clinic
+          if (doctor.primaryBranchId && doctor.primaryBranch?.clinicId === clinicId) {
+            branchId = doctor.primaryBranchId;
+          } else if (doctor.associations && doctor.associations.length) {
+            const assoc = doctor.associations.find(a => a.branch && a.branch.clinicId === clinicId);
+            if (assoc && assoc.branch) branchId = assoc.branch.id;
+          }
+          // fallback to primaryBranch if nothing matched
+          if (!branchId && doctor.primaryBranchId) branchId = doctor.primaryBranchId;
+        }
+      } catch (e) {
+        // ignore branch lookup errors and continue with defaults
+      }
+
+      // Ensure appointment day and slots exist (use branch settings if available)
+      const day = await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date, branchId);
+
+      const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
       return res.send({ slots, date });
     } catch (err) {
       console.error('getAvailableSlots error:', err);
