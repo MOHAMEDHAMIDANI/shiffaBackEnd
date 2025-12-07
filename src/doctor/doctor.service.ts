@@ -71,7 +71,11 @@ export class DoctorService {
   }
 
   async findOne(id: string): Promise<DoctorEntity> {
-    return this.DoctorRepository.findOne(id);
+    const found = await this.userRepository.findOneById(id);
+    if (!found) {
+      throw new NotFoundException('Doctor not found');
+    }
+    return this.DoctorRepository.findOneByUserId(found.id);
   }
 
   async update(
@@ -80,9 +84,7 @@ export class DoctorService {
     ownerId?: string,
   ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
-    const existingDoctor = await this.DoctorRepository.findOne(id);
-
-    // 🆕 UPDATED: Check ownership through primary branch's clinic
+    const existingDoctor = await this.DoctorRepository.findOneByUserId(id);
     if (!await this.isDoctorOwnedByClinics(existingDoctor, ownerContext)) {
       throw new ForbiddenException('Doctor not assigned to your clinics');
     }

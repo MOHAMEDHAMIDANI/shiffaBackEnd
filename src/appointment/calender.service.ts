@@ -3,7 +3,7 @@
 // src/appointment/calendar.service.ts
 // ============================================
 
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, Logger } from '@nestjs/common';
 import { Response } from 'express';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { AppointmentSlotRepository } from './repositories/appointmentSlot.repository';
@@ -88,7 +88,7 @@ export class CalenderService {
         private readonly appointmentDayRepository: AppointmentDayRepository,
         private readonly appointmentRepository: AppointmentRepository,
     ) { }
-
+    logger = new Logger(CalenderService.name);
     // ==================== MONTH VIEW ====================
 
     async getMonthView(
@@ -100,7 +100,7 @@ export class CalenderService {
     ) {
         try {
             const cacheKey = `calendar:month:${clinicId}:${doctorId}:${year}:${month}`;
-
+            this.logger.log(`Fetching month view from cache with key: ${cacheKey}`);
             const cachedData = await this.redis.get(cacheKey);
             let monthData: CalendarMonth;
 
@@ -133,8 +133,6 @@ export class CalenderService {
     ): Promise<CalendarMonth> {
         const firstDay = new Date(year, month - 1, 1);
         const lastDay = new Date(year, month, 0);
-
-        // Microsoft Calendar style: show only the current month (no padding from adjacent months)
         const startDate = new Date(firstDay);
         const endDate = new Date(lastDay);
 

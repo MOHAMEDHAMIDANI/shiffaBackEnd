@@ -32,7 +32,6 @@ export class DoctorRepository {
       relations: ['primaryBranch', 'primaryBranch.clinic', 'user']
     });
   }
-
   async findOne(id: string): Promise<DoctorEntity> {
     const found = await this.repository.findOne({
       where: { id: id },
@@ -41,9 +40,17 @@ export class DoctorRepository {
     if (!found) throw new NotFoundException('Doctor not found');
     return found;
   }
+  async findOneByUserId(id: string): Promise<DoctorEntity> {
+    const found = await this.repository.findOne({
+      where: { userId: id },
+      relations: ['primaryBranch', 'primaryBranch.clinic', 'user', 'associations', 'associations.branch', 'associations.branch.clinic']
+    });
+    if (!found) throw new NotFoundException('Doctor not found');
+    return found;
+  }
 
   async update(id: string, dto: UpdateDoctorDto): Promise<DoctorEntity> {
-    const existing = await this.findOne(id);
+    const existing = await this.findOneByUserId(id);
     Object.assign(existing, dto);
     return this.repository.save(existing);
   }
@@ -59,7 +66,6 @@ export class DoctorRepository {
 
     const doctors = await this.repository
       .createQueryBuilder('doctor')
-      // join through the association entity to reach branches -> clinic
       .innerJoin('doctor.associations', 'association')
       .innerJoin('association.branch', 'branch')
       .innerJoin('branch.clinic', 'clinic')

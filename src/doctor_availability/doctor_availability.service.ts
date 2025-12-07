@@ -40,7 +40,6 @@ export class DoctorAvailabilityService {
     dto: CreateDoctorAvailabilityDto,
   ): Promise<DoctorAvailabilityEntity> {
     await this.doctorRepository.findOne(dto.doctorId);
-
     const start = this.normalizeHour(dto.startTime);
     const end = this.normalizeHour(dto.endTime);
     const breakStart = this.normalizeHour(dto.breakStartTime);
