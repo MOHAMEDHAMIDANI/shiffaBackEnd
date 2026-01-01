@@ -17,6 +17,7 @@ import { Queue } from 'bullmq';
 @Injectable()
 export class AvailabilityLookaheadScheduler {
     private readonly logger = new Logger(AvailabilityLookaheadScheduler.name);
+    private isRunning = false;
 
     constructor(
         private readonly doctorRepository: DoctorRepository,
@@ -30,111 +31,152 @@ export class AvailabilityLookaheadScheduler {
      */
     @Cron(CronExpression.EVERY_2_HOURS)
     async maintainAvailabilityLookahead() {
+        if (this.isRunning) {
+            this.logger.warn('Previous lookahead maintenance still running, skipping this run');
+            return;
+        }
+
+        this.isRunning = true;
         this.logger.log('Starting availability lookahead maintenance');
 
         try {
             // Get all verified/active doctors
             const doctors = await this.doctorRepository.findAllActive();
 
-            this.logger.debug(`Found ${doctors.length} active doctors for lookahead generation`);
+            this.logger.log(`Found ${doctors.length} active doctors for lookahead generation`);
 
-            // Instead of generating inline, enqueue lookahead jobs per doctor.
-            // Worker will perform idempotent generation (days and slots) asynchronously.
+            let enqueued = 0;
+            let skipped = 0;
+
             for (const doctor of doctors) {
                 try {
-                    // determine clinic from primary branch or associations
-                    const clinicId = doctor.primaryBranch?.clinicId || doctor.associations?.[0]?.branch?.clinicId;
-                    const branchId = doctor.primaryBranchId || (doctor.associations?.[0]?.branch?.id);
+                    // Determine clinic and branch from doctor associations
+                    let clinicId: string | undefined;
+                    let branchId: string | undefined;
+
+                    // Try primary branch first
+                    if (doctor.primaryBranch && doctor.primaryBranch.clinicId) {
+                        clinicId = doctor.primaryBranch.clinicId;
+                        branchId = doctor.primaryBranchId;
+                    }
+                    // Fallback to first association
+                    else if (doctor.associations && doctor.associations.length > 0) {
+                        const firstAssoc = doctor.associations[0];
+                        if (firstAssoc.branch) {
+                            clinicId = firstAssoc.branch.clinicId;
+                            branchId = firstAssoc.branch.id;
+                        }
+                    }
+
                     if (!clinicId) {
-                        this.logger.warn(`Doctor ${doctor.id} has no clinic assigned; skipping enqueue`);
+                        this.logger.debug(`Doctor ${doctor.id} has no clinic/branch assigned; skipping`);
+                        skipped++;
                         continue;
                     }
+
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
 
                     const payload = {
                         doctorId: doctor.id,
                         clinicId,
                         branchId,
-                        startDate: new Date().toISOString().split('T')[0],
+                        startDate: today.toISOString().split('T')[0],
                         daysAhead: 14,
                         slotDays: 3,
                     };
 
-                    await this.queue.add('generate-availability-lookahead', payload, { removeOnComplete: true, removeOnFail: true });
+                    await this.queue.add('generate-availability-lookahead', payload, {
+                        removeOnComplete: true,
+                        removeOnFail: false,
+                        attempts: 3,
+                        backoff: {
+                            type: 'exponential',
+                            delay: 2000,
+                        },
+                    });
+
+                    enqueued++;
                     this.logger.debug(`Enqueued lookahead generation for doctor ${doctor.id}`);
                 } catch (err) {
                     this.logger.error(`Error enqueueing availability job for doctor ${doctor.id}: ${err?.message || err}`);
                 }
             }
 
-            this.logger.log('Availability lookahead maintenance completed');
+            this.logger.log(`Availability lookahead maintenance completed: ${enqueued} jobs enqueued, ${skipped} doctors skipped`);
         } catch (err) {
-            this.logger.error(`Error during availability lookahead maintenance: ${err?.message || err}`);
+            this.logger.error(`Error during availability lookahead maintenance: ${err?.message || err}`, err.stack);
+        } finally {
+            this.isRunning = false;
         }
     }
 
     /**
-     * Ensure a doctor has availability days and slots for lookahead period
+     * Manual trigger for testing or immediate generation
+     * Can be called via API endpoint if needed
      */
-    private async ensureDoctorAvailability(doctor: any) {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+    async triggerManualGeneration(doctorId: string, clinicId: string, branchId?: string) {
+        this.logger.log(`Manual trigger for doctor ${doctorId}`);
 
-        // Phase 1: Ensure 14 days ahead have appointment days (if they don't exist)
-        const daysAheadPeriod = new Date(today);
-        daysAheadPeriod.setDate(daysAheadPeriod.getDate() + 14);
+        try {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
 
-        this.logger.debug(`Ensuring days for doctor ${doctor.id} from ${today.toISOString().split('T')[0]} to ${daysAheadPeriod.toISOString().split('T')[0]}`);
+            const payload = {
+                doctorId,
+                clinicId,
+                branchId,
+                startDate: today.toISOString().split('T')[0],
+                daysAhead: 14,
+                slotDays: 3,
+            };
 
-        // Get clinic and branch for defaults
-        const clinicId = doctor.clinic?.id;
-        const branchId = doctor.primaryBranchId || (doctor.associations?.[0]?.branch?.id);
+            const job = await this.queue.add('generate-availability-lookahead', payload, {
+                removeOnComplete: true,
+                removeOnFail: false,
+                priority: 1, // Higher priority for manual triggers
+            });
 
-        if (!clinicId) {
-            this.logger.warn(`Doctor ${doctor.id} has no clinic assigned; skipping lookahead`);
-            return;
+            this.logger.log(`Manual generation job enqueued: ${job.id}`);
+            return { success: true, jobId: job.id };
+        } catch (err) {
+            this.logger.error(`Error in manual generation: ${err?.message || err}`);
+            throw err;
         }
+    }
 
-        // Generate days for the 14-day period (this will skip days that already exist)
-        const generatedDays = await this.appointmentDayRepository.generateDaysForDateRange(
-            doctor.id,
-            clinicId,
-            today,
-            daysAheadPeriod,
-            undefined, // use branch defaults
-            undefined,
-            undefined,
-            branchId, // pass branch ID for defaults
-        );
+    /**
+     * Health check - verify queue is working
+     */
+    async checkQueueHealth(): Promise<{
+        isHealthy: boolean;
+        activeJobs: number;
+        waitingJobs: number;
+        failedJobs: number;
+    }> {
+        try {
+            const [active, waiting, failed] = await Promise.all([
+                this.queue.getActiveCount(),
+                this.queue.getWaitingCount(),
+                this.queue.getFailedCount(),
+            ]);
 
-        this.logger.debug(`Generated/ensured ${generatedDays.length} appointment days for doctor ${doctor.id}`);
+            const isHealthy = active < 100 && waiting < 1000; // Arbitrary thresholds
 
-        // Phase 2: Ensure next 3 days have slots (even if days already existed, slots might be missing)
-        const slotGenerationEnd = new Date(today);
-        slotGenerationEnd.setDate(slotGenerationEnd.getDate() + 3);
-
-        this.logger.debug(`Ensuring slots for doctor ${doctor.id} for next 3 days (${today.toISOString().split('T')[0]} to ${slotGenerationEnd.toISOString().split('T')[0]})`);
-
-        let currentDate = new Date(today);
-        let slotsGenerated = 0;
-
-        while (currentDate <= slotGenerationEnd) {
-            try {
-                // ensureDayWithSlots will create day if missing and generate slots if missing
-                const day = await this.appointmentDayRepository.ensureDayWithSlots(
-                    doctor.id,
-                    clinicId,
-                    currentDate,
-                    branchId,
-                );
-                slotsGenerated++;
-                this.logger.debug(`Ensured slots for doctor ${doctor.id} on ${currentDate.toISOString().split('T')[0]} (day id: ${day.id})`);
-            } catch (err) {
-                this.logger.error(`Failed to ensure slots for doctor ${doctor.id} on ${currentDate.toISOString().split('T')[0]}: ${err?.message || err}`);
-            }
-
-            currentDate.setDate(currentDate.getDate() + 1);
+            return {
+                isHealthy,
+                activeJobs: active,
+                waitingJobs: waiting,
+                failedJobs: failed,
+            };
+        } catch (err) {
+            this.logger.error(`Error checking queue health: ${err?.message || err}`);
+            return {
+                isHealthy: false,
+                activeJobs: 0,
+                waitingJobs: 0,
+                failedJobs: 0,
+            };
         }
-
-        this.logger.debug(`Completed slot generation for ${slotsGenerated} days for doctor ${doctor.id}`);
     }
 }

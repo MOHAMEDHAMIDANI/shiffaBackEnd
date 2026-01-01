@@ -26,31 +26,69 @@ export class RecurringGenerationProcessor extends WorkerHost {
     }
 
     /**
-     * Generate initial recurring appointment occurrences (first 2 instances immediately)
-     * Job name: 'generate-recurring-initial'
+     * Main process method - routes jobs to appropriate handlers
      */
-    async process(job: Job<{ recurringAppointmentId: string; count: number }>) {
-        if (job.name === 'generate-recurring-initial') {
-            return this.generateRecurringInitial(job);
-        }
+    async process(job: Job) {
+        this.logger.log(`Processing job: ${job.name} (ID: ${job.id})`);
 
-        if (job.name === 'generate-availability-lookahead') {
-            return this.generateAvailabilityLookahead(job as Job<any>);
+        try {
+            switch (job.name) {
+                case 'generate-recurring-initial':
+                    return await this.generateRecurringInitial(job as Job<{ recurringAppointmentId: string; count: number }>);
+
+                case 'generate-availability-lookahead':
+                    return await this.generateAvailabilityLookahead(job as Job<{
+                        doctorId: string;
+                        clinicId: string;
+                        branchId?: string;
+                        startDate: string;
+                        daysAhead: number;
+                        slotDays: number;
+                    }>);
+
+                case 'generate-recurring':
+                    return await this.generateRecurring(job as Job<{ recurringPatternId: string; count: number }>);
+
+                case 'regenerate-recurring':
+                    return await this.regenerateRecurring(job as Job<{ recurringAppointmentId: string }>);
+
+                default:
+                    this.logger.warn(`Unknown job name: ${job.name}`);
+                    return { success: false, error: 'Unknown job type' };
+            }
+        } catch (error) {
+            this.logger.error(`Error processing job ${job.name}: ${error?.message || error}`, error.stack);
+            throw error;
         }
     }
 
-    private async generateAvailabilityLookahead(job: Job<{ doctorId: string; clinicId: string; branchId?: string; startDate: string; daysAhead: number; slotDays: number }>) {
+    /**
+     * Generate availability lookahead for a doctor
+     * Creates appointment days and slots for future dates
+     */
+    private async generateAvailabilityLookahead(job: Job<{
+        doctorId: string;
+        clinicId: string;
+        branchId?: string;
+        startDate: string;
+        daysAhead: number;
+        slotDays: number;
+    }>) {
         const { doctorId, clinicId, branchId, startDate, daysAhead = 14, slotDays = 3 } = job.data;
+
         this.logger.log(`Processing availability lookahead for doctor=${doctorId} clinic=${clinicId} start=${startDate} daysAhead=${daysAhead} slotDays=${slotDays}`);
 
         try {
             const start = new Date(startDate);
-            start.setHours(0,0,0,0);
+            start.setHours(0, 0, 0, 0);
+
             const end = new Date(start);
             end.setDate(end.getDate() + Math.max(0, (daysAhead - 1)));
 
-            // Generate days across the requested range (idempotent)
-            await this.appointmentDayRepository.generateDaysForDateRange(
+            this.logger.debug(`Generating days from ${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]}`);
+
+            // Phase 1: Generate appointment days (without slots) for the entire range
+            const generatedDays = await this.appointmentDayRepository.generateDaysForDateRange(
                 doctorId,
                 clinicId,
                 start,
@@ -61,21 +99,44 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 branchId,
             );
 
-            // Ensure slots for the next `slotDays` days
+            this.logger.log(`Generated/ensured ${generatedDays.length} appointment days`);
+
+            // Phase 2: Ensure slots exist for the next N days
+            let slotsGenerated = 0;
             for (let i = 0; i < slotDays; i++) {
-                const d = new Date(start);
-                d.setDate(d.getDate() + i);
-                await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, d, branchId);
+                const slotDate = new Date(start);
+                slotDate.setDate(slotDate.getDate() + i);
+
+                try {
+                    await this.appointmentDayRepository.ensureDayWithSlots(
+                        doctorId,
+                        clinicId,
+                        slotDate,
+                        branchId,
+                    );
+                    slotsGenerated++;
+                    this.logger.debug(`Ensured slots for ${slotDate.toISOString().split('T')[0]}`);
+                } catch (err) {
+                    this.logger.error(`Failed to ensure slots for ${slotDate.toISOString().split('T')[0]}: ${err?.message || err}`);
+                }
             }
 
-            this.logger.log(`Availability lookahead completed for doctor=${doctorId}`);
-            return { success: true };
+            this.logger.log(`Availability lookahead completed: ${generatedDays.length} days, ${slotsGenerated} days with slots`);
+
+            return {
+                success: true,
+                daysGenerated: generatedDays.length,
+                slotDaysGenerated: slotsGenerated,
+            };
         } catch (err) {
-            this.logger.error(`Availability lookahead failed for doctor=${doctorId}: ${err?.message || err}`);
+            this.logger.error(`Availability lookahead failed for doctor=${doctorId}: ${err?.message || err}`, err.stack);
             throw err;
         }
     }
 
+    /**
+     * Generate initial recurring appointment occurrences (first 2 instances immediately)
+     */
     private async generateRecurringInitial(job: Job<{ recurringAppointmentId: string; count: number }>) {
         const { recurringAppointmentId, count } = job.data;
         this.logger.log(`Processing generate-recurring-initial for ${recurringAppointmentId}, count: ${count}`);
@@ -87,19 +148,24 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 return { success: false, error: 'Recurring appointment not found' };
             }
 
+            if (!recurring.isActive) {
+                this.logger.warn(`Recurring appointment ${recurringAppointmentId} is not active`);
+                return { success: false, error: 'Recurring appointment is not active' };
+            }
+
             const createdAppointments = [];
 
-            // generate sequential occurrences
+            // Generate sequential occurrences
             let baseDate = recurring.lastGeneratedDate ? new Date(recurring.lastGeneratedDate) : new Date(recurring.startDate);
+
             for (let i = 0; i < count; i++) {
                 try {
                     const result = await this.generateNextOccurrence(recurring, baseDate);
                     if (result && result.appointment) {
                         createdAppointments.push(result.appointment);
-                        // advance baseDate to the generated date
                         baseDate = new Date(result.generatedDate);
                     } else {
-                        // if nothing created (e.g. endDate reached), stop
+                        this.logger.debug(`No more occurrences to generate (reached end date or no slots)`);
                         break;
                     }
                 } catch (err) {
@@ -115,7 +181,82 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 appointmentIds: createdAppointments.map(a => a.id),
             };
         } catch (err) {
-            this.logger.error(`Error in generate-recurring-initial: ${err.message}`);
+            this.logger.error(`Error in generate-recurring-initial: ${err.message}`, err.stack);
+            throw err;
+        }
+    }
+
+    /**
+     * Generate more occurrences for an existing recurring pattern
+     */
+    private async generateRecurring(job: Job<{ recurringPatternId: string; count: number }>) {
+        const { recurringPatternId, count } = job.data;
+        this.logger.log(`Generating ${count} more occurrences for pattern ${recurringPatternId}`);
+
+        try {
+            // Find recurring appointments using this pattern
+            const recurringAppointments = await this.recurringAppointmentRepository.findRecurringAppointmentsByPattern(recurringPatternId);
+
+            if (!recurringAppointments.length) {
+                this.logger.warn(`No recurring appointments found for pattern ${recurringPatternId}`);
+                return { success: false, error: 'No recurring appointments found' };
+            }
+
+            const results = [];
+            for (const recurring of recurringAppointments) {
+                if (!recurring.isActive) continue;
+
+                let baseDate = recurring.lastGeneratedDate ? new Date(recurring.lastGeneratedDate) : new Date(recurring.startDate);
+
+                for (let i = 0; i < count; i++) {
+                    const result = await this.generateNextOccurrence(recurring, baseDate);
+                    if (result && result.appointment) {
+                        results.push(result.appointment);
+                        baseDate = new Date(result.generatedDate);
+                    } else {
+                        break;
+                    }
+                }
+            }
+
+            return { success: true, generatedCount: results.length };
+        } catch (err) {
+            this.logger.error(`Error in generate-recurring: ${err.message}`, err.stack);
+            throw err;
+        }
+    }
+
+    /**
+     * Regenerate future occurrences for a resumed recurring appointment
+     */
+    private async regenerateRecurring(job: Job<{ recurringAppointmentId: string }>) {
+        const { recurringAppointmentId } = job.data;
+        this.logger.log(`Regenerating occurrences for resumed recurring ${recurringAppointmentId}`);
+
+        try {
+            const recurring = await this.recurringAppointmentRepository.findRecurringAppointmentById(recurringAppointmentId);
+            if (!recurring || !recurring.isActive) {
+                return { success: false, error: 'Recurring appointment not found or inactive' };
+            }
+
+            // Generate next 3 occurrences
+            const count = 3;
+            const createdAppointments = [];
+            let baseDate = recurring.lastGeneratedDate ? new Date(recurring.lastGeneratedDate) : new Date(recurring.startDate);
+
+            for (let i = 0; i < count; i++) {
+                const result = await this.generateNextOccurrence(recurring, baseDate);
+                if (result && result.appointment) {
+                    createdAppointments.push(result.appointment);
+                    baseDate = new Date(result.generatedDate);
+                } else {
+                    break;
+                }
+            }
+
+            return { success: true, generatedCount: createdAppointments.length };
+        } catch (err) {
+            this.logger.error(`Error in regenerate-recurring: ${err.message}`, err.stack);
             throw err;
         }
     }
@@ -129,7 +270,7 @@ export class RecurringGenerationProcessor extends WorkerHost {
 
         // Check end date
         if (recurring.endDate && nextDate > new Date(recurring.endDate)) {
-            this.logger.debug(`Next date ${nextDate} exceeds end date ${recurring.endDate}`);
+            this.logger.debug(`Next date ${nextDate.toISOString().split('T')[0]} exceeds end date ${recurring.endDate}`);
             return null;
         }
 
@@ -170,8 +311,8 @@ export class RecurringGenerationProcessor extends WorkerHost {
         }
 
         if (!slot) {
-            this.logger.debug(`No available slot found for recurring ${recurring.id} on ${nextDate}`);
-            // update skipped occurrences count
+            this.logger.debug(`No available slot found for recurring ${recurring.id} on ${nextDate.toISOString().split('T')[0]}`);
+            // Update skipped occurrences count
             await this.recurringAppointmentRepository.updateRecurringAppointment(recurring.id, {
                 skippedOccurrences: (recurring.skippedOccurrences || 0) + 1,
             });
@@ -184,7 +325,7 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 await this.appointmentSlotRepository.bookSlot(slot.id, recurring.userId);
             }
         } catch (err) {
-            // if booking failed (race), try to pick another available slot or skip
+            // If booking failed (race), try to pick another available slot or skip
             this.logger.warn(`Failed to book slot ${slot.id}: ${err?.message || err}`);
             const altSlots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
             const alt = altSlots.find(s => !s.isBooked && !s.isBlocked && s.id !== slot.id);
@@ -206,9 +347,11 @@ export class RecurringGenerationProcessor extends WorkerHost {
             clinicId: recurring.clinicId,
             doctorId: recurring.doctorId,
             recurringAppointmentId: recurring.id,
+            recurringPatternId: recurring.patternId,
             appointmentType: recurring.appointmentType,
             notes: recurring.notes,
             status: appointment_status.PENDING,
+            isRecurring: true,
         });
 
         // Update recurring appointment's lastGeneratedDate and totals
@@ -217,7 +360,7 @@ export class RecurringGenerationProcessor extends WorkerHost {
             totalOccurrences: (recurring.totalOccurrences || 0) + 1,
         });
 
-        this.logger.debug(`Created appointment ${appointment.id} for recurring ${recurring.id} on ${nextDate}`);
+        this.logger.debug(`Created appointment ${appointment.id} for recurring ${recurring.id} on ${nextDate.toISOString().split('T')[0]}`);
 
         return { appointment, generatedDate: nextDate };
     }
@@ -236,8 +379,10 @@ export class RecurringGenerationProcessor extends WorkerHost {
             case 'WEEKLY':
                 // Find next matching day of week
                 next.setDate(next.getDate() + 1);
-                while (pattern.daysOfWeek && !pattern.daysOfWeek.includes(next.getDay())) {
+                let attempts = 0;
+                while (pattern.daysOfWeek && !pattern.daysOfWeek.includes(next.getDay()) && attempts < 7) {
                     next.setDate(next.getDate() + 1);
+                    attempts++;
                 }
                 break;
 

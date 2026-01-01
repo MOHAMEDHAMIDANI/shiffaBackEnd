@@ -54,6 +54,7 @@ export class AppointmentController {
         @Query('startDate') startDate: string,
         @Res() res: Response,
     ) {
+        console.log('Received startDate:', startDate);
         return this.calendarService.getWeekView(clinicId, doctorId, new Date(startDate), res);
     }
 
