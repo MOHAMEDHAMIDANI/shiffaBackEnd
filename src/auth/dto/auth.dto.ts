@@ -1,6 +1,15 @@
-import { IsEnum, isEnum, isNotEmpty, IsNotEmpty, IsOptional, IsString, isString } from "class-validator";
-import { role_type } from "src/common/enum/all.enum";
-import { IsAlgerianPhoneNumber } from "src/common/validators/is-algerian-phone-number.validator";
+import {
+  IsEmail,
+  IsEnum,
+  isEnum,
+  isNotEmpty,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  isString,
+} from 'class-validator';
+import { role_type } from 'src/common/enum/all.enum';
+import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class signUpDto {
   @IsNotEmpty()
@@ -11,7 +20,7 @@ export class signUpDto {
   @IsAlgerianPhoneNumber()
   phoneNumber: string;
   @IsNotEmpty()
-  @IsString()
+  @IsEmail()
   email: string;
 }
 export class LoginUserDto {
@@ -27,7 +36,7 @@ export class LoginUserDto {
 }
 export class createUserDto {
   @IsNotEmpty()
-  @IsString()
+  @IsEmail()
   email: string;
   @IsNotEmpty()
   @IsAlgerianPhoneNumber()
@@ -43,5 +52,5 @@ export class createUserDto {
   otp: string;
   @IsNotEmpty()
   @IsEnum(role_type)
-  role: role_type
+  role: role_type;
 }
