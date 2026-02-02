@@ -11,9 +11,13 @@ import {
   UpdateDateColumn,
   OneToMany,
   JoinTable,
+  Unique,
+  Index,
 } from 'typeorm';
 
 @Entity('appointment_day')
+@Unique(['doctorId', 'clinicId', 'date'])
+@Index(['doctorId', 'clinicId', 'date'])
 export class AppointmentDayEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

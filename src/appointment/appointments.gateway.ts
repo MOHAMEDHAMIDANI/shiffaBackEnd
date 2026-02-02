@@ -10,7 +10,7 @@ export class AppointmentsGateway {
   private readonly logger = new Logger(AppointmentsGateway.name);
 
   handleConnection(client: Socket) {
-    const { userId, doctorId, clinicId } = client.handshake.query as any;
+    const { userId, doctorId, clinicId } = client.handshake.query;
     if (userId) client.join(`user:${userId}`);
     if (doctorId) client.join(`doctor:${doctorId}`);
     if (clinicId) client.join(`clinic:${clinicId}`);

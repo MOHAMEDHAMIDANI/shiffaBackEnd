@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, DataSource, EntityManager } from 'typeorm';
 import { AppointmentEntity } from '../entity/appointment.entity';
 import { AppointmentSlotEntity } from '../entity/appointment_slot.entity';
 import { AppointmentDayEntity } from '../entity/appointment-day.entity';
@@ -15,45 +15,537 @@ import { AppointmentSlotRepository } from './appointmentSlot.repository';
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-//TODO : improve the logic and add more methods as needed for the repository 
-//TODO : separate the repository into multiple repositories if it gets too large
-//TODO : make it scalable for future features and add queue via bullmq and setup up the process to handle the queues 
+import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 @Injectable()
 export class AppointmentDayRepository {
+    private readonly logger = new Logger(AppointmentDayRepository.name);
     constructor(
         @InjectRepository(AppointmentDayEntity) private readonly appointmentDayRepository: Repository<AppointmentDayEntity>,
         @InjectQueue('appointment-generation') private queue: Queue,
-
+        @InjectRepository(AppointmentSlotEntity) private readonly appointmentSlotRepository: Repository<AppointmentSlotEntity>,
+        private readonly clinicBranchRepository: ClinicBranchRepository,
+        private readonly dataSource: DataSource,
     ) { }
+    /**
+     * Generate or ensure appointment day exists with slots for a given date
+     * This method creates an appointment day if it doesn't exist
+     * IDEMPOTENT: Safe to call multiple times for the same date
+     * INCLUDES: Comprehensive deduplication checks
+     */
+    async ensureDayWithSlots(doctorId: string, clinicId: string, date: Date, branchId?: string): Promise<AppointmentDayEntity> {
+        // Normalize date to avoid timezone issues
+        const normalizedDate = new Date(date);
+        normalizedDate.setHours(0, 0, 0, 0);
+
+        // CRITICAL: Don't create days for past dates
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        if (normalizedDate < today) {
+            this.logger.warn(`Attempted to create appointment day for past date: ${normalizedDate.toISOString().split('T')[0]}`);
+            throw new Error('Cannot create appointment days for past dates');
+        }
+
+        this.logger.debug(`ensureDayWithSlots called for doctor=${doctorId} clinic=${clinicId} date=${normalizedDate.toISOString().split('T')[0]} branch=${branchId}`);
+
+        // CRITICAL: Use a database transaction to prevent race conditions
+        const queryRunner = this.dataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            // Check if day already exists (with row lock to prevent concurrent creation)
+            const isoDate = normalizedDate.toISOString().split('T')[0];
+
+            let day = await queryRunner.manager
+                .createQueryBuilder(AppointmentDayEntity, 'day')
+                .setLock('pessimistic_write') // Lock the row to prevent duplicates
+                .where('day.doctorId = :doctorId', { doctorId })
+                .andWhere('day.clinicId = :clinicId', { clinicId })
+                .andWhere('day.isActive = :isActive', { isActive: true })
+                .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
+                .getOne();
+
+            if (!day) {
+                // Day doesn't exist - create it with branch defaults
+                let startTime = '08:00:00';
+                let endTime = '17:00:00';
+                let slotDuration = '30 minutes';
+                let maxPatients = 1;
+
+                if (branchId) {
+                    try {
+                        const branches = await this.clinicBranchRepository.findByIds([branchId]);
+                        const branch = branches && branches.length ? branches[0] : null;
+                        if (branch) {
+                            startTime = branch.openingTime || startTime;
+                            endTime = branch.closingTime || endTime;
+
+                            if (branch.appointmentDuration) {
+                                slotDuration = branch.appointmentDuration;
+                            } else if (branch.defaultSlotDuration) {
+                                slotDuration = `${branch.defaultSlotDuration} minutes`;
+                            }
+
+                            maxPatients = branch.maxPatientsPerSlot ?? maxPatients;
+                            this.logger.debug(`Using branch defaults: start=${startTime} end=${endTime} duration=${slotDuration} maxPatients=${maxPatients}`);
+                        }
+                    } catch (err) {
+                        this.logger.warn(`Failed to fetch branch defaults: ${err?.message || err}`);
+                    }
+                }
+
+                // Create the appointment day within transaction
+                const dayEntity = queryRunner.manager.create(AppointmentDayEntity, {
+                    doctorId,
+                    clinicId,
+                    date: normalizedDate,
+                    startTime,
+                    endTime,
+                    slotDuration,
+                    maxPatientsPerSlot: maxPatients,
+                    isActive: true,
+                });
+
+                day = await queryRunner.manager.save(dayEntity);
+                this.logger.debug(`Created appointment day ${day.id} for ${normalizedDate.toISOString().split('T')[0]}`);
+            } else {
+                this.logger.debug(`Day ${day.id} already exists for ${normalizedDate.toISOString().split('T')[0]}`);
+            }
+
+            // Check if slots exist for this day
+            const existingSlots = await queryRunner.manager.count(AppointmentSlotEntity, {
+                where: { appointmentDayId: day.id }
+            });
+
+            this.logger.debug(`Existing slots for day ${day.id}: ${existingSlots}`);
+
+            if (existingSlots === 0) {
+                try {
+                    await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+                    this.logger.debug(`Generated slots for day ${day.id}`);
+                } catch (genErr) {
+                    this.logger.error(`Failed generating slots for day ${day.id}: ${genErr?.message || genErr}`);
+                    // Don't throw - day exists even if slots failed
+                }
+            }
+
+            await queryRunner.commitTransaction();
+            return day;
+        } catch (err) {
+            await queryRunner.rollbackTransaction();
+            this.logger.error(`ensureDayWithSlots transaction failed: ${err?.message || err}`);
+            throw err;
+        } finally {
+            await queryRunner.release();
+        }
+    }
+
+    /**
+     * Generate appointment days for a date range
+     * IDEMPOTENT: Skips days that already exist
+     * INCLUDES: Comprehensive deduplication with transaction safety
+     */
+    async generateDaysForDateRange(
+        doctorId: string,
+        clinicId: string,
+        startDate: Date,
+        endDate: Date,
+        startTime?: string,
+        endTime?: string,
+        slotDuration?: string,
+        branchId?: string,
+    ): Promise<AppointmentDayEntity[]> {
+        // Use transaction to prevent race conditions
+        const queryRunner = this.dataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            const createdDays: AppointmentDayEntity[] = [];
+
+            // Normalize start and end dates
+            const start = new Date(startDate);
+            start.setHours(0, 0, 0, 0);
+
+            const end = new Date(endDate);
+            end.setHours(0, 0, 0, 0);
+
+            this.logger.debug(`Generating days from ${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]}`);
+
+            // Get branch defaults if available
+            let defaultStartTime = startTime || '08:00:00';
+            let defaultEndTime = endTime || '17:00:00';
+            let defaultSlotDuration = slotDuration || '30 minutes';
+            let defaultMaxPatients = 1;
+
+            if (branchId) {
+                try {
+                    const branches = await this.clinicBranchRepository.findByIds([branchId]);
+                    const branch = branches && branches.length ? branches[0] : null;
+                    if (branch) {
+                        defaultStartTime = branch.openingTime || defaultStartTime;
+                        defaultEndTime = branch.closingTime || defaultEndTime;
+
+                        if (branch.appointmentDuration) {
+                            defaultSlotDuration = branch.appointmentDuration;
+                        } else if (branch.defaultSlotDuration) {
+                            defaultSlotDuration = `${branch.defaultSlotDuration} minutes`;
+                        }
+
+                        defaultMaxPatients = branch.maxPatientsPerSlot ?? defaultMaxPatients;
+                    }
+                } catch (err) {
+                    this.logger.warn(`Failed to fetch branch defaults: ${err?.message || err}`);
+                }
+            }
+
+            // CRITICAL: Fetch ALL existing days for this range in one query WITHIN TRANSACTION
+            const existingDays = await queryRunner.manager
+                .createQueryBuilder(AppointmentDayEntity, 'day')
+                .where('day.doctorId = :doctorId', { doctorId })
+                .andWhere('day.clinicId = :clinicId', { clinicId })
+                .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
+                .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
+                .andWhere('day.isActive = :isActive', { isActive: true })
+                .getMany();
+
+            // Create a Set of existing dates for O(1) lookups
+            const existingDatesSet = new Set(
+                existingDays.map(d => {
+                    const dDate = new Date(d.date);
+                    dDate.setHours(0, 0, 0, 0);
+                    return dDate.toISOString().split('T')[0];
+                })
+            );
+
+            this.logger.debug(`Found ${existingDays.length} existing days in range`);
+
+            // Add existing days to return array
+            createdDays.push(...existingDays);
+
+            const current = new Date(start);
+            const daysToCreate: Partial<AppointmentDayEntity>[] = [];
+
+            // Get today's date (normalized to start of day) for comparison
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            // Collect all days that need to be created (only future dates)
+            while (current <= end) {
+                const isoDate = current.toISOString().split('T')[0];
+                
+                // CRITICAL: Only generate days for today or future dates, not past dates
+                const currentDateNormalized = new Date(current);
+                currentDateNormalized.setHours(0, 0, 0, 0);
+                
+                if (!existingDatesSet.has(isoDate) && currentDateNormalized >= today) {
+                    // Collect days to create (only future dates)
+                    daysToCreate.push({
+                        doctorId,
+                        clinicId,
+                        date: new Date(current),
+                        startTime: defaultStartTime,
+                        endTime: defaultEndTime,
+                        slotDuration: defaultSlotDuration,
+                        maxPatientsPerSlot: defaultMaxPatients,
+                        isActive: true,
+                    });
+                }
+
+                current.setDate(current.getDate() + 1);
+            }
+
+            // Batch create all new days if any WITHIN TRANSACTION
+            if (daysToCreate.length > 0) {
+                try {
+                    this.logger.debug(`Creating ${daysToCreate.length} new days in batch`);
+                    
+                    // Use orIgnore to handle unique constraint violations gracefully
+                    await queryRunner.manager
+                        .createQueryBuilder()
+                        .insert()
+                        .into(AppointmentDayEntity)
+                        .values(daysToCreate)
+                        .orIgnore()
+                        .execute();
+
+                    // Fetch the newly created days (and any that already existed)
+                    const allDaysInRange = await queryRunner.manager
+                        .createQueryBuilder(AppointmentDayEntity, 'day')
+                        .where('day.doctorId = :doctorId', { doctorId })
+                        .andWhere('day.clinicId = :clinicId', { clinicId })
+                        .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
+                        .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
+                        .andWhere('day.isActive = :isActive', { isActive: true })
+                        .getMany();
+
+                    // Find newly created days (those not in existingDays)
+                    const existingDayIds = new Set(existingDays.map(d => d.id));
+                    const newlyCreatedDays = allDaysInRange.filter(d => !existingDayIds.has(d.id));
+
+                    createdDays.push(...allDaysInRange);
+                    this.logger.debug(`Successfully created ${newlyCreatedDays.length} new days, total ${allDaysInRange.length} days in range`);
+                    
+                    // CRITICAL: Generate slots for ALL days in range that don't have slots (within transaction)
+                    for (const day of allDaysInRange) {
+                        try {
+                            const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
+                                where: { appointmentDayId: day.id }
+                            });
+                            
+                            if (slotCount === 0) {
+                                await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+                                this.logger.debug(`Generated slots for day ${day.id} (date: ${day.date})`);
+                            }
+                        } catch (slotErr) {
+                            this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
+                            // Don't throw - day exists even if slots failed
+                        }
+                    }
+                } catch (err) {
+                    // If unique constraint violation, that's okay - days already exist
+                    if (err.code === '23505') { // PostgreSQL unique violation
+                        this.logger.warn(`Duplicate days detected (race condition), fetching existing...`);
+                        // Re-fetch all days to return complete list
+                        const allDays = await queryRunner.manager
+                            .createQueryBuilder(AppointmentDayEntity, 'day')
+                            .where('day.doctorId = :doctorId', { doctorId })
+                            .andWhere('day.clinicId = :clinicId', { clinicId })
+                            .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
+                            .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
+                            .andWhere('day.isActive = :isActive', { isActive: true })
+                            .getMany();
+                        
+                        // Ensure slots exist for all days
+                        for (const day of allDays) {
+                            try {
+                                const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
+                                    where: { appointmentDayId: day.id }
+                                });
+                                
+                                if (slotCount === 0) {
+                                    await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+                                    this.logger.debug(`Generated slots for day ${day.id}`);
+                                }
+                            } catch (slotErr) {
+                                this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
+                            }
+                        }
+                        
+                        return allDays;
+                    }
+                    throw err;
+                }
+            } else {
+                // No new days to create, but ensure slots exist for existing days
+                for (const day of existingDays) {
+                    try {
+                        const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
+                            where: { appointmentDayId: day.id }
+                        });
+                        
+                        if (slotCount === 0) {
+                            await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+                            this.logger.debug(`Generated slots for existing day ${day.id} that was missing slots`);
+                        }
+                    } catch (slotErr) {
+                        this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
+                        // Don't throw - continue with other days
+                    }
+                }
+            }
+
+            await queryRunner.commitTransaction();
+            this.logger.log(`Generated/ensured ${createdDays.length} appointment days with slots`);
+            return createdDays;
+        } catch (err) {
+            await queryRunner.rollbackTransaction();
+            this.logger.error(`generateDaysForDateRange transaction failed: ${err?.message || err}`);
+            throw err;
+        } finally {
+            await queryRunner.release();
+        }
+    }
+
+    /**
+     * Generate appointment slots for a given day based on its configuration
+     * IDEMPOTENT: Won't create duplicate slots if they already exist
+     * Transaction-safe version for use within existing transactions
+     */
+    private async generateSlotsForDayInTransaction(
+        day: AppointmentDayEntity,
+        manager: EntityManager
+    ): Promise<AppointmentSlotEntity[]> {
+        // Early exit: if slots already exist for this day, don't generate again
+        const existingCount = await manager.count(AppointmentSlotEntity, {
+            where: { appointmentDayId: day.id }
+        });
+
+        if (existingCount > 0) {
+            this.logger.debug(`Slots already exist for day ${day.id}. Skipping generation.`);
+            return [];
+        }
+
+        const slots: Partial<AppointmentSlotEntity>[] = [];
+
+        try {
+            // Helper: parse time string like HH:MM or HH:MM:SS into total minutes since midnight
+            const parseTimeToMinutes = (t: string) => {
+                if (!t) return null;
+                const m = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+                if (!m) return null;
+                const h = parseInt(m[1], 10);
+                const mm = parseInt(m[2], 10);
+                const ss = m[3] ? parseInt(m[3], 10) : 0;
+                const fractionalMinutes = ss / 60;
+                return Math.round(h * 60 + mm + fractionalMinutes);
+            };
+
+            const startMinutes = parseTimeToMinutes(day.startTime) ?? 8 * 60;
+            const endMinutes = parseTimeToMinutes(day.endTime) ?? 17 * 60;
+
+            // Determine slot duration in minutes
+            let slotDurationMinutes = 30;
+            const sd = (day.slotDuration || '').toString().trim();
+
+            const minutesMatch = sd.match(/(\d+)\s*(minute|minutes)/i);
+            const hoursMatch = sd.match(/(\d+)\s*(hour|hours)/i);
+            const timeLikeMatch = sd.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+
+            if (minutesMatch) {
+                slotDurationMinutes = parseInt(minutesMatch[1], 10);
+            } else if (hoursMatch) {
+                slotDurationMinutes = parseInt(hoursMatch[1], 10) * 60;
+            } else if (timeLikeMatch) {
+                const parts = sd.split(':').map(Number);
+                if (parts.length >= 2) {
+                    slotDurationMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
+                }
+            } else if (/^\d+$/.test(sd)) {
+                slotDurationMinutes = parseInt(sd, 10);
+            }
+
+            if (!slotDurationMinutes || slotDurationMinutes <= 0) {
+                slotDurationMinutes = 30;
+            }
+
+            let currentTotalMinutes = startMinutes;
+            let slotNumber = 1;
+
+            while (currentTotalMinutes + slotDurationMinutes <= endMinutes) {
+                const slotStart = new Date(day.date);
+                const sh = Math.floor(currentTotalMinutes / 60);
+                const sm = currentTotalMinutes % 60;
+                slotStart.setHours(sh, sm, 0, 0);
+
+                const slotEnd = new Date(slotStart);
+                slotEnd.setMinutes(slotEnd.getMinutes() + slotDurationMinutes);
+
+                const startTimeStr = `${String(slotStart.getHours()).padStart(2, '0')}:${String(slotStart.getMinutes()).padStart(2, '0')}:00`;
+                const endTimeStr = `${String(slotEnd.getHours()).padStart(2, '0')}:${String(slotEnd.getMinutes()).padStart(2, '0')}:00`;
+
+                slots.push({
+                    appointmentDayId: day.id,
+                    doctorId: day.doctorId,
+                    clinicId: day.clinicId,
+                    startTime: startTimeStr,
+                    endTime: endTimeStr,
+                    slotNumber,
+                    isBooked: false,
+                    isBlocked: false,
+                    status: appointment_status.AVAILABLE,
+                });
+
+                currentTotalMinutes += slotDurationMinutes;
+                slotNumber++;
+            }
+        } catch (err) {
+            this.logger.error('generateSlotsForDayInTransaction error: ' + (err?.message || err));
+            throw err;
+        }
+
+        if (slots.length > 0) {
+            try {
+                await manager
+                    .createQueryBuilder()
+                    .insert()
+                    .into(AppointmentSlotEntity)
+                    .values(slots)
+                    .orIgnore() // Ignore duplicates
+                    .execute();
+
+                this.logger.debug(`Generated ${slots.length} slots for day ${day.id}`);
+            } catch (insertErr) {
+                // Handle duplicate key errors gracefully (race condition)
+                if (insertErr.code === '23505') { // Postgres duplicate key error
+                    this.logger.warn(`Slots already exist for day ${day.id} (race condition)`);
+                    return [];
+                }
+                throw insertErr;
+            }
+        }
+
+        return slots as AppointmentSlotEntity[];
+    }
+
+    /**
+     * Original generateSlotsForDay - now calls the transaction-safe version
+     */
+    private async generateSlotsForDay(day: AppointmentDayEntity): Promise<AppointmentSlotEntity[]> {
+        // Use a transaction to prevent race conditions
+        const queryRunner = this.dataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            const result = await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+            await queryRunner.commitTransaction();
+            return result;
+        } catch (err) {
+            await queryRunner.rollbackTransaction();
+            throw err;
+        } finally {
+            await queryRunner.release();
+        }
+    }
+
     async createDay(createDayDto: CreateAppointmentDayDto): Promise<AppointmentDayEntity> {
         const { doctorId, clinicId, date, startTime, endTime, slotDuration, maxPatientsPerSlot, isActive, breaks } = createDayDto;
+        // Normalize times to `HH:mm:ss` format (database uses `time` type)
+        const normalizeTime = (t?: string, fallback = '08:00:00') => {
+            if (!t) return fallback;
+            if (/^\d{1,2}:\d{2}$/.test(t)) return `${t}:00`;
+            if (/^\d{1,2}:\d{2}:\d{2}$/.test(t)) return t;
+            return fallback;
+        };
+
         const entity = this.appointmentDayRepository.create({
             doctorId,
             clinicId,
             date: new Date(date),
-            startTime: startTime || '08:00',
-            endTime: endTime || '17:00',
+            startTime: normalizeTime(startTime, '08:00:00'),
+            endTime: normalizeTime(endTime, '17:00:00'),
             slotDuration: slotDuration || '30 minutes',
             maxPatientsPerSlot: maxPatientsPerSlot || 1,
             isActive: typeof isActive === 'boolean' ? isActive : true,
             breaks: breaks || null,
-        } as any);
-        return this.appointmentDayRepository.save(entity as any);
+        });
+        return this.appointmentDayRepository.save(entity);
     }
 
     async findDayById(id: string): Promise<AppointmentDayEntity | null> {
-        return this.appointmentDayRepository.findOne({ where: { id } as any, relations: ['slots', 'doctor', 'clinic'] });
+        return this.appointmentDayRepository.findOne({ where: { id }, relations: ['slots', 'doctor', 'clinic'] });
     }
 
     async findAllDays(): Promise<AppointmentDayEntity[]> {
-        return this.appointmentDayRepository.find({ order: { date: 'DESC' } as any });
+        return this.appointmentDayRepository.find({ order: { date: 'DESC' } });
     }
 
     async updateDay(id: string, attrs: Partial<AppointmentDayEntity>): Promise<AppointmentDayEntity> {
         const existing = await this.findDayById(id);
         if (!existing) throw new NotFoundException('Day not found');
         Object.assign(existing, attrs);
-        return this.appointmentDayRepository.save(existing as any);
+        return this.appointmentDayRepository.save(existing);
     }
 
     async removeDay(id: string): Promise<void> {
@@ -63,12 +555,20 @@ export class AppointmentDayRepository {
     // ==================== APPOINTMENT DAY QUERY METHODS ====================
 
     async findDayByDoctorAndDate(doctorId: string, date: Date): Promise<AppointmentDayEntity | null> {
-        return this.appointmentDayRepository.findOne({
-            where: {
-                doctorId,
-                date: date as any,
-            } as any,
-        });
+        // Use raw query to cast date to ensure exact match (avoids timezone issues with Between operator)
+        const targetDate = new Date(date);
+        targetDate.setHours(0, 0, 0, 0);
+
+        // Convert to ISO date string (YYYY-MM-DD) for exact comparison
+        const isoDate = targetDate.toISOString().split('T')[0];
+
+        return this.appointmentDayRepository
+            .createQueryBuilder('day')
+            .leftJoinAndSelect('day.slots', 'slot')
+            .where('day.doctorId = :doctorId', { doctorId })
+            .andWhere('day.isActive = :isActive', { isActive: true })
+            .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
+            .getOne();
     }
 
     async findDaysByDoctor(doctorId: string, startDate?: Date, endDate?: Date): Promise<AppointmentDayEntity[]> {
@@ -82,8 +582,8 @@ export class AppointmentDayRepository {
         }
 
         return this.appointmentDayRepository.find({
-            where: where as any,
-            order: { date: 'ASC' } as any,
+            where: where,
+            order: { date: 'ASC' },
         });
     }
 
@@ -92,8 +592,8 @@ export class AppointmentDayRepository {
             where: {
                 doctorId,
                 isActive: true,
-            } as any,
-            order: { date: 'ASC' } as any,
+            },
+            order: { date: 'ASC' },
         });
     }
     createQueryBuilder(alias: string) {

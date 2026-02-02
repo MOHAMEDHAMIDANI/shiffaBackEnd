@@ -9,7 +9,7 @@ import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository'
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
-import { ClinicNotFoundException } from 'src/common/exceptions/custom.exceptions';
+import { ClinicNotFoundException, clinicOwnerReachedLImitException, ClinicOwnerNotFoundException } from 'src/common/exceptions/custom.exceptions';
 import { error } from 'console';
 
 @Injectable()
@@ -22,10 +22,10 @@ export class ClinicService {
     this.logger.log(`Creating clinic with first branch for the user with ID: ${request.user.sub}`);
     const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
+      throw new ClinicOwnerNotFoundException();
     }
     if (clinic_owner.clinics.length >= clinic_owner.maxClinics) {
-      throw new Error('Clinic owner has reached the maximum number of clinics allowed');
+      throw new clinicOwnerReachedLImitException('Clinic owner has reached the maximum number of clinics allowed');
     }
     const clinic = await this.clinicRepository.createClinic(createClinicDto, clinic_owner);
     const branch = await this.clinicBranchRepository.createBranchAndAttachToAClinic(createClinicDto.firstBranch, clinic, createClinicDto.firstBranch.isMainBranch);
@@ -38,11 +38,11 @@ export class ClinicService {
   async updateBranch(clinicId: string, branchId: string, updateBranchDto: UpdateClinicBranchDto, request: Request): Promise<ClinicBranchEntity> {
     const clinic_owner = await this.clinicOwnerRepository.findOneById(request.user.sub);
     if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
+      throw new ClinicOwnerNotFoundException();
     }
     const clinic = await this.clinicRepository.findOneById(clinicId, clinic_owner.id);
     if (!clinic) {
-      throw new Error('Clinic not found');
+      throw new ClinicNotFoundException();
     }
     const updatedBranch = await this.clinicBranchRepository.updateBranch(branchId, updateBranchDto);
     clinic.branches = clinic.branches.map(branch => {
@@ -71,7 +71,7 @@ export class ClinicService {
       throw new ClinicNotFoundException('Clinic not found');
     }
     if (clinic_owner.clinics.find(c => c.id === clinicId).branches.length >= clinic.maxBranches) {
-      throw new Error('Clinic has reached the maximum number of branches allowed');
+      throw new clinicOwnerReachedLImitException('Clinic owner has reached the maximum number of branches allowed for this clinic');
     }
     const branch = await this.clinicBranchRepository.createBranchAndAttachToAClinic(createBranchDto, clinic, createBranchDto.isMainBranch);
     clinic.branches.push(branch);

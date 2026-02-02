@@ -12,8 +12,12 @@ import { CreateRecurringAppointmentDto } from './dto/create-recurring_appointmen
 import { UpdateRecurringAppointmentDto } from './dto/update-recurring_appointment.dto';
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
 import { UpdateRecurringPatternDto } from './dto/update-recurring_pattern.dto';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles, ROLES_KEY } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Controller('appointment')
+//TODO: Add ensure days have slots to other end points where necessary (week, month , slots etc ...)
 export class AppointmentController {
     constructor(
         private readonly appointmentService: AppointmentService,
@@ -50,6 +54,7 @@ export class AppointmentController {
         @Query('startDate') startDate: string,
         @Res() res: Response,
     ) {
+        console.log('Received startDate:', startDate);
         return this.calendarService.getWeekView(clinicId, doctorId, new Date(startDate), res);
     }
 
@@ -109,7 +114,8 @@ export class AppointmentController {
      * Get user's appointments with pagination
      */
     @Get('my-appointments')
-    @UseGuards(AuthGuard)
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.PATIENT)
     async getUserAppointments(
         @Query('page', ParseIntPipe) page: number = 1,
         @Query('limit', ParseIntPipe) limit: number = 20,
@@ -182,12 +188,13 @@ export class AppointmentController {
      */
     @Post('recurring')
     @UseGuards(AuthGuard)
+    @Roles(role_type.DOCTOR)
     async createRecurringAppointment(
-        @Body() createRecurringAppointmentDto: CreateRecurringPatternDto,
+        @Body() createRecurringPatternDto: CreateRecurringPatternDto,
         @Req() req: Request,
         @Res() res: Response
     ) {
-        return this.appointmentService.bookRecurringAppointment(createRecurringAppointmentDto, req, res);
+        return this.appointmentService.bookRecurringAppointment(createRecurringPatternDto, req, res);
     }
 
     /**

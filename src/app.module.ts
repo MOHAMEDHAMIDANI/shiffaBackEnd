@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { RedisModule } from './redis/redis.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -43,6 +44,7 @@ import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_reque
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
 
+    ScheduleModule.forRoot(),
     RedisModule,
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRootAsync({

@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
@@ -68,5 +68,11 @@ export class AuthController {
     @Post('/createClinicOwnerUser')
     async createClinicOwnerUser(@Body() createClinicOwnerDto: CreateClinicOwnerDto, @Res() response: Response) {
         return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
+    }
+
+    @Get('/myProfile')
+    @UseGuards(AuthGuard)
+    async myProfile(@Req() req: Request) {
+        return await this.authService.getUserFromToken(req?.user.sub!)
     }
 }

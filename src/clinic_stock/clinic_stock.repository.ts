@@ -11,8 +11,8 @@ export class ClinicStockRepository {
         private readonly clinicStockRepository: Repository<ClinicStockEntity>,
     ) { }
     async create(dto: CreateClinicStockDto): Promise<ClinicStockEntity> {
-        const entity = this.clinicStockRepository.create(dto as any);
-        return this.clinicStockRepository.save(entity as any);
+        const entity = this.clinicStockRepository.create(dto );
+        return this.clinicStockRepository.save(entity );
     }
 
     async findAll(): Promise<ClinicStockEntity[]> {

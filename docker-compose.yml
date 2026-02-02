@@ -42,13 +42,7 @@ services:
     image: redis:7
     container_name: redis-cache
     command:
-      [
-        'redis-server',
-        '--appendonly',
-        'no',
-        '--maxmemory-policy',
-        'allkeys-lru',
-      ]
+      ['redis-server', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
     ports:
       - '6379:6379'
     networks:

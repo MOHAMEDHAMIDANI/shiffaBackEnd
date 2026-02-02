@@ -32,6 +32,21 @@ export class UserRepository {
     }
   }
 
+  async findOneByEmail(email: string): Promise<UserEntity | null> {
+    this.logger.log(`Finding user with email: ${email}`);
+    return this.repository.findOne({ where: { email: email } });
+  }
+
+  async findOneByEmailOrPhone(
+    email: string,
+    phoneNumber: string,
+  ): Promise<UserEntity | null> {
+    this.logger.log(
+      `Finding user with email: ${email} or phoneNumber: ${phoneNumber}`,
+    );
+    return this.repository.findOne({ where: [{ email }, { phoneNumber }] });
+  }
+
   async findOneByFirsNameAndLastNameAndPhone(
     firstName: string,
     lastName: string,

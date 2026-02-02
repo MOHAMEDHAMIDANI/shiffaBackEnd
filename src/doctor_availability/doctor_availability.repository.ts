@@ -101,8 +101,8 @@ export class DoctorAvailabilityRepository {
     }
 
     return this.repository.find({
-      where: where as any,
-      order: { dayOfWeek: 'ASC', startTime: 'ASC' } as any,
+      where: where ,
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' } ,
     });
   }
 }

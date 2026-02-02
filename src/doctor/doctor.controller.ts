@@ -23,10 +23,10 @@ import { Request } from 'express';
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER)
 export class DoctorController {
-  constructor(private readonly service: DoctorService) {}
+  constructor(private readonly service: DoctorService) { }
 
   @Post()
-  @UseGuards(AuthGuard , RolesGuard)
+  @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_OWNER)
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
@@ -38,6 +38,13 @@ export class DoctorController {
     return this.service.findAll();
   }
 
+  @Get('my-clinics')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR)
+  async findMyBranches(@Req() req: Request) {
+    const userId = req.user?.sub;
+    return this.service.findOne(userId);
+  }
   @Get(':id')
   findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.findOne(id);

@@ -13,9 +13,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToOne,
+  Unique,
+  Index,
 } from 'typeorm';
 
 @Entity('appointment_slot')
+@Unique(['appointmentDayId', 'startTime', 'endTime'])
+@Index(['appointmentDayId', 'startTime', 'endTime'])
 export class AppointmentSlotEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

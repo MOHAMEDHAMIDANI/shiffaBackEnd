@@ -15,8 +15,8 @@ export class MedicationCatalogRepository {
   async create(
     dto: CreateMedicationCatalogDto,
   ): Promise<MedicationCatalogEntity> {
-    const entity = this.repository.create(dto as any);
-    return this.repository.save(entity as any);
+    const entity = this.repository.create(dto );
+    return this.repository.save(entity );
   }
 
   async findAll(): Promise<MedicationCatalogEntity[]> {
