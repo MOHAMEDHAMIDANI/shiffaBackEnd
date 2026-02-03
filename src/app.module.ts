@@ -38,9 +38,11 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
+import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
+    ClinicJoinRequestModule,
 
     ScheduleModule.forRoot(),
     RedisModule,

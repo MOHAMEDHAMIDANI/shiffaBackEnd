@@ -96,4 +96,11 @@ export class UserRepository {
   async save(user: UserEntity): Promise<UserEntity> {
     return this.repository.save(user);
   }
+
+  async findByEmailOrPhone(emailOrPhone: string): Promise<UserEntity | null> {
+    const normalized = emailOrPhone.toLowerCase().trim();
+    return this.repository.findOne({
+      where: [{ email: normalized }, { phoneNumber: normalized }],
+    });
+  }
 }

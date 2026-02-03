@@ -100,4 +100,7 @@ export class ClinicBranchEntity {
 
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
+
+  @Column({ type: 'int', nullable: true })
+  maxDoctors: number | null;
 }
