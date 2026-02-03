@@ -39,7 +39,8 @@ import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 @Module({
-  imports: [DoctorBranchAssociationModule,
+  imports: [
+    DoctorBranchAssociationModule,
 
     ScheduleModule.forRoot(),
     RedisModule,
@@ -57,10 +58,10 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         synchronize: true,
-        logging: true,
+        logging: false,
         retryAttempts: 10,
         retryDelay: 3000,
-      })
+      }),
     }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -128,4 +129,4 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
   controllers: [ClinicQueueController],
   providers: [ClinicQueueService],
 })
-export class AppModule { }
+export class AppModule {}
