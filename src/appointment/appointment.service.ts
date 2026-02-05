@@ -624,6 +624,10 @@ export class AppointmentService {
       // Ensure appointment day and slots exist (use branch settings if available)
       const day = await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date, branchId);
 
+      if (!day) {
+        return res.send({ slots: [], date });
+      }
+
       const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
       return res.send({ slots, date });
     } catch (err) {

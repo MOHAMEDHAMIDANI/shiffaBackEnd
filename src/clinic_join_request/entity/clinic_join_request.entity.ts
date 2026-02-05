@@ -11,6 +11,7 @@ import {
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 
 export enum JoinRequestStatus {
   PENDING = 'PENDING',
@@ -61,7 +62,7 @@ export class ClinicJoinRequestEntity {
   status: JoinRequestStatus;
 
   // Optional message from clinic owner to doctor
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
   message: string;
 
   // Proposed consultation fee for this clinic
@@ -89,7 +90,7 @@ export class ClinicJoinRequestEntity {
   respondedAt: Date;
 
   // Rejection reason (if rejected)
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
   rejectionReason: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

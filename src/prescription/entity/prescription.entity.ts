@@ -2,6 +2,7 @@ import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { prescription_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
@@ -64,13 +65,13 @@ export class PrescriptionEntity {
   })
   status: prescription_status;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true  , transformer : getEncryptionTransformer()})
   diagnosis: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   notes: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   allergies: string;
 
   @Column({ type: 'int', nullable: true })
@@ -85,7 +86,7 @@ export class PrescriptionEntity {
   @Column({ type: 'text', nullable: true })
   qrCode: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   digitalSignature: string;
 
   @Column({ type: 'boolean', default: false })

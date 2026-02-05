@@ -39,11 +39,13 @@ import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
+import { EncryptionService } from './encryption/encryption.service';
+import { EncryptionModule } from './encryption/encryption.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
-
+    EncryptionModule,
     ScheduleModule.forRoot(),
     RedisModule,
     ConfigModule.forRoot({ isGlobal: true }),
@@ -129,6 +131,6 @@ import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_reque
     }),
   ],
   controllers: [ClinicQueueController],
-  providers: [ClinicQueueService],
+  providers: [ClinicQueueService, EncryptionService],
 })
-export class AppModule {}
+export class AppModule { }

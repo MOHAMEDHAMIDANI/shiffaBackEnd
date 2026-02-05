@@ -1,3 +1,4 @@
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -23,7 +24,7 @@ export class MedicalRecordEntity {
   @Column({ type: 'varchar', length: 100 })
   recordType: string;
 
-  @Column({ type: 'json' })
+  @Column({ type: 'json' ,transformer : getEncryptionTransformer() })
   data: any;
 
   @Column({ type: 'uuid' })

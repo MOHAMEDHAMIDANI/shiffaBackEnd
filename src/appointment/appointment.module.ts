@@ -29,7 +29,7 @@ import { PatientModule } from 'src/patient/patient.module';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
-import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookahead.scheduler';
+import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 
 @Module({
   imports: [
@@ -50,6 +50,7 @@ import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookah
   providers: [
     CalenderService,
     AppointmentService,
+    AppointmentAvailabilityService,
     AppointmentRepository,
     AppointmentServiceEvents,
     EventPublisher,
@@ -59,8 +60,16 @@ import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookah
     AppointmentSlotRepository,
     RecurringGenerationProcessor,
     RecurringAppointmentScheduler,
-    AvailabilityLookaheadScheduler,
   ],
-  exports: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, AppointmentsGateway, RecurringAppointmentRepository, AppointmentDayRepository, AppointmentSlotRepository]
+  exports: [
+    AppointmentService,
+    AppointmentAvailabilityService,
+    AppointmentRepository,
+    AppointmentServiceEvents,
+    AppointmentsGateway,
+    RecurringAppointmentRepository,
+    AppointmentDayRepository,
+    AppointmentSlotRepository
+  ]
 })
 export class AppointmentModule { }

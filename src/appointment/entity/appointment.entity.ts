@@ -15,6 +15,7 @@ import {
   Index,
 } from 'typeorm';
 import { RecurringAppointmentEntity } from './recurring-appointment.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 
 @Index(['clinicId', 'status'])
 @Index(['doctorId', 'status'])
@@ -67,10 +68,10 @@ export class AppointmentEntity {
   @Column({ type: 'timestamptz', nullable: true })
   statusChangedAt: Date;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text' , transformer : getEncryptionTransformer(), nullable: true })
   notes: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', transformer : getEncryptionTransformer(), nullable: true })
   symptoms: string;
 
   @Column({ type: 'varchar', length: 50 })
@@ -91,7 +92,7 @@ export class AppointmentEntity {
   @Column({ type: 'boolean', default: false })
   reminderSent: boolean;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', transformer : getEncryptionTransformer(), nullable: true })
   insuranceDetails: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })

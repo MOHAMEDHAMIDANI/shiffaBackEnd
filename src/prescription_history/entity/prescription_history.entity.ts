@@ -1,3 +1,4 @@
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 import {
   Entity,
@@ -32,13 +33,13 @@ export class PrescriptionHistoryEntity {
   @Column({ type: 'json', nullable: true })
   changeDetails: any;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   notes: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'varchar', length: 100, nullable: true , transformer : getEncryptionTransformer()})
   ipAddress: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: 'varchar', length: 255, nullable: true , transformer : getEncryptionTransformer()})
   userAgent: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

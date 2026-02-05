@@ -1,6 +1,7 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Column,
@@ -75,7 +76,7 @@ export class ClinicQueueEntity {
   @Column({ type: 'int', nullable: true })
   estimatedWaitMinutes: number;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true  , transformer : getEncryptionTransformer() })
   notes: string;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
