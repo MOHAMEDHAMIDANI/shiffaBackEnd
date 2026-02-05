@@ -62,7 +62,7 @@ import { EncryptionModule } from './encryption/encryption.module';
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         synchronize: true,
-        logging: true,
+        logging: false,
         retryAttempts: 10,
         retryDelay: 3000,
       }),

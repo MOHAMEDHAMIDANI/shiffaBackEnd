@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseEnumPipe,
@@ -19,25 +20,59 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type, leave_request_status } from 'src/common/enum/all.enum';
 import { Request } from 'express';
 import { ReviewDoctorLeaveRequestDto } from './dto/review-doctor_leave.dto';
+import {
+  ResolveConflictDto,
+  BulkResolveConflictsDto,
+  CancelAllConflictsDto,
+} from './dto/resolve-conflict.dto';
 
 @Controller('doctor-leave')
 @UseGuards(AuthGuard, RolesGuard)
 export class DoctorLeaveController {
   constructor(private readonly service: DoctorLeaveService) {}
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // LEAVE CRUD
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Create a new leave request
+   * Returns the leave with any detected appointment conflicts (GitHub-style)
+   */
   @Post()
   create(@Req() req: Request, @Body() dto: CreateDoctorLeaveRequestDto) {
     return this.service.create(dto, req.user);
   }
 
+  /**
+   * Get leave requests for the current doctor
+   */
   @Get()
+  findForDoctor(
+    @Req() req: Request,
+    @Query('status', new ParseEnumPipe(leave_request_status, { optional: true }))
+    status?: leave_request_status,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : undefined;
+    const parsedLimit = limit ? parseInt(limit, 10) : undefined;
+
+    return this.service.findForDoctor(req.user?.sub, {
+      status,
+      page: Number.isNaN(parsedPage) ? undefined : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
+    });
+  }
+
+  /**
+   * Get leave requests for clinics owned by the current owner
+   */
+  @Get('owner')
   @Roles(role_type.CLINIC_OWNER)
   findForOwner(
     @Req() req: Request,
-    @Query(
-      'status',
-      new ParseEnumPipe(leave_request_status, { optional: true }),
-    )
+    @Query('status', new ParseEnumPipe(leave_request_status, { optional: true }))
     status?: leave_request_status,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -52,6 +87,26 @@ export class DoctorLeaveController {
     });
   }
 
+  /**
+   * Get a single leave request with all conflicts
+   */
+  @Get(':id')
+  getLeaveWithConflicts(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.service.getLeaveWithConflicts(id);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // APPROVE / REJECT / CANCEL
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Approve a leave request
+   * ⚠️ All conflicts must be resolved first (GitHub-style merge)
+   * ⚠️ Only PENDING requests can be approved
+   * 💰 Credits will be deducted upon approval
+   */
   @Patch(':id/approve')
   @Roles(role_type.CLINIC_OWNER)
   approve(
@@ -61,6 +116,10 @@ export class DoctorLeaveController {
     return this.service.approve(id, req.user?.sub);
   }
 
+  /**
+   * Reject a leave request
+   * ⚠️ Only PENDING requests can be rejected
+   */
   @Patch(':id/reject')
   @Roles(role_type.CLINIC_OWNER)
   reject(
@@ -69,5 +128,129 @@ export class DoctorLeaveController {
     @Body() dto: ReviewDoctorLeaveRequestDto,
   ) {
     return this.service.reject(id, req.user?.sub, dto);
+  }
+
+  /**
+   * Cancel a leave request (by doctor or owner)
+   * 💰 If already approved, credits will be refunded
+   */
+  @Patch(':id/cancel')
+  cancel(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
+    return this.service.cancel(id, req.user?.sub);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CONFLICT MANAGEMENT (GitHub-style)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Get all conflicts for a leave request
+   * Returns conflicts with patient info and resolution status
+   */
+  @Get(':id/conflicts')
+  getConflicts(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.service.getConflicts(id);
+  }
+
+  /**
+   * Refresh conflicts for a leave request
+   * Re-detects conflicts if appointments were modified externally
+   */
+  @Post(':id/conflicts/refresh')
+  refreshConflicts(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.service.refreshConflicts(id);
+  }
+
+  /**
+   * Resolve a single conflict
+   * Options: CANCELLED, RESCHEDULED, REASSIGNED, WAIVED
+   */
+  @Patch(':id/conflicts/:conflictId')
+  resolveConflict(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('conflictId', new ParseUUIDPipe({ version: '4' })) conflictId: string,
+    @Body() dto: ResolveConflictDto,
+    @Req() req: Request,
+  ) {
+    return this.service.resolveConflict(id, conflictId, dto, req.user?.sub);
+  }
+
+  /**
+   * Bulk resolve multiple conflicts at once
+   */
+  @Patch(':id/conflicts')
+  bulkResolveConflicts(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: BulkResolveConflictsDto,
+    @Req() req: Request,
+  ) {
+    return this.service.bulkResolveConflicts(id, dto, req.user?.sub);
+  }
+
+  /**
+   * Cancel all conflicting appointments at once
+   * Convenient bulk operation for "cancel all and approve"
+   */
+  @Post(':id/conflicts/cancel-all')
+  @Roles(role_type.CLINIC_OWNER)
+  cancelAllConflicts(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: CancelAllConflictsDto,
+    @Req() req: Request,
+  ) {
+    return this.service.cancelAllConflicts(id, dto, req.user?.sub);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CREDIT MANAGEMENT
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Get credit balance for a doctor at a specific branch
+   */
+  @Get('credits/:doctorId/:branchId')
+  @Roles(role_type.CLINIC_OWNER)
+  getCreditBalance(
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+  ) {
+    return this.service.getCreditBalance(doctorId, branchId);
+  }
+
+  /**
+   * Get credit transaction history
+   */
+  @Get('credits/:doctorId/:branchId/history')
+  @Roles(role_type.CLINIC_OWNER)
+  getCreditHistory(
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : undefined;
+    const parsedLimit = limit ? parseInt(limit, 10) : undefined;
+
+    return this.service.getCreditHistory(doctorId, branchId, {
+      page: Number.isNaN(parsedPage) ? undefined : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
+    });
+  }
+
+  /**
+   * Add credits to a doctor (accrual, adjustment)
+   */
+  @Post('credits/:doctorId/:branchId/add')
+  @Roles(role_type.CLINIC_OWNER)
+  addCredits(
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() body: { amount: number; reason: string },
+    @Req() req: Request,
+  ) {
+    return this.service.addCredits(doctorId, branchId, body.amount, body.reason, req.user?.sub);
   }
 }

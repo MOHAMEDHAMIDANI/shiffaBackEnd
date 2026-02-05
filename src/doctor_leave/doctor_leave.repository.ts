@@ -19,7 +19,10 @@ export class DoctorLeaveRepository {
   }
 
   async findOne(id: string): Promise<DoctorLeaveRequestEntity> {
-    const leave = await this.repository.findOne({ where: { id } });
+    const leave = await this.repository.findOne({
+      where: { id },
+      relations: ['branches'],
+    });
     if (!leave) throw new NotFoundException('Doctor leave request not found');
     return leave;
   }
