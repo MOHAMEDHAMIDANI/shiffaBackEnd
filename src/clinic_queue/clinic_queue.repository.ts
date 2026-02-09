@@ -1,0 +1,679 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  Between,
+  In,
+  LessThan,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Repository,
+} from 'typeorm';
+import { QueueSessionEntity } from './entity/queue_session.entity';
+import { QueueTicketEntity } from './entity/queue_ticket.entity';
+import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
+import { BranchQueueEntity } from './entity/branch_queue.entity';
+import {
+  queue_session_status,
+  queue_ticket_status,
+} from 'src/common/enum/all.enum';
+
+@Injectable()
+export class QueueRepository {
+  constructor(
+    @InjectRepository(QueueSessionEntity)
+    private readonly sessionRepo: Repository<QueueSessionEntity>,
+    @InjectRepository(QueueTicketEntity)
+    private readonly ticketRepo: Repository<QueueTicketEntity>,
+    @InjectRepository(QueuePriorityCategoryEntity)
+    private readonly priorityRepo: Repository<QueuePriorityCategoryEntity>,
+    @InjectRepository(BranchQueueEntity)
+    private readonly branchQueueRepo: Repository<BranchQueueEntity>,
+  ) {}
+
+  // =============== Session Methods ===============
+
+  async findOrCreateSession(
+    doctorId: string,
+    branchId: string,
+    clinicId: string,
+    date: string,
+    openedBy?: string,
+  ): Promise<QueueSessionEntity> {
+    let session = await this.sessionRepo.findOne({
+      where: { doctorId, branchId, date },
+    });
+    if (!session) {
+      session = this.sessionRepo.create({
+        doctorId,
+        branchId,
+        clinicId,
+        date,
+        status: queue_session_status.OPEN,
+        openedAt: new Date(),
+        openedBy,
+      });
+      session = await this.sessionRepo.save(session);
+    }
+    return session;
+  }
+
+  async getSession(sessionId: string): Promise<QueueSessionEntity> {
+    return this.sessionRepo.findOne({
+      where: { id: sessionId },
+      relations: ['doctor', 'branch', 'clinic', 'doctor.user'],
+    });
+  }
+
+  async getSessionWithTickets(sessionId: string): Promise<QueueSessionEntity> {
+    return this.sessionRepo.findOne({
+      where: { id: sessionId },
+      relations: ['tickets', 'doctor', 'branch', 'clinic', 'doctor.user'],
+      order: {},
+    });
+  }
+
+  async updateSession(
+    sessionId: string,
+    data: Partial<QueueSessionEntity>,
+  ): Promise<QueueSessionEntity> {
+    await this.sessionRepo.update(sessionId, data);
+    return this.getSession(sessionId);
+  }
+
+  async findSessions(filters: {
+    branchId?: string;
+    doctorId?: string;
+    date?: string;
+    status?: queue_session_status;
+  }): Promise<QueueSessionEntity[]> {
+    const where: any = {};
+    if (filters.branchId) where.branchId = filters.branchId;
+    if (filters.doctorId) where.doctorId = filters.doctorId;
+    if (filters.date) where.date = filters.date;
+    if (filters.status) where.status = filters.status;
+    return this.sessionRepo.find({
+      where,
+      relations: ['doctor', 'branch', 'doctor.user'],
+      order: { date: 'DESC', openedAt: 'DESC' },
+    });
+  }
+
+  async findOpenSessionsForDate(date: string): Promise<QueueSessionEntity[]> {
+    return this.sessionRepo.find({
+      where: { date, status: queue_session_status.OPEN },
+    });
+  }
+
+  async findPastOpenSessions(
+    beforeDate: string,
+  ): Promise<QueueSessionEntity[]> {
+    return this.sessionRepo.find({
+      where: {
+        status: queue_session_status.OPEN,
+        date: LessThan(beforeDate),
+      },
+    });
+  }
+
+  // =============== Ticket Methods ===============
+
+  async getNextTicketNumber(sessionId: string): Promise<number> {
+    // Use query builder with row-level lock to prevent race conditions
+    const result = await this.sessionRepo
+      .createQueryBuilder('session')
+      .setLock('pessimistic_write')
+      .where('session.id = :sessionId', { sessionId })
+      .getOne();
+
+    if (!result) throw new Error('Session not found');
+
+    const nextNumber = result.currentTicketNumber + 1;
+    await this.sessionRepo.update(sessionId, {
+      currentTicketNumber: nextNumber,
+    });
+
+    return nextNumber;
+  }
+
+  async createTicket(
+    data: Partial<QueueTicketEntity>,
+  ): Promise<QueueTicketEntity> {
+    const ticket = this.ticketRepo.create(data);
+    return this.ticketRepo.save(ticket);
+  }
+
+  async getTicket(ticketId: string): Promise<QueueTicketEntity> {
+    return this.ticketRepo.findOne({
+      where: { id: ticketId },
+      relations: [
+        'queueSession',
+        'queueSession.doctor',
+        'queueSession.doctor.user',
+        'queueSession.branch',
+        'patient',
+        'user',
+        'priorityCategory',
+      ],
+    });
+  }
+
+  async updateTicket(
+    ticketId: string,
+    data: Partial<QueueTicketEntity>,
+  ): Promise<QueueTicketEntity> {
+    await this.ticketRepo.update(ticketId, data);
+    return this.getTicket(ticketId);
+  }
+
+  async findNextInQueue(sessionId: string): Promise<QueueTicketEntity | null> {
+    return this.ticketRepo.findOne({
+      where: {
+        queueSessionId: sessionId,
+        status: queue_ticket_status.WAITING,
+        hasArrived: true,
+      },
+      order: {
+        priorityScore: 'ASC',
+        joinedAt: 'ASC',
+      },
+      relations: ['patient', 'user', 'priorityCategory'],
+    });
+  }
+
+  async getQueuePosition(ticketId: string): Promise<number> {
+    const ticket = await this.ticketRepo.findOne({
+      where: { id: ticketId },
+    });
+    if (!ticket) return -1;
+
+    const count = await this.ticketRepo.count({
+      where: [
+        {
+          queueSessionId: ticket.queueSessionId,
+          status: queue_ticket_status.WAITING,
+          hasArrived: true,
+          priorityScore: LessThan(ticket.priorityScore),
+        },
+        {
+          queueSessionId: ticket.queueSessionId,
+          status: queue_ticket_status.WAITING,
+          hasArrived: true,
+          priorityScore: ticket.priorityScore,
+          joinedAt: LessThan(ticket.joinedAt),
+        },
+      ],
+    });
+
+    return count + 1;
+  }
+
+  async getActiveTickets(
+    sessionId: string,
+    statuses?: queue_ticket_status[],
+  ): Promise<QueueTicketEntity[]> {
+    const where: any = { queueSessionId: sessionId };
+    if (statuses && statuses.length > 0) {
+      where.status = In(statuses);
+    }
+    return this.ticketRepo.find({
+      where,
+      order: { priorityScore: 'ASC', joinedAt: 'ASC' },
+      relations: ['patient', 'user', 'priorityCategory'],
+    });
+  }
+
+  async getWaitingTickets(sessionId: string): Promise<QueueTicketEntity[]> {
+    return this.getActiveTickets(sessionId, [queue_ticket_status.WAITING]);
+  }
+
+  async getActiveTicketByPatient(
+    patientId: string,
+    date?: string,
+  ): Promise<QueueTicketEntity[]> {
+    const qb = this.ticketRepo
+      .createQueryBuilder('ticket')
+      .leftJoinAndSelect('ticket.queueSession', 'session')
+      .leftJoinAndSelect('session.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('session.branch', 'branch')
+      .where('ticket.patientId = :patientId', { patientId })
+      .andWhere('ticket.status IN (:...statuses)', {
+        statuses: [
+          queue_ticket_status.WAITING,
+          queue_ticket_status.CALLED,
+          queue_ticket_status.IN_PROGRESS,
+          queue_ticket_status.ON_HOLD,
+        ],
+      });
+
+    if (date) {
+      qb.andWhere('session.date = :date', { date });
+    }
+
+    return qb.getMany();
+  }
+
+  async getActiveTicketByUser(userId: string): Promise<QueueTicketEntity[]> {
+    return this.ticketRepo
+      .createQueryBuilder('ticket')
+      .leftJoinAndSelect('ticket.queueSession', 'session')
+      .leftJoinAndSelect('session.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('session.branch', 'branch')
+      .where('ticket.userId = :userId', { userId })
+      .andWhere('ticket.status IN (:...statuses)', {
+        statuses: [
+          queue_ticket_status.WAITING,
+          queue_ticket_status.CALLED,
+          queue_ticket_status.IN_PROGRESS,
+          queue_ticket_status.ON_HOLD,
+        ],
+      })
+      .getMany();
+  }
+
+  async recalculatePositions(sessionId: string): Promise<void> {
+    const tickets = await this.ticketRepo.find({
+      where: {
+        queueSessionId: sessionId,
+        status: queue_ticket_status.WAITING,
+        hasArrived: true,
+      },
+      order: { priorityScore: 'ASC', joinedAt: 'ASC' },
+    });
+
+    for (let i = 0; i < tickets.length; i++) {
+      await this.ticketRepo.update(tickets[i].id, {
+        positionInQueue: i + 1,
+      });
+    }
+  }
+
+  async bulkExpireNoShows(
+    sessionId: string,
+    thresholdMinutes: number,
+  ): Promise<number> {
+    const threshold = new Date(Date.now() - thresholdMinutes * 60 * 1000);
+
+    const result = await this.ticketRepo.update(
+      {
+        queueSessionId: sessionId,
+        status: queue_ticket_status.CALLED,
+        calledAt: LessThanOrEqual(threshold),
+      },
+      {
+        status: queue_ticket_status.NO_SHOW,
+      },
+    );
+
+    return result.affected || 0;
+  }
+
+  // =============== Daily Stats ===============
+
+  async getDailyStats(sessionId: string) {
+    const session = await this.sessionRepo.findOne({
+      where: { id: sessionId },
+    });
+    if (!session) return null;
+
+    const totalTickets = await this.ticketRepo.count({
+      where: { queueSessionId: sessionId },
+    });
+
+    const statusCounts = await this.ticketRepo
+      .createQueryBuilder('ticket')
+      .select('ticket.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .where('ticket.queueSessionId = :sessionId', { sessionId })
+      .groupBy('ticket.status')
+      .getRawMany();
+
+    const avgWait = await this.ticketRepo
+      .createQueryBuilder('ticket')
+      .select(
+        'AVG(EXTRACT(EPOCH FROM (ticket.calledAt - ticket.joinedAt)) / 60)',
+        'avgWaitMinutes',
+      )
+      .where('ticket.queueSessionId = :sessionId', { sessionId })
+      .andWhere('ticket.calledAt IS NOT NULL')
+      .getRawOne();
+
+    const avgService = await this.ticketRepo
+      .createQueryBuilder('ticket')
+      .select(
+        'AVG(EXTRACT(EPOCH FROM (ticket.serviceEndAt - ticket.serviceStartAt)) / 60)',
+        'avgServiceMinutes',
+      )
+      .where('ticket.queueSessionId = :sessionId', { sessionId })
+      .andWhere('ticket.serviceEndAt IS NOT NULL')
+      .andWhere('ticket.serviceStartAt IS NOT NULL')
+      .getRawOne();
+
+    // Peak hour analysis
+    const peakHour = await this.ticketRepo
+      .createQueryBuilder('ticket')
+      .select('EXTRACT(HOUR FROM ticket.joinedAt)', 'hour')
+      .addSelect('COUNT(*)', 'count')
+      .where('ticket.queueSessionId = :sessionId', { sessionId })
+      .groupBy('EXTRACT(HOUR FROM ticket.joinedAt)')
+      .orderBy('count', 'DESC')
+      .limit(1)
+      .getRawOne();
+
+    return {
+      sessionId,
+      date: session.date,
+      totalTickets,
+      statusCounts: statusCounts.reduce(
+        (acc, item) => ({ ...acc, [item.status]: parseInt(item.count) }),
+        {},
+      ),
+      totalServed: session.totalServed,
+      totalNoShow: session.totalNoShow,
+      totalSkipped: session.totalSkipped,
+      avgWaitMinutes: parseFloat(avgWait?.avgWaitMinutes) || 0,
+      avgServiceMinutes: parseFloat(avgService?.avgServiceMinutes) || 0,
+      avgServiceTimeMinutes: session.avgServiceTimeMinutes,
+      peakHour: peakHour ? parseInt(peakHour.hour) : null,
+    };
+  }
+
+  // =============== Analytics ===============
+
+  async getAnalytics(filters: {
+    branchId?: string;
+    doctorId?: string;
+    dateFrom: string;
+    dateTo: string;
+    groupBy?: 'day' | 'week' | 'month';
+  }) {
+    const qb = this.sessionRepo
+      .createQueryBuilder('session')
+      .where('session.date BETWEEN :dateFrom AND :dateTo', {
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      });
+
+    if (filters.branchId) {
+      qb.andWhere('session.branchId = :branchId', {
+        branchId: filters.branchId,
+      });
+    }
+    if (filters.doctorId) {
+      qb.andWhere('session.doctorId = :doctorId', {
+        doctorId: filters.doctorId,
+      });
+    }
+
+    let groupExpr: string;
+    switch (filters.groupBy) {
+      case 'week':
+        groupExpr = "TO_CHAR(session.date, 'IYYY-IW')";
+        break;
+      case 'month':
+        groupExpr = "TO_CHAR(session.date, 'YYYY-MM')";
+        break;
+      default:
+        groupExpr = 'session.date';
+    }
+
+    const results = await qb
+      .select(groupExpr, 'period')
+      .addSelect('SUM(session.totalServed)', 'totalServed')
+      .addSelect('SUM(session.totalNoShow)', 'totalNoShow')
+      .addSelect('SUM(session.totalSkipped)', 'totalSkipped')
+      .addSelect('AVG(session.avgServiceTimeMinutes)', 'avgServiceTime')
+      .addSelect('COUNT(*)', 'sessionCount')
+      .groupBy(groupExpr)
+      .orderBy(groupExpr, 'ASC')
+      .getRawMany();
+
+    return results;
+  }
+
+  async getWaitTimeTrends(filters: {
+    branchId?: string;
+    dateFrom: string;
+    dateTo: string;
+    groupBy?: 'day' | 'week' | 'month';
+  }) {
+    const qb = this.ticketRepo
+      .createQueryBuilder('ticket')
+      .leftJoin('ticket.queueSession', 'session')
+      .where('session.date BETWEEN :dateFrom AND :dateTo', {
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      })
+      .andWhere('ticket.calledAt IS NOT NULL');
+
+    if (filters.branchId) {
+      qb.andWhere('session.branchId = :branchId', {
+        branchId: filters.branchId,
+      });
+    }
+
+    let groupExpr: string;
+    switch (filters.groupBy) {
+      case 'week':
+        groupExpr = "TO_CHAR(session.date, 'IYYY-IW')";
+        break;
+      case 'month':
+        groupExpr = "TO_CHAR(session.date, 'YYYY-MM')";
+        break;
+      default:
+        groupExpr = 'session.date';
+    }
+
+    return qb
+      .select(groupExpr, 'period')
+      .addSelect(
+        'AVG(EXTRACT(EPOCH FROM (ticket.calledAt - ticket.joinedAt)) / 60)',
+        'avgWaitMinutes',
+      )
+      .addSelect('COUNT(*)', 'ticketCount')
+      .groupBy(groupExpr)
+      .orderBy(groupExpr, 'ASC')
+      .getRawMany();
+  }
+
+  async getPeakHoursAnalysis(filters: {
+    branchId: string;
+    dateFrom: string;
+    dateTo: string;
+  }) {
+    return this.ticketRepo
+      .createQueryBuilder('ticket')
+      .leftJoin('ticket.queueSession', 'session')
+      .where('session.branchId = :branchId', { branchId: filters.branchId })
+      .andWhere('session.date BETWEEN :dateFrom AND :dateTo', {
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+      })
+      .select('EXTRACT(HOUR FROM ticket.joinedAt)', 'hour')
+      .addSelect('COUNT(*)', 'count')
+      .addSelect(
+        'AVG(EXTRACT(EPOCH FROM (ticket.calledAt - ticket.joinedAt)) / 60)',
+        'avgWaitMinutes',
+      )
+      .groupBy('EXTRACT(HOUR FROM ticket.joinedAt)')
+      .orderBy('hour', 'ASC')
+      .getRawMany();
+  }
+
+  // =============== Display data ===============
+
+  async getDisplayData(branchId: string, doctorId?: string) {
+    const today = new Date().toISOString().split('T')[0];
+    const where: any = {
+      branchId,
+      date: today,
+      status: queue_session_status.OPEN,
+    };
+    if (doctorId) where.doctorId = doctorId;
+
+    const sessions = await this.sessionRepo.find({
+      where,
+      relations: ['doctor', 'doctor.user'],
+    });
+
+    const displayData = [];
+
+    for (const session of sessions) {
+      const currentTicket = await this.ticketRepo.findOne({
+        where: {
+          queueSessionId: session.id,
+          status: In([
+            queue_ticket_status.CALLED,
+            queue_ticket_status.IN_PROGRESS,
+          ]),
+        },
+        order: { calledAt: 'DESC' },
+      });
+
+      const waitingTickets = await this.ticketRepo.find({
+        where: {
+          queueSessionId: session.id,
+          status: queue_ticket_status.WAITING,
+          hasArrived: true,
+        },
+        order: { priorityScore: 'ASC', joinedAt: 'ASC' },
+        take: 5, // Next 5 in queue
+      });
+
+      const waitingCount = await this.ticketRepo.count({
+        where: {
+          queueSessionId: session.id,
+          status: queue_ticket_status.WAITING,
+        },
+      });
+
+      displayData.push({
+        sessionId: session.id,
+        doctorName: session.doctor?.user
+          ? `Dr. ${session.doctor.user.lastName}`
+          : 'Unknown',
+        status: session.status,
+        currentTicket: currentTicket
+          ? {
+              ticketDisplay: currentTicket.ticketDisplay,
+              patientName: currentTicket.patientName,
+              counterNumber: currentTicket.counterNumber,
+            }
+          : null,
+        nextTickets: waitingTickets.map((t) => ({
+          ticketDisplay: t.ticketDisplay,
+          positionInQueue: t.positionInQueue,
+        })),
+        waitingCount,
+        avgServiceTime: session.avgServiceTimeMinutes,
+      });
+    }
+
+    return displayData;
+  }
+
+  // =============== Priority Categories ===============
+
+  async findPriorityCategories(clinicId: string) {
+    return this.priorityRepo.find({
+      where: { clinicId, isActive: true },
+      order: { priorityScore: 'ASC' },
+    });
+  }
+
+  async findPriorityCategory(id: string) {
+    return this.priorityRepo.findOne({ where: { id } });
+  }
+
+  async findDefaultPriorityCategory(
+    clinicId: string,
+  ): Promise<QueuePriorityCategoryEntity | null> {
+    return this.priorityRepo.findOne({
+      where: { clinicId, isDefault: true, isActive: true },
+    });
+  }
+
+  async createPriorityCategory(
+    data: Partial<QueuePriorityCategoryEntity>,
+  ): Promise<QueuePriorityCategoryEntity> {
+    const category = this.priorityRepo.create(data);
+    return this.priorityRepo.save(category);
+  }
+
+  async updatePriorityCategory(
+    id: string,
+    data: Partial<QueuePriorityCategoryEntity>,
+  ) {
+    await this.priorityRepo.update(id, data);
+    return this.findPriorityCategory(id);
+  }
+
+  async deletePriorityCategory(id: string) {
+    return this.priorityRepo.delete(id);
+  }
+
+  // =============== Branch Queue ===============
+
+  async findOrCreateBranchQueue(
+    branchId: string,
+    clinicId: string,
+    date: string,
+  ): Promise<BranchQueueEntity> {
+    let bq = await this.branchQueueRepo.findOne({
+      where: { branchId, date },
+    });
+    if (!bq) {
+      bq = this.branchQueueRepo.create({
+        branchId,
+        clinicId,
+        date,
+        status: queue_session_status.OPEN,
+      });
+      bq = await this.branchQueueRepo.save(bq);
+    }
+    return bq;
+  }
+
+  async getDoctorSessionsForBranch(
+    branchId: string,
+    date: string,
+  ): Promise<QueueSessionEntity[]> {
+    return this.sessionRepo.find({
+      where: {
+        branchId,
+        date,
+        status: In([queue_session_status.OPEN, queue_session_status.PAUSED]),
+      },
+      relations: ['tickets'],
+    });
+  }
+
+  async countActiveTicketsForSession(sessionId: string): Promise<number> {
+    return this.ticketRepo.count({
+      where: {
+        queueSessionId: sessionId,
+        status: In([
+          queue_ticket_status.WAITING,
+          queue_ticket_status.CALLED,
+          queue_ticket_status.IN_PROGRESS,
+        ]),
+      },
+    });
+  }
+
+  // =============== Expired Called Tickets ===============
+
+  async findExpiredCalledTickets(
+    thresholdMinutes: number,
+  ): Promise<QueueTicketEntity[]> {
+    const threshold = new Date(Date.now() - thresholdMinutes * 60 * 1000);
+    return this.ticketRepo.find({
+      where: {
+        status: queue_ticket_status.CALLED,
+        calledAt: LessThanOrEqual(threshold),
+      },
+      relations: ['queueSession'],
+    });
+  }
+}

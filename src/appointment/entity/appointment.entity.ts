@@ -95,7 +95,7 @@ export class AppointmentEntity {
   insuranceDetails: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })
-  bookingSource: string; 
+  bookingSource: string;
 
   @Column({ type: 'int', default: 1 })
   queueNumber: number;
@@ -109,7 +109,11 @@ export class AppointmentEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 
-  @ManyToOne(() => RecurringAppointmentEntity, series => series.appointments, { nullable: true })
+  @ManyToOne(
+    () => RecurringAppointmentEntity,
+    (series) => series.appointments,
+    { nullable: true },
+  )
   @JoinColumn({ name: 'recurring_appointment_id' })
   recurringAppointment: RecurringAppointmentEntity;
 
@@ -123,11 +127,14 @@ export class AppointmentEntity {
   originalScheduledDate: Date;
 
   @Column({ type: 'boolean', default: false })
-  isRescheduled: boolean; 
+  isRescheduled: boolean;
 
   @Column({ type: 'text', nullable: true })
-  rescheduledReason: string; 
+  rescheduledReason: string;
 
   @Column({ type: 'boolean', default: false })
   isRecurring: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  queueTicketId: string;
 }

@@ -14,6 +14,9 @@ export class EventPublisher {
     // channel: 'notifications'
     await this.broker.publish('notifications', { userId, notification });
   }
+
+  async publishQueue(event: string, data: any) {
+    // channel: 'queue'
+    await this.broker.publish('queue', { event, data });
+  }
 }
-
-

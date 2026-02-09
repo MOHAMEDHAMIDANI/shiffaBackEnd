@@ -103,4 +103,19 @@ export class ClinicBranchEntity {
 
   @Column({ type: 'int', nullable: true })
   maxDoctors: number | null;
+
+  @Column({ type: 'json', nullable: true })
+  branchQueueSettings: {
+    holdBehavior?: 'KEEP_POSITION' | 'GO_TO_END' | 'NEW_TICKET';
+    useSharedQueue?: boolean;
+    dispatchMode?: 'MANUAL' | 'ROUND_ROBIN' | 'LEAST_BUSY';
+    autoCallNext?: boolean;
+    maxQueueSize?: number | null;
+    onlineJoinEnabled?: boolean;
+    displayConfig?: {
+      showDoctorName?: boolean;
+      showEstimatedWait?: boolean;
+      showQueueLength?: boolean;
+    };
+  };
 }

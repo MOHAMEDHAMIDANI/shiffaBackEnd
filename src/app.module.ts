@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from './redis/redis.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -27,8 +28,6 @@ import { PrescriptionModule } from './prescription/prescription.module';
 import { PrescriptionItemModule } from './prescription_item/prescription_item.module';
 import { PrescriptionHistoryModule } from './prescription_history/prescription_history.module';
 import { PatientModule } from './patient/patient.module';
-import { ClinicQueueController } from './clinic_queue/clinic_queue.controller';
-import { ClinicQueueService } from './clinic_queue/clinic_queue.service';
 import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
 import { ClinicOwnerModule } from './clinic_owner/clinic_owner.module';
 import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
@@ -39,12 +38,15 @@ import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
+import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
+    PrescriptionTemplateModule,
 
     ScheduleModule.forRoot(),
+    EventEmitterModule.forRoot(),
     RedisModule,
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRootAsync({
@@ -128,7 +130,7 @@ import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_reque
       ],
     }),
   ],
-  controllers: [ClinicQueueController],
-  providers: [ClinicQueueService],
+  controllers: [],
+  providers: [],
 })
 export class AppModule {}

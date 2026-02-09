@@ -1,7 +1,14 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { RealtimeBroker } from './realtime.broker';
 import { AppointmentsGateway } from 'src/appointment/appointments.gateway';
 import { pushSseToUser } from 'src/notification/notification.sse.controller';
+import { QueueGateway } from 'src/clinic_queue/queue.gateway';
 
 @Injectable()
 export class RealtimeSubscriber implements OnModuleInit {
@@ -10,6 +17,9 @@ export class RealtimeSubscriber implements OnModuleInit {
   constructor(
     private readonly broker: RealtimeBroker,
     private readonly appointmentsGateway: AppointmentsGateway,
+    @Optional()
+    @Inject(QueueGateway)
+    private readonly queueGateway?: QueueGateway,
   ) {}
 
   async onModuleInit() {
@@ -25,8 +35,16 @@ export class RealtimeSubscriber implements OnModuleInit {
       pushSseToUser(userId, { type: 'notification', notification });
     });
 
-    this.logger.log('RealtimeSubscriber listening on channels: appointments, notifications');
+    await this.broker.subscribe('queue', (payload) => {
+      const { event, data } = payload || {};
+      if (!event || !data) return;
+      if (this.queueGateway) {
+        this.queueGateway.emitQueueEvent(event, data);
+      }
+    });
+
+    this.logger.log(
+      'RealtimeSubscriber listening on channels: appointments, notifications, queue',
+    );
   }
 }
-
-

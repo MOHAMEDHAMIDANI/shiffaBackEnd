@@ -1,4 +1,840 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
+import { QueueRepository } from './clinic_queue.repository';
+import { CreateQueueSessionDto } from './dto/create-queue-session.dto';
+import { JoinQueueDto, OnlineJoinQueueDto } from './dto/join-queue.dto';
+import { TransferTicketDto, HoldTicketDto } from './dto/update-ticket.dto';
+import { QueueFilterDto } from './dto/queue-filter.dto';
+import { QueueSessionEntity } from './entity/queue_session.entity';
+import { QueueTicketEntity } from './entity/queue_ticket.entity';
+import {
+  queue_entry_type,
+  queue_hold_behavior,
+  queue_session_status,
+  queue_ticket_status,
+} from 'src/common/enum/all.enum';
+import { EventPublisher } from 'src/events/event.publisher';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Injectable()
-export class ClinicQueueService {}
+export class ClinicQueueService {
+  private readonly logger = new Logger(ClinicQueueService.name);
+
+  constructor(
+    private readonly queueRepo: QueueRepository,
+    private readonly eventPublisher: EventPublisher,
+    @InjectRepository(ClinicBranchEntity)
+    private readonly branchRepo: Repository<ClinicBranchEntity>,
+  ) {}
+
+  // ==================== Session Management ====================
+
+  async openQueue(
+    dto: CreateQueueSessionDto,
+    userId: string,
+  ): Promise<QueueSessionEntity> {
+    const date = dto.date || new Date().toISOString().split('T')[0];
+
+    const branch = await this.branchRepo.findOne({
+      where: { id: dto.branchId },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+
+    const session = await this.queueRepo.findOrCreateSession(
+      dto.doctorId,
+      dto.branchId,
+      branch.clinicId,
+      date,
+      userId,
+    );
+
+    if (session.status === queue_session_status.CLOSED) {
+      throw new BadRequestException(
+        'Session for this date was already closed. Cannot reopen.',
+      );
+    }
+
+    const settings = branch.branchQueueSettings;
+    if (settings?.holdBehavior) {
+      await this.queueRepo.updateSession(session.id, {
+        holdBehavior: settings.holdBehavior as queue_hold_behavior,
+      });
+    }
+
+    await this.eventPublisher.publishQueue('queue:sessionOpened', {
+      sessionId: session.id,
+      branchId: dto.branchId,
+      doctorId: dto.doctorId,
+      date,
+    });
+
+    this.logger.log(
+      `Queue session opened: ${session.id} for doctor ${dto.doctorId} at branch ${dto.branchId}`,
+    );
+    return this.queueRepo.getSession(session.id);
+  }
+
+  async pauseQueue(sessionId: string): Promise<QueueSessionEntity> {
+    const session = await this.getSessionOrFail(sessionId);
+    if (session.status !== queue_session_status.OPEN) {
+      throw new BadRequestException('Can only pause OPEN sessions');
+    }
+    const updated = await this.queueRepo.updateSession(sessionId, {
+      status: queue_session_status.PAUSED,
+    });
+    await this.eventPublisher.publishQueue('queue:sessionPaused', {
+      sessionId,
+      branchId: session.branchId,
+    });
+    return updated;
+  }
+
+  async resumeQueue(sessionId: string): Promise<QueueSessionEntity> {
+    const session = await this.getSessionOrFail(sessionId);
+    if (session.status !== queue_session_status.PAUSED) {
+      throw new BadRequestException('Can only resume PAUSED sessions');
+    }
+    const updated = await this.queueRepo.updateSession(sessionId, {
+      status: queue_session_status.OPEN,
+    });
+    await this.eventPublisher.publishQueue('queue:sessionResumed', {
+      sessionId,
+      branchId: session.branchId,
+    });
+    return updated;
+  }
+
+  async closeQueue(sessionId: string): Promise<QueueSessionEntity> {
+    const session = await this.getSessionOrFail(sessionId);
+    if (session.status === queue_session_status.CLOSED) {
+      throw new BadRequestException('Session is already closed');
+    }
+    const updated = await this.queueRepo.updateSession(sessionId, {
+      status: queue_session_status.CLOSED,
+      closedAt: new Date(),
+    });
+    await this.eventPublisher.publishQueue('queue:sessionClosed', {
+      sessionId,
+      branchId: session.branchId,
+    });
+    return updated;
+  }
+
+  async getSession(sessionId: string): Promise<QueueSessionEntity> {
+    return this.getSessionOrFail(sessionId);
+  }
+
+  async getSessionWithTickets(sessionId: string) {
+    const session = await this.queueRepo.getSessionWithTickets(sessionId);
+    if (!session) throw new NotFoundException('Session not found');
+
+    if (session.tickets) {
+      session.tickets.sort((a, b) => {
+        const activeStatuses = [
+          queue_ticket_status.IN_PROGRESS,
+          queue_ticket_status.CALLED,
+          queue_ticket_status.WAITING,
+        ];
+        const aActive = activeStatuses.indexOf(a.status);
+        const bActive = activeStatuses.indexOf(b.status);
+        if (aActive !== -1 && bActive !== -1) {
+          if (aActive !== bActive) return aActive - bActive;
+          return (
+            a.priorityScore - b.priorityScore ||
+            a.joinedAt.getTime() - b.joinedAt.getTime()
+          );
+        }
+        if (aActive !== -1) return -1;
+        if (bActive !== -1) return 1;
+        return a.joinedAt.getTime() - b.joinedAt.getTime();
+      });
+    }
+    return session;
+  }
+
+  async listSessions(filters: QueueFilterDto): Promise<QueueSessionEntity[]> {
+    return this.queueRepo.findSessions({
+      branchId: filters.branchId,
+      doctorId: filters.doctorId,
+      date: filters.date,
+      status: filters.sessionStatus,
+    });
+  }
+
+  // ==================== Ticket Operations ====================
+
+  async joinQueue(
+    dto: JoinQueueDto,
+    userId?: string,
+  ): Promise<QueueTicketEntity> {
+    let session: QueueSessionEntity;
+    if (dto.queueSessionId) {
+      session = await this.getSessionOrFail(dto.queueSessionId);
+    } else if (dto.doctorId && dto.branchId) {
+      const date = dto.date || new Date().toISOString().split('T')[0];
+      const branch = await this.branchRepo.findOne({
+        where: { id: dto.branchId },
+      });
+      if (!branch) throw new NotFoundException('Branch not found');
+      session = await this.queueRepo.findOrCreateSession(
+        dto.doctorId,
+        dto.branchId,
+        branch.clinicId,
+        date,
+      );
+    } else {
+      throw new BadRequestException(
+        'Provide queueSessionId or (doctorId + branchId)',
+      );
+    }
+
+    if (session.status === queue_session_status.CLOSED) {
+      throw new BadRequestException('Queue session is closed');
+    }
+
+    const branch = await this.branchRepo.findOne({
+      where: { id: session.branchId },
+    });
+    if (branch?.branchQueueSettings?.maxQueueSize) {
+      const waitingCount = (await this.queueRepo.getWaitingTickets(session.id))
+        .length;
+      if (waitingCount >= branch.branchQueueSettings.maxQueueSize) {
+        throw new BadRequestException('Queue is full');
+      }
+    }
+
+    let priorityScore = 3;
+    let priorityCode = 'N';
+    if (dto.priorityCategoryId) {
+      const category = await this.queueRepo.findPriorityCategory(
+        dto.priorityCategoryId,
+      );
+      if (category) {
+        priorityScore = category.priorityScore;
+        priorityCode = category.code;
+      }
+    } else {
+      const defaultCat = await this.queueRepo.findDefaultPriorityCategory(
+        session.clinicId,
+      );
+      if (defaultCat) {
+        priorityScore = defaultCat.priorityScore;
+        priorityCode = defaultCat.code;
+        dto.priorityCategoryId = defaultCat.id;
+      }
+    }
+
+    const ticketNumber = await this.queueRepo.getNextTicketNumber(session.id);
+
+    const fullSession = await this.queueRepo.getSession(session.id);
+    const doctorLastName = fullSession.doctor?.user?.lastName || 'Doctor';
+    const ticketDisplay = `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-Dr${doctorLastName}`;
+
+    const position = await this.queueRepo.getWaitingTickets(session.id);
+    const estimatedWait = this.calculateEstimatedWait(
+      fullSession.avgServiceTimeMinutes,
+      position.length + 1,
+    );
+
+    const ticket = await this.queueRepo.createTicket({
+      queueSessionId: session.id,
+      patientId: dto.patientId,
+      userId: userId,
+      appointmentId: dto.appointmentId,
+      ticketNumber,
+      ticketDisplay,
+      priorityCategoryId: dto.priorityCategoryId,
+      priorityScore,
+      entryType: dto.entryType,
+      patientName: dto.patientName,
+      patientPhone: dto.patientPhone,
+      joinedAt: new Date(),
+      estimatedWaitMinutes: estimatedWait,
+      notes: dto.notes,
+      isOnlineJoin: false,
+      hasArrived: true,
+      positionInQueue: position.length + 1,
+    });
+
+    await this.queueRepo.recalculatePositions(session.id);
+
+    await this.eventPublisher.publishQueue('queue:ticketAdded', {
+      sessionId: session.id,
+      branchId: session.branchId,
+      ticketId: ticket.id,
+      ticketDisplay,
+      position: position.length + 1,
+    });
+
+    this.logger.log(
+      `Ticket created: ${ticketDisplay} in session ${session.id}`,
+    );
+    return this.queueRepo.getTicket(ticket.id);
+  }
+
+  async joinOnline(
+    dto: OnlineJoinQueueDto,
+    userId: string,
+  ): Promise<QueueTicketEntity> {
+    let branchId = dto.branchId;
+    if (dto.queueSessionId) {
+      const session = await this.getSessionOrFail(dto.queueSessionId);
+      branchId = session.branchId;
+    }
+
+    if (branchId) {
+      const branch = await this.branchRepo.findOne({
+        where: { id: branchId },
+      });
+      if (
+        branch?.branchQueueSettings &&
+        branch.branchQueueSettings.onlineJoinEnabled === false
+      ) {
+        throw new BadRequestException(
+          'Online queue join is not enabled for this branch',
+        );
+      }
+    }
+
+    dto.entryType = queue_entry_type.ONLINE_REMOTE;
+    const ticket = await this.joinQueue(dto, userId);
+
+    await this.queueRepo.updateTicket(ticket.id, {
+      isOnlineJoin: true,
+      hasArrived: false,
+    });
+
+    return this.queueRepo.getTicket(ticket.id);
+  }
+
+  async checkInOnlinePatient(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (!ticket.isOnlineJoin) {
+      throw new BadRequestException('This is not an online join ticket');
+    }
+    if (ticket.hasArrived) {
+      throw new BadRequestException('Patient has already checked in');
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      hasArrived: true,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:patientCheckedIn', {
+      sessionId: ticket.queueSessionId,
+      ticketId: ticket.id,
+      ticketDisplay: ticket.ticketDisplay,
+    });
+
+    return updated;
+  }
+
+  // ==================== Queue Flow ====================
+
+  async callNext(
+    sessionId: string,
+    calledBy: string,
+  ): Promise<QueueTicketEntity | null> {
+    const session = await this.getSessionOrFail(sessionId);
+    if (session.status !== queue_session_status.OPEN) {
+      throw new BadRequestException('Queue session is not open');
+    }
+
+    const nextTicket = await this.queueRepo.findNextInQueue(sessionId);
+    if (!nextTicket) {
+      return null;
+    }
+
+    const updated = await this.queueRepo.updateTicket(nextTicket.id, {
+      status: queue_ticket_status.CALLED,
+      calledAt: new Date(),
+      calledBy,
+    });
+
+    await this.queueRepo.recalculatePositions(sessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketCalled', {
+      sessionId,
+      branchId: session.branchId,
+      ticketId: nextTicket.id,
+      ticketDisplay: nextTicket.ticketDisplay,
+      patientId: nextTicket.patientId,
+      userId: nextTicket.userId,
+    });
+
+    const nextInLine = await this.queueRepo.findNextInQueue(sessionId);
+    if (nextInLine) {
+      await this.eventPublisher.publishQueue('queue:turnApproaching', {
+        sessionId,
+        ticketId: nextInLine.id,
+        ticketDisplay: nextInLine.ticketDisplay,
+        userId: nextInLine.userId,
+        position: 1,
+      });
+    }
+
+    this.logger.log(
+      `Ticket called: ${nextTicket.ticketDisplay} in session ${sessionId}`,
+    );
+    return updated;
+  }
+
+  async startService(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (ticket.status !== queue_ticket_status.CALLED) {
+      throw new BadRequestException('Can only start service on CALLED tickets');
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.IN_PROGRESS,
+      serviceStartAt: new Date(),
+    });
+
+    await this.eventPublisher.publishQueue('queue:ticketStatusChanged', {
+      sessionId: ticket.queueSessionId,
+      branchId: ticket.queueSession?.branchId,
+      ticketId,
+      status: queue_ticket_status.IN_PROGRESS,
+    });
+
+    return updated;
+  }
+
+  async completeService(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (ticket.status !== queue_ticket_status.IN_PROGRESS) {
+      throw new BadRequestException('Can only complete IN_PROGRESS tickets');
+    }
+
+    const now = new Date();
+    const serviceTime = ticket.serviceStartAt
+      ? (now.getTime() - ticket.serviceStartAt.getTime()) / 60000
+      : 0;
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.COMPLETED,
+      serviceEndAt: now,
+    });
+
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    const newTotalServed = session.totalServed + 1;
+    const newAvg =
+      (session.avgServiceTimeMinutes * session.totalServed + serviceTime) /
+      newTotalServed;
+
+    await this.queueRepo.updateSession(ticket.queueSessionId, {
+      totalServed: newTotalServed,
+      avgServiceTimeMinutes: Math.round(newAvg * 100) / 100,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketCompleted', {
+      sessionId: ticket.queueSessionId,
+      branchId: session.branchId,
+      ticketId,
+    });
+
+    const branch = await this.branchRepo.findOne({
+      where: { id: session.branchId },
+    });
+    if (branch?.branchQueueSettings?.autoCallNext) {
+      await this.callNext(ticket.queueSessionId, ticket.calledBy);
+    }
+
+    return updated;
+  }
+
+  async markNoShow(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (
+      ticket.status !== queue_ticket_status.CALLED &&
+      ticket.status !== queue_ticket_status.WAITING
+    ) {
+      throw new BadRequestException(
+        'Can only mark CALLED or WAITING tickets as NO_SHOW',
+      );
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.NO_SHOW,
+    });
+
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    await this.queueRepo.updateSession(ticket.queueSessionId, {
+      totalNoShow: session.totalNoShow + 1,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketNoShow', {
+      sessionId: ticket.queueSessionId,
+      branchId: session.branchId,
+      ticketId,
+    });
+
+    return updated;
+  }
+
+  async skipTicket(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (
+      ticket.status !== queue_ticket_status.WAITING &&
+      ticket.status !== queue_ticket_status.CALLED
+    ) {
+      throw new BadRequestException('Can only skip WAITING or CALLED tickets');
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.SKIPPED,
+    });
+
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    await this.queueRepo.updateSession(ticket.queueSessionId, {
+      totalSkipped: session.totalSkipped + 1,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketSkipped', {
+      sessionId: ticket.queueSessionId,
+      branchId: session.branchId,
+      ticketId,
+    });
+
+    return updated;
+  }
+
+  async putOnHold(
+    ticketId: string,
+    dto: HoldTicketDto,
+  ): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (
+      ticket.status !== queue_ticket_status.WAITING &&
+      ticket.status !== queue_ticket_status.CALLED &&
+      ticket.status !== queue_ticket_status.IN_PROGRESS
+    ) {
+      throw new BadRequestException(
+        'Can only put WAITING, CALLED, or IN_PROGRESS tickets on hold',
+      );
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.ON_HOLD,
+      holdAt: new Date(),
+      holdReason: dto.holdReason,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketOnHold', {
+      sessionId: ticket.queueSessionId,
+      ticketId,
+      holdReason: dto.holdReason,
+    });
+
+    return updated;
+  }
+
+  async resumeFromHold(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (ticket.status !== queue_ticket_status.ON_HOLD) {
+      throw new BadRequestException('Ticket is not ON_HOLD');
+    }
+
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    const holdBehavior = session.holdBehavior;
+
+    let updated: QueueTicketEntity;
+
+    switch (holdBehavior) {
+      case queue_hold_behavior.KEEP_POSITION:
+        updated = await this.queueRepo.updateTicket(ticketId, {
+          status: queue_ticket_status.WAITING,
+          holdAt: null,
+          holdReason: null,
+        });
+        break;
+
+      case queue_hold_behavior.GO_TO_END:
+        updated = await this.queueRepo.updateTicket(ticketId, {
+          status: queue_ticket_status.WAITING,
+          joinedAt: new Date(),
+          holdAt: null,
+          holdReason: null,
+        });
+        break;
+
+      case queue_hold_behavior.NEW_TICKET:
+        await this.queueRepo.updateTicket(ticketId, {
+          status: queue_ticket_status.CANCELLED,
+          holdAt: null,
+          holdReason: null,
+        });
+
+        const ticketNumber = await this.queueRepo.getNextTicketNumber(
+          ticket.queueSessionId,
+        );
+        const fullSession = await this.queueRepo.getSession(
+          ticket.queueSessionId,
+        );
+        const doctorLastName = fullSession.doctor?.user?.lastName || 'Doctor';
+        const priorityCode = ticket.priorityCategory?.code || 'N';
+        const ticketDisplay = `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-Dr${doctorLastName}`;
+
+        updated = await this.queueRepo.createTicket({
+          queueSessionId: ticket.queueSessionId,
+          patientId: ticket.patientId,
+          userId: ticket.userId,
+          appointmentId: ticket.appointmentId,
+          ticketNumber,
+          ticketDisplay,
+          priorityCategoryId: ticket.priorityCategoryId,
+          priorityScore: ticket.priorityScore,
+          entryType: ticket.entryType,
+          patientName: ticket.patientName,
+          patientPhone: ticket.patientPhone,
+          joinedAt: new Date(),
+          notes: ticket.notes,
+          isOnlineJoin: ticket.isOnlineJoin,
+          hasArrived: ticket.hasArrived,
+        });
+        break;
+
+      default:
+        updated = await this.queueRepo.updateTicket(ticketId, {
+          status: queue_ticket_status.WAITING,
+          holdAt: null,
+          holdReason: null,
+        });
+    }
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketResumed', {
+      sessionId: ticket.queueSessionId,
+      ticketId: updated.id,
+      holdBehavior,
+    });
+
+    return this.queueRepo.getTicket(updated.id);
+  }
+
+  async cancelTicket(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (
+      ticket.status === queue_ticket_status.COMPLETED ||
+      ticket.status === queue_ticket_status.CANCELLED
+    ) {
+      throw new BadRequestException('Ticket is already completed or cancelled');
+    }
+
+    const updated = await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.CANCELLED,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+
+    await this.eventPublisher.publishQueue('queue:ticketCancelled', {
+      sessionId: ticket.queueSessionId,
+      ticketId,
+    });
+
+    return updated;
+  }
+
+  // ==================== Transfer ====================
+
+  async transferTicket(
+    ticketId: string,
+    dto: TransferTicketDto,
+  ): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    const targetSession = await this.getSessionOrFail(dto.targetQueueSessionId);
+
+    if (targetSession.status === queue_session_status.CLOSED) {
+      throw new BadRequestException('Target queue session is closed');
+    }
+
+    const ticketNumber = await this.queueRepo.getNextTicketNumber(
+      targetSession.id,
+    );
+    const fullSession = await this.queueRepo.getSession(targetSession.id);
+    const doctorLastName = fullSession.doctor?.user?.lastName || 'Doctor';
+    const priorityCode = ticket.priorityCategory?.code || 'N';
+    const ticketDisplay = `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-Dr${doctorLastName}`;
+
+    await this.queueRepo.updateTicket(ticketId, {
+      status: queue_ticket_status.TRANSFERRED,
+      notes: `Transferred to session ${targetSession.id}. Reason: ${dto.reason || 'N/A'}`,
+    });
+
+    const newTicket = await this.queueRepo.createTicket({
+      queueSessionId: targetSession.id,
+      patientId: ticket.patientId,
+      userId: ticket.userId,
+      appointmentId: ticket.appointmentId,
+      ticketNumber,
+      ticketDisplay,
+      priorityCategoryId: ticket.priorityCategoryId,
+      priorityScore: ticket.priorityScore,
+      entryType: ticket.entryType,
+      patientName: ticket.patientName,
+      patientPhone: ticket.patientPhone,
+      joinedAt: new Date(),
+      notes: `Transferred from session ${ticket.queueSessionId}. ${dto.reason || ''}`,
+      isOnlineJoin: ticket.isOnlineJoin,
+      hasArrived: ticket.hasArrived,
+    });
+
+    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
+    await this.queueRepo.recalculatePositions(targetSession.id);
+
+    await this.eventPublisher.publishQueue('queue:ticketTransferred', {
+      fromSessionId: ticket.queueSessionId,
+      toSessionId: targetSession.id,
+      oldTicketId: ticketId,
+      newTicketId: newTicket.id,
+      ticketDisplay,
+    });
+
+    return this.queueRepo.getTicket(newTicket.id);
+  }
+
+  // ==================== Query Methods ====================
+
+  async getTicket(ticketId: string): Promise<QueueTicketEntity> {
+    return this.getTicketOrFail(ticketId);
+  }
+
+  async getMyTickets(userId: string): Promise<QueueTicketEntity[]> {
+    return this.queueRepo.getActiveTicketByUser(userId);
+  }
+
+  async getMyTicketsByPatient(patientId: string): Promise<QueueTicketEntity[]> {
+    return this.queueRepo.getActiveTicketByPatient(patientId);
+  }
+
+  async getPosition(
+    ticketId: string,
+  ): Promise<{ position: number; estimatedWaitMinutes: number }> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    const position = await this.queueRepo.getQueuePosition(ticketId);
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    const estimatedWait = this.calculateEstimatedWait(
+      session.avgServiceTimeMinutes,
+      position,
+    );
+
+    return { position, estimatedWaitMinutes: estimatedWait };
+  }
+
+  async getDisplayData(branchId: string, doctorId?: string) {
+    return this.queueRepo.getDisplayData(branchId, doctorId);
+  }
+
+  // ==================== Shared Branch Queue ====================
+
+  async joinBranchQueue(
+    dto: JoinQueueDto,
+    userId?: string,
+  ): Promise<QueueTicketEntity> {
+    if (!dto.branchId) {
+      throw new BadRequestException(
+        'branchId is required for branch queue join',
+      );
+    }
+
+    const branch = await this.branchRepo.findOne({
+      where: { id: dto.branchId },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+
+    if (!branch.branchQueueSettings?.useSharedQueue) {
+      throw new BadRequestException('Branch does not use shared queue');
+    }
+
+    const today = dto.date || new Date().toISOString().split('T')[0];
+
+    const sessions = await this.queueRepo.getDoctorSessionsForBranch(
+      dto.branchId,
+      today,
+    );
+    if (sessions.length === 0) {
+      throw new BadRequestException(
+        'No open doctor sessions at this branch today',
+      );
+    }
+
+    const dispatchMode = branch.branchQueueSettings?.dispatchMode || 'MANUAL';
+
+    let targetSession: QueueSessionEntity;
+
+    switch (dispatchMode) {
+      case 'ROUND_ROBIN': {
+        let minTickets = Infinity;
+        for (const s of sessions) {
+          const count = await this.queueRepo.countActiveTicketsForSession(s.id);
+          if (count < minTickets) {
+            minTickets = count;
+            targetSession = s;
+          }
+        }
+        break;
+      }
+
+      case 'LEAST_BUSY': {
+        let minWaiting = Infinity;
+        for (const s of sessions) {
+          const waiting = (await this.queueRepo.getWaitingTickets(s.id)).length;
+          if (waiting < minWaiting) {
+            minWaiting = waiting;
+            targetSession = s;
+          }
+        }
+        break;
+      }
+
+      default:
+        targetSession = sessions[0];
+    }
+
+    dto.queueSessionId = targetSession.id;
+    return this.joinQueue(dto, userId);
+  }
+
+  // ==================== Estimation ====================
+
+  private calculateEstimatedWait(
+    avgServiceMinutes: number,
+    position: number,
+  ): number {
+    const avgTime = avgServiceMinutes > 0 ? avgServiceMinutes : 15;
+    return Math.round(avgTime * position);
+  }
+
+  // ==================== Helpers ====================
+
+  private async getSessionOrFail(
+    sessionId: string,
+  ): Promise<QueueSessionEntity> {
+    const session = await this.queueRepo.getSession(sessionId);
+    if (!session) throw new NotFoundException('Queue session not found');
+    return session;
+  }
+
+  private async getTicketOrFail(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.queueRepo.getTicket(ticketId);
+    if (!ticket) throw new NotFoundException('Queue ticket not found');
+    return ticket;
+  }
+}
