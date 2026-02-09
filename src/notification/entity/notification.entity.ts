@@ -1,4 +1,5 @@
 import { notification_category } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -31,10 +32,10 @@ export class NotificationEntity {
   @Column({ type: 'enum', default : notification_category.GENERAL_ALERT, enum: notification_category })
   category: notification_category;
   
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
   title: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
   message: string;
 
   @Column({ type: 'json', nullable: true })

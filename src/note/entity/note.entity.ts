@@ -2,6 +2,7 @@ import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { document_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -18,10 +19,10 @@ export class NoteEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 200 })
+  @Column({ type: 'varchar', length: 200 , transformer : getEncryptionTransformer()})
   title: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text' , transformer : getEncryptionTransformer()})
   content: string;
 
   @Column({ type: 'varchar', length: 50 })
@@ -58,16 +59,16 @@ export class NoteEntity {
   @Column({ type: 'boolean', default: false })
   isAfterVisitNote: boolean;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   summary: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   followUpInstructions: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   prescriptionDetails: string;
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  @Column({ type: 'text', array: true, default: () => "'{}'" , transformer : getEncryptionTransformer()})
   diagnosisCodes: string[];
 
   @Column({
@@ -77,7 +78,7 @@ export class NoteEntity {
   })
   status: document_status;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   signatureUrl: string;
 
   @Column({ type: 'boolean', default: false })

@@ -108,12 +108,15 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 slotDate.setDate(slotDate.getDate() + i);
 
                 try {
-                    await this.appointmentDayRepository.ensureDayWithSlots(
+                    const ensuredDay = await this.appointmentDayRepository.ensureDayWithSlots(
                         doctorId,
                         clinicId,
                         slotDate,
                         branchId,
                     );
+                    if (!ensuredDay) {
+                        continue;
+                    }
                     slotsGenerated++;
                     this.logger.debug(`Ensured slots for ${slotDate.toISOString().split('T')[0]}`);
                 } catch (err) {
@@ -281,6 +284,11 @@ export class RecurringGenerationProcessor extends WorkerHost {
             nextDate,
             recurring.branchId,
         );
+
+        if (!appointmentDay) {
+            this.logger.debug(`Skipping occurrence for past date ${nextDate.toISOString().split('T')[0]}`);
+            return null;
+        }
 
         // Helper: normalize time string to HH:MM:SS
         const normalizeTime = (t?: string) => {

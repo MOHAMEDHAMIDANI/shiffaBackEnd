@@ -1,5 +1,6 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { security_level, uploader_type } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -31,16 +32,16 @@ export class MedicalDocumentEntity {
   @Column({ type: 'varchar', length: 100 })
   documentType: string;
 
-  @Column({ type: 'varchar', length: 200 })
+  @Column({ type: 'varchar', length: 200 , transformer : getEncryptionTransformer()})
   title: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text' , transformer : getEncryptionTransformer()})
   fileUrl: string;
 
-  @Column({ type: 'text', unique: true })
+  @Column({ type: 'text', unique: true , transformer : getEncryptionTransformer()})
   fileHash: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
   thumbnailUrl: string;
 
   @Column({ type: 'int' })
@@ -49,7 +50,7 @@ export class MedicalDocumentEntity {
   @Column({ type: 'varchar', length: 10 })
   fileExtension: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true  , transformer : getEncryptionTransformer()})
   description: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
@@ -82,7 +83,7 @@ export class MedicalDocumentEntity {
   @Column({ name: 'verified_by', nullable: true })
   verifiedById: string;
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  @Column({ type: 'text', array: true, default: () => "'{}'" , transformer : getEncryptionTransformer()})
   tags: string[];
 
   @Column({ type: 'int', default: 1 })

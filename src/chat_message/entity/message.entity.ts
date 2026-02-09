@@ -8,6 +8,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { ConversationEntity } from './conversation.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 
 @Entity('message')
 export class MessageEntity {
@@ -28,14 +29,14 @@ export class MessageEntity {
   @Column({ type: 'enum', enum: ParticipantType })
   senderType: ParticipantType;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text' , transformer: getEncryptionTransformer() })
   content: string;
 
   @Column({ type: 'enum', enum: MessageType, default: MessageType.TEXT })
   messageType: MessageType;
 
   // File attachments
-  @Column({ type: 'json', nullable: true })
+  @Column({ type: 'json', nullable: true , transformer: getEncryptionTransformer() })
   attachments: Array<{
     url: string;
     fileName: string;

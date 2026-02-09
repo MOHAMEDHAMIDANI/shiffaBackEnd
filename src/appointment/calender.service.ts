@@ -136,11 +136,18 @@ export class CalenderService {
         month: number,
     ): Promise<CalendarMonth> {
         const firstDay = new Date(year, month - 1, 1);
-        const lastDay = new Date(year, month, 0);
-        const startDate = new Date(firstDay);
-        startDate.setHours(0, 0, 0, 0);
-        const endDate = new Date(lastDay);
-        endDate.setHours(23, 59, 59, 999);
+        // Calculate grid start (previous Sunday)
+        const gridStart = new Date(firstDay);
+        gridStart.setHours(0, 0, 0, 0);
+        gridStart.setDate(gridStart.getDate() - gridStart.getDay());
+
+        // Calculate grid end (42 days from start)
+        const gridEnd = new Date(gridStart);
+        gridEnd.setDate(gridEnd.getDate() + 41);
+        gridEnd.setHours(23, 59, 59, 999);
+
+        const startDate = gridStart;
+        const endDate = gridEnd;
 
         this.logger.debug(`Generating month view from ${startDate.toISOString()} to ${endDate.toISOString()}`);
 
@@ -153,7 +160,6 @@ export class CalenderService {
 
         // Only generate missing days, not the entire month
         // This prevents unnecessary generation when most days already exist
-        const daysInMonth = lastDay.getDate();
         const existingDatesSet = new Set(
             existingDays.map(d => {
                 const dDate = new Date(d.date);
@@ -170,7 +176,7 @@ export class CalenderService {
         const missingDays: Date[] = [];
         const current = new Date(startDate);
         while (current <= endDate) {
-            const dateKey = current.toISOString().split('T')[0];
+            const dateKey = this.formatDateLocal(current);
             const currentDateNormalized = new Date(current);
             currentDateNormalized.setHours(0, 0, 0, 0);
             
@@ -234,7 +240,7 @@ export class CalenderService {
         const appointmentDaysByDate = new Map(
             appointmentDays
                 .filter((d) => d.clinicId === clinicId)
-                .map((d) => [new Date(d.date).toISOString().split('T')[0], d]),
+                .map((d) => [this.formatDateLocal(new Date(d.date)), d]),
         );
 
         // Fetch slots for all days in parallel for better performance
@@ -254,7 +260,7 @@ export class CalenderService {
         let workingDays = 0;
 
         while (currentDate <= endDate) {
-            const dateKey = currentDate.toISOString().split('T')[0];
+            const dateKey = this.formatDateLocal(currentDate);
             const appointmentDay = appointmentDaysByDate.get(dateKey);
             const appointmentCount = appointmentsByDate.get(dateKey) || 0;
             const isCurrentMonth = currentDate.getMonth() === month - 1;
@@ -306,11 +312,11 @@ export class CalenderService {
 
     async getWeekView(clinicId: string, doctorId: string, startDate: Date, res: Response) {
         try {
-            // CRITICAL FIX: Normalize startDate and calculate proper week bounds
-            // The startDate should already be the week start (Sunday) from frontend
-            // But we'll ensure it's properly normalized
-            const normalizedStart = new Date(startDate);
-            normalizedStart.setHours(0, 0, 0, 0);
+            // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
+            // When frontend sends "2026-02-01", we need to treat it as local date, not UTC
+            const dateStr = startDate.toISOString ? startDate.toISOString().split('T')[0] : String(startDate);
+            const [year, month, day] = dateStr.split('-').map(Number);
+            const normalizedStart = new Date(year, month - 1, day, 0, 0, 0, 0);
 
             // Ensure we're at the start of the week (Sunday = 0)
             const dayOfWeek = normalizedStart.getDay();
@@ -318,9 +324,9 @@ export class CalenderService {
             weekStart.setDate(normalizedStart.getDate() - dayOfWeek);
             weekStart.setHours(0, 0, 0, 0);
 
-            const cacheKey = `calendar:week:${clinicId}:${doctorId}:${weekStart.toISOString().split('T')[0]}`;
+            const cacheKey = `calendar:week:${clinicId}:${doctorId}:${this.formatDateLocal(weekStart)}`;
 
-            this.logger.log(`Fetching week view starting from ${weekStart.toISOString().split('T')[0]} (received: ${startDate.toISOString()})`);
+            this.logger.log(`Fetching week view starting from ${this.formatDateLocal(weekStart)} (received: ${dateStr})`);
 
             const cachedData = await this.redis.get(cacheKey);
             let weekData: CalendarDay[];
@@ -335,7 +341,7 @@ export class CalenderService {
             return res.status(200).json({
                 success: true,
                 data: weekData,
-                weekStart: weekStart.toISOString().split('T')[0], // Return the actual week start for frontend
+                weekStart: this.formatDateLocal(weekStart), // Return the actual week start for frontend
             });
         } catch (error) {
             console.error('Error getting week view:', error);
@@ -380,7 +386,7 @@ export class CalenderService {
             currentDate.setDate(startDate.getDate() + i);
             currentDate.setHours(0, 0, 0, 0);
 
-            this.logger.debug(`Generating day ${i + 1}/7: ${currentDate.toISOString().split('T')[0]}`);
+            this.logger.debug(`Generating day ${i + 1}/7: ${this.formatDateLocal(currentDate)}`);
 
             const dayData = await this.generateDayData(clinicId, doctorId, currentDate);
             weekDays.push(dayData);
@@ -395,10 +401,12 @@ export class CalenderService {
 
     async getDayView(clinicId: string, doctorId: string, date: Date, res: Response) {
         try {
-            const normalizedDate = new Date(date);
-            normalizedDate.setHours(0, 0, 0, 0);
+            // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
+            const dateStr = date.toISOString ? date.toISOString().split('T')[0] : String(date);
+            const [year, month, day] = dateStr.split('-').map(Number);
+            const normalizedDate = new Date(year, month - 1, day, 0, 0, 0, 0);
 
-            const cacheKey = `calendar:day:${clinicId}:${doctorId}:${normalizedDate.toISOString().split('T')[0]}`;
+            const cacheKey = `calendar:day:${clinicId}:${doctorId}:${this.formatDateLocal(normalizedDate)}`;
 
             const cachedData = await this.redis.get(cacheKey);
             let dayData: CalendarDay;
@@ -433,7 +441,7 @@ export class CalenderService {
         const normalizedDate = new Date(date);
         normalizedDate.setHours(0, 0, 0, 0);
 
-        this.logger.debug(`Generating day data for ${normalizedDate.toISOString().split('T')[0]}`);
+        this.logger.debug(`Generating day data for ${this.formatDateLocal(normalizedDate)}`);
 
         // CRITICAL: Ensure day and slots exist (create if missing)
         const appointmentDay = await this.appointmentDayRepository.ensureDayWithSlots(
@@ -442,6 +450,25 @@ export class CalenderService {
             normalizedDate,
             undefined // branchId will be looked up
         );
+
+        if (!appointmentDay) {
+            const dateString = this.formatDateLocal(normalizedDate);
+            return {
+                date: dateString,
+                dayOfWeek: normalizedDate.getDay(),
+                dayName: this.getDayName(normalizedDate.getDay()),
+                isToday: this.isToday(normalizedDate),
+                isPast: this.isPastDate(normalizedDate),
+                isWeekend: normalizedDate.getDay() === 0 || normalizedDate.getDay() === 6,
+                slots: [],
+                stats: {
+                    totalSlots: 0,
+                    availableSlots: 0,
+                    bookedSlots: 0,
+                    blockedSlots: 0,
+                },
+            };
+        }
 
         // Fetch all slots for this day
         const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
@@ -487,8 +514,8 @@ export class CalenderService {
             blockedSlots: calendarSlots.filter((s) => s.status === 'blocked').length,
         };
 
-        // Return date as ISO date string (YYYY-MM-DD) to avoid timezone issues
-        const dateString = normalizedDate.toISOString().split('T')[0];
+        // Return date as local date string (YYYY-MM-DD) to avoid timezone issues
+        const dateString = this.formatDateLocal(normalizedDate);
         
         return {
             date: dateString, // Return as string to avoid timezone conversion issues
@@ -512,7 +539,7 @@ export class CalenderService {
         res: Response,
     ) {
         try {
-            const cacheKey = `calendar:grid:${clinicId}:${doctorId}:${startDate.toISOString().split('T')[0]}:${endDate.toISOString().split('T')[0]}`;
+            const cacheKey = `calendar:grid:${clinicId}:${doctorId}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
 
             const cachedData = await this.redis.get(cacheKey);
             let gridData: any;
@@ -593,8 +620,8 @@ export class CalenderService {
         }
 
         return {
-            startDate: startDate.toISOString().split('T')[0],
-            endDate: endDate.toISOString().split('T')[0],
+            startDate: this.formatDateLocal(startDate),
+            endDate: this.formatDateLocal(endDate),
             days,
             summary: {
                 totalWorkingDays: days.filter((d) => d.isWorkingDay).length,
@@ -629,6 +656,14 @@ export class CalenderService {
         return days[dayOfWeek];
     }
 
+    private formatDateLocal(date: Date): string {
+        // Format date as YYYY-MM-DD in LOCAL timezone (not UTC)
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+
     private getMonthName(month: number): string {
         const months = [
             'January',
@@ -648,17 +683,20 @@ export class CalenderService {
     }
 
     async invalidateDayCache(clinicId: string, doctorId: string, date: Date) {
-        const dateKey = date.toISOString().split('T')[0];
-        const year = date.getFullYear();
-        const month = date.getMonth() + 1;
+        // Parse in local timezone to avoid UTC offset issues
+        const dateStr = date.toISOString ? date.toISOString().split('T')[0] : String(date);
+        const [year, month, day] = dateStr.split('-').map(Number);
+        const normalizedDate = new Date(year, month - 1, day, 0, 0, 0, 0);
+        
+        const dateKey = this.formatDateLocal(normalizedDate);
 
         await this.redis.del(`calendar:day:${clinicId}:${doctorId}:${dateKey}`);
         await this.redis.del(`calendar:month:${clinicId}:${doctorId}:${year}:${month}`);
 
-        const weekStart = new Date(date);
-        weekStart.setDate(date.getDate() - date.getDay());
+        const weekStart = new Date(normalizedDate);
+        weekStart.setDate(normalizedDate.getDate() - normalizedDate.getDay());
         await this.redis.del(
-            `calendar:week:${clinicId}:${doctorId}:${weekStart.toISOString().split('T')[0]}`,
+            `calendar:week:${clinicId}:${doctorId}:${this.formatDateLocal(weekStart)}`,
         );
     }
 
@@ -675,8 +713,8 @@ export class CalenderService {
         const totalWorkingDays = gridData.summary.totalWorkingDays;
 
         return {
-            startDate: startDate.toISOString().split('T')[0],
-            endDate: endDate.toISOString().split('T')[0],
+            startDate: this.formatDateLocal(startDate),
+            endDate: this.formatDateLocal(endDate),
             totalWorkingDays,
             totalAvailableSlots: totalAvailable,
             totalBookedSlots: totalBooked,

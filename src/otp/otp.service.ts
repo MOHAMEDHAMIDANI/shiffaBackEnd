@@ -25,7 +25,7 @@ export class OtpService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
   private readonly logger = new Logger(OtpService.name);
   async generateOtp(phoneNumber?: number): Promise<string> {
     const otpGenerator = customAlphabet('0123456789', 6);
