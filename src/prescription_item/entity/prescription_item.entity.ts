@@ -1,4 +1,5 @@
 import { dosage_form } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 import {
   Entity,
@@ -25,10 +26,19 @@ export class PrescriptionItemEntity {
   @Column({ type: 'uuid', nullable: true, name: 'medication_id' })
   medicationId: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    transformer: getEncryptionTransformer(),
+  })
   medicationName: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   medicationNameAr: string;
 
   @Column({
@@ -38,13 +48,25 @@ export class PrescriptionItemEntity {
   })
   dosageForm: dosage_form;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   dosage: string;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   frequency: string;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   route: string;
 
   @Column({ type: 'int' })
@@ -59,10 +81,18 @@ export class PrescriptionItemEntity {
   @Column({ type: 'int' })
   durationDays: number;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   instructions: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   instructionsAr: string;
 
   @Column({ type: 'boolean', default: false })
@@ -71,7 +101,11 @@ export class PrescriptionItemEntity {
   @Column({ type: 'boolean', default: false })
   isPriorityMedication: boolean;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   warnings: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })

@@ -1,4 +1,5 @@
 import { dosage_form } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -27,10 +28,19 @@ export class PrescriptionTemplateItemEntity {
   @Column({ type: 'uuid', nullable: true, name: 'medication_id' })
   medicationId: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    transformer: getEncryptionTransformer(),
+  })
   medicationName: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   medicationNameAr: string;
 
   @Column({
@@ -40,19 +50,40 @@ export class PrescriptionTemplateItemEntity {
   })
   dosageForm: dosage_form;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   dosage: string;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   strength: string;
 
-  @Column({ type: 'varchar', length: 200 })
+  @Column({
+    type: 'varchar',
+    length: 200,
+    transformer: getEncryptionTransformer(),
+  })
   posology: string;
 
-  @Column({ type: 'varchar', length: 200, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 200,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   posologyAr: string;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    transformer: getEncryptionTransformer(),
+  })
   route: string;
 
   @Column({ type: 'int' })
@@ -67,10 +98,18 @@ export class PrescriptionTemplateItemEntity {
   @Column({ type: 'int', nullable: true })
   durationDays: number;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   instructions: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   instructionsAr: string;
 
   @Column({ type: 'boolean', default: false })

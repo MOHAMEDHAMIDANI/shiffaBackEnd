@@ -1,4 +1,5 @@
 import { medical_specialty, prescription_type } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -36,16 +37,32 @@ export class PrescriptionTemplateEntity {
   })
   prescriptionType: prescription_type;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   description: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   diagnosis: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   diagnosisAr: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   notes: string;
 
   @Column({ type: 'int', nullable: true })

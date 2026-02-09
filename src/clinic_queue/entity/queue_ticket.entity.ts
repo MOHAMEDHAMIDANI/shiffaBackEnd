@@ -3,6 +3,7 @@ import {
   queue_entry_type,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
@@ -85,10 +86,20 @@ export class QueueTicketEntity {
   })
   entryType: queue_entry_type;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   patientName: string;
 
-  @Column({ type: 'varchar', length: 20, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 20,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   patientPhone: string;
 
   @Column({ type: 'timestamptz' })
@@ -106,13 +117,22 @@ export class QueueTicketEntity {
   @Column({ type: 'timestamptz', nullable: true })
   holdAt: Date;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   holdReason: string;
 
   @Column({ type: 'int', nullable: true })
   estimatedWaitMinutes: number;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   notes: string;
 
   @ManyToOne(() => UserEntity, { nullable: true })
