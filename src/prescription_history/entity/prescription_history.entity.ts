@@ -23,7 +23,7 @@ export class PrescriptionHistoryEntity {
   @Column({ type: 'varchar', length: 50 })
   action: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ type: 'varchar', length: 100 })
   performedBy: string;
 
   @Column({ type: 'varchar', length: 50 })

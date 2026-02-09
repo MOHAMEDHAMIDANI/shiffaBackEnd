@@ -1,6 +1,9 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
-import { prescription_status } from 'src/common/enum/all.enum';
+import {
+  prescription_status,
+  prescription_type,
+} from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
@@ -51,6 +54,13 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 100, unique: true })
   prescriptionNumber: string;
 
+  @Column({
+    type: 'enum',
+    enum: prescription_type,
+    default: prescription_type.SIMPLE,
+  })
+  prescriptionType: prescription_type;
+
   @Column({ type: 'date' })
   prescriptionDate: Date;
 
@@ -79,6 +89,15 @@ export class PrescriptionEntity {
   @Column({ type: 'int', default: 0 })
   refillsUsed: number;
 
+  @Column({ type: 'boolean', default: true })
+  isRenewable: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  numberOfRenewals: number;
+
+  @Column({ type: 'int', default: 90 })
+  validityPeriodDays: number;
+
   @Column({ type: 'boolean', default: false })
   isElectronic: boolean;
 
@@ -102,6 +121,12 @@ export class PrescriptionEntity {
 
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
+
+  @Column({ type: 'uuid', nullable: true, name: 'template_id' })
+  templateId: string;
+
+  @Column({ type: 'boolean', default: false })
+  isALD: boolean;
 
   @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
   items: PrescriptionItemEntity[];

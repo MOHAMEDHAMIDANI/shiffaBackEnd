@@ -1,91 +1,139 @@
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { prescription_status } from 'src/common/enum/all.enum';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  prescription_status,
+  prescription_type,
+} from 'src/common/enum/all.enum';
+import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-prescription_item.dto';
 
 export class CreatePrescriptionDto {
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  userId: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    doctorId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  doctorId: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    clinicId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  clinicId: string;
 
-    @IsUUID()
-    @IsOptional()
-    appointmentId?: string;
+  @IsUUID()
+  @IsOptional()
+  appointmentId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    prescriptionNumber: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  prescriptionNumber?: string;
 
-    @IsDateString()
-    @IsNotEmpty()
-    prescriptionDate: string;
+  @IsEnum(prescription_type)
+  @IsOptional()
+  prescriptionType?: prescription_type;
 
-    @IsDateString()
-    @IsOptional()
-    expiryDate?: string;
+  @IsDateString()
+  @IsNotEmpty()
+  prescriptionDate: string;
 
-    @IsEnum(prescription_status)
-    @IsOptional()
-    status?: prescription_status;
+  @IsDateString()
+  @IsOptional()
+  expiryDate?: string;
 
-    @IsString()
-    @IsOptional()
-    diagnosis?: string;
+  @IsEnum(prescription_status)
+  @IsOptional()
+  status?: prescription_status;
 
-    @IsString()
-    @IsOptional()
-    notes?: string;
+  @IsString()
+  @IsOptional()
+  diagnosis?: string;
 
-    @IsString()
-    @IsOptional()
-    allergies?: string;
+  @IsString()
+  @IsOptional()
+  notes?: string;
 
-    @IsInt()
-    @IsOptional()
-    refillsAllowed?: number;
+  @IsString()
+  @IsOptional()
+  allergies?: string;
 
-    @IsInt()
-    @IsOptional()
-    refillsUsed?: number;
+  @IsInt()
+  @IsOptional()
+  refillsAllowed?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isElectronic?: boolean;
+  @IsInt()
+  @IsOptional()
+  refillsUsed?: number;
 
-    @IsString()
-    @IsOptional()
-    qrCode?: string;
+  @IsBoolean()
+  @IsOptional()
+  isRenewable?: boolean;
 
-    @IsString()
-    @IsOptional()
-    digitalSignature?: string;
+  @IsInt()
+  @IsOptional()
+  @Min(0)
+  numberOfRenewals?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isPrinted?: boolean;
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  validityPeriodDays?: number;
 
-    @IsDateString()
-    @IsOptional()
-    printedAt?: string;
+  @IsBoolean()
+  @IsOptional()
+  isElectronic?: boolean;
 
-    @IsBoolean()
-    @IsOptional()
-    isDispensed?: boolean;
+  @IsString()
+  @IsOptional()
+  qrCode?: string;
 
-    @IsDateString()
-    @IsOptional()
-    dispensedAt?: string;
+  @IsString()
+  @IsOptional()
+  digitalSignature?: string;
 
-    @IsString()
-    @IsOptional()
-    dispensedBy?: string;
+  @IsBoolean()
+  @IsOptional()
+  isPrinted?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  printedAt?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isDispensed?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  dispensedAt?: string;
+
+  @IsString()
+  @IsOptional()
+  dispensedBy?: string;
+
+  @IsUUID()
+  @IsOptional()
+  templateId?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isALD?: boolean;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreatePrescriptionItemDto)
+  @IsOptional()
+  items?: CreatePrescriptionItemDto[];
 }
-
-

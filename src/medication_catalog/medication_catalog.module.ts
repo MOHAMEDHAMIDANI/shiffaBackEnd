@@ -9,5 +9,6 @@ import { MedicationCatalogRepository } from './medication_catalog.repository';
   imports: [TypeOrmModule.forFeature([MedicationCatalogEntity])],
   controllers: [MedicationCatalogController],
   providers: [MedicationCatalogService, MedicationCatalogRepository],
+  exports: [MedicationCatalogService],
 })
 export class MedicationCatalogModule {}

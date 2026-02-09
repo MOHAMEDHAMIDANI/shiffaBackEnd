@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
 import { MedicationCatalogService } from './medication_catalog.service';
@@ -24,6 +25,16 @@ export class MedicationCatalogController {
   @Get()
   findAll() {
     return this.service.findAll();
+  }
+
+  @Get('search')
+  search(@Query('q') query: string, @Query('limit') limit?: number) {
+    return this.service.search(query || '', limit ? Number(limit) : undefined);
+  }
+
+  @Get('therapeutic-class/:className')
+  findByTherapeuticClass(@Param('className') className: string) {
+    return this.service.findByTherapeuticClass(className);
   }
 
   @Get(':id')

@@ -1,3 +1,4 @@
+import { dosage_form } from 'src/common/enum/all.enum';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 import {
   Entity,
@@ -21,8 +22,21 @@ export class PrescriptionItemEntity {
   @Column({ name: 'prescription_id' })
   prescriptionId: string;
 
+  @Column({ type: 'uuid', nullable: true, name: 'medication_id' })
+  medicationId: string;
+
   @Column({ type: 'varchar', length: 255 })
   medicationName: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  medicationNameAr: string;
+
+  @Column({
+    type: 'enum',
+    enum: dosage_form,
+    nullable: true,
+  })
+  dosageForm: dosage_form;
 
   @Column({ type: 'varchar', length: 100 })
   dosage: string;
@@ -39,11 +53,17 @@ export class PrescriptionItemEntity {
   @Column({ type: 'varchar', length: 50 })
   unit: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  qsp: string;
+
   @Column({ type: 'int' })
   durationDays: number;
 
   @Column({ type: 'text', nullable: true })
   instructions: string;
+
+  @Column({ type: 'text', nullable: true })
+  instructionsAr: string;
 
   @Column({ type: 'boolean', default: false })
   isGenericAllowed: boolean;

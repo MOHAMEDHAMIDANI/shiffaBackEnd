@@ -15,12 +15,51 @@ export class MedicationCatalogRepository {
   async create(
     dto: CreateMedicationCatalogDto,
   ): Promise<MedicationCatalogEntity> {
-    const entity = this.repository.create(dto );
-    return this.repository.save(entity );
+    const entity = this.repository.create(dto);
+    return this.repository.save(entity);
   }
 
   async findAll(): Promise<MedicationCatalogEntity[]> {
-    return this.repository.find({ order: { createdAt: 'DESC' } });
+    return this.repository.find({ order: { name: 'ASC' } });
+  }
+
+  async search(
+    query: string,
+    limit: number = 15,
+  ): Promise<MedicationCatalogEntity[]> {
+    return this.repository
+      .createQueryBuilder('med')
+      .where('med.isActive = :isActive', { isActive: true })
+      .andWhere(
+        '(med.dciName ILIKE :q OR med.name ILIKE :q OR med.nameAr ILIKE :q OR med.genericName ILIKE :q OR med.nomenclatureCode ILIKE :q)',
+        { q: `%${query}%` },
+      )
+      .orderBy(
+        `CASE WHEN med."dciName" ILIKE :exact THEN 0 WHEN med."dciName" ILIKE :prefix THEN 1 WHEN med."name" ILIKE :exact THEN 2 ELSE 3 END`,
+        'ASC',
+      )
+      .addOrderBy('med.name', 'ASC')
+      .setParameter('exact', query)
+      .setParameter('prefix', `${query}%`)
+      .take(limit)
+      .getMany();
+  }
+
+  async findByNomenclatureCode(
+    code: string,
+  ): Promise<MedicationCatalogEntity | null> {
+    return this.repository.findOne({
+      where: { nomenclatureCode: code, isActive: true },
+    });
+  }
+
+  async findByTherapeuticClass(
+    therapeuticClass: string,
+  ): Promise<MedicationCatalogEntity[]> {
+    return this.repository.find({
+      where: { therapeuticClass, isActive: true },
+      order: { name: 'ASC' },
+    });
   }
 
   async findOne(id: string): Promise<MedicationCatalogEntity> {

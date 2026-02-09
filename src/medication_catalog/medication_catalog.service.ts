@@ -18,6 +18,19 @@ export class MedicationCatalogService {
     return this.repository.findAll();
   }
 
+  async search(
+    query: string,
+    limit?: number,
+  ): Promise<MedicationCatalogEntity[]> {
+    return this.repository.search(query, limit);
+  }
+
+  async findByTherapeuticClass(
+    therapeuticClass: string,
+  ): Promise<MedicationCatalogEntity[]> {
+    return this.repository.findByTherapeuticClass(therapeuticClass);
+  }
+
   async findOne(id: string): Promise<MedicationCatalogEntity> {
     return this.repository.findOne(id);
   }
