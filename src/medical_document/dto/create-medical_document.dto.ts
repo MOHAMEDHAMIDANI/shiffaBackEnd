@@ -80,6 +80,10 @@ export class CreateMedicalDocumentDto {
     @IsDateString()
     @IsNotEmpty()
     documentDate: string;
+
+    @IsString()
+    @IsOptional()
+    encryptionMetadata?: string;
 }
 
 

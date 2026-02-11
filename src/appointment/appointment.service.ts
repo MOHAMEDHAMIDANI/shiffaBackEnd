@@ -27,6 +27,8 @@ import { DataSource } from 'typeorm';
 import { AppointmentDayEntity } from './entity/appointment-day.entity';
 import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
 import { AppointmentEntity } from './entity/appointment.entity';
+import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
+import { clinic_member_source } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class AppointmentServiceEvents {
@@ -59,6 +61,7 @@ export class AppointmentService {
     private calenderService: CalenderService,
     private readonly doctorRepository: DoctorRepository,
     private readonly patientRepository: patientRepository,
+    private readonly clinicMemberService: ClinicMemberService,
 
     @InjectQueue('appointment-generation') private queue: Queue,
     private readonly dataSource: DataSource,
@@ -150,6 +153,17 @@ export class AppointmentService {
 
       // emit events
       this.events.emitCreated({ appointmentId: appointment.id, userId: user.id, doctorId, clinicId });
+
+      try {
+        await this.clinicMemberService.ensureMember({
+          clinicId,
+          userId: user.id,
+          sourceType: clinic_member_source.APPOINTMENT,
+          sourceId: appointment.id,
+        });
+      } catch (error) {
+        console.warn('Failed to create clinic member record:', error?.message || error);
+      }
 
       return res.send({ message: 'Appointment Booked Successfully', appointment });
     } catch (err) {

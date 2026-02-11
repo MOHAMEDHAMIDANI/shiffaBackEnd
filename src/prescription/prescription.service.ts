@@ -19,6 +19,8 @@ import { UpdatePrescriptionDto } from './dto/update-prescription.dto';
 import { FilterPrescriptionDto } from './dto/filter-prescription.dto';
 import { PrescriptionEntity } from './entity/prescription.entity';
 import { prescription_status } from 'src/common/enum/all.enum';
+import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
+import { clinic_member_source } from 'src/common/enum/all.enum';
 
 export interface AuditContext {
   performedBy: string;
@@ -53,6 +55,7 @@ export class PrescriptionService {
     private readonly templateService: PrescriptionTemplateService,
     private readonly medicationCatalogService: MedicationCatalogService,
     private readonly patientRepo: patientRepository,
+    private readonly clinicMemberService: ClinicMemberService,
   ) {}
 
   // ─── Legal & Safety Guards (Decree 19-379) ────────────────
@@ -167,6 +170,19 @@ export class PrescriptionService {
 
     if (items && items.length > 0) {
       await this.prescriptionItemService.createItems(prescription.id, items);
+    }
+
+    try {
+      await this.clinicMemberService.ensureMember({
+        clinicId: prescription.clinicId,
+        userId: prescription.userId ?? dto.userId,
+        sourceType: clinic_member_source.PRESCRIPTION,
+        sourceId: prescription.id,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to create clinic member record from prescription: ${error?.message || error}`,
+      );
     }
 
     // If created from a template, increment its usage count

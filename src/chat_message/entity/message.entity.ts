@@ -6,11 +6,15 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Index,
 } from 'typeorm';
 import { ConversationEntity } from './conversation.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 
 @Entity('message')
+@Index(['conversationId', 'sentAt'])
+@Index(['senderId', 'senderType'])
+@Index(['isDeleted', 'sentAt'])
 export class MessageEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -38,11 +42,25 @@ export class MessageEntity {
   // File attachments
   @Column({ type: 'json', nullable: true , transformer: getEncryptionTransformer() })
   attachments: Array<{
+    id: string;
     url: string;
     fileName: string;
     fileSize: number;
     mimeType: string;
+    thumbnailUrl?: string;
+    uploadedBy: string;
+    uploadedAt: string;
   }>;
+
+  @Column({ type: 'json', nullable: true, transformer: getEncryptionTransformer() })
+  voiceData: {
+    url: string;
+    duration: number;
+    waveform?: number[];
+    fileSize: number;
+    mimeType: string;
+    transcription?: string;
+  };
 
   // Reply functionality
   @ManyToOne(() => MessageEntity, { nullable: true })
@@ -61,6 +79,40 @@ export class MessageEntity {
   @Column({ type: 'boolean', default: false })
   isPinned: boolean;
 
+  @Column({ type: 'uuid', nullable: true })
+  forwardedFromMessageId: string;
+
+  @Column({ type: 'uuid', nullable: true })
+  forwardedFromConversationId: string;
+
+  @Column({ type: 'boolean', default: false })
+  isSystemMessage: boolean;
+
+  @Column({ type: 'json', nullable: true })
+  systemMessageData: {
+    action?: string;
+    affectedUserId?: string;
+    affectedUserType?: string;
+    metadata?: any;
+  };
+
+  @Column({ type: 'json', nullable: true })
+  reactions: Array<{
+    emoji: string;
+    userId: string;
+    userType: string;
+    reactedAt: string;
+  }>;
+
+  @Column({ type: 'integer', default: 0 })
+  readByCount: number;
+
+  @Column({ type: 'inet', nullable: true })
+  senderIpAddress: string;
+
+  @Column({ type: 'text', nullable: true })
+  deviceInfo: string;
+
   @CreateDateColumn({ type: 'timestamptz' })
   sentAt: Date;
 
@@ -69,4 +121,7 @@ export class MessageEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   deletedAt: Date;
+
+  @Column({ type: 'uuid', nullable: true })
+  deletedBy: string;
 }

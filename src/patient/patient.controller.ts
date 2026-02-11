@@ -1,4 +1,173 @@
-import { Controller } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  BadRequestException,
+} from '@nestjs/common';
+import { PatientService } from './patient.service';
+import { CreatePatientDto } from './dto/create-patient.dto';
+import { UpdatePatientDto } from './dto/update-patient.dto';
+import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
+import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
+import { PatientEntity } from './entity/patient.entity';
 
 @Controller('patient')
-export class PatientController {}
+export class PatientController {
+  constructor(private readonly patientService: PatientService) {}
+
+  /**
+   * Create a patient record linked to a user
+   * POST /patient
+   */
+  @Post()
+  async createPatient(
+    @Body() createPatientDto: CreatePatientDto,
+  ): Promise<PatientEntity> {
+    return this.patientService.createPatient(createPatientDto);
+  }
+
+  /**
+   * Create a clinic-specific patient record
+   * POST /patient/clinic
+   */
+  @Post('clinic')
+  async createClinicPatient(
+    @Body() createClinicPatientDto: CreateClinicPatientDto,
+  ): Promise<PatientEntity> {
+    return this.patientService.createClinicPatient(createClinicPatientDto);
+  }
+
+  /**
+   * Get patient by ID
+   * GET /patient/:id
+   */
+  @Get(':id')
+  async getPatientById(@Param('id') patientId: string): Promise<PatientEntity> {
+    return this.patientService.getPatientById(patientId);
+  }
+
+  /**
+   * Get patient by user ID
+   * GET /patient/user/:userId
+   */
+  @Get('user/:userId')
+  async getPatientByUserId(@Param('userId') userId: string): Promise<PatientEntity> {
+    return this.patientService.getPatientByUserId(userId);
+  }
+
+  /**
+   * Get all clinic patients with pagination support
+   * GET /patient/clinic/:clinicId?page=1&limit=10
+   */
+  @Get('clinic/:clinicId')
+  async getClinicPatients(
+    @Param('clinicId') clinicId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ data: PatientEntity[]; total?: number }> {
+    const pageNum = page ? parseInt(page, 10) : undefined;
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+
+    if ((pageNum && isNaN(pageNum)) || (limitNum && isNaN(limitNum))) {
+      throw new BadRequestException('page and limit must be valid numbers');
+    }
+
+    return this.patientService.getClinicPatients(clinicId, pageNum, limitNum);
+  }
+
+  /**
+   * Update patient information
+   * PUT /patient/:id
+   */
+  @Put(':id')
+  async updatePatient(
+    @Param('id') patientId: string,
+    @Body() updatePatientDto: UpdatePatientDto,
+  ): Promise<PatientEntity> {
+    return this.patientService.updatePatient(patientId, updatePatientDto);
+  }
+
+  /**
+   * Archive (soft delete) a patient record
+   * DELETE /patient/:id
+   */
+  @Delete(':id')
+  async archivePatient(@Param('id') patientId: string): Promise<{ message: string }> {
+    await this.patientService.archivePatient(patientId);
+    return { message: `Patient ${patientId} has been archived` };
+  }
+
+  /**
+   * Restore an archived patient record
+   * POST /patient/:id/restore
+   */
+  @Post(':id/restore')
+  async restorePatient(@Param('id') patientId: string): Promise<{ message: string }> {
+    await this.patientService.restorePatient(patientId);
+    return { message: `Patient ${patientId} has been restored` };
+  }
+
+  /**
+   * Link a clinic patient record to an existing user account
+   * POST /patient/link-to-user
+   * 
+   * Process:
+   * 1. Validates clinic patient exists
+   * 2. Checks user exists
+   * 3. Ensures user doesn't already have a patient record
+   * 4. Links clinic patient to user
+   */
+  @Post('link-to-user')
+  async linkPatientToUser(
+    @Body() linkPatientToUserDto: LinkPatientToUserDto,
+  ): Promise<PatientEntity> {
+    return this.patientService.linkPatientToUser(linkPatientToUserDto);
+  }
+
+  /**
+   * Merge a clinic patient with an existing user's patient record
+   * POST /patient/:clinicPatientId/merge-with-user
+   * 
+   * This merges clinic patient data with the user's existing patient record
+   * and archives the clinic patient record
+   */
+  @Post(':clinicPatientId/merge-with-user/:userId')
+  async mergeClinicPatientWithUser(
+    @Param('clinicPatientId') clinicPatientId: string,
+    @Param('userId') userId: string,
+  ): Promise<PatientEntity> {
+    return this.patientService.mergeClinicPatientWithUser(clinicPatientId, userId);
+  }
+
+  /**
+   * Unlink a patient from a user
+   * POST /patient/:id/unlink-from-user
+   */
+  @Post(':id/unlink-from-user')
+  async unlinkPatientFromUser(@Param('id') patientId: string): Promise<PatientEntity> {
+    return this.patientService.unlinkPatientFromUser(patientId);
+  }
+
+  /**
+   * Search patients in a clinic
+   * GET /patient/clinic/:clinicId/search?searchTerm=john&limit=20
+   */
+  @Get('clinic/:clinicId/search')
+  async searchClinicPatients(
+    @Param('clinicId') clinicId: string,
+    @Query('searchTerm') searchTerm: string,
+    @Query('limit') limit?: string,
+  ): Promise<PatientEntity[]> {
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+    if (limitNum && isNaN(limitNum)) {
+      throw new BadRequestException('limit must be a valid number');
+    }
+    return this.patientService.searchClinicPatients(clinicId, searchTerm, limitNum);
+  }
+}

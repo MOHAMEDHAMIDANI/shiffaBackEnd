@@ -11,6 +11,7 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
 import { UserModule } from 'src/user/user.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { JwtModule } from '@nestjs/jwt';
+import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { JwtModule } from '@nestjs/jwt';
     UserModule,
     NotificationModule,
     JwtModule,
+    ChatSystemModule,
   ],
   controllers: [ClinicJoinRequestController],
   providers: [ClinicJoinRequestService, ClinicJoinRequestRepository],

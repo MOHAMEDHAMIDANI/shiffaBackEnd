@@ -1,6 +1,14 @@
-import { PartialType } from '@nestjs/swagger';
-import { CreateMedicalRecordDto } from './create-medical_record.dto';
+import { IsOptional, IsString, MaxLength, IsNotEmpty } from 'class-validator';
 
-export class UpdateMedicalRecordDto extends PartialType(CreateMedicalRecordDto) {}
+export class UpdateMedicalRecordDto {
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  recordType?: string;
+
+  @IsNotEmpty()
+  @IsOptional()
+  data?: any;
+}
 
 

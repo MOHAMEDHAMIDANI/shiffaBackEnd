@@ -1,12 +1,14 @@
 import { blood_type, gender_type } from 'src/common/enum/all.enum';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
   JoinColumn,
   OneToOne,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   Index,
@@ -17,12 +19,20 @@ export class PatientEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => UserEntity, { onDelete: 'CASCADE' })
+  @OneToOne(() => UserEntity, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id', unique: true })
+  @Column({ name: 'user_id', nullable: true, unique: true })
   userId: string;
+
+  @ManyToOne(() => ClinicEntity, { nullable: true })
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  @Column({ name: 'clinic_id', nullable: true })
+  @Index()
+  clinicId: string;
 
   @Index()
   @Column({ type: 'date', nullable: true })
@@ -67,6 +77,13 @@ export class PatientEntity {
 
   @Column({ type: 'boolean', default: false })
   documentConsent: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  isArchived: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  archivedAt: Date;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

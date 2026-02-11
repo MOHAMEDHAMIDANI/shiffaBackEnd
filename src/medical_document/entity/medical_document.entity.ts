@@ -91,4 +91,7 @@ export class MedicalDocumentEntity {
 
   @Column({ type: 'date' })
   documentDate: Date;
+
+  @Column({ type: 'jsonb', nullable: true , transformer : getEncryptionTransformer()})
+  encryptionMetadata: string;
 }

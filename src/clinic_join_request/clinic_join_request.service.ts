@@ -18,7 +18,8 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { NotificationService } from 'src/notification/notification.service';
-import { notification_category } from 'src/common/enum/all.enum';
+import { notification_category, ParticipantType } from 'src/common/enum/all.enum';
+import { ConversationService } from 'src/chat_message/conversation.service';
 
 @Injectable()
 export class ClinicJoinRequestService {
@@ -32,6 +33,7 @@ export class ClinicJoinRequestService {
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
     private readonly notificationService: NotificationService,
+    private readonly conversationService: ConversationService,
   ) {}
 
   /**
@@ -305,6 +307,9 @@ export class ClinicJoinRequestService {
         JoinRequestStatus.APPROVED,
       );
 
+      // Add doctor to clinic and branch staff chats with fallback error handling
+      await this.addDoctorToChatsWithFallback(doctor.id, request.branchIds);
+
       // Notify clinic owner
       await this.notificationService.notify({
         userId: request.requestedById,
@@ -396,5 +401,69 @@ export class ClinicJoinRequestService {
     }
 
     return linkedCount;
+  }
+
+  /**
+   * Helper method to add doctor to clinic and branch staff chats with fallback error handling.
+   * This method prioritizes successful approval over chat failures.
+   */
+  private async addDoctorToChatsWithFallback(
+    doctorId: string,
+    branchIds: string[],
+  ): Promise<void> {
+    if (!branchIds || branchIds.length === 0) {
+      this.logger.warn('No branches provided for adding doctor to chats');
+      return;
+    }
+
+    try {
+      // Get clinic ID from first branch
+      const firstBranch = await this.clinicBranchRepository.findById(
+        branchIds[0],
+      );
+      if (!firstBranch) {
+        this.logger.warn(
+          `Branch ${branchIds[0]} not found when adding doctor to chats`,
+        );
+        return;
+      }
+
+      const clinicId = firstBranch.clinicId;
+
+      // Add to clinic staff chat
+      try {
+        await this.conversationService.addDoctorToClinicChat(
+          doctorId,
+          clinicId,
+        );
+        this.logger.log(`✓ Doctor ${doctorId} added to clinic staff chat`);
+      } catch (error) {
+        this.logger.error(
+          `Failed to add doctor to clinic chat: ${error.message}`,
+        );
+      }
+
+      // Add to branch staff chats in parallel where possible
+      const branchAddPromises = branchIds.map((branchId) =>
+        this.conversationService
+          .addStaffToBranchChat(doctorId, ParticipantType.DOCTOR, branchId)
+          .then(() => {
+            this.logger.log(
+              `✓ Doctor ${doctorId} added to branch staff chat ${branchId}`,
+            );
+          })
+          .catch((error) => {
+            this.logger.error(
+              `Failed to add doctor to branch ${branchId} chat: ${error.message}`,
+            );
+          }),
+      );
+
+      await Promise.all(branchAddPromises);
+    } catch (error) {
+      this.logger.error(
+        `Failed to add doctor to chats: ${error.message}. Approval will proceed without chat access.`,
+      );
+    }
   }
 }

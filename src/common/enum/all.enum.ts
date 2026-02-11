@@ -193,6 +193,15 @@ export enum medical_specialty {
   DENTAL = 'DENTAL',
 }
 
+export enum clinic_member_source {
+  APPOINTMENT = 'APPOINTMENT',
+  CHAT_MESSAGE = 'CHAT_MESSAGE',
+  NOTE = 'NOTE',
+  PRESCRIPTION = 'PRESCRIPTION',
+  MEDICAL_DOCUMENT = 'MEDICAL_DOCUMENT',
+  OTHER = 'OTHER',
+}
+
 export enum prescription_type {
   SIMPLE = 'SIMPLE',
   BIZONE = 'BIZONE',
@@ -270,16 +279,18 @@ export enum blood_type {
   O_NEGATIVE = 'O-',
 }
 export enum ConversationType {
-  DIRECT = 'DIRECT', // Patient ↔ Doctor
-  GROUP = 'GROUP', // Mixed group
-  CLINIC_STAFF = 'CLINIC_STAFF', // ⭐ CLINIC DOCTORS ONLY
-  APPOINTMENT = 'APPOINTMENT', // Related to appointment
+  CLINIC_STAFF = 'CLINIC_STAFF', // Permanent clinic staff chat
+  BRANCH_STAFF = 'BRANCH_STAFF', // Permanent branch staff chat
+  PATIENT_DOCTOR = 'PATIENT_DOCTOR', // One-on-one patient-doctor chat
+  APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
 }
 export enum ParticipantType {
   PATIENT = 'PATIENT',
   DOCTOR = 'DOCTOR',
   ADMIN = 'ADMIN',
   NURSE = 'NURSE',
+  CLINIC_MANAGER = 'CLINIC_MANAGER',
+  BRANCH_MANAGER = 'BRANCH_MANAGER',
 }
 
 export enum ParticipantRole {
@@ -289,12 +300,12 @@ export enum ParticipantRole {
 }
 export enum MessageType {
   TEXT = 'TEXT',
-  IMAGE = 'IMAGE',
-  FILE = 'FILE',
   VOICE = 'VOICE',
-  SYSTEM = 'SYSTEM', // "Dr. Smith joined the conversation"
-  APPOINTMENT_CREATED = 'APPOINTMENT_CREATED',
-  PRESCRIPTION = 'PRESCRIPTION',
+  FILE = 'FILE',
+  IMAGE = 'IMAGE',
+  VIDEO = 'VIDEO',
+  DOCUMENT = 'DOCUMENT',
+  SYSTEM = 'SYSTEM',
 }
 export enum SubscriptionPlan {
   MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments

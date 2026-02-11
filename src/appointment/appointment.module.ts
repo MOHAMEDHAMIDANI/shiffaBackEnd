@@ -30,6 +30,7 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
+import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 
 @Module({
   imports: [
@@ -44,7 +45,8 @@ import { AppointmentAvailabilityService } from './services/appointment-availabil
     DoctorModule,
     // provide branch defaults (opening/closing times, slot duration)
     ClinicBranchModule,
-    PatientModule
+    PatientModule,
+    ClinicMemberModule
   ],
   controllers: [AppointmentController],
   providers: [

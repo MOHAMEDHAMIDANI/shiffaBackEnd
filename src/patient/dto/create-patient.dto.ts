@@ -3,8 +3,12 @@ import { blood_type, gender_type } from 'src/common/enum/all.enum';
 
 export class CreatePatientDto {
     @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+    @IsOptional()
+    userId?: string;
+
+    @IsUUID()
+    @IsOptional()
+    clinicId?: string;
 
     @IsDateString()
     @IsOptional()

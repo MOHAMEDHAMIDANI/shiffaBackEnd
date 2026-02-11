@@ -16,9 +16,11 @@ import { QueueScheduler } from './queue.scheduler';
 import { QueueProcessor } from './queue.processor';
 import { EventPublisher } from 'src/events/event.publisher';
 import { RealtimeModule } from 'src/realtime/realtime.module';
+import { JwtModule } from '@nestjs/jwt';
 
 @Module({
   imports: [
+    JwtModule,
     TypeOrmModule.forFeature([
       QueueSessionEntity,
       QueueTicketEntity,
@@ -42,4 +44,4 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
   ],
   exports: [ClinicQueueService, QueueGateway],
 })
-export class ClinicQueueModule {}
+export class ClinicQueueModule { }
