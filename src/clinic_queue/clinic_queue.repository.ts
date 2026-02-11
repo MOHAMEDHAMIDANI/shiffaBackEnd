@@ -118,21 +118,23 @@ export class QueueRepository {
   // =============== Ticket Methods ===============
 
   async getNextTicketNumber(sessionId: string): Promise<number> {
-    // Use query builder with row-level lock to prevent race conditions
-    const result = await this.sessionRepo
-      .createQueryBuilder('session')
-      .setLock('pessimistic_write')
-      .where('session.id = :sessionId', { sessionId })
-      .getOne();
+    // Use a transaction with row-level lock to prevent race conditions
+    return this.sessionRepo.manager.transaction(async (manager) => {
+      const result = await manager
+        .createQueryBuilder(QueueSessionEntity, 'session')
+        .setLock('pessimistic_write')
+        .where('session.id = :sessionId', { sessionId })
+        .getOne();
 
-    if (!result) throw new Error('Session not found');
+      if (!result) throw new Error('Session not found');
 
-    const nextNumber = result.currentTicketNumber + 1;
-    await this.sessionRepo.update(sessionId, {
-      currentTicketNumber: nextNumber,
+      const nextNumber = result.currentTicketNumber + 1;
+      await manager.update(QueueSessionEntity, sessionId, {
+        currentTicketNumber: nextNumber,
+      });
+
+      return nextNumber;
     });
-
-    return nextNumber;
   }
 
   async createTicket(
@@ -584,6 +586,19 @@ export class QueueRepository {
 
   async findPriorityCategory(id: string) {
     return this.priorityRepo.findOne({ where: { id } });
+  }
+
+  async findPriorityCategoryByClinicAndCode(
+    clinicId: string,
+    code: string,
+  ): Promise<QueuePriorityCategoryEntity | null> {
+    return this.priorityRepo.findOne({ where: { clinicId, code } });
+  }
+
+  async countTicketsByPriorityCategory(
+    priorityCategoryId: string,
+  ): Promise<number> {
+    return this.ticketRepo.count({ where: { priorityCategoryId } });
   }
 
   async findDefaultPriorityCategory(

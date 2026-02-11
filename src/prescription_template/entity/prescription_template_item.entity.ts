@@ -29,15 +29,13 @@ export class PrescriptionTemplateItemEntity {
   medicationId: string;
 
   @Column({
-    type: 'varchar',
-    length: 255,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   medicationName: string;
 
   @Column({
-    type: 'varchar',
-    length: 255,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
@@ -51,37 +49,32 @@ export class PrescriptionTemplateItemEntity {
   dosageForm: dosage_form;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   dosage: string;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   strength: string;
 
   @Column({
-    type: 'varchar',
-    length: 200,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   posology: string;
 
   @Column({
-    type: 'varchar',
-    length: 200,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
   posologyAr: string;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   route: string;

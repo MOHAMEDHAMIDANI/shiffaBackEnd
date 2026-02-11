@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
+import { JwtModule } from '@nestjs/jwt';
 import { QueueSessionEntity } from './entity/queue_session.entity';
 import { QueueTicketEntity } from './entity/queue_ticket.entity';
 import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
@@ -27,6 +28,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
       ClinicBranchEntity,
     ]),
     BullModule.registerQueue({ name: 'queue-processing' }),
+    JwtModule,
     forwardRef(() => RealtimeModule),
   ],
   controllers: [ClinicQueueController],

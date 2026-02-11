@@ -27,15 +27,13 @@ export class PrescriptionItemEntity {
   medicationId: string;
 
   @Column({
-    type: 'varchar',
-    length: 255,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   medicationName: string;
 
   @Column({
-    type: 'varchar',
-    length: 255,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
@@ -49,22 +47,19 @@ export class PrescriptionItemEntity {
   dosageForm: dosage_form;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   dosage: string;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   frequency: string;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     transformer: getEncryptionTransformer(),
   })
   route: string;
