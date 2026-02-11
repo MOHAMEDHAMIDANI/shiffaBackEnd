@@ -33,13 +33,25 @@ export class PrescriptionHistoryEntity {
   @Column({ type: 'json', nullable: true })
   changeDetails: any;
 
-  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer()})
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   notes: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true , transformer : getEncryptionTransformer()})
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   ipAddress: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true , transformer : getEncryptionTransformer()})
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   userAgent: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

@@ -87,16 +87,14 @@ export class QueueTicketEntity {
   entryType: queue_entry_type;
 
   @Column({
-    type: 'varchar',
-    length: 100,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
   patientName: string;
 
   @Column({
-    type: 'varchar',
-    length: 20,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
@@ -118,8 +116,7 @@ export class QueueTicketEntity {
   holdAt: Date;
 
   @Column({
-    type: 'varchar',
-    length: 255,
+    type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
   })

@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { QueueRepository } from './clinic_queue.repository';
 import {
@@ -17,13 +18,23 @@ export class QueuePriorityService {
   async create(
     dto: CreatePriorityCategoryDto,
   ): Promise<QueuePriorityCategoryEntity> {
+    // Check if category with same clinic+code already exists
+    const existing = await this.queueRepo.findPriorityCategoryByClinicAndCode(
+      dto.clinicId,
+      dto.code,
+    );
+    if (existing) {
+      // Return existing instead of throwing error — idempotent behavior
+      return existing;
+    }
+
     // If setting as default, unset existing default
     if (dto.isDefault) {
-      const existing = await this.queueRepo.findDefaultPriorityCategory(
+      const defaultCat = await this.queueRepo.findDefaultPriorityCategory(
         dto.clinicId,
       );
-      if (existing) {
-        await this.queueRepo.updatePriorityCategory(existing.id, {
+      if (defaultCat) {
+        await this.queueRepo.updatePriorityCategory(defaultCat.id, {
           isDefault: false,
         });
       }
@@ -70,6 +81,15 @@ export class QueuePriorityService {
         'Cannot delete the default priority category. Set another as default first.',
       );
     }
+
+    // Check if any tickets reference this category
+    const ticketCount = await this.queueRepo.countTicketsByPriorityCategory(id);
+    if (ticketCount > 0) {
+      throw new ConflictException(
+        `Cannot delete priority category: ${ticketCount} ticket(s) still reference it. Deactivate instead.`,
+      );
+    }
+
     await this.queueRepo.deletePriorityCategory(id);
   }
 }

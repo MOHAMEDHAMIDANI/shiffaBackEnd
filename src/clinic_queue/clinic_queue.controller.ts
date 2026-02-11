@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -117,6 +118,7 @@ export class ClinicQueueController {
   }
 
   @Post('call-next/:sessionId')
+  @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
   @ApiOperation({ summary: 'Call next patient in queue' })

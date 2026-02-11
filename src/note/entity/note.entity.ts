@@ -2,7 +2,10 @@ import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { document_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
+import {
+  getEncryptionTransformer,
+  getEncryptionArrayTransformer,
+} from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import {
@@ -21,7 +24,7 @@ export class NoteEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 200, transformer: getEncryptionTransformer() })
+  @Column({ type: 'text', transformer: getEncryptionTransformer() })
   title: string;
 
   @Column({ type: 'text', transformer: getEncryptionTransformer() })
@@ -70,20 +73,31 @@ export class NoteEntity {
   @Column({ type: 'boolean', default: false })
   isAfterVisitNote: boolean;
 
-  @Column({ type: 'text', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   summary: string;
 
-  @Column({ type: 'text', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   followUpInstructions: string;
 
-  @Column({ type: 'text', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   prescriptionDetails: string;
 
   @Column({
     type: 'text',
-    array: true,
-    default: () => "'{}'",
-    transformer: getEncryptionTransformer(),
+    nullable: true,
+    transformer: getEncryptionArrayTransformer(),
   })
   diagnosisCodes: string[];
 
@@ -94,7 +108,11 @@ export class NoteEntity {
   })
   status: document_status;
 
-  @Column({ type: 'text', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   signatureUrl: string;
 
   @Column({ type: 'boolean', default: false })
