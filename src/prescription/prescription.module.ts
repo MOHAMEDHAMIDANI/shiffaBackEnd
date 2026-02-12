@@ -15,6 +15,7 @@ import { ClinicMedicationStockModule } from 'src/clinic_medication_stock/clinic_
 import { PrescriptionTemplateModule } from 'src/prescription_template/prescription_template.module';
 import { MedicationCatalogModule } from 'src/medication_catalog/medication_catalog.module';
 import { PatientModule } from 'src/patient/patient.module';
+import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { PatientModule } from 'src/patient/patient.module';
     PrescriptionTemplateModule,
     MedicationCatalogModule,
     PatientModule,
+    ClinicMemberModule,
   ],
   controllers: [PrescriptionController],
   providers: [

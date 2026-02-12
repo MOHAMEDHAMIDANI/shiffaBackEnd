@@ -5,11 +5,14 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Index,
 } from 'typeorm';
 import { ConversationEntity } from './conversation.entity';
 import { ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
 
 @Entity('conversation_participant')
+@Index(['conversationId', 'participantId', 'participantType'], { unique: true })
+@Index(['participantId', 'participantType', 'isActive'])
 export class ConversationParticipantEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -51,6 +54,30 @@ export class ConversationParticipantEntity {
   @Column({ type: 'boolean', default: true })
   notificationsEnabled: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  isPinned: boolean;
+
+  @Column({ type: 'integer', default: 0 })
+  pinnedOrder: number;
+
+  @Column({ type: 'boolean', default: false })
+  isMuted: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  mutedUntil: Date;
+
+  @Column({ type: 'integer', default: 0 })
+  unreadCount: number;
+
+  @Column({ type: 'boolean', default: false })
+  isAutoAdded: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  canLeave: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   joinedAt: Date;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  leftAt: Date;
 }

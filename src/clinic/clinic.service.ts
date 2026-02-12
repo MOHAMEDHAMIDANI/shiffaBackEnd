@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
@@ -14,7 +15,12 @@ import { error } from 'console';
 
 @Injectable()
 export class ClinicService {
-  constructor(private readonly clinicRepository: ClinicRepository, private readonly clinicBranchRepository: ClinicBranchRepository, private readonly clinicOwnerRepository: ClinicOwnerRepository) { }
+  constructor(
+    private readonly clinicRepository: ClinicRepository,
+    private readonly clinicBranchRepository: ClinicBranchRepository,
+    private readonly clinicOwnerRepository: ClinicOwnerRepository,
+    private readonly eventEmitter: EventEmitter2,
+  ) { }
 
   private readonly logger = new Logger(ClinicService.name);
 
@@ -32,7 +38,21 @@ export class ClinicService {
     clinic_owner.clinics.push(clinic);
     clinic.branches = [branch];
     await this.clinicOwnerRepository['clinicOwnerRepository'].save(clinic_owner);
-    return this.clinicRepository.save(clinic);
+    const savedClinic = await this.clinicRepository.save(clinic);
+    
+    // Emit events for chat creation
+    this.eventEmitter.emit('clinic.created', {
+      clinicId: savedClinic.id,
+      clinicOwnerId: request.user.sub,
+    });
+    
+    this.eventEmitter.emit('branch.created', {
+      branchId: branch.id,
+      clinicId: savedClinic.id,
+      clinicOwnerId: request.user.sub,
+    });
+
+    return savedClinic;
   }
 
   async updateBranch(clinicId: string, branchId: string, updateBranchDto: UpdateClinicBranchDto, request: Request): Promise<ClinicBranchEntity> {
@@ -76,6 +96,14 @@ export class ClinicService {
     const branch = await this.clinicBranchRepository.createBranchAndAttachToAClinic(createBranchDto, clinic, createBranchDto.isMainBranch);
     clinic.branches.push(branch);
     await this.clinicRepository.save(clinic);
+    
+    // Emit event for branch creation chat
+    this.eventEmitter.emit('branch.created', {
+      branchId: branch.id,
+      clinicId,
+      clinicOwnerId: request.user.sub,
+    });
+
     return branch;
   }
   async deleteBranch(clinicId: string, branchId: string, request: Request, response: Response): Promise<Response> {

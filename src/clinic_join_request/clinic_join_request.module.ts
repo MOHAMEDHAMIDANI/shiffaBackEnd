@@ -10,6 +10,7 @@ import { DoctorModule } from 'src/doctor/doctor.module';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 import { UserModule } from 'src/user/user.module';
 import { JwtModule } from '@nestjs/jwt';
+import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { JwtModule } from '@nestjs/jwt';
     DoctorBranchAssociationModule,
     UserModule,
     JwtModule,
+    ChatSystemModule,
   ],
   controllers: [ClinicJoinRequestController],
   providers: [ClinicJoinRequestService, ClinicJoinRequestRepository],

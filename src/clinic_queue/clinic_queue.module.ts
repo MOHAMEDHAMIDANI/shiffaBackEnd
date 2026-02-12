@@ -20,6 +20,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
 
 @Module({
   imports: [
+    JwtModule,
     TypeOrmModule.forFeature([
       QueueSessionEntity,
       QueueTicketEntity,
@@ -28,7 +29,6 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
       ClinicBranchEntity,
     ]),
     BullModule.registerQueue({ name: 'queue-processing' }),
-    JwtModule,
     forwardRef(() => RealtimeModule),
   ],
   controllers: [ClinicQueueController],
@@ -44,4 +44,4 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
   ],
   exports: [ClinicQueueService, QueueGateway],
 })
-export class ClinicQueueModule {}
+export class ClinicQueueModule { }

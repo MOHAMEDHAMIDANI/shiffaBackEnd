@@ -1,4 +1,292 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { MedicalRecordRepository } from './medical_record.repository';
+import { MedicalRecordEntity } from './entity/medical_record.entity';
+import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
+import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
+
+// Allowed record types
+export enum RecordType {
+  VITAL_SIGNS = 'VITAL_SIGNS',
+  LAB_RESULT = 'LAB_RESULT',
+  DIAGNOSIS = 'DIAGNOSIS',
+  MEDICATION = 'MEDICATION',
+  ALLERGY = 'ALLERGY',
+  IMMUNIZATION = 'IMMUNIZATION',
+  PROCEDURE = 'PROCEDURE',
+  NOTE = 'NOTE',
+  IMAGING = 'IMAGING',
+  OTHER = 'OTHER',
+}
 
 @Injectable()
-export class MedicalRecordService {}
+export class MedicalRecordService {
+  constructor(private readonly recordRepository: MedicalRecordRepository) {}
+
+  async createRecord(
+    createDto: CreateMedicalRecordDto,
+  ): Promise<MedicalRecordEntity> {
+    // Validate record type
+    const validRecordTypes = Object.values(RecordType);
+    if (!validRecordTypes.includes(createDto.recordType as RecordType)) {
+      throw new BadRequestException(
+        `Invalid record type. Allowed types: ${validRecordTypes.join(', ')}`,
+      );
+    }
+
+    // Validate userId
+    if (!createDto.userId) {
+      throw new BadRequestException('User ID is required');
+    }
+
+    // Validate createdBy
+    if (!createDto.createdBy) {
+      throw new BadRequestException('Creator ID is required');
+    }
+
+    // Validate data is an object
+    if (typeof createDto.data !== 'object' || createDto.data === null) {
+      throw new BadRequestException('Data must be a valid JSON object');
+    }
+
+    // Validate data structure based on record type
+    this.validateRecordData(createDto.recordType, createDto.data);
+
+    const record = await this.recordRepository.createRecord({
+      ...createDto,
+      createdAt: new Date(),
+      lastUpdated: new Date(),
+    });
+
+    return record;
+  }
+
+  async getRecordById(recordId: string): Promise<MedicalRecordEntity> {
+    const record = await this.recordRepository.findRecordById(recordId);
+    if (!record) {
+      throw new NotFoundException(`Record with ID ${recordId} not found`);
+    }
+    return record;
+  }
+
+  async getUserRecords(
+    userId: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    return this.recordRepository.findRecordsByUserId(userId, page, limit);
+  }
+
+  async getRecordsByType(
+    userId: string,
+    recordType: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+
+    const validRecordTypes = Object.values(RecordType);
+    if (!validRecordTypes.includes(recordType as RecordType)) {
+      throw new BadRequestException(
+        `Invalid record type. Allowed types: ${validRecordTypes.join(', ')}`,
+      );
+    }
+
+    return this.recordRepository.findRecordsByUserIdAndType(
+      userId,
+      recordType,
+      page,
+      limit,
+    );
+  }
+
+  async getRecordsByDateRange(
+    userId: string,
+    startDate: Date,
+    endDate: Date,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+
+    if (!startDate || !endDate) {
+      throw new BadRequestException('Start and end dates are required');
+    }
+
+    if (new Date(startDate) > new Date(endDate)) {
+      throw new BadRequestException('Start date must be before end date');
+    }
+
+    return this.recordRepository.findRecordsByDateRange(
+      userId,
+      new Date(startDate),
+      new Date(endDate),
+      page,
+      limit,
+    );
+  }
+
+  async updateRecord(
+    recordId: string,
+    updateDto: UpdateMedicalRecordDto,
+    createdBy: string,
+  ): Promise<MedicalRecordEntity> {
+    const record = await this.getRecordById(recordId);
+
+    // Authorization: only creator can update
+    if (record.createdBy !== createdBy) {
+      throw new ForbiddenException(
+        'You do not have permission to update this record',
+      );
+    }
+
+    // Validate record type if changing
+    if (updateDto.recordType) {
+      const validRecordTypes = Object.values(RecordType);
+      if (!validRecordTypes.includes(updateDto.recordType as RecordType)) {
+        throw new BadRequestException(
+          `Invalid record type. Allowed types: ${validRecordTypes.join(', ')}`,
+        );
+      }
+    }
+
+    // Validate data if present
+    if (updateDto.data) {
+      if (typeof updateDto.data !== 'object' || updateDto.data === null) {
+        throw new BadRequestException('Data must be a valid JSON object');
+      }
+      const recordType = updateDto.recordType || record.recordType;
+      this.validateRecordData(recordType, updateDto.data);
+    }
+
+    const updateData: any = {};
+    if (updateDto.data) updateData.data = updateDto.data;
+    if (updateDto.recordType) updateData.recordType = updateDto.recordType;
+
+    return this.recordRepository.updateRecord(recordId, updateData);
+  }
+
+  async deleteRecord(recordId: string, createdBy: string): Promise<void> {
+    const record = await this.getRecordById(recordId);
+
+    // Authorization: only creator can delete
+    if (record.createdBy !== createdBy) {
+      throw new ForbiddenException(
+        'You do not have permission to delete this record',
+      );
+    }
+
+    await this.recordRepository.deleteRecord(recordId);
+  }
+
+  async getRecordTimeline(
+    userId: string,
+    page: number = 1,
+    limit: number = 20,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    return this.recordRepository.findTimelineRecords(userId, page, limit);
+  }
+
+  async searchRecords(
+    userId: string,
+    searchTerm: string,
+    recordType?: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+
+    if (!searchTerm || searchTerm.trim().length === 0) {
+      throw new BadRequestException('Search term is required');
+    }
+
+    return this.recordRepository.searchRecords(
+      userId,
+      searchTerm,
+      recordType,
+      page,
+      limit,
+    );
+  }
+
+  async getRecordsByCreator(
+    createdBy: string,
+    page: number = 1,
+    limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!createdBy) {
+      throw new BadRequestException('Creator ID is required');
+    }
+    return this.recordRepository.findRecordsByCreator(createdBy, page, limit);
+  }
+
+  async canUserAccessRecord(
+    recordId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const record = await this.getRecordById(recordId);
+
+    // Record owner always has access
+    if (record.userId === userId) {
+      return true;
+    }
+
+    // Creator has access
+    if (record.createdBy === userId) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private validateRecordData(recordType: string, data: any): void {
+    const requiredFields: { [key: string]: string[] } = {
+      [RecordType.VITAL_SIGNS]: ['bloodPressure', 'heartRate'],
+      [RecordType.LAB_RESULT]: ['testName', 'results'],
+      [RecordType.DIAGNOSIS]: ['condition'],
+      [RecordType.MEDICATION]: ['name', 'dosage'],
+      [RecordType.ALLERGY]: ['allergen', 'severity'],
+      [RecordType.IMMUNIZATION]: ['vaccineName', 'date'],
+      [RecordType.PROCEDURE]: ['procedureName', 'date'],
+    };
+
+    if (requiredFields[recordType]) {
+      const missing = requiredFields[recordType].filter((field) => !data[field]);
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `Missing required fields for ${recordType}: ${missing.join(', ')}`,
+        );
+      }
+    }
+  }
+
+  async getRecordTypes(userId: string): Promise<string[]> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    return this.recordRepository.findRecordTypes(userId);
+  }
+
+  async getRecordCountByType(userId: string, recordType: string): Promise<number> {
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    return this.recordRepository.countRecordsByType(userId, recordType);
+  }
+}

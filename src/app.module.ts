@@ -41,6 +41,7 @@ import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_reque
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
+import { ClinicMemberModule } from './clinic_member/clinic_member.module';
 import { NotificationModule } from './notification/notification.module';
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { NotificationModule } from './notification/notification.module';
     ClinicJoinRequestModule,
     EncryptionModule,
     PrescriptionTemplateModule,
+    ClinicMemberModule,
     NotificationModule,
 
     ScheduleModule.forRoot(),

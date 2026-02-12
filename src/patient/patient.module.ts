@@ -9,6 +9,6 @@ import { patientRepository } from './patient.repository';
   imports: [TypeOrmModule.forFeature([PatientEntity])],
   controllers: [PatientController],
   providers: [PatientService, patientRepository],
-  exports: [PatientService, patientRepository],
+  exports: [PatientService, patientRepository, TypeOrmModule],
 })
 export class PatientModule {}

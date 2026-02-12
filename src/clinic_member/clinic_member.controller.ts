@@ -1,0 +1,48 @@
+import { BadRequestException, Controller, Get, Param, Query } from '@nestjs/common';
+import { ClinicMemberService } from './clinic_member.service';
+import { ClinicMemberEntity } from './entity/clinic_member.entity';
+
+@Controller('clinic-member')
+export class ClinicMemberController {
+  constructor(private readonly service: ClinicMemberService) {}
+
+  /**
+   * Get clinic members
+   * GET /clinic-member/clinic/:clinicId?page=1&limit=20
+   */
+  @Get('clinic/:clinicId')
+  async getClinicMembers(
+    @Param('clinicId') clinicId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ data: ClinicMemberEntity[]; total: number }> {
+    const pageNum = page ? parseInt(page, 10) : undefined;
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+
+    if ((pageNum && isNaN(pageNum)) || (limitNum && isNaN(limitNum))) {
+      throw new BadRequestException('page and limit must be valid numbers');
+    }
+
+    return this.service.getClinicMembers(clinicId, pageNum, limitNum);
+  }
+
+  /**
+   * Get user visited clinics
+   * GET /clinic-member/user/:userId?page=1&limit=20
+   */
+  @Get('user/:userId')
+  async getUserClinics(
+    @Param('userId') userId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ data: ClinicMemberEntity[]; total: number }> {
+    const pageNum = page ? parseInt(page, 10) : undefined;
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+
+    if ((pageNum && isNaN(pageNum)) || (limitNum && isNaN(limitNum))) {
+      throw new BadRequestException('page and limit must be valid numbers');
+    }
+
+    return this.service.getUserClinics(userId, pageNum, limitNum);
+  }
+}

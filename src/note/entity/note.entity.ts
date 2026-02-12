@@ -7,6 +7,7 @@ import {
   getEncryptionArrayTransformer,
 } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -15,6 +16,7 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('note')
@@ -30,6 +32,14 @@ export class NoteEntity {
 
   @Column({ type: 'varchar', length: 50 })
   noteType: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: false, eager: false })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id' })
+  @Index()
+  patientId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
   @JoinColumn({ name: 'appointment_id' })
@@ -50,6 +60,7 @@ export class NoteEntity {
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id' })
+  @Index()
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity, { nullable: true })
@@ -109,6 +120,10 @@ export class NoteEntity {
 
   @Column({ type: 'date', nullable: true })
   nextAppointmentDate: Date;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  isVisibleToPatient: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
