@@ -1,5 +1,7 @@
 import { Injectable, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventPublisher } from 'src/events/event.publisher';
+import { NotificationChannel } from 'src/common/enum/all.enum';
 import { AppointmentRepository } from './repositories/appointment.repository';
 import { DoctorAvailabilityService } from 'src/doctor_availability/doctor_availability.service';
 import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
@@ -62,6 +64,7 @@ export class AppointmentService {
 
     @InjectQueue('appointment-generation') private queue: Queue,
     private readonly dataSource: DataSource,
+    private readonly eventEmitter: EventEmitter2,
   ) { }
 
   async userBookAppointment(bookAppointmentDto: BookAppointmentDto, req: Request, res: Response) {
@@ -151,6 +154,18 @@ export class AppointmentService {
       // emit events
       this.events.emitCreated({ appointmentId: appointment.id, userId: user.id, doctorId, clinicId });
 
+      // Notification event
+      this.eventEmitter.emit('appointment.created', {
+        eventName: 'appointment.created',
+        appointmentId: appointment.id,
+        patientId: user.id,
+        doctorId,
+        clinicId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { date: bookAppointmentDto.date, time: bookAppointmentDto.startTime },
+        data: { appointmentId: appointment.id },
+      });
+
       return res.send({ message: 'Appointment Booked Successfully', appointment });
     } catch (err) {
       // log and return generic error
@@ -194,13 +209,26 @@ export class AppointmentService {
     }
 
     this.events.emitStatusChanged({ appointmentId: id, userId: user.id, doctorId: appointment.doctorId, clinicId: appointment.clinicId, status: 'CANCELLED' });
+
+    // Notification event
+    this.eventEmitter.emit('appointment.cancelled', {
+      eventName: 'appointment.cancelled',
+      appointmentId: id,
+      patientId: user.id,
+      doctorId: appointment.doctorId,
+      clinicId: appointment.clinicId,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+      context: {},
+      data: { appointmentId: id },
+    });
+
     return res.send({ message: 'Appointment Cancelled Successfully' });
   }
 
   async bookRecurringAppointment(createRecurringPatternDto: CreateRecurringPatternDto, req: Request, res: Response) {
     try {
       const user = await this.userRepository.findOneById(req.user.sub);
-      if (!user) { 
+      if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
       const doctor = await this.doctorRepository.findByUserId(user.id);
@@ -415,6 +443,19 @@ export class AppointmentService {
       // re-fetch appointment for event payload
       const updated = await this.appointmentRepository.findAppointmentById(id);
       this.events.emitUpdated({ appointmentId: id, userId: user.id, doctorId: updated?.doctorId, clinicId: updated?.clinicId });
+
+      // Notification event
+      this.eventEmitter.emit('appointment.rescheduled', {
+        eventName: 'appointment.rescheduled',
+        appointmentId: id,
+        patientId: user.id,
+        doctorId: updated?.doctorId,
+        clinicId: updated?.clinicId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+        context: {},
+        data: { appointmentId: id },
+      });
+
       return res.send({ message: 'Appointment rescheduled successfully' });
     } catch (err) {
       console.error('rescheduleAppointment error:', err);

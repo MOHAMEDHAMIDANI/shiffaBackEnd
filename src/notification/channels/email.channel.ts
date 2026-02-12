@@ -1,0 +1,170 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as nodemailer from 'nodemailer';
+import * as Handlebars from 'handlebars';
+import * as fs from 'fs';
+import * as path from 'path';
+import { NotificationChannel } from 'src/common/enum/all.enum';
+import {
+  ChannelPayload,
+  DeliveryResult,
+  INotificationChannel,
+} from './notification-channel.interface';
+
+@Injectable()
+export class EmailChannel implements INotificationChannel {
+  channel = NotificationChannel.EMAIL;
+  private readonly logger = new Logger(EmailChannel.name);
+  private transporter: nodemailer.Transporter | null = null;
+  private readonly templateCache = new Map<string, Handlebars.TemplateDelegate>();
+
+  constructor(private readonly configService: ConfigService) {
+    this.initTransporter();
+  }
+
+  private initTransporter() {
+    const host = this.configService.get<string>('SMTP_HOST');
+    const port = this.configService.get<number>('SMTP_PORT');
+    const user = this.configService.get<string>('SMTP_USER');
+    const pass = this.configService.get<string>('SMTP_PASS');
+
+    if (host && user && pass) {
+      this.transporter = nodemailer.createTransport({
+        host,
+        port: port || 587,
+        secure: port === 465,
+        auth: { user, pass },
+      });
+      this.logger.log('Email transporter initialized');
+    } else {
+      this.logger.warn(
+        'SMTP credentials not configured — email notifications disabled',
+      );
+    }
+  }
+
+  async send(payload: ChannelPayload): Promise<DeliveryResult> {
+    if (!this.transporter) {
+      return {
+        success: false,
+        channel: NotificationChannel.EMAIL,
+        error: 'SMTP not configured',
+      };
+    }
+
+    if (!payload.email) {
+      return {
+        success: false,
+        channel: NotificationChannel.EMAIL,
+        error: 'No email address',
+      };
+    }
+
+    try {
+      const htmlBody = payload.htmlBody || this.renderTemplate(payload);
+
+      const fromAddress = this.configService.get<string>(
+        'EMAIL_NOTIFICATION_FROM',
+        'notifications@shiffa.dz',
+      );
+
+      const info = await this.transporter.sendMail({
+        from: `"Shiffa" <${fromAddress}>`,
+        to: payload.email,
+        subject: payload.title,
+        text: payload.message,
+        html: htmlBody,
+      });
+
+      return {
+        success: true,
+        channel: NotificationChannel.EMAIL,
+        metadata: { messageId: info.messageId },
+      };
+    } catch (error) {
+      this.logger.error(
+        `Email delivery failed for ${payload.email}: ${error.message}`,
+        error.stack,
+      );
+      return {
+        success: false,
+        channel: NotificationChannel.EMAIL,
+        error: error.message,
+      };
+    }
+  }
+
+  private renderTemplate(payload: ChannelPayload): string {
+    try {
+      const templateName = this.getTemplateName(payload.category);
+      const template = this.loadTemplate(templateName);
+
+      if (template) {
+        return template({
+          title: payload.title,
+          message: payload.message,
+          category: payload.category,
+          ...payload.data,
+        });
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Template rendering failed, using fallback: ${error.message}`,
+      );
+    }
+
+    // Fallback: simple HTML
+    return `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <div style="background: #0066cc; color: white; padding: 20px; text-align: center;">
+          <h1 style="margin: 0;">Shiffa</h1>
+        </div>
+        <div style="padding: 20px; background: #f9f9f9;">
+          <h2>${payload.title}</h2>
+          <p>${payload.message}</p>
+        </div>
+        <div style="padding: 10px; text-align: center; color: #999; font-size: 12px;">
+          <p>Shiffa Healthcare Platform</p>
+        </div>
+      </div>
+    `;
+  }
+
+  private getTemplateName(category: string): string {
+    const categoryTemplateMap: Record<string, string> = {
+      APPOINTMENT_REMINDER: 'appointment-reminder',
+      APPOINTMENT_CONFIRMED: 'appointment-reminder',
+      APPOINTMENT_CANCELLED: 'appointment-reminder',
+      APPOINTMENT_RESCHEDULED: 'appointment-reminder',
+      PRESCRIPTION_READY: 'prescription-expiry',
+      PRESCRIPTION_UPDATED: 'prescription-expiry',
+      DOCUMENT_SHARED: 'document-shared',
+      LOGIN_ALERT: 'security-alert',
+      PASSWORD_CHANGED: 'security-alert',
+      SECURITY_ALERT: 'security-alert',
+    };
+    return categoryTemplateMap[category] || 'base-layout';
+  }
+
+  private loadTemplate(name: string): Handlebars.TemplateDelegate | null {
+    if (this.templateCache.has(name)) {
+      return this.templateCache.get(name)!;
+    }
+
+    try {
+      const templatePath = path.join(
+        __dirname,
+        '..',
+        'templates',
+        'email',
+        `${name}.hbs`,
+      );
+      const source = fs.readFileSync(templatePath, 'utf-8');
+      const compiled = Handlebars.compile(source);
+      this.templateCache.set(name, compiled);
+      return compiled;
+    } catch {
+      return null;
+    }
+  }
+}

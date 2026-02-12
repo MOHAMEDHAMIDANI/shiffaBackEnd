@@ -41,12 +41,14 @@ import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_reque
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
+import { NotificationModule } from './notification/notification.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
     EncryptionModule,
     PrescriptionTemplateModule,
+    NotificationModule,
 
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),

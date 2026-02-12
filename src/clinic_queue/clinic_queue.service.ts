@@ -12,12 +12,14 @@ import { QueueFilterDto } from './dto/queue-filter.dto';
 import { QueueSessionEntity } from './entity/queue_session.entity';
 import { QueueTicketEntity } from './entity/queue_ticket.entity';
 import {
+  NotificationChannel,
   queue_entry_type,
   queue_hold_behavior,
   queue_session_status,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
 import { EventPublisher } from 'src/events/event.publisher';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
@@ -29,6 +31,7 @@ export class ClinicQueueService {
   constructor(
     private readonly queueRepo: QueueRepository,
     private readonly eventPublisher: EventPublisher,
+    private readonly eventEmitter: EventEmitter2,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
   ) {}
@@ -370,6 +373,20 @@ export class ClinicQueueService {
       userId: nextTicket.userId,
     });
 
+    // Notification: your turn has been called
+    if (nextTicket.userId) {
+      this.eventEmitter.emit('queue.ticket.called', {
+        eventName: 'queue.ticket.called',
+        ticketId: nextTicket.id,
+        sessionId,
+        branchId: session.branchId,
+        patientId: nextTicket.userId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { ticketNumber: nextTicket.ticketDisplay },
+        data: { ticketId: nextTicket.id, sessionId },
+      });
+    }
+
     const nextInLine = await this.queueRepo.findNextInQueue(sessionId);
     if (nextInLine) {
       await this.eventPublisher.publishQueue('queue:turnApproaching', {
@@ -379,6 +396,19 @@ export class ClinicQueueService {
         userId: nextInLine.userId,
         position: 1,
       });
+
+      // Notification: your turn is approaching
+      if (nextInLine.userId) {
+        this.eventEmitter.emit('queue.turn.approaching', {
+          eventName: 'queue.turn.approaching',
+          ticketId: nextInLine.id,
+          sessionId,
+          patientId: nextInLine.userId,
+          channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+          context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
+          data: { ticketId: nextInLine.id, sessionId },
+        });
+      }
     }
 
     this.logger.log(
@@ -648,6 +678,19 @@ export class ClinicQueueService {
       sessionId: ticket.queueSessionId,
       ticketId,
     });
+
+    // Notification: your ticket was cancelled
+    if (ticket.userId) {
+      this.eventEmitter.emit('queue.ticket.cancelled', {
+        eventName: 'queue.ticket.cancelled',
+        ticketId,
+        sessionId: ticket.queueSessionId,
+        patientId: ticket.userId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { ticketNumber: ticket.ticketDisplay },
+        data: { ticketId },
+      });
+    }
 
     return updated;
   }

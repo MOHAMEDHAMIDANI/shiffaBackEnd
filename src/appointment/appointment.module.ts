@@ -29,6 +29,7 @@ import { PatientModule } from 'src/patient/patient.module';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
+import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 
 @Module({
@@ -60,6 +61,7 @@ import { AppointmentAvailabilityService } from './services/appointment-availabil
     AppointmentSlotRepository,
     RecurringGenerationProcessor,
     RecurringAppointmentScheduler,
+    AppointmentReminderScheduler,
   ],
   exports: [
     AppointmentService,

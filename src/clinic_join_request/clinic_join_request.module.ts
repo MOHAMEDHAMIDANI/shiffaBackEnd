@@ -9,7 +9,6 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { DoctorModule } from 'src/doctor/doctor.module';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 import { UserModule } from 'src/user/user.module';
-import { NotificationModule } from 'src/notification/notification.module';
 import { JwtModule } from '@nestjs/jwt';
 
 @Module({
@@ -20,7 +19,6 @@ import { JwtModule } from '@nestjs/jwt';
     DoctorModule,
     DoctorBranchAssociationModule,
     UserModule,
-    NotificationModule,
     JwtModule,
   ],
   controllers: [ClinicJoinRequestController],
