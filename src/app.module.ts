@@ -42,6 +42,7 @@ import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
 import { ClinicMemberModule } from './clinic_member/clinic_member.module';
+import { NotificationModule } from './notification/notification.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
@@ -49,6 +50,7 @@ import { ClinicMemberModule } from './clinic_member/clinic_member.module';
     EncryptionModule,
     PrescriptionTemplateModule,
     ClinicMemberModule,
+    NotificationModule,
 
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),

@@ -18,9 +18,12 @@ import { CreatePrescriptionDto } from './dto/create-prescription.dto';
 import { UpdatePrescriptionDto } from './dto/update-prescription.dto';
 import { FilterPrescriptionDto } from './dto/filter-prescription.dto';
 import { PrescriptionEntity } from './entity/prescription.entity';
-import { prescription_status } from 'src/common/enum/all.enum';
+import {
+  prescription_status,
+  NotificationChannel,
+  clinic_member_source,
+} from 'src/common/enum/all.enum';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
-import { clinic_member_source } from 'src/common/enum/all.enum';
 
 export interface AuditContext {
   performedBy: string;
@@ -219,6 +222,21 @@ export class PrescriptionService {
     }
 
     const full = await this.prescriptionRepository.findOne(prescription.id);
+
+    // Emit notification event for patient
+    this.eventEmitter.emit('prescription.created.notification', {
+      eventName: 'prescription.created',
+      prescriptionId: prescription.id,
+      patientId: dto.userId,
+      doctorId: dto.doctorId,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+      context: {
+        doctorName: '',
+        medicationNames: items?.map((i) => i.medicationName) || [],
+      },
+      data: { prescriptionId: prescription.id },
+    });
+
     return { prescription: full, warnings };
   }
 

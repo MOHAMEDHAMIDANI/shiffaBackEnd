@@ -376,3 +376,26 @@ export enum notification_category {
   QUEUE_SESSION_PAUSED = 'QUEUE_SESSION_PAUSED', // Doctor's queue is paused
   QUEUE_SESSION_CLOSED = 'QUEUE_SESSION_CLOSED', // Doctor's queue is closed
 }
+
+// ==================== Notification System Enums ====================
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  PUSH = 'PUSH',
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+}
+
+export enum NotificationStatus {
+  PENDING = 'PENDING',
+  SENT = 'SENT',
+  DELIVERED = 'DELIVERED',
+  FAILED = 'FAILED',
+  SKIPPED = 'SKIPPED',
+}
+
+export enum DevicePlatform {
+  IOS = 'IOS',
+  ANDROID = 'ANDROID',
+  WEB = 'WEB',
+}

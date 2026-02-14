@@ -17,8 +17,12 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { UserRepository } from 'src/user/user.repository';
-import { NotificationService } from 'src/notification/notification.service';
-import { notification_category, ParticipantType } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  notification_category,
+  NotificationChannel,
+  ParticipantType,
+} from 'src/common/enum/all.enum';
 import { ConversationService } from 'src/chat_message/conversation.service';
 
 @Injectable()
@@ -32,7 +36,7 @@ export class ClinicJoinRequestService {
     private readonly doctorRepository: DoctorRepository,
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
-    private readonly notificationService: NotificationService,
+    private readonly eventEmitter: EventEmitter2,
     private readonly conversationService: ConversationService,
   ) {}
 
@@ -113,12 +117,13 @@ export class ClinicJoinRequestService {
 
     // 6. Send notification if doctor exists
     if (doctorId && user) {
-      await this.notificationService.notify({
-        userId: user.id,
-        type: 'CLINIC_JOIN_REQUEST',
-        category: notification_category.CLINIC_ANNOUNCEMENT,
-        title: 'New Clinic Join Request',
-        message: `You have received a join request from a clinic. Check your pending requests.`,
+      this.eventEmitter.emit('clinic.join.requested', {
+        eventName: 'clinic.join.requested',
+        clinicId: dto.clinicId,
+        requestId: request.id,
+        recipientIds: [user.id],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { clinicName: '' },
         data: { requestId: request.id, clinicId: dto.clinicId },
       });
     }
@@ -311,12 +316,13 @@ export class ClinicJoinRequestService {
       await this.addDoctorToChatsWithFallback(doctor.id, request.branchIds);
 
       // Notify clinic owner
-      await this.notificationService.notify({
-        userId: request.requestedById,
-        type: 'CLINIC_JOIN_REQUEST',
-        category: notification_category.CLINIC_ANNOUNCEMENT,
-        title: 'Join Request Approved',
-        message: `A doctor has approved your join request and is now associated with your clinic.`,
+      this.eventEmitter.emit('clinic.join.approved', {
+        eventName: 'clinic.join.approved',
+        clinicId: request.clinicId,
+        requestId,
+        recipientIds: [request.requestedById],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { clinicName: '' },
         data: { requestId, doctorId: doctor.id },
       });
     } else {
@@ -328,14 +334,13 @@ export class ClinicJoinRequestService {
       );
 
       // Notify clinic owner
-      await this.notificationService.notify({
-        userId: request.requestedById,
-        type: 'CLINIC_JOIN_REQUEST',
-        category: notification_category.CLINIC_ANNOUNCEMENT,
-        title: 'Join Request Rejected',
-        message: dto.rejectionReason
-          ? `A doctor has rejected your join request. Reason: ${dto.rejectionReason}`
-          : `A doctor has rejected your join request.`,
+      this.eventEmitter.emit('clinic.join.rejected', {
+        eventName: 'clinic.join.rejected',
+        clinicId: request.clinicId,
+        requestId,
+        recipientIds: [request.requestedById],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context: { clinicName: '', reason: dto.rejectionReason },
         data: { requestId },
       });
     }
