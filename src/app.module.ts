@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from './redis/redis.module';
@@ -43,6 +43,13 @@ import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
 import { ClinicMemberModule } from './clinic_member/clinic_member.module';
 import { NotificationModule } from './notification/notification.module';
+import { HealthModule } from './health/health.module';
+import { configValidationSchema } from './config/config.validation';
+import { CsrfMiddleware } from './common/middleware/csrf.middleware';
+import { CsrfController } from './common/middleware/csrf.middleware';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
@@ -51,11 +58,18 @@ import { NotificationModule } from './notification/notification.module';
     PrescriptionTemplateModule,
     ClinicMemberModule,
     NotificationModule,
+    HealthModule,
 
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     RedisModule,
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: configValidationSchema,
+      validationOptions: {
+        abortEarly: true,
+      },
+    }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -68,7 +82,9 @@ import { NotificationModule } from './notification/notification.module';
         database: configService.get<string>('DB_NAME'),
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: true,
+        synchronize: false,
+        migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
+        migrationsRun: false,
         logging: false,
         retryAttempts: 10,
         retryDelay: 3000,
@@ -86,7 +102,7 @@ import { NotificationModule } from './notification/notification.module';
         password: config.get('GLOBAL_DB_PASSWORD'),
         database: config.get('GLOBAL_DB_NAME'),
         autoLoadEntities: true,
-        synchronize: true,
+        synchronize: false,
         retryAttempts: 10,
         retryDelay: 3000,
       }),
@@ -121,23 +137,35 @@ import { NotificationModule } from './notification/notification.module';
     DoctorClinicModule,
     OtpModule,
     RealtimeModule,
-    BullModule.forRoot({
-      connection: {
-        host: 'localhost',
-        port: 6379,
-      },
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        connection: {
+          host: configService.get<string>('QUEUE_REDIS_HOST', 'localhost'),
+          port: configService.get<number>('QUEUE_REDIS_PORT', 6381),
+        },
+      }),
     }),
-    //TODO: adjust the throttling settings as per requirements ad opt dynamic settings if needed don't forget to document the settings and skip for specific routes if needed and set it globally
     ThrottlerModule.forRoot({
       throttlers: [
         {
           ttl: 60000,
-          limit: 10,
+          limit: 60,
         },
       ],
     }),
   ],
-  controllers: [],
-  providers: [],
+  controllers: [CsrfController],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: UserThrottlerGuard,
+    },
+  ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CsrfMiddleware).forRoutes('*');
+  }
+}

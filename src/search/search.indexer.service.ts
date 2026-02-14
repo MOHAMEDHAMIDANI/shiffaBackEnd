@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
+import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
 import { ClinicRepository } from 'src/clinic/clinic.repository';
@@ -10,14 +11,10 @@ import { ELASTIC_CLIENT } from './search.service';
 @Injectable()
 export class SearchIndexerService {
   private readonly logger = new Logger(SearchIndexerService.name);
-  private readonly clinicIndex =
-    process.env.ELASTICSEARCH_CLINIC_INDEX || 'clinics';
-  private readonly doctorIndex =
-    process.env.ELASTICSEARCH_DOCTOR_INDEX || 'doctors';
-  private readonly branchIndex =
-    process.env.ELASTICSEARCH_BRANCH_INDEX || 'branches';
-  private readonly geoBranchKey =
-    process.env.REDIS_GEO_BRANCH_KEY || 'geo:clinic_branch';
+  private readonly clinicIndex: string;
+  private readonly doctorIndex: string;
+  private readonly branchIndex: string;
+  private readonly geoBranchKey: string;
 
   constructor(
     @Inject(ELASTIC_CLIENT) private readonly elastic: Client,
@@ -25,7 +22,13 @@ export class SearchIndexerService {
     private readonly clinicRepository: ClinicRepository,
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly doctorRepository: DoctorRepository,
-  ) {}
+    private readonly configService: ConfigService,
+  ) {
+    this.clinicIndex = this.configService.get<string>('ELASTICSEARCH_CLINIC_INDEX', 'clinics');
+    this.doctorIndex = this.configService.get<string>('ELASTICSEARCH_DOCTOR_INDEX', 'doctors');
+    this.branchIndex = this.configService.get<string>('ELASTICSEARCH_BRANCH_INDEX', 'branches');
+    this.geoBranchKey = this.configService.get<string>('REDIS_GEO_BRANCH_KEY', 'geo:clinic_branch');
+  }
 
   async reindexAll() {
     await Promise.all([

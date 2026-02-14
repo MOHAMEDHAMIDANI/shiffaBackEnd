@@ -9,15 +9,47 @@ import {
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 
-@WebSocketGateway({ namespace: '/queue', cors: { origin: '*' } })
+@WebSocketGateway({
+  namespace: '/queue',
+})
 export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
   private readonly logger = new Logger(QueueGateway.name);
 
-  handleConnection(client: Socket) {
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  async handleConnection(client: Socket) {
+    try {
+      const token =
+        client.handshake.auth?.token ||
+        client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      if (!token) {
+        this.logger.warn(`Queue client ${client.id} connected without token`);
+        client.disconnect(true);
+        return;
+      }
+
+      const payload = this.jwtService.verify(token, {
+        secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
+      });
+
+      client.data.userId = payload.sub;
+      client.data.role = payload.role;
+    } catch (error) {
+      this.logger.warn(`Queue client ${client.id} failed JWT verification`);
+      client.disconnect(true);
+      return;
+    }
+
     const { sessionId, branchId, ticketId } = client.handshake.query;
     if (sessionId) client.join(`queue:${sessionId}`);
     if (branchId) {

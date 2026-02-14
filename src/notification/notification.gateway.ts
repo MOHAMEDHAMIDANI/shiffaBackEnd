@@ -12,7 +12,9 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 
-@WebSocketGateway({ namespace: '/notifications', cors: { origin: '*' } })
+@WebSocketGateway({
+  namespace: '/notifications',
+})
 export class NotificationGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {

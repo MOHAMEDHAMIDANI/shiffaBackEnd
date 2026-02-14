@@ -21,7 +21,7 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
     imports: [ConfigModule],
     useFactory: async (ConfigService: ConfigService) => ({
       secret: ConfigService.get<string>('ACCESS_TOKEN_SECRET'),
-      signOptions: { expiresIn: '1H' }
+      signOptions: { expiresIn: '15m' }
     }),
     inject: [ConfigService]
   }), UserModule, OtpModule , ClinicOwnerModule],

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { SearchController } from './search.controller';
 import { ELASTIC_CLIENT, SearchService } from './search.service';
 import { SearchEntity } from './entity/search.entity';
@@ -16,6 +18,8 @@ import { SearchIndexerListener } from './search.indexer.listener';
 
 @Module({
   imports: [
+    ConfigModule,
+    JwtModule.register({}),
     TypeOrmModule.forFeature([
       SearchEntity,
       ClinicEntity,
@@ -34,10 +38,11 @@ import { SearchIndexerListener } from './search.indexer.listener';
     SearchIndexerListener,
     {
       provide: ELASTIC_CLIENT,
-      useFactory: () =>
+      useFactory: (configService: ConfigService) =>
         new Client({
-          node: process.env.ELASTICSEARCH_NODE || 'http://localhost:9200',
+          node: configService.get<string>('ELASTICSEARCH_NODE', 'http://localhost:9200'),
         }),
+      inject: [ConfigService],
     },
   ],
   exports: [SearchService, SearchRepository, SearchIndexerService],

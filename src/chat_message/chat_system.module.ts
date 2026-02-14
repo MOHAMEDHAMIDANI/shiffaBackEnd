@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule } from '@nestjs/config';
 import { ConversationEntity } from './entity/conversation.entity';
 import { ConversationParticipantEntity } from './entity/conversation_participant.entity';
 import { MessageEntity } from './entity/message.entity';
@@ -18,6 +20,8 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 
 @Module({
   imports: [
+    ConfigModule,
+    JwtModule.register({}),
     TypeOrmModule.forFeature([
       ConversationEntity,
       ConversationParticipantEntity,

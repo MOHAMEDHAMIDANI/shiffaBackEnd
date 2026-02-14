@@ -1,21 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
+import { ConfigService } from '@nestjs/config';
 import { SearchDto } from './dto/search.dto';
 
 export const ELASTIC_CLIENT = 'ELASTIC_CLIENT';
 
 @Injectable()
 export class SearchService {
-	private readonly clinicIndex =
-		process.env.ELASTICSEARCH_CLINIC_INDEX || 'clinics';
-	private readonly doctorIndex =
-		process.env.ELASTICSEARCH_DOCTOR_INDEX || 'doctors';
-	private readonly branchIndex =
-		process.env.ELASTICSEARCH_BRANCH_INDEX || 'branches';
+	private readonly clinicIndex: string;
+	private readonly doctorIndex: string;
+	private readonly branchIndex: string;
 
 	constructor(
 		@Inject(ELASTIC_CLIENT) private readonly elastic: Client,
-	) {}
+		private readonly configService: ConfigService,
+	) {
+		this.clinicIndex = this.configService.get<string>('ELASTICSEARCH_CLINIC_INDEX', 'clinics');
+		this.doctorIndex = this.configService.get<string>('ELASTICSEARCH_DOCTOR_INDEX', 'doctors');
+		this.branchIndex = this.configService.get<string>('ELASTICSEARCH_BRANCH_INDEX', 'branches');
+	}
 
 	async search(params: SearchDto) {
 		const limit = params.limit ? Number(params.limit) : 20;

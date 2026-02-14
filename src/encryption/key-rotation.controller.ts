@@ -10,9 +10,13 @@ import {
 } from '@nestjs/common';
 import { KeyRotationService } from './key-rotation.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { role_type } from '../common/enum/all.enum';
 
 @Controller('admin/key-rotation')
-@UseGuards(AuthGuard) // Protect all routes with authentication
+@UseGuards(AuthGuard, RolesGuard)
+@Roles(role_type.ADMIN)
 export class KeyRotationController {
     constructor(private readonly keyRotationService: KeyRotationService) {}
 

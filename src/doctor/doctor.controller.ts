@@ -26,8 +26,6 @@ export class DoctorController {
   constructor(private readonly service: DoctorService) { }
 
   @Post()
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
     return this.service.create(CreateDoctorDto, userId);

@@ -10,21 +10,27 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MessageService } from './message.service';
 import { TypingIndicatorService } from './typing_indicator.service';
 import { ConversationService } from './conversation.service';
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { ParticipantType } from 'src/common/enum/all.enum';
 
 @WebSocketGateway({
-  cors: { origin: '*' },
   namespace: 'chat',
 })
 export class ChatGateway {
   @WebSocketServer()
   server: Server;
 
+  private readonly logger = new Logger(ChatGateway.name);
+
   constructor(
     private readonly messageService: MessageService,
     private readonly typingService: TypingIndicatorService,
     private readonly conversationService: ConversationService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {
     this.eventEmitter.on('message.sent', (data) => this.handleMessageSent(data));
     this.eventEmitter.on('message.edited', (data) => this.handleMessageEdited(data));
@@ -35,22 +41,46 @@ export class ChatGateway {
   }
 
   async handleConnection(client: Socket) {
-    const { userId, userType } = client.handshake.auth || {};
-    if (!userId || !userType) {
-      client.disconnect(true);
-      return;
-    }
+    try {
+      const token =
+        client.handshake.auth?.token ||
+        client.handshake.headers?.authorization?.replace('Bearer ', '');
 
-    const conversations = await this.conversationService.getUserConversations(
-      userId,
-      userType as ParticipantType,
-    );
+      if (!token) {
+        this.logger.warn(`Chat client ${client.id} connected without token`);
+        client.disconnect(true);
+        return;
+      }
+
+      const payload = this.jwtService.verify(token, {
+        secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
+      });
+
+      const userId = payload.sub;
+      const userType = client.handshake.auth?.userType;
+
+      if (!userId || !userType) {
+        client.disconnect(true);
+        return;
+      }
+
+      client.data.userId = userId;
+      client.data.userType = userType;
+
+      const conversations = await this.conversationService.getUserConversations(
+        userId,
+        userType as ParticipantType,
+      );
 
     conversations.forEach((conv) => {
       client.join(`conversation:${conv.id}`);
     });
 
     client.join(`user:${userId}`);
+  } catch (error) {
+      this.logger.warn(`Chat client ${client.id} auth failed: ${error.message}`);
+      client.disconnect(true);
+    }
   }
 
   @SubscribeMessage('join_conversation')

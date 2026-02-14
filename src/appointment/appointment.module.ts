@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ConfigModule } from '@nestjs/config';
 import { AppointmentController } from './appointment.controller';
 import { AppointmentService } from './appointment.service';
 import { AppointmentServiceEvents } from './appointment.service';
@@ -35,6 +36,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 
 @Module({
   imports: [
+    ConfigModule,
     TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity , RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
     ScheduleModule.forRoot(),

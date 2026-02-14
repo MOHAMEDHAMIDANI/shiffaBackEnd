@@ -8,6 +8,7 @@ import {
 	Patch,
 	Post,
 	Query,
+	UseGuards,
 } from '@nestjs/common';
 import { AccessPolicyRepository } from './access_policy.repository';
 import { ComplianceService } from './compliance.service';
@@ -24,8 +25,10 @@ import { EmergencyAccessDto } from './dto/emergency-access.dto';
 import { GrantPermissionDto } from './dto/grant-permission.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { RequestPermissionDto } from './dto/request-permission.dto';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('permissions')
+@UseGuards(AuthGuard)
 export class DocumentPermissionController {
 	constructor(
 		private readonly permissionService: DocumentPermissionService,

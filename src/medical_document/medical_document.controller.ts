@@ -21,8 +21,10 @@ import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
 import { Action, DocumentAccessGuard } from 'src/document_permission/guards/document-access.guard';
 import { AuditInterceptor } from 'src/document_permission/interceptors/audit.interceptor';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('medical-documents')
+@UseGuards(AuthGuard)
 export class MedicalDocumentController {
   constructor(private readonly documentService: MedicalDocumentService) {}
 

@@ -14,10 +14,6 @@ import { role_type } from 'src/common/enum/all.enum';
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
-    @Post('/hello')
-    async hello() {
-        return "Hello from AuthController"
-    }
     @Post('/signup')
     async signup(@Body() signUpDto: signUpDto, @Res() response: Response) {
         return await this.authService.register(signUpDto, response)
@@ -52,12 +48,13 @@ export class AuthController {
     async verifyToken() {
         return true;
     }
+    @UseGuards(AuthGuard)
     @Post('/getUserFromToken')
     async getUserFromToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.getUserFromToken(request.user.sub)
     }
-    // @UseGuards(AuthGuard, RolesGuard)
-    // @Roles(role_type.ADMIN)
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
     @Post('/createAdminUser')
     async createAdminUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
         return await this.authService.createAdminUser(signUpDto, response)

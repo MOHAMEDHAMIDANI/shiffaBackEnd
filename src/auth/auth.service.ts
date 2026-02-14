@@ -25,10 +25,7 @@ import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.d
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import Redis from 'ioredis';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
-//TODO: Implement proper error handling and logging
-//TODO: Implement rate limiting for login and OTP generation
-//TODO: Ensure secure storage and transmission of OTPs
-//TODO: add notifications and sms service integration
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -65,10 +62,10 @@ export class AuthService {
       );
     }
     this.logger.log(
-      `Logging in user with email: ${user.email}, phoneNumber: ${user.phoneNumber} firstName: ${user.firstName} lastName: ${user.lastName} `,
+      `Login attempt for user: ${user.email}`,
     );
     const otp = await this.OtpService.generateOtp();
-    this.logger.log(`Generated OTP: ${otp} for email: ${user.email}`);
+    this.logger.debug(`OTP generated for email: ${user.email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + 5 * 60 * 1000);
     await this.userRepository.update(user.id, {
@@ -87,9 +84,7 @@ export class AuthService {
 
   async register(createUserDto: signUpDto, res: Response): Promise<Response> {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
-    this.logger.log(
-      `Registering user with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `,
-    );
+    this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
       email,
       phoneNumber,
@@ -99,7 +94,7 @@ export class AuthService {
     }
 
     const otp = await this.OtpService.generateOtp();
-    this.logger.log(`Generated OTP: ${otp} for email: ${email}`);
+    this.logger.debug(`OTP generated for email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + 5 * 60 * 1000);
     const pendingPayload = {
@@ -138,37 +133,34 @@ export class AuthService {
     };
     const accessToken = this.jwtService.sign(payload, {
       secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
-      expiresIn: '1d',
+      expiresIn: '15m',
     });
     const refreshToken = this.jwtService.sign(payload, {
       secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
       expiresIn: '7d',
     });
-    const IS_Production = this.configService.get('IS_Production');
-    this.logger.warn(IS_Production);
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
     res.cookie('access_token', accessToken, {
-      httpOnly: false,
-      secure: IS_Production,
-      sameSite: IS_Production ? 'none' : 'lax',
-      maxAge: 24 * 60 * 60 * 1000, // 1 day
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? 'strict' : 'lax',
+      maxAge: 15 * 60 * 1000, // 15 minutes
     });
 
     res.cookie('refresh_token', refreshToken, {
-      httpOnly: false,
-      secure: IS_Production,
-      sameSite: IS_Production ? 'none' : 'lax',
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? 'strict' : 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
-    res.json({
-      user: user,
-      access_token: accessToken,
-      refresh_token: refreshToken,
-    });
+
+    // Only return sanitized user data — tokens are in httpOnly cookies only
+    const { otp, verificationExpiresAt, ...safeUser } = user as any;
+    res.json({ user: safeUser });
   }
 
   async refreshToken(req: Request, res: Response) {
     const refreshToken = req.cookies['refresh_token'];
-    console.log(refreshToken);
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token not found');
     }
@@ -204,19 +196,23 @@ export class AuthService {
         },
       );
 
+      const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
       res.cookie('refresh_token', newRefreshToken, {
         httpOnly: true,
-        secure: true,
-        sameSite: 'none',
+        secure: isProduction,
+        sameSite: isProduction ? 'strict' : 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
       });
     }
+    const isProductionEnv = this.configService.get<string>('NODE_ENV') === 'production';
     res.cookie('access_token', accessToken, {
       httpOnly: true,
-      secure: true,
-      sameSite: 'none',
+      secure: isProductionEnv,
+      sameSite: isProductionEnv ? 'strict' : 'lax',
+      maxAge: 15 * 60 * 1000,
     });
 
-    return res.json({ accessToken });
+    return res.json({ message: 'Token refreshed' });
   }
 
   async getProfileOfUser(id: string) {
@@ -338,11 +334,9 @@ export class AuthService {
     res: Response,
   ): Promise<Response> {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
-    this.logger.log(
-      `Registering user as admin  with email: ${email}, phoneNumber: ${phoneNumber} firstName: ${firstName} lastName: ${lastName} `,
-    );
+    this.logger.log(`Admin registration attempt for email: ${email}`);
     const otp = await this.OtpService.generateOtp();
-    this.logger.log(`Generated OTP: ${otp} for email: ${email}`);
+    this.logger.debug(`OTP generated for admin email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + 15 * 60 * 1000);
     const pendingPayload = {

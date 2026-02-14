@@ -16,8 +16,10 @@ import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
 import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
 import { PatientEntity } from './entity/patient.entity';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('patient')
+@UseGuards(AuthGuard)
 export class PatientController {
   constructor(private readonly patientService: PatientService) {}
 

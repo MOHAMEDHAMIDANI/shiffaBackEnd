@@ -13,6 +13,10 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js",
+    "migration:generate": "npm run typeorm -- migration:generate -d src/database/data-source.ts",
+    "migration:run": "npm run typeorm -- migration:run -d src/database/data-source.ts",
+    "migration:revert": "npm run typeorm -- migration:revert -d src/database/data-source.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -21,7 +25,7 @@
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts"
   },
   "dependencies": {
-    "@faker-js/faker": "^9.9.0",
+    "@elastic/elasticsearch": "^8.19.0",
     "@nestjs-modules/ioredis": "^2.0.2",
     "@nestjs/bull": "^11.0.4",
     "@nestjs/bullmq": "^11.0.4",
@@ -42,7 +46,6 @@
     "@nestjs/throttler": "^6.4.0",
     "@nestjs/typeorm": "^11.0.0",
     "@nestjs/websockets": "^11.1.8",
-    "@types/pdfkit": "^0.17.4",
     "axios": "^1.13.5",
     "bcrypt": "^6.0.0",
     "bull": "^4.16.5",
@@ -62,6 +65,7 @@
     "handlebars": "^4.7.8",
     "helmet": "^8.1.0",
     "ioredis": "^5.8.2",
+    "joi": "^18.0.2",
     "libphonenumber-js": "^1.12.12",
     "multer": "^2.0.2",
     "nanoid": "^5.1.6",
@@ -74,8 +78,7 @@
     "twilio": "^5.12.1",
     "typeorm": "^0.3.25",
     "typeorm-extension": "^3.7.1",
-    "uuid": "^11.1.0",
-    "@elastic/elasticsearch": "^8.19.0"
+    "uuid": "^11.1.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.10",
@@ -89,9 +92,11 @@
     "@types/multer": "^2.0.0",
     "@types/node": "^24.3.0",
     "@types/nodemailer": "^7.0.0",
+    "@types/pdfkit": "^0.17.4",
     "@types/supertest": "^6.0.3",
     "@typescript-eslint/eslint-plugin": "^8.39.1",
     "@typescript-eslint/parser": "^8.39.1",
+    "@faker-js/faker": "^9.9.0",
     "eslint": "^9.33.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",

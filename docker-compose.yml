@@ -4,17 +4,17 @@ services:
     container_name: shiffa-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: shiffa
-      POSTGRES_USER: mohamed
-      POSTGRES_PASSWORD: shiffa
+      POSTGRES_DB: ${POSTGRES_DB:-shiffa}
+      POSTGRES_USER: ${POSTGRES_USER:-mohamed}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - shiffa-network
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U mohamed -d shiffa']
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-mohamed} -d ${POSTGRES_DB:-shiffa}']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -23,17 +23,17 @@ services:
     image: postgres:16
     container_name: postgres-global
     environment:
-      POSTGRES_DB: globaldb
-      POSTGRES_USER: mohamed
-      POSTGRES_PASSWORD: globalpass
+      POSTGRES_DB: ${GLOBAL_DB_NAME:-globaldb}
+      POSTGRES_USER: ${GLOBAL_DB_USER:-mohamed}
+      POSTGRES_PASSWORD: ${GLOBAL_DB_PASSWORD:-changeme}
     ports:
-      - '5433:5432'
+      - '127.0.0.1:5433:5432'
     volumes:
       - postgres_global_data:/var/lib/postgresql/data
     networks:
       - shiffa-network
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U mohamed -d globaldb']
+      test: ['CMD-SHELL', 'pg_isready -U ${GLOBAL_DB_USER:-mohamed} -d ${GLOBAL_DB_NAME:-globaldb}']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -44,7 +44,7 @@ services:
     command:
       ['redis-server', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     networks:
       - shiffa-network
     healthcheck:
@@ -66,7 +66,7 @@ services:
         'noeviction', # Never evict jobs
       ]
     ports:
-      - '6381:6379'
+      - '127.0.0.1:6381:6379'
     volumes:
       - redis_queue_data:/data # Persist queue data
     networks:
@@ -88,7 +88,7 @@ services:
         'noeviction',
       ]
     ports:
-      - '6380:6379'
+      - '127.0.0.1:6380:6379'
     volumes:
       - redis_geo_data:/data
     networks:
@@ -109,8 +109,9 @@ services:
       - xpack.security.enabled=false
       - xpack.security.enrollment.enabled=false
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
-    ports:
-      - '9200:9200'
+    # Do not expose port 9200 in production — only accessible within Docker network
+    # ports:
+    #   - '9200:9200'
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     networks:
@@ -126,8 +127,9 @@ services:
     container_name: shiffa-kibana
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-    ports:
-      - '5601:5601'
+    # Do not expose Kibana in production — use SSH tunnel if needed
+    # ports:
+    #   - '5601:5601'
     depends_on:
       elasticsearch:
         condition: service_healthy

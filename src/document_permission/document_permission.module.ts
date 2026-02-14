@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule } from '@nestjs/config';
 import { AccessPolicyRepository } from './access_policy.repository';
 import { AccessControlService } from './access_control.service';
 import { ComplianceReportRepository } from './compliance_report.repository';
@@ -39,6 +41,8 @@ import { PermissionScheduler } from './schedulers/permission.scheduler';
       ComplianceReportEntity,
       PatientConsentEntity,
     ]),
+    JwtModule.register({}),
+    ConfigModule,
   ],
   controllers: [DocumentPermissionController],
   providers: [
