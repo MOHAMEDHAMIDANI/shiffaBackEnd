@@ -614,28 +614,9 @@ export class AppointmentService {
     }
   }
 
-  async getAvailableSlots(clinicId: string, doctorId: string, date: Date, res: Response) {
+  async getAvailableSlots(clinicId: string, branchId: string, doctorId: string, date: Date, res: Response) {
     try {
-      // Determine branch for doctor within this clinic (prefer association matching clinic)
-      let branchId: string | undefined = undefined;
-      try {
-        const doctor = await this.doctorRepository.findWithBranches(doctorId);
-        if (doctor) {
-          // prefer primary branch if it belongs to this clinic
-          if (doctor.primaryBranchId && doctor.primaryBranch?.clinicId === clinicId) {
-            branchId = doctor.primaryBranchId;
-          } else if (doctor.associations && doctor.associations.length) {
-            const assoc = doctor.associations.find(a => a.branch && a.branch.clinicId === clinicId);
-            if (assoc && assoc.branch) branchId = assoc.branch.id;
-          }
-          // fallback to primaryBranch if nothing matched
-          if (!branchId && doctor.primaryBranchId) branchId = doctor.primaryBranchId;
-        }
-      } catch (e) {
-        // ignore branch lookup errors and continue with defaults
-      }
-
-      // Ensure appointment day and slots exist (use branch settings if available)
+      // Ensure appointment day and slots exist
       const day = await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date, branchId);
 
       if (!day) {
@@ -650,10 +631,10 @@ export class AppointmentService {
     }
   }
 
-  async getAvailabilitySummary(clinicId: string, doctorId: string, startDate: Date, endDate: Date, res: Response) {
+  async getAvailabilitySummary(clinicId: string, branchId: string, doctorId: string, startDate: Date, endDate: Date, res: Response) {
     try {
       const summary = await this.calenderService.getAvailabilitySummary(
-        clinicId, doctorId, startDate, endDate
+        clinicId, branchId, doctorId, startDate, endDate
       );
       return res.send(summary);
     } catch (err) {

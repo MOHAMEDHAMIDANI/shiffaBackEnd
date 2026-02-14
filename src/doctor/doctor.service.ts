@@ -15,6 +15,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { role_type } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 @Injectable()
 export class DoctorService {
@@ -24,6 +25,7 @@ export class DoctorService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
+    private readonly eventEmitter: EventEmitter2,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(CreateDoctorDto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
@@ -62,6 +64,11 @@ export class DoctorService {
       branchIds,
       ownerContext,
     );
+
+    this.eventEmitter.emit('doctor.created', {
+      doctorId: doctor.id,
+      ownerId,
+    });
 
     return doctor;
   }
@@ -112,11 +119,17 @@ export class DoctorService {
       );
     }
 
+    this.eventEmitter.emit('doctor.updated', {
+      doctorId: doctor.id,
+      ownerId,
+    });
+
     return doctor;
   }
 
   async remove(id: string): Promise<void> {
-    return this.DoctorRepository.remove(id);
+    await this.DoctorRepository.remove(id);
+    this.eventEmitter.emit('doctor.deleted', { doctorId: id });
   }
 
   async updateRaw(

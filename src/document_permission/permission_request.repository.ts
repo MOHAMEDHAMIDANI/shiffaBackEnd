@@ -1,0 +1,39 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { PermissionRequestEntity } from './entity/permission_request.entity';
+
+@Injectable()
+export class PermissionRequestRepository {
+  constructor(
+    @InjectRepository(PermissionRequestEntity)
+    private readonly permissionRequestRepository: Repository<PermissionRequestEntity>,
+  ) {}
+
+  async createRequest(
+    payload: Partial<PermissionRequestEntity>,
+  ): Promise<PermissionRequestEntity> {
+    const request = this.permissionRequestRepository.create(payload);
+    return this.permissionRequestRepository.save(request);
+  }
+
+  async findById(requestId: string): Promise<PermissionRequestEntity | null> {
+    return this.permissionRequestRepository.findOne({
+      where: { id: requestId },
+    });
+  }
+
+  async findPending(): Promise<PermissionRequestEntity[]> {
+    return this.permissionRequestRepository.find({
+      where: { status: 'PENDING' },
+      order: { requestedAt: 'DESC' },
+    });
+  }
+
+  async findByRequester(userId: string): Promise<PermissionRequestEntity[]> {
+    return this.permissionRequestRepository.find({
+      where: { requestedBy: userId },
+      order: { requestedAt: 'DESC' },
+    });
+  }
+}

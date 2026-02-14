@@ -14,5 +14,6 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
   imports: [TypeOrmModule.forFeature([ClinicEntity , ClinicBranchEntity , ClinicOwnerEntity]) , JwtModule , ClinicBranchModule , ClinicOwnerModule],
   controllers: [ClinicController],
   providers: [ClinicService, ClinicRepository],
+  exports: [ClinicRepository],
 })
 export class ClinicModule {}

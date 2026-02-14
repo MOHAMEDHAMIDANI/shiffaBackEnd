@@ -71,7 +71,8 @@
     "twilio": "^5.8.0",
     "typeorm": "^0.3.25",
     "typeorm-extension": "^3.7.1",
-    "uuid": "^11.1.0"
+    "uuid": "^11.1.0",
+    "@elastic/elasticsearch": "^8.19.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.10",

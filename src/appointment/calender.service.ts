@@ -96,13 +96,14 @@ export class CalenderService {
 
     async getMonthView(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         year: number,
         month: number,
         res: Response,
     ) {
         try {
-            const cacheKey = `calendar:month:${clinicId}:${doctorId}:${year}:${month}`;
+            const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`;
             this.logger.log(`Fetching month view for ${year}-${month}`);
 
             const cachedData = await this.redis.get(cacheKey);
@@ -111,7 +112,7 @@ export class CalenderService {
             if (cachedData) {
                 monthData = JSON.parse(cachedData);
             } else {
-                monthData = await this.generateMonthView(clinicId, doctorId, year, month);
+                monthData = await this.generateMonthView(clinicId, branchId, doctorId, year, month);
                 await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900);
             }
 
@@ -131,6 +132,7 @@ export class CalenderService {
 
     private async generateMonthView(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         year: number,
         month: number,
@@ -156,6 +158,8 @@ export class CalenderService {
             doctorId,
             startDate,
             endDate,
+            clinicId,
+            branchId,
         );
 
         // Only generate missing days, not the entire month
@@ -200,7 +204,7 @@ export class CalenderService {
                 undefined,
                 undefined,
                 undefined,
-                undefined
+                branchId
             );
         } else {
             this.logger.debug(`All days exist for month, skipping generation`);
@@ -211,6 +215,8 @@ export class CalenderService {
             doctorId,
             startDate,
             endDate,
+            clinicId,
+            branchId,
         );
 
         // Fetch appointments for the month
@@ -219,7 +225,7 @@ export class CalenderService {
             .leftJoinAndSelect('apt.slot', 'slot')
             .leftJoinAndSelect('slot.appointmentDay', 'day')
             .where('apt.doctorId = :doctorId', { doctorId })
-            .andWhere('apt.clinicId = :clinicId', { clinicId })
+            .andWhere('day.branchId = :branchId', { branchId })
             .andWhere('day.date BETWEEN :start AND :end', {
                 start: startDate,
                 end: endDate,
@@ -239,18 +245,20 @@ export class CalenderService {
         // Group appointment days by date
         const appointmentDaysByDate = new Map(
             appointmentDays
-                .filter((d) => d.clinicId === clinicId)
+                .filter((d) => d.clinicId === clinicId && d.branchId === branchId)
                 .map((d) => [this.formatDateLocal(new Date(d.date)), d]),
         );
 
         // Fetch slots for all days in parallel for better performance
         const slotsByDayId = new Map<string, number>();
         await Promise.all(
-            appointmentDays.map(async (day) => {
-                const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
-                const availableCount = slots.filter((s) => !s.isBooked && !s.isBlocked).length;
-                slotsByDayId.set(day.id, availableCount);
-            })
+            appointmentDays
+                .filter((d) => d && d.id)
+                .map(async (day) => {
+                    const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
+                    const availableCount = slots.filter((s) => !s.isBooked && !s.isBlocked).length;
+                    slotsByDayId.set(day.id, availableCount);
+                })
         );
 
         const days = [];
@@ -269,7 +277,7 @@ export class CalenderService {
             const dayOfWeek = currentDate.getDay();
 
             let availableSlotsCount = 0;
-            if (appointmentDay) {
+            if (appointmentDay && appointmentDay.id) {
                 availableSlotsCount = slotsByDayId.get(appointmentDay.id) || 0;
             }
 
@@ -310,7 +318,7 @@ export class CalenderService {
 
     // ==================== WEEK VIEW ====================
 
-    async getWeekView(clinicId: string, doctorId: string, startDate: Date, res: Response) {
+    async getWeekView(clinicId: string, branchId: string, doctorId: string, startDate: Date, res: Response) {
         try {
             // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
             // When frontend sends "2026-02-01", we need to treat it as local date, not UTC
@@ -324,7 +332,7 @@ export class CalenderService {
             weekStart.setDate(normalizedStart.getDate() - dayOfWeek);
             weekStart.setHours(0, 0, 0, 0);
 
-            const cacheKey = `calendar:week:${clinicId}:${doctorId}:${this.formatDateLocal(weekStart)}`;
+            const cacheKey = `calendar:week:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(weekStart)}`;
 
             this.logger.log(`Fetching week view starting from ${this.formatDateLocal(weekStart)} (received: ${dateStr})`);
 
@@ -334,7 +342,7 @@ export class CalenderService {
             if (cachedData) {
                 weekData = JSON.parse(cachedData);
             } else {
-                weekData = await this.generateWeekView(clinicId, doctorId, weekStart);
+                weekData = await this.generateWeekView(clinicId, branchId, doctorId, weekStart);
                 await this.redis.set(cacheKey, JSON.stringify(weekData), 'EX', 600);
             }
 
@@ -355,6 +363,7 @@ export class CalenderService {
 
     private async generateWeekView(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         startDate: Date,
     ): Promise<CalendarDay[]> {
@@ -375,7 +384,7 @@ export class CalenderService {
             undefined,
             undefined,
             undefined,
-            undefined
+            branchId
         );
 
         const weekDays: CalendarDay[] = [];
@@ -388,7 +397,7 @@ export class CalenderService {
 
             this.logger.debug(`Generating day ${i + 1}/7: ${this.formatDateLocal(currentDate)}`);
 
-            const dayData = await this.generateDayData(clinicId, doctorId, currentDate);
+            const dayData = await this.generateDayData(clinicId, branchId, doctorId, currentDate);
             weekDays.push(dayData);
         }
 
@@ -399,14 +408,14 @@ export class CalenderService {
 
     // ==================== DAY VIEW ====================
 
-    async getDayView(clinicId: string, doctorId: string, date: Date, res: Response) {
+    async getDayView(clinicId: string, branchId: string, doctorId: string, date: Date, res: Response) {
         try {
             // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
             const dateStr = date.toISOString ? date.toISOString().split('T')[0] : String(date);
             const [year, month, day] = dateStr.split('-').map(Number);
             const normalizedDate = new Date(year, month - 1, day, 0, 0, 0, 0);
 
-            const cacheKey = `calendar:day:${clinicId}:${doctorId}:${this.formatDateLocal(normalizedDate)}`;
+            const cacheKey = `calendar:day:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(normalizedDate)}`;
 
             const cachedData = await this.redis.get(cacheKey);
             let dayData: CalendarDay;
@@ -414,7 +423,7 @@ export class CalenderService {
             if (cachedData) {
                 dayData = JSON.parse(cachedData);
             } else {
-                dayData = await this.generateDayData(clinicId, doctorId, normalizedDate);
+                dayData = await this.generateDayData(clinicId, branchId, doctorId, normalizedDate);
                 await this.redis.set(cacheKey, JSON.stringify(dayData), 'EX', 300);
             }
 
@@ -434,6 +443,7 @@ export class CalenderService {
 
     private async generateDayData(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         date: Date,
     ): Promise<CalendarDay> {
@@ -448,7 +458,7 @@ export class CalenderService {
             doctorId,
             clinicId,
             normalizedDate,
-            undefined // branchId will be looked up
+            branchId
         );
 
         if (!appointmentDay) {
@@ -533,13 +543,14 @@ export class CalenderService {
 
     async getAvailabilityGrid(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         startDate: Date,
         endDate: Date,
         res: Response,
     ) {
         try {
-            const cacheKey = `calendar:grid:${clinicId}:${doctorId}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
+            const cacheKey = `calendar:grid:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
 
             const cachedData = await this.redis.get(cacheKey);
             let gridData: any;
@@ -547,7 +558,7 @@ export class CalenderService {
             if (cachedData) {
                 gridData = JSON.parse(cachedData);
             } else {
-                gridData = await this.generateAvailabilityGrid(clinicId, doctorId, startDate, endDate);
+                gridData = await this.generateAvailabilityGrid(clinicId, branchId, doctorId, startDate, endDate);
                 await this.redis.set(cacheKey, JSON.stringify(gridData), 'EX', 600);
             }
 
@@ -567,6 +578,7 @@ export class CalenderService {
 
     private async generateAvailabilityGrid(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         startDate: Date,
         endDate: Date,
@@ -580,7 +592,7 @@ export class CalenderService {
             undefined,
             undefined,
             undefined,
-            undefined
+            branchId
         );
 
         const days = [];
@@ -591,6 +603,8 @@ export class CalenderService {
 
             const appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(
                 doctorId,
+                clinicId,
+                branchId,
                 new Date(currentDate),
             );
 
@@ -598,7 +612,7 @@ export class CalenderService {
             let bookedCount = 0;
             let totalCount = 0;
 
-            if (appointmentDay && appointmentDay.clinicId === clinicId) {
+            if (appointmentDay && appointmentDay.clinicId === clinicId && appointmentDay.branchId === branchId) {
                 const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
                 totalCount = slots.length;
                 availableCount = slots.filter((s) => !s.isBooked && !s.isBlocked).length;
@@ -682,7 +696,7 @@ export class CalenderService {
         return months[month - 1];
     }
 
-    async invalidateDayCache(clinicId: string, doctorId: string, date: Date) {
+    async invalidateDayCache(clinicId: string, branchId: string, doctorId: string, date: Date) {
         // Parse in local timezone to avoid UTC offset issues
         const dateStr = date.toISOString ? date.toISOString().split('T')[0] : String(date);
         const [year, month, day] = dateStr.split('-').map(Number);
@@ -690,23 +704,24 @@ export class CalenderService {
         
         const dateKey = this.formatDateLocal(normalizedDate);
 
-        await this.redis.del(`calendar:day:${clinicId}:${doctorId}:${dateKey}`);
-        await this.redis.del(`calendar:month:${clinicId}:${doctorId}:${year}:${month}`);
+        await this.redis.del(`calendar:day:${clinicId}:${branchId}:${doctorId}:${dateKey}`);
+        await this.redis.del(`calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`);
 
         const weekStart = new Date(normalizedDate);
         weekStart.setDate(normalizedDate.getDate() - normalizedDate.getDay());
         await this.redis.del(
-            `calendar:week:${clinicId}:${doctorId}:${this.formatDateLocal(weekStart)}`,
+            `calendar:week:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(weekStart)}`,
         );
     }
 
     async getAvailabilitySummary(
         clinicId: string,
+        branchId: string,
         doctorId: string,
         startDate: Date,
         endDate: Date,
     ): Promise<AvailabilitySummary> {
-        const gridData = await this.generateAvailabilityGrid(clinicId, doctorId, startDate, endDate);
+        const gridData = await this.generateAvailabilityGrid(clinicId, branchId, doctorId, startDate, endDate);
 
         const totalAvailable = gridData.summary.totalAvailable;
         const totalBooked = gridData.summary.totalBooked;

@@ -8,6 +8,7 @@ import {
   Param,
   Query,
   UseGuards,
+  UseInterceptors,
   BadRequestException,
   ParseIntPipe,
   DefaultValuePipe,
@@ -18,6 +19,8 @@ import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
 import { UpdateMedicalDocumentDto } from './dto/update-medical_document.dto';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
+import { Action, DocumentAccessGuard } from 'src/document_permission/guards/document-access.guard';
+import { AuditInterceptor } from 'src/document_permission/interceptors/audit.interceptor';
 
 @Controller('medical-documents')
 export class MedicalDocumentController {
@@ -36,9 +39,18 @@ export class MedicalDocumentController {
   }
 
   @Get(':id')
-  async getDocument(@Param('id') documentId: string): Promise<MedicalDocumentEntity> {
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('VIEW')
+  async getDocument(
+    @Param('id') documentId: string,
+    @Query('userId') userId: string,
+  ): Promise<MedicalDocumentEntity> {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
+    }
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
     }
     return this.documentService.getDocumentById(documentId);
   }
@@ -78,6 +90,9 @@ export class MedicalDocumentController {
   }
 
   @Patch(':id')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('EDIT')
   async updateDocumentMetadata(
     @Param('id') documentId: string,
     @Body() updateDto: UpdateMedicalDocumentDto,
@@ -90,6 +105,9 @@ export class MedicalDocumentController {
   }
 
   @Patch(':id/verify')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('EDIT')
   async verifyDocument(
     @Param('id') documentId: string,
     @Query('verifiedById') verifiedById: string,
@@ -101,6 +119,9 @@ export class MedicalDocumentController {
   }
 
   @Delete(':id')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('DELETE')
   async archiveDocument(
     @Param('id') documentId: string,
     @Query('userId') userId: string,
@@ -170,6 +191,9 @@ export class MedicalDocumentController {
   }
 
   @Get(':id/decrypt')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('DOWNLOAD')
   async decryptDocument(
     @Param('id') documentId: string,
     @Query('userId') userId: string,
@@ -180,12 +204,6 @@ export class MedicalDocumentController {
     }
     if (!userId) {
       throw new BadRequestException('User ID is required');
-    }
-
-    // Check access
-    const hasAccess = await this.documentService.canUserAccessDocument(documentId, userId);
-    if (!hasAccess) {
-      throw new BadRequestException('You do not have access to this document');
     }
 
     // Decrypt and return file

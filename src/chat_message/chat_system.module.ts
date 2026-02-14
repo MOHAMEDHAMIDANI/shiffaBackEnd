@@ -14,6 +14,7 @@ import { MessageService } from './message.service';
 import { TypingIndicatorService } from './typing_indicator.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatEventsListener } from './chat-events.listener';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { ChatEventsListener } from './chat-events.listener';
       MessageReadReceiptEntity,
       FileAttachmentEntity,
       TypingIndicatorEntity,
+      ClinicBranchEntity,
     ]),
   ],
   controllers: [

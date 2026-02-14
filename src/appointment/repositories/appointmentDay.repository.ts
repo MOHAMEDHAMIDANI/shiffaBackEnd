@@ -50,7 +50,7 @@ export class AppointmentDayRepository {
         normalizedDate.setHours(0, 0, 0, 0);
 
         const isoDate = this.formatDateLocal(normalizedDate);
-        this.logger.debug(`ensureDayWithSlots called for doctor=${doctorId} clinic=${clinicId} date=${isoDate} branch=${branchId}`);
+        this.logger.debug(`ensureDayWithSlots called for doctor=${doctorId} clinic=${clinicId} branch=${branchId} date=${isoDate}`);
 
         // CRITICAL: For past dates, only fetch existing - never create
         const today = new Date();
@@ -62,6 +62,7 @@ export class AppointmentDayRepository {
                 .createQueryBuilder('day')
                 .where('day.doctorId = :doctorId', { doctorId })
                 .andWhere('day.clinicId = :clinicId', { clinicId })
+                .andWhere('day.branchId = :branchId', { branchId })
                 .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
                 .getOne();
 
@@ -81,6 +82,7 @@ export class AppointmentDayRepository {
                 .createQueryBuilder(AppointmentDayEntity, 'day')
                 .where('day.doctorId = :doctorId', { doctorId })
                 .andWhere('day.clinicId = :clinicId', { clinicId })
+                .andWhere('day.branchId = :branchId', { branchId })
                 .andWhere('day.isActive = :isActive', { isActive: true })
                 .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
                 .getOne();
@@ -139,6 +141,7 @@ export class AppointmentDayRepository {
             const dayEntity = queryRunner.manager.create(AppointmentDayEntity, {
                 doctorId,
                 clinicId,
+                branchId,
                 date: normalizedDate,
                 startTime,
                 endTime,
@@ -167,6 +170,7 @@ export class AppointmentDayRepository {
                         .createQueryBuilder('day')
                         .where('day.doctorId = :doctorId', { doctorId })
                         .andWhere('day.clinicId = :clinicId', { clinicId })
+                        .andWhere('day.branchId = :branchId', { branchId })
                         .andWhere('day.isActive = :isActive', { isActive: true })
                         .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
                         .getOne();
@@ -299,6 +303,7 @@ export class AppointmentDayRepository {
                 .createQueryBuilder(AppointmentDayEntity, 'day')
                 .where('day.doctorId = :doctorId', { doctorId })
                 .andWhere('day.clinicId = :clinicId', { clinicId })
+                .andWhere('day.branchId = :branchId', { branchId })
                 .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
                 .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
                 .andWhere('day.isActive = :isActive', { isActive: true })
@@ -338,6 +343,7 @@ export class AppointmentDayRepository {
                     daysToCreate.push({
                         doctorId,
                         clinicId,
+                        branchId,
                         date: new Date(current),
                         startTime: defaultStartTime,
                         endTime: defaultEndTime,
@@ -369,6 +375,7 @@ export class AppointmentDayRepository {
                         .createQueryBuilder(AppointmentDayEntity, 'day')
                         .where('day.doctorId = :doctorId', { doctorId })
                         .andWhere('day.clinicId = :clinicId', { clinicId })
+                        .andWhere('day.branchId = :branchId', { branchId })
                         .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
                         .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
                         .andWhere('day.isActive = :isActive', { isActive: true })
@@ -406,6 +413,7 @@ export class AppointmentDayRepository {
                             .createQueryBuilder(AppointmentDayEntity, 'day')
                             .where('day.doctorId = :doctorId', { doctorId })
                             .andWhere('day.clinicId = :clinicId', { clinicId })
+                            .andWhere('day.branchId = :branchId', { branchId })
                             .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
                             .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
                             .andWhere('day.isActive = :isActive', { isActive: true })
@@ -543,6 +551,7 @@ export class AppointmentDayRepository {
                     appointmentDayId: day.id,
                     doctorId: day.doctorId,
                     clinicId: day.clinicId,
+                    branchId: day.branchId,
                     startTime: startTimeStr,
                     endTime: endTimeStr,
                     slotNumber,
@@ -649,7 +658,8 @@ export class AppointmentDayRepository {
 
     // ==================== APPOINTMENT DAY QUERY METHODS ====================
 
-    async findDayByDoctorAndDate(doctorId: string, date: Date): Promise<AppointmentDayEntity | null> {
+    async findDayByDoctorAndDate(doctorId: string, clinicId: string, branchId: string, date: Date): Promise<AppointmentDayEntity | null> {
+        // Fetch appointment day by doctor, clinic, branch and exact date match
         // Use raw query to cast date to ensure exact match (avoids timezone issues with Between operator)
         const targetDate = new Date(date);
         targetDate.setHours(0, 0, 0, 0);
@@ -661,13 +671,21 @@ export class AppointmentDayRepository {
             .createQueryBuilder('day')
             .leftJoinAndSelect('day.slots', 'slot')
             .where('day.doctorId = :doctorId', { doctorId })
+            .andWhere('day.clinicId = :clinicId', { clinicId })
+            .andWhere('day.branchId = :branchId', { branchId })
             .andWhere('day.isActive = :isActive', { isActive: true })
             .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
             .getOne();
     }
 
-    async findDaysByDoctor(doctorId: string, startDate?: Date, endDate?: Date): Promise<AppointmentDayEntity[]> {
+    async findDaysByDoctor(doctorId: string, startDate?: Date, endDate?: Date, clinicId?: string, branchId?: string): Promise<AppointmentDayEntity[]> {
         const where: any = { doctorId };
+        if (clinicId) {
+            where.clinicId = clinicId;
+        }
+        if (branchId) {
+            where.branchId = branchId;
+        }
         if (startDate && endDate) {
             where.date = Between(startDate, endDate);
         } else if (startDate) {

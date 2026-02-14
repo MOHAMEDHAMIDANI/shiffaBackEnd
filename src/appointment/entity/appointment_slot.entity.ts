@@ -38,6 +38,9 @@ export class AppointmentSlotEntity {
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
+  @Column({ name: 'branch_id' })
+  branchId: string;
+
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;

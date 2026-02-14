@@ -235,43 +235,47 @@ export class AppointmentController {
   @UseGuards(AuthGuard)
   async getCalendarMonth(
     @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId: string,
     @Query('doctorId') doctorId: string,
     @Query('year', new ParseIntPipe({ optional: false })) year: number,
     @Query('month', new ParseIntPipe({ optional: false })) month: number,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getMonthView(clinicId, doctorId, year, month, res);
+    return this.calendarService.getMonthView(clinicId, branchId, doctorId, year, month, res);
   }
 
   @Get('calendar/week')
   @UseGuards(AuthGuard)
   async getCalendarWeek(
     @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId: string,
     @Query('doctorId') doctorId: string,
     @Query('startDate') startDate: string,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getWeekView(clinicId, doctorId, new Date(startDate), res);
+    return this.calendarService.getWeekView(clinicId, branchId, doctorId, new Date(startDate), res);
   }
 
   @Get('calendar/day')
   @UseGuards(AuthGuard)
   async getCalendarDay(
     @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId: string,
     @Query('doctorId') doctorId: string,
     @Query('date') date: string,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getDayView(clinicId, doctorId, new Date(date), res);
+    return this.calendarService.getDayView(clinicId, branchId, doctorId, new Date(date), res);
   }
 
   @Get('slots/available')
   @UseGuards(AuthGuard)
   async getAvailableSlots(
     @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId: string,
     @Query('doctorId') doctorId: string,
     @Query('date') date: string,
     @Req() req?: Request,
@@ -279,6 +283,7 @@ export class AppointmentController {
   ) {
     return this.appointmentService.getAvailableSlots(
       clinicId,
+      branchId,
       doctorId,
       new Date(date),
       res,
@@ -289,6 +294,7 @@ export class AppointmentController {
   @UseGuards(AuthGuard)
   async getAvailabilitySummary(
     @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId: string,
     @Query('doctorId') doctorId: string,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
@@ -297,6 +303,7 @@ export class AppointmentController {
   ) {
     return this.appointmentService.getAvailabilitySummary(
       clinicId,
+      branchId,
       doctorId,
       new Date(startDate),
       new Date(endDate),

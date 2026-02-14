@@ -16,8 +16,8 @@ import {
 } from 'typeorm';
 
 @Entity('appointment_day')
-@Unique(['doctorId', 'clinicId', 'date'])
-@Index(['doctorId', 'clinicId', 'date'])
+@Unique(['doctorId', 'clinicId', 'branchId', 'date'])
+@Index(['doctorId', 'clinicId', 'branchId', 'date'])
 export class AppointmentDayEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -28,6 +28,9 @@ export class AppointmentDayEntity {
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @Column({ name: 'branch_id' })
+  branchId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })

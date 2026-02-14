@@ -78,6 +78,13 @@ export class ClinicService {
       return clinicItem;
     });
     await this.clinicRepository.save(clinic);
+
+    this.eventEmitter.emit('branch.updated', {
+      branchId,
+      clinicId,
+      clinicOwnerId: request.user.sub,
+    });
+
     return updatedBranch
   }
   async createBranch(clinicId: string, createBranchDto: CreateBranchDto, request: Request): Promise<ClinicBranchEntity> {
@@ -121,6 +128,13 @@ export class ClinicService {
     }
     clinic.branches = clinic.branches.filter(branch => branch.id !== branchId);
     await this.clinicRepository.save(clinic);
+
+    this.eventEmitter.emit('branch.deleted', {
+      branchId,
+      clinicId,
+      clinicOwnerId: request.user.sub,
+    });
+
     return response.send({ message: 'Branch deleted successfully' });
   }
   async findAllClinics(request: Request): Promise<ClinicEntity[]> {
@@ -161,7 +175,12 @@ export class ClinicService {
     if (!clinic_owner) {
       throw new Error('Clinic owner not found');
     }
-    return this.clinicRepository.update(clinicId, clinic_owner.id, dto);
+    const updated = await this.clinicRepository.update(clinicId, clinic_owner.id, dto);
+    this.eventEmitter.emit('clinic.updated', {
+      clinicId: updated.id,
+      clinicOwnerId: userId,
+    });
+    return updated;
   }
 
   async deleteClinic(id: string, request: Request, response: Response): Promise<Response> {
@@ -170,7 +189,18 @@ export class ClinicService {
     if (!ownerHasClinic) {
       throw new Error('You do not own this clinic');
     }
+
+    const clinic = await this.clinicRepository.findOneById(id, clinic_owner.id);
+    const branchIds = clinic?.branches?.map(branch => branch.id) ?? [];
+
     await this.clinicRepository.delete(id);
+
+    this.eventEmitter.emit('clinic.deleted', {
+      clinicId: id,
+      clinicOwnerId: request.user.sub,
+      branchIds,
+    });
+
     return response.send({ message: 'Clinic deleted successfully' });
   }
 

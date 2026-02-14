@@ -1,3 +1,57 @@
+import { IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+
 export class SearchDto {
-  // Define DTO properties here
+  @IsString()
+  @IsOptional()
+  @MaxLength(200)
+  q?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(200)
+  doctorName?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(200)
+  clinicName?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  clinicType?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  wilaya?: string;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(-90)
+  @Max(90)
+  latitude?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(-180)
+  @Max(180)
+  longitude?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Max(50)
+  radiusKm?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  @Max(50)
+  limit?: number;
 }

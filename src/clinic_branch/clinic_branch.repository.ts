@@ -135,6 +135,13 @@ export class ClinicBranchRepository {
   async findById(branchId: string): Promise<ClinicBranchEntity | null> {
     return this.clinicBranchRepository.findOne({
       where: { id: branchId },
+      relations: ['clinic', 'clinic.owner'],
+    });
+  }
+
+  async findAllWithClinic(): Promise<ClinicBranchEntity[]> {
+    return this.clinicBranchRepository.find({
+      order: { createdAt: 'DESC' },
       relations: ['clinic'],
     });
   }

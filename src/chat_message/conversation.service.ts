@@ -13,6 +13,7 @@ import {
 } from 'src/common/enum/all.enum';
 import { ConversationEntity } from './entity/conversation.entity';
 import { ConversationParticipantEntity } from './entity/conversation_participant.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 export interface ConversationWithMetadata extends ConversationEntity {
   unreadCount?: number;
@@ -29,6 +30,8 @@ export class ConversationService {
     private readonly conversationRepo: Repository<ConversationEntity>,
     @InjectRepository(ConversationParticipantEntity)
     private readonly participantRepo: Repository<ConversationParticipantEntity>,
+    @InjectRepository(ClinicBranchEntity)
+    private readonly branchRepo: Repository<ClinicBranchEntity>,
   ) {}
 
   async createClinicStaffChat(
@@ -86,7 +89,31 @@ export class ConversationService {
       createdBy,
     });
 
-    return this.conversationRepo.save(conversation);
+    const savedConversation = await this.conversationRepo.save(conversation);
+
+    // Automatically get clinic owner and add to branch chat
+    try {
+      const branch = await this.branchRepo.findOne({
+        where: { id: branchId },
+        relations: ['clinic', 'clinic.owner'],
+      });
+
+      if (branch?.clinic?.owner?.userId) {
+        await this.addParticipant({
+          conversationId: savedConversation.id,
+          participantId: branch.clinic.owner.userId,
+          participantType: ParticipantType.CLINIC_MANAGER,
+          role: ParticipantRole.ADMIN,
+          canLeave: false,
+          isAutoAdded: true,
+        });
+      }
+    } catch (error) {
+      // Log error but don't fail the conversation creation
+      console.error('Failed to add clinic owner to branch chat:', error);
+    }
+
+    return savedConversation;
   }
 
   async getOrCreatePatientDoctorConversation(

@@ -18,11 +18,90 @@ export class KeyRotationService {
     
     // Define which columns need encryption in your database
     private readonly encryptedColumns: ColumnToRotate[] = [
-        // Example: Add your encrypted columns here
-        // { table: 'patient', column: 'ssn', idColumn: 'id' },
-        // { table: 'patient', column: 'phone', idColumn: 'id' },
-        // { table: 'medical_record', column: 'diagnosis', idColumn: 'id' },
-        // { table: 'user', column: 'email', idColumn: 'id' },
+        { table: 'appointment', column: 'notes', idColumn: 'id' },
+        { table: 'appointment', column: 'symptoms', idColumn: 'id' },
+        { table: 'appointment', column: 'insuranceDetails', idColumn: 'id' },
+
+        { table: 'recurring_appointment', column: 'notes', idColumn: 'id' },
+
+        { table: 'message', column: 'content', idColumn: 'id' },
+        { table: 'message', column: 'attachments', idColumn: 'id' },
+        { table: 'message', column: 'voiceData', idColumn: 'id' },
+
+        { table: 'file_attachment', column: 'fileUrl', idColumn: 'id' },
+        { table: 'file_attachment', column: 'fileName', idColumn: 'id' },
+
+        { table: 'clinic_join_request', column: 'message', idColumn: 'id' },
+        { table: 'clinic_join_request', column: 'rejectionReason', idColumn: 'id' },
+
+        { table: 'queue_ticket', column: 'patientName', idColumn: 'id' },
+        { table: 'queue_ticket', column: 'patientPhone', idColumn: 'id' },
+        { table: 'queue_ticket', column: 'holdReason', idColumn: 'id' },
+        { table: 'queue_ticket', column: 'notes', idColumn: 'id' },
+
+        { table: 'doctor_leave_request', column: 'reason', idColumn: 'id' },
+        { table: 'doctor_leave_request', column: 'rejectionReason', idColumn: 'id' },
+
+        { table: 'medical_document', column: 'title', idColumn: 'id' },
+        { table: 'medical_document', column: 'fileUrl', idColumn: 'id' },
+        { table: 'medical_document', column: 'fileHash', idColumn: 'id' },
+        { table: 'medical_document', column: 'thumbnailUrl', idColumn: 'id' },
+        { table: 'medical_document', column: 'description', idColumn: 'id' },
+        { table: 'medical_document', column: 'tags', idColumn: 'id' },
+        { table: 'medical_document', column: 'encryptionMetadata', idColumn: 'id' },
+
+        { table: 'medical_record', column: 'data', idColumn: 'id' },
+
+        { table: 'note', column: 'title', idColumn: 'id' },
+        { table: 'note', column: 'content', idColumn: 'id' },
+        { table: 'note', column: 'summary', idColumn: 'id' },
+        { table: 'note', column: 'followUpInstructions', idColumn: 'id' },
+        { table: 'note', column: 'prescriptionDetails', idColumn: 'id' },
+        { table: 'note', column: 'diagnosisCodes', idColumn: 'id' },
+        { table: 'note', column: 'signatureUrl', idColumn: 'id' },
+
+        { table: 'notification', column: 'title', idColumn: 'id' },
+        { table: 'notification', column: 'message', idColumn: 'id' },
+
+        { table: 'patient', column: 'allergies', idColumn: 'id' },
+        { table: 'patient', column: 'chronicConditions', idColumn: 'id' },
+        { table: 'patient', column: 'address', idColumn: 'id' },
+        { table: 'patient', column: 'emergencyContactName', idColumn: 'id' },
+        { table: 'patient', column: 'emergencyContactPhone', idColumn: 'id' },
+        { table: 'patient', column: 'emergencyContactRelation', idColumn: 'id' },
+
+        { table: 'prescription', column: 'diagnosis', idColumn: 'id' },
+        { table: 'prescription', column: 'notes', idColumn: 'id' },
+        { table: 'prescription', column: 'allergies', idColumn: 'id' },
+        { table: 'prescription', column: 'digitalSignature', idColumn: 'id' },
+
+        { table: 'prescription_history', column: 'notes', idColumn: 'id' },
+        { table: 'prescription_history', column: 'ipAddress', idColumn: 'id' },
+        { table: 'prescription_history', column: 'userAgent', idColumn: 'id' },
+
+        { table: 'prescription_item', column: 'medicationName', idColumn: 'id' },
+        { table: 'prescription_item', column: 'medicationNameAr', idColumn: 'id' },
+        { table: 'prescription_item', column: 'dosage', idColumn: 'id' },
+        { table: 'prescription_item', column: 'frequency', idColumn: 'id' },
+        { table: 'prescription_item', column: 'route', idColumn: 'id' },
+        { table: 'prescription_item', column: 'instructions', idColumn: 'id' },
+        { table: 'prescription_item', column: 'instructionsAr', idColumn: 'id' },
+        { table: 'prescription_item', column: 'warnings', idColumn: 'id' },
+
+        { table: 'prescription_template', column: 'description', idColumn: 'id' },
+        { table: 'prescription_template', column: 'diagnosis', idColumn: 'id' },
+        { table: 'prescription_template', column: 'diagnosisAr', idColumn: 'id' },
+        { table: 'prescription_template', column: 'notes', idColumn: 'id' },
+
+        { table: 'prescription_template_item', column: 'medicationName', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'medicationNameAr', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'dosage', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'strength', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'posology', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'posologyAr', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'route', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'instructions', idColumn: 'id' },
+        { table: 'prescription_template_item', column: 'instructionsAr', idColumn: 'id' },
     ];
 
     constructor(
@@ -72,7 +151,7 @@ export class KeyRotationService {
                 } catch (error) {
                     result.failed++;
                     result.errors.push(
-                        `${column.table}.${column.column}: ${error.message}`,
+                        `${column.table}.${column.column}: ${error instanceof Error ? error.message : String(error)}`,
                     );
                     this.logger.error(
                         `Failed to rotate ${column.table}.${column.column}`,
@@ -90,7 +169,9 @@ export class KeyRotationService {
         } catch (error) {
             await queryRunner.rollbackTransaction();
             result.success = false;
-            result.errors.push(`Transaction failed: ${error.message}`);
+            result.errors.push(
+                `Transaction failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
             this.logger.error('Key rotation transaction failed', error);
         } finally {
             await queryRunner.release();
