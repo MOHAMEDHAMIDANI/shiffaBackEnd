@@ -15,6 +15,7 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { patientRepository } from 'src/patient/patient.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
+import { SecurityAuditModule } from 'src/common/services/security-audit.module';
 
 @Module({
   imports: [TypeOrmModule.forFeature([UserEntity, DoctorEntity, ClinicEntity , PatientEntity , ClinicOwnerEntity]), JwtModule.registerAsync({
@@ -24,7 +25,7 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
       signOptions: { expiresIn: '15m' }
     }),
     inject: [ConfigService]
-  }), UserModule, OtpModule , ClinicOwnerModule],
+  }), UserModule, OtpModule , ClinicOwnerModule, SecurityAuditModule],
   controllers: [AuthController],
   providers: [AuthService , patientRepository],
   exports: []

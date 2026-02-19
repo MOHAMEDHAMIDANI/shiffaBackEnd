@@ -29,6 +29,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
           ? (exceptionResponse as any).message || exceptionResponse
           : exceptionResponse;
       error = exception.name;
+    } else if (
+      exception instanceof Error &&
+      typeof (exception as any).statusCode === 'number' &&
+      (exception as any).statusCode >= 400 &&
+      (exception as any).statusCode < 600
+    ) {
+      // Handle http-errors instances (e.g. from csrf-csrf, express middleware)
+      status = (exception as any).statusCode;
+      message = exception.message;
+      error = exception.name;
     } else if (exception instanceof Error) {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
@@ -60,10 +70,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
       path: request.url,
     };
 
-    // Log non-500 errors at warn level
-    if (status < 500 && status >= 400) {
+    // Log non-500 errors at warn level, but suppress expected 401s from session checks
+    // These are part of normal auth flow when cookies aren't immediately available
+    const isExpected401 = 
+      status === 401 && 
+      (request.url === '/auth/myProfile' || request.url?.includes('/auth/myProfile'));
+    
+    if (status < 500 && status >= 400 && !isExpected401) {
       this.logger.warn(
         `${request.method} ${request.url} ${status} - ${JSON.stringify(message)}`,
+      );
+    } else if (isExpected401) {
+      // Log expected 401s at debug level instead of warn
+      this.logger.debug(
+        `${request.method} ${request.url} ${status} - ${JSON.stringify(message)} (expected during session check)`,
       );
     }
 

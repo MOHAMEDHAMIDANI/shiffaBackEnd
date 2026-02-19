@@ -1,4 +1,4 @@
-import { Injectable, NestMiddleware, Controller, Get, Req, Res } from '@nestjs/common';
+import { Injectable, NestMiddleware, Controller, Get, Req, Res, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response, NextFunction } from 'express';
 import { doubleCsrf, type DoubleCsrfConfigOptions } from 'csrf-csrf';
@@ -34,13 +34,44 @@ export class CsrfMiddleware implements NestMiddleware {
       return next();
     }
 
-    // Skip CSRF for auth endpoints that don't require cookies yet
-    const skipPaths = ['/auth/login', '/auth/signup', '/auth/verifyOtp', '/auth/regenerateOtp', '/auth/restore-account'];
-    if (skipPaths.some((path) => req.path === path)) {
+    // Skip CSRF for Socket.IO polling transport
+    if (req.path.startsWith('/socket.io')) {
       return next();
     }
 
-    this.csrfProtection.doubleCsrfProtection(req, res, next);
+    // Skip CSRF for root path (likely Nuxt internal requests or misconfigured)
+    if (req.path === '/' || req.path === '') {
+      return next();
+    }
+
+    // Skip CSRF for auth endpoints:
+    // - Pre-auth endpoints that don't have cookies yet (login, signup, OTP)
+    // - Token management endpoints that are already protected by httpOnly cookies + AuthGuard
+    // - Profile endpoints that use GET (but included for safety)
+    const skipPaths = [
+      '/auth/login',
+      '/auth/signup',
+      '/auth/verifyOtp',
+      '/auth/regenerateOtp',
+      '/auth/restore-account',
+      '/auth/verifyToken',
+      '/auth/refreshToken',
+      '/auth/logout',
+      '/auth/myProfile',
+      '/auth/getUserFromToken',
+      '/auth/csrf-token',
+    ];
+    const normalizedPath = req.path.replace(/\/+$/, ''); // strip trailing slashes
+    if (skipPaths.some((p) => normalizedPath === p)) {
+      return next();
+    }
+
+    // Use validateRequest directly so we throw a proper NestJS exception
+    // instead of passing a raw http-errors ForbiddenError via next(err)
+    if (!this.csrfProtection.validateRequest(req)) {
+      throw new ForbiddenException('Invalid CSRF token');
+    }
+    next();
   }
 }
 

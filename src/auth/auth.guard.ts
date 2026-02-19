@@ -23,13 +23,13 @@ export class AuthGuard implements CanActivate {
         private jwtService: JwtService,
     ) { }
 
-    canActivate(context: ExecutionContext): boolean {
-        const request = context.switchToHttp().getRequest();
-        const token = this.extractTokenFromHeader(request);
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest();
+    const token = this.extractTokenFromHeader(request);
 
-        if (!token) {
-            throw new UnauthorizedException('Token not found');
-        }
+    if (!token) {
+      throw new UnauthorizedException('Token not found');
+    }
 
         try {
             const payload = this.jwtService.verify(token, {

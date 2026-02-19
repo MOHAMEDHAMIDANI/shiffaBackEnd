@@ -25,9 +25,16 @@ import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.d
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import Redis from 'ioredis';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
+import { SecurityAuditService, SecurityEventType } from 'src/common/services/security-audit.service';
 
 @Injectable()
 export class AuthService {
+  // Security constants
+  private readonly OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes (standardized)
+  private readonly MAX_OTP_ATTEMPTS = 5; // Maximum failed OTP attempts before lockout
+  private readonly LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout
+  private readonly REFRESH_TOKEN_BLACKLIST_TTL = 7 * 24 * 60 * 60; // 7 days (same as refresh token expiry)
+
   constructor(
     private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
@@ -36,17 +43,152 @@ export class AuthService {
     private readonly OtpService: OtpService,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     @Inject(REDIS_CLIENTS.CACHE) private readonly redisCache: Redis,
+    private readonly securityAuditService: SecurityAuditService,
   ) {}
   logger = new Logger(AuthService.name);
+
+  // Redis key helpers
   private getSignupOtpKey(email: string) {
     return `signup:otp:${email.toLowerCase()}`;
   }
 
-  private getOtpExpiryMs() {
-    return 10 * 60 * 1000;
+  private getOtpAttemptsKey(email: string) {
+    return `otp:attempts:${email.toLowerCase()}`;
   }
 
-  async login(loginDto: LoginUserDto, res: Response) {
+  private getAccountLockoutKey(email: string) {
+    return `account:lockout:${email.toLowerCase()}`;
+  }
+
+  private getRefreshTokenBlacklistKey(token: string) {
+    return `refresh:token:blacklist:${token}`;
+  }
+
+  private getRefreshTokenUserKey(userId: string) {
+    return `refresh:token:user:${userId}`;
+  }
+
+  /**
+   * Get cookie options with explicit path and security settings
+   */
+  private getCookieOptions(maxAge: number) {
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+    
+    // For cross-origin cookies to work in development (different ports),
+    // we need sameSite: 'none' with secure: true, but browsers require HTTPS for this.
+    // Since we're on HTTP in development, we'll use 'lax' which works for same-site requests.
+    // If frontend and backend are on different ports, consider using a proxy or HTTPS.
+    return {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: (isProduction ? 'strict' : 'lax') as 'strict' | 'lax',
+      path: '/',
+      maxAge,
+    };
+  }
+
+  /**
+   * Check if account is locked due to too many failed OTP attempts
+   */
+  private async isAccountLocked(email: string): Promise<boolean> {
+    const lockoutKey = this.getAccountLockoutKey(email);
+    const lockoutData = await this.redisCache.get(lockoutKey);
+    return lockoutData !== null;
+  }
+
+  /**
+   * Lock account after too many failed OTP attempts
+   */
+  private async lockAccount(email: string): Promise<void> {
+    const lockoutKey = this.getAccountLockoutKey(email);
+    await this.redisCache.set(
+      lockoutKey,
+      JSON.stringify({ lockedAt: Date.now() }),
+      'EX',
+      Math.floor(this.LOCKOUT_DURATION_MS / 1000),
+    );
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.ACCOUNT_LOCKED,
+      email: email.toLowerCase(),
+      metadata: { reason: 'Too many failed OTP attempts' },
+      timestamp: new Date(),
+    });
+  }
+
+  /**
+   * Increment failed OTP attempt counter
+   */
+  private async incrementOtpAttempts(email: string): Promise<number> {
+    const attemptsKey = this.getOtpAttemptsKey(email);
+    const attempts = await this.redisCache.incr(attemptsKey);
+    await this.redisCache.expire(attemptsKey, Math.floor(this.LOCKOUT_DURATION_MS / 1000));
+
+    if (attempts >= this.MAX_OTP_ATTEMPTS) {
+      await this.lockAccount(email);
+    }
+
+    return attempts;
+  }
+
+  /**
+   * Reset OTP attempt counter on successful verification
+   */
+  private async resetOtpAttempts(email: string): Promise<void> {
+    const attemptsKey = this.getOtpAttemptsKey(email);
+    await this.redisCache.del(attemptsKey);
+  }
+
+  /**
+   * Check if refresh token is blacklisted
+   */
+  private async isRefreshTokenBlacklisted(token: string): Promise<boolean> {
+    const blacklistKey = this.getRefreshTokenBlacklistKey(token);
+    const isBlacklisted = await this.redisCache.exists(blacklistKey);
+    return isBlacklisted === 1;
+  }
+
+  /**
+   * Blacklist a refresh token
+   */
+  private async blacklistRefreshToken(token: string): Promise<void> {
+    const blacklistKey = this.getRefreshTokenBlacklistKey(token);
+    await this.redisCache.set(blacklistKey, '1', 'EX', this.REFRESH_TOKEN_BLACKLIST_TTL);
+  }
+
+  /**
+   * Store refresh token for user (for logout invalidation)
+   */
+  private async storeRefreshTokenForUser(userId: string, token: string): Promise<void> {
+    const userTokenKey = this.getRefreshTokenUserKey(userId);
+    await this.redisCache.sadd(userTokenKey, token);
+    await this.redisCache.expire(userTokenKey, this.REFRESH_TOKEN_BLACKLIST_TTL);
+  }
+
+  /**
+   * Blacklist all refresh tokens for a user
+   */
+  private async blacklistAllUserRefreshTokens(userId: string): Promise<void> {
+    const userTokenKey = this.getRefreshTokenUserKey(userId);
+    const tokens = await this.redisCache.smembers(userTokenKey);
+    
+    if (tokens.length > 0) {
+      await Promise.all(tokens.map((token) => this.blacklistRefreshToken(token)));
+      await this.redisCache.del(userTokenKey);
+    }
+  }
+
+  /**
+   * Non-blocking security audit logging - doesn't throw errors
+   */
+  private async logSecurityEvent(log: Parameters<SecurityAuditService['logEvent']>[0]): Promise<void> {
+    // Fire and forget - don't block authentication flow
+    this.securityAuditService.logEvent(log).catch((error) => {
+      this.logger.warn(`Security audit logging failed (non-critical): ${error.message}`);
+    });
+  }
+
+  async login(loginDto: LoginUserDto, req: Request, res: Response) {
     const { firstName, lastName, phoneNumber } = loginDto;
     const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
       firstName,
@@ -54,6 +196,14 @@ export class AuthService {
       phoneNumber,
     );
     if (!user) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGIN_FAILED,
+        email: loginDto.phoneNumber,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { reason: 'User does not exist' },
+        timestamp: new Date(),
+      });
       throw new BadRequestException('User does not exist');
     }
     if (!user.email) {
@@ -61,13 +211,37 @@ export class AuthService {
         'User email is missing. Please contact support.',
       );
     }
-    this.logger.log(
-      `Login attempt for user: ${user.email}`,
-    );
+
+    // Check if account is locked
+    if (await this.isAccountLocked(user.email)) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGIN_FAILED,
+        userId: user.id,
+        email: user.email,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { reason: 'Account locked due to too many failed attempts' },
+        timestamp: new Date(),
+      });
+      throw new BadRequestException(
+        'Account is temporarily locked due to too many failed login attempts. Please try again in 15 minutes.',
+      );
+    }
+
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGIN_ATTEMPT,
+        userId: user.id,
+        email: user.email,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        timestamp: new Date(),
+      });
+
+    this.logger.log(`Login attempt for user: ${user.email}`);
     const otp = await this.OtpService.generateOtp();
     this.logger.debug(`OTP generated for email: ${user.email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
-    const expirationTime = new Date(Date.now() + 5 * 60 * 1000);
+    const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     await this.userRepository.update(user.id, {
       otp: hashedOtp,
       verificationExpiresAt: expirationTime,
@@ -79,10 +253,19 @@ export class AuthService {
       userName,
       expirationTime,
     );
+
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_SENT,
+        userId: user.id,
+        email: user.email,
+        ipAddress: req.ip,
+        timestamp: new Date(),
+      });
+
     return res.send({ message: 'OTP sent to your email', email: user.email });
   }
 
-  async register(createUserDto: signUpDto, res: Response): Promise<Response> {
+  async register(createUserDto: signUpDto, req: Request, res: Response): Promise<Response> {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
     this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
@@ -93,10 +276,17 @@ export class AuthService {
       throw new BadRequestException('User already exists');
     }
 
+    // Check if account is locked (for existing email during signup)
+    if (await this.isAccountLocked(email)) {
+      throw new BadRequestException(
+        'Account is temporarily locked due to too many failed attempts. Please try again in 15 minutes.',
+      );
+    }
+
     const otp = await this.OtpService.generateOtp();
     this.logger.debug(`OTP generated for email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
-    const expirationTime = new Date(Date.now() + 5 * 60 * 1000);
+    const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     const pendingPayload = {
       firstName,
       lastName,
@@ -111,16 +301,48 @@ export class AuthService {
       this.getSignupOtpKey(email),
       JSON.stringify(pendingPayload),
       'EX',
-      5 * 60,
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
     );
     const userName = firstName || lastName || 'User';
     await this.OtpService.sendEmailOtp(email, otp, userName, expirationTime);
+
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_SENT,
+        email: email.toLowerCase(),
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { action: 'registration' },
+        timestamp: new Date(),
+      });
+
     return res.send({ message: 'OTP sent to your email', email });
   }
 
-  async logout(res: Response) {
-    res.clearCookie('access_token');
-    res.clearCookie('refresh_token');
+  async logout(req: Request, res: Response) {
+    const refreshToken = req.cookies['refresh_token'];
+    const userId = req.user?.sub;
+
+    // Blacklist the refresh token if it exists
+    if (refreshToken) {
+      await this.blacklistRefreshToken(refreshToken);
+    }
+
+    // Blacklist all refresh tokens for this user
+    if (userId) {
+      await this.blacklistAllUserRefreshTokens(userId);
+      
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGOUT,
+        userId,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        timestamp: new Date(),
+      });
+    }
+
+    // Clear cookies with explicit path
+    res.clearCookie('access_token', { path: '/' });
+    res.clearCookie('refresh_token', { path: '/' });
     res.send({ message: 'Logged out' });
   }
 
@@ -139,20 +361,13 @@ export class AuthService {
       secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
       expiresIn: '7d',
     });
-    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
-    res.cookie('access_token', accessToken, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'strict' : 'lax',
-      maxAge: 15 * 60 * 1000, // 15 minutes
-    });
 
-    res.cookie('refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'strict' : 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
+    // Store refresh token for user (for logout invalidation)
+    await this.storeRefreshTokenForUser(user.id, refreshToken);
+
+    // Set cookies with explicit path and security settings
+    res.cookie('access_token', accessToken, this.getCookieOptions(15 * 60 * 1000));
+    res.cookie('refresh_token', refreshToken, this.getCookieOptions(7 * 24 * 60 * 60 * 1000));
 
     // Only return sanitized user data — tokens are in httpOnly cookies only
     const { otp, verificationExpiresAt, ...safeUser } = user as any;
@@ -163,6 +378,18 @@ export class AuthService {
     const refreshToken = req.cookies['refresh_token'];
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token not found');
+    }
+
+    // Check if token is blacklisted
+    if (await this.isRefreshTokenBlacklisted(refreshToken)) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.TOKEN_BLACKLISTED,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { reason: 'Blacklisted refresh token used' },
+        timestamp: new Date(),
+      });
+      throw new UnauthorizedException('Refresh token has been revoked');
     }
 
     let payload;
@@ -179,6 +406,7 @@ export class AuthService {
     if (!user) {
       throw new BadRequestException('User no longer exists');
     }
+
     const accessToken = this.jwtService.sign(
       { phoneNumber: user.phoneNumber, sub: user.id, role: user.role },
       {
@@ -186,9 +414,17 @@ export class AuthService {
         expiresIn: '15m',
       },
     );
+
     const refreshTokenExpiresIn = Math.floor(payload.exp - Date.now() / 1000);
+    let newRefreshToken: string | null = null;
+
+    // Rotate refresh token if it expires in less than 24 hours
     if (refreshTokenExpiresIn < 60 * 60 * 24) {
-      const newRefreshToken = this.jwtService.sign(
+      // Blacklist the old refresh token
+      await this.blacklistRefreshToken(refreshToken);
+
+      // Generate new refresh token
+      newRefreshToken = this.jwtService.sign(
         { phoneNumber: user.phoneNumber, sub: user.id, role: user.role },
         {
           secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
@@ -196,20 +432,23 @@ export class AuthService {
         },
       );
 
-      const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
-      res.cookie('refresh_token', newRefreshToken, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? 'strict' : 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
+      // Store new token and remove old one from user's token set
+      await this.storeRefreshTokenForUser(user.id, newRefreshToken);
+      const userTokenKey = this.getRefreshTokenUserKey(user.id);
+      await this.redisCache.srem(userTokenKey, refreshToken);
+
+      res.cookie('refresh_token', newRefreshToken, this.getCookieOptions(7 * 24 * 60 * 60 * 1000));
     }
-    const isProductionEnv = this.configService.get<string>('NODE_ENV') === 'production';
-    res.cookie('access_token', accessToken, {
-      httpOnly: true,
-      secure: isProductionEnv,
-      sameSite: isProductionEnv ? 'strict' : 'lax',
-      maxAge: 15 * 60 * 1000,
+
+    res.cookie('access_token', accessToken, this.getCookieOptions(15 * 60 * 1000));
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.TOKEN_REFRESH,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      metadata: { tokenRotated: newRefreshToken !== null },
+      timestamp: new Date(),
     });
 
     return res.json({ message: 'Token refreshed' });
@@ -228,9 +467,24 @@ export class AuthService {
   async deleteUser(id: string) {
     await this.userRepository.delete(id);
   }
-  async verifyOtp(verifyOtpDto: VerifyOtpDto, res: Response) {
+  async verifyOtp(verifyOtpDto: VerifyOtpDto, req: Request, res: Response) {
     const { email, otp } = verifyOtpDto;
     const normalizedEmail = email.toLowerCase();
+
+    // Check if account is locked
+    if (await this.isAccountLocked(normalizedEmail)) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_FAILED,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { reason: 'Account locked' },
+        timestamp: new Date(),
+      });
+      throw new BadRequestException(
+        'Account is temporarily locked due to too many failed OTP attempts. Please try again in 15 minutes.',
+      );
+    }
 
     const existingUser =
       await this.userRepository.findOneByEmail(normalizedEmail);
@@ -240,18 +494,60 @@ export class AuthService {
         res,
       );
       if (isVerified) {
+        // Reset failed attempts on successful verification
+        await this.resetOtpAttempts(normalizedEmail);
+        
+        this.logSecurityEvent({
+          eventType: SecurityEventType.OTP_VERIFIED,
+          userId: existingUser.id,
+          email: normalizedEmail,
+          ipAddress: req.ip,
+          timestamp: new Date(),
+        });
+
+        this.logSecurityEvent({
+          eventType: SecurityEventType.LOGIN_SUCCESS,
+          userId: existingUser.id,
+          email: normalizedEmail,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+          timestamp: new Date(),
+        });
+
         await this.issueTokens(existingUser, res);
         return;
       }
+
+      // Increment failed attempts
+      const attempts = await this.incrementOtpAttempts(normalizedEmail);
+      
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_FAILED,
+        userId: existingUser.id,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { attempts, maxAttempts: this.MAX_OTP_ATTEMPTS },
+        timestamp: new Date(),
+      });
+
       throw new OTPExpiredException(
-        'OTP verification failed or its not valid try again',
+        `OTP verification failed. ${this.MAX_OTP_ATTEMPTS - attempts} attempts remaining.`,
       );
     }
 
+    // Handle signup OTP verification
     const pendingRaw = await this.redisCache.get(
       this.getSignupOtpKey(normalizedEmail),
     );
     if (!pendingRaw) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_FAILED,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        metadata: { reason: 'No pending OTP found' },
+        timestamp: new Date(),
+      });
       throw new OTPExpiredException('OTP has expired or is invalid');
     }
 
@@ -263,8 +559,24 @@ export class AuthService {
 
     const isValidOtp = await bcrypt.compare(String(otp), pending.otpHash);
     if (!isValidOtp) {
-      throw new InvalidOTPException('Invalid OTP');
+      // Increment failed attempts for signup
+      const attempts = await this.incrementOtpAttempts(normalizedEmail);
+      
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_FAILED,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        metadata: { reason: 'Invalid OTP', attempts, maxAttempts: this.MAX_OTP_ATTEMPTS },
+        timestamp: new Date(),
+      });
+
+      throw new InvalidOTPException(
+        `Invalid OTP. ${this.MAX_OTP_ATTEMPTS - attempts} attempts remaining.`,
+      );
     }
+
+    // Reset failed attempts on successful verification
+    await this.resetOtpAttempts(normalizedEmail);
 
     const user = await this.userRepository.create({
       firstName: pending.firstName,
@@ -283,9 +595,19 @@ export class AuthService {
     user.verificationExpiresAt = null;
     await this.userRepository.save(user);
     await this.redisCache.del(this.getSignupOtpKey(normalizedEmail));
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_VERIFIED,
+      userId: user.id,
+      email: normalizedEmail,
+      ipAddress: req.ip,
+      metadata: { action: 'registration' },
+      timestamp: new Date(),
+    });
+
     await this.issueTokens(user, res);
   }
-  async regenerateOtp(signUpDto: SendOtpDto, res: Response) {
+  async regenerateOtp(signUpDto: SendOtpDto, req: Request, res: Response) {
     const { email } = signUpDto;
     const normalizedEmail = email.toLowerCase();
     const existingUser =
@@ -295,6 +617,16 @@ export class AuthService {
       const message = await this.OtpService.regenerateOtp({
         email: normalizedEmail,
       });
+      
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_SENT,
+        userId: existingUser.id,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        metadata: { action: 'regenerate' },
+        timestamp: new Date(),
+      });
+      
       return res.send({ message, email: normalizedEmail });
     }
 
@@ -308,14 +640,14 @@ export class AuthService {
     const otp = await this.OtpService.generateOtp();
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const pending = JSON.parse(pendingRaw);
-    const expirationTime = new Date(Date.now() + 15 * 60 * 1000);
+    const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     pending.otpHash = hashedOtp;
     pending.expiresAt = expirationTime.getTime();
     await this.redisCache.set(
       this.getSignupOtpKey(normalizedEmail),
       JSON.stringify(pending),
       'EX',
-      15 * 60,
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
     );
     const userName = pending.firstName || pending.lastName || 'User';
     await this.OtpService.sendEmailOtp(
@@ -324,6 +656,15 @@ export class AuthService {
       userName,
       expirationTime,
     );
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      email: normalizedEmail,
+      ipAddress: req.ip,
+      metadata: { action: 'regenerate_signup' },
+      timestamp: new Date(),
+    });
+
     return res.send({
       message: 'A new OTP has been sent to your email.',
       email: normalizedEmail,
@@ -331,6 +672,7 @@ export class AuthService {
   }
   async createAdminUser(
     createUserDto: signUpDto,
+    req: Request,
     res: Response,
   ): Promise<Response> {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
@@ -338,7 +680,7 @@ export class AuthService {
     const otp = await this.OtpService.generateOtp();
     this.logger.debug(`OTP generated for admin email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
-    const expirationTime = new Date(Date.now() + 15 * 60 * 1000);
+    const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     const pendingPayload = {
       firstName,
       lastName,
@@ -352,10 +694,19 @@ export class AuthService {
       this.getSignupOtpKey(email),
       JSON.stringify(pendingPayload),
       'EX',
-      15 * 60,
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
     );
     const userName = firstName || lastName || 'User';
     await this.OtpService.sendEmailOtp(email, otp, userName, expirationTime);
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      email: email.toLowerCase(),
+      ipAddress: req.ip,
+      metadata: { action: 'admin_registration', createdBy: req.user?.sub },
+      timestamp: new Date(),
+    });
+
     return res.send({ message: 'OTP sent to your email', email });
   }
 
