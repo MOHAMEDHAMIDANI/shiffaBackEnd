@@ -22,10 +22,11 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts"
+    "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
+    "seed:staff": "ts-node -r tsconfig-paths/register scripts/seed-clinic-staff-test.ts"
   },
   "dependencies": {
-    "@elastic/elasticsearch": "^8.19.0",
+    "@elastic/elasticsearch": "^8.19.1",
     "@nestjs-modules/ioredis": "^2.0.2",
     "@nestjs/bull": "^11.0.4",
     "@nestjs/bullmq": "^11.0.4",
@@ -81,6 +82,7 @@
     "uuid": "^11.1.0"
   },
   "devDependencies": {
+    "@faker-js/faker": "^9.9.0",
     "@nestjs/cli": "^11.0.10",
     "@nestjs/schematics": "^11.0.7",
     "@nestjs/testing": "^11.1.6",
@@ -96,7 +98,6 @@
     "@types/supertest": "^6.0.3",
     "@typescript-eslint/eslint-plugin": "^8.39.1",
     "@typescript-eslint/parser": "^8.39.1",
-    "@faker-js/faker": "^9.9.0",
     "eslint": "^9.33.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",

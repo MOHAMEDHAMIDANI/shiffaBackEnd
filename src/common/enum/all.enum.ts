@@ -24,7 +24,18 @@ export enum role_type {
   LAB_TECHNICIAN = 'LAB_TECHNICIAN',
   RECEPTIONIST = 'RECEPTIONIST',
   SUPER_ADMIN = 'SUPER_ADMIN',
+  OTHER = 'OTHER',
 }
+
+export const ALL_CLINIC_ROLES = [
+  role_type.CLINIC_OWNER,
+  role_type.CLINIC_ADMIN,
+  role_type.NURSE,
+  role_type.RECEPTIONIST,
+  role_type.PHARMACIST,
+  role_type.LAB_TECHNICIAN,
+  role_type.OTHER,
+];
 
 export enum gender_type {
   MALE = 'MALE',
@@ -398,4 +409,41 @@ export enum DevicePlatform {
   IOS = 'IOS',
   ANDROID = 'ANDROID',
   WEB = 'WEB',
+}
+
+// ==================== Clinic Staff Enums ====================
+
+export enum staff_role_type {
+  CLINIC_ADMIN = 'CLINIC_ADMIN',
+  NURSE = 'NURSE',
+  RECEPTIONIST = 'RECEPTIONIST',
+  LAB_TECHNICIAN = 'LAB_TECHNICIAN',
+  PHARMACIST = 'PHARMACIST',
+  OTHER = 'OTHER',
+}
+
+export enum staff_permission {
+  MANAGE_STAFF = 'MANAGE_STAFF',
+  MANAGE_SETTINGS = 'MANAGE_SETTINGS',
+  MANAGE_QUEUE = 'MANAGE_QUEUE',
+  MANAGE_APPOINTMENTS = 'MANAGE_APPOINTMENTS',
+  VIEW_MEDICAL_RECORDS = 'VIEW_MEDICAL_RECORDS',
+  EDIT_MEDICAL_RECORDS = 'EDIT_MEDICAL_RECORDS',
+  MANAGE_BILLING = 'MANAGE_BILLING',
+  MANAGE_STOCK = 'MANAGE_STOCK',
+  MANAGE_SCHEDULES = 'MANAGE_SCHEDULES',
+}
+
+export enum staff_status {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  SUSPENDED = 'SUSPENDED',
+  ON_LEAVE = 'ON_LEAVE',
+}
+
+export enum employment_type {
+  FULL_TIME = 'FULL_TIME',
+  PART_TIME = 'PART_TIME',
+  CONTRACT = 'CONTRACT',
+  INTERN = 'INTERN',
 }

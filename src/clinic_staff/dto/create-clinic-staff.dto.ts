@@ -1,0 +1,96 @@
+import {
+  IsString,
+  IsEnum,
+  IsOptional,
+  IsUUID,
+  IsArray,
+  IsNumber,
+  IsEmail,
+  IsPhoneNumber,
+  ValidateIf,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  staff_role_type,
+  staff_permission,
+  employment_type,
+} from 'src/common/enum/all.enum';
+
+export class CreateClinicStaffDto {
+  @ApiProperty({ description: 'The clinic ID where the staff will work' })
+  @IsUUID()
+  clinicId: string;
+
+  @ApiPropertyOptional({
+    description: 'The branch ID where the staff will work. Null means clinic-wide',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
+  @ApiPropertyOptional({
+    description: 'The ID of the custom ClinicRole (if role is OTHER)',
+  })
+  @IsOptional()
+  @IsUUID()
+  customRoleId?: string;
+
+  @ApiProperty({
+    description: 'First name of the staff member (used if user does not exist)',
+  })
+  @IsString()
+  firstName: string;
+
+  @ApiProperty({
+    description: 'Last name of the staff member (used if user does not exist)',
+  })
+  @IsString()
+  lastName: string;
+
+  @ApiPropertyOptional({
+    description: 'Email address of the staff member',
+  })
+  @ValidateIf((o) => !o.phoneNumber)
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional({
+    description: 'Phone number of the staff member',
+  })
+  @ValidateIf((o) => !o.email)
+  @IsPhoneNumber()
+  phoneNumber?: string;
+
+  @ApiProperty({ enum: staff_role_type, description: 'Role of the staff' })
+  @IsEnum(staff_role_type)
+  role: staff_role_type;
+
+  @ApiProperty({
+    enum: staff_permission,
+    isArray: true,
+    description: 'Granular permissions for the staff (optional if using customRoleId)',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(staff_permission, { each: true })
+  permissions?: staff_permission[];
+
+  @ApiPropertyOptional({
+    enum: employment_type,
+    description: 'Employment type',
+    default: employment_type.FULL_TIME,
+  })
+  @IsOptional()
+  @IsEnum(employment_type)
+  employmentType?: employment_type;
+
+  @ApiPropertyOptional({ description: 'Base salary' })
+  @IsOptional()
+  @IsNumber()
+  baseSalary?: number;
+
+  @ApiPropertyOptional({ description: 'Hourly rate' })
+  @IsOptional()
+  @IsNumber()
+  hourlyRate?: number;
+}

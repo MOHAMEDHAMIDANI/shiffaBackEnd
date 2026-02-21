@@ -73,6 +73,9 @@ export class UserRepository {
       phoneNumber: createUserDto.phoneNumber,
       otp: createUserDto.otp ? createUserDto.otp : null,
       role: createUserDto.role,
+      isActive: createUserDto.isActive !== undefined ? createUserDto.isActive : true,
+      invitationToken: createUserDto.invitationToken,
+      invitationExpiresAt: createUserDto.invitationExpiresAt,
       verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
     const savedUser = await this.repository.save(user);
@@ -102,5 +105,9 @@ export class UserRepository {
     return this.repository.findOne({
       where: [{ email: normalized }, { phoneNumber: normalized }],
     });
+  }
+
+  async findByInvitationToken(token: string): Promise<UserEntity | null> {
+    return this.repository.findOne({ where: { invitationToken: token } });
   }
 }

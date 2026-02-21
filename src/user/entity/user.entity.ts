@@ -52,7 +52,7 @@ export class UserEntity {
   @Index()
   @Column({ type: 'timestamptz', nullable: true })
   lastLogin: Date;
-  
+
   @Column({ type: 'double precision', nullable: true })
   longitude: number;
 
@@ -68,6 +68,12 @@ export class UserEntity {
   @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  invitationToken: string;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  invitationExpiresAt: Date;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

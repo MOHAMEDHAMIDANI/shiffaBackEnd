@@ -35,12 +35,12 @@ export class LoginUserDto {
   readonly lastName: string;
 }
 export class createUserDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsEmail()
-  email: string;
-  @IsNotEmpty()
+  email?: string;
+  @IsOptional()
   @IsAlgerianPhoneNumber()
-  phoneNumber: string;
+  phoneNumber?: string;
   @IsNotEmpty()
   @IsString()
   firstName: string;
@@ -49,8 +49,16 @@ export class createUserDto {
   lastName: string;
   @IsOptional()
   @IsString()
-  otp: string;
+  otp?: string;
   @IsNotEmpty()
   @IsEnum(role_type)
   role: role_type;
+  @IsOptional()
+  @IsString()
+  isActive?: boolean;
+  @IsOptional()
+  @IsString()
+  invitationToken?: string;
+  @IsOptional()
+  invitationExpiresAt?: Date;
 }
