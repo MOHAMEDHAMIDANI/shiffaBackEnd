@@ -291,7 +291,7 @@ export class ConversationService {
     return saved;
   }
 
-  async addDoctorToClinicChat(doctorId: string, clinicId: string) {
+  async addStaffToClinicChat(staffId: string, staffType: ParticipantType, clinicId: string) {
     const conversation = await this.conversationRepo.findOne({
       where: { type: ConversationType.CLINIC_STAFF, clinicId },
     });
@@ -302,11 +302,15 @@ export class ConversationService {
 
     await this.addParticipant({
       conversationId: conversation.id,
-      participantId: doctorId,
-      participantType: ParticipantType.DOCTOR,
+      participantId: staffId,
+      participantType: staffType,
       canLeave: false,
       isAutoAdded: true,
     });
+  }
+
+  async addDoctorToClinicChat(doctorId: string, clinicId: string) {
+    await this.addStaffToClinicChat(doctorId, ParticipantType.DOCTOR, clinicId);
   }
 
   async addStaffToBranchChat(

@@ -42,6 +42,7 @@ import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
 import { ClinicMemberModule } from './clinic_member/clinic_member.module';
+import { ClinicStaffModule } from './clinic_staff/clinic_staff.module';
 import { NotificationModule } from './notification/notification.module';
 import { HealthModule } from './health/health.module';
 import { configValidationSchema } from './config/config.validation';
@@ -57,6 +58,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
     EncryptionModule,
     PrescriptionTemplateModule,
     ClinicMemberModule,
+    ClinicStaffModule,
     NotificationModule,
     HealthModule,
 

@@ -47,7 +47,7 @@ export class ClinicQueueController {
 
   @Post('session/open')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.CLINIC_ADMIN)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Open queue for doctor+branch+date' })
   openSession(@Req() req: Request, @Body() dto: CreateQueueSessionDto) {
     return this.queueService.openQueue(dto, req['user'].sub);
@@ -55,7 +55,7 @@ export class ClinicQueueController {
 
   @Patch('session/:id/pause')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.CLINIC_ADMIN)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Pause queue session' })
   pauseSession(@Param('id') id: string) {
     return this.queueService.pauseQueue(id);
@@ -95,7 +95,7 @@ export class ClinicQueueController {
 
   @Post('join')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.RECEPTIONIST, role_type.CLINIC_ADMIN)
+  @Roles(role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Add walk-in patient to queue' })
   joinQueue(@Req() req: Request, @Body() dto: JoinQueueDto) {
     return this.queueService.joinQueue(dto, req['user'].sub);
@@ -111,7 +111,7 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/check-in')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.PATIENT, role_type.RECEPTIONIST)
+  @Roles(role_type.PATIENT, role_type.RECEPTIONIST, role_type.NURSE)
   @ApiOperation({ summary: 'Online patient arrives/checks in' })
   checkIn(@Param('id') id: string) {
     return this.queueService.checkInOnlinePatient(id);
@@ -120,7 +120,7 @@ export class ClinicQueueController {
   @Post('call-next/:sessionId')
   @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE)
   @ApiOperation({ summary: 'Call next patient in queue' })
   callNext(@Req() req: Request, @Param('sessionId') sessionId: string) {
     return this.queueService.callNext(sessionId, req['user'].sub);
