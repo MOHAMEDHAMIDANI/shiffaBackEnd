@@ -17,6 +17,7 @@ import { TypingIndicatorService } from './typing_indicator.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatEventsListener } from './chat-events.listener';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
       FileAttachmentEntity,
       TypingIndicatorEntity,
       ClinicBranchEntity,
+      UserEntity,
     ]),
   ],
   controllers: [

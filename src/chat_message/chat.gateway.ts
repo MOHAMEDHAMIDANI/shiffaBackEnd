@@ -17,6 +17,10 @@ import { ParticipantType } from 'src/common/enum/all.enum';
 
 @WebSocketGateway({
   namespace: 'chat',
+  cors: {
+    origin: true,
+    credentials: true,
+  },
 })
 export class ChatGateway {
   @WebSocketServer()
@@ -44,7 +48,8 @@ export class ChatGateway {
     try {
       const token =
         client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.replace('Bearer ', '');
+        client.handshake.headers?.authorization?.replace('Bearer ', '') ||
+        this.extractTokenFromCookies(client);
 
       if (!token) {
         this.logger.warn(`Chat client ${client.id} connected without token`);
@@ -172,5 +177,12 @@ export class ChatGateway {
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('typing_stopped', { userId: data.userId });
+  }
+
+  private extractTokenFromCookies(client: Socket): string | null {
+    const cookieHeader = client.handshake.headers?.cookie;
+    if (!cookieHeader) return null;
+    const match = cookieHeader.match(/access_token=([^;]+)/);
+    return match ? match[1] : null;
   }
 }

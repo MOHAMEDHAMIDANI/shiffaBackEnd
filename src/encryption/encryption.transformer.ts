@@ -6,13 +6,23 @@ export class EncryptionTransformer implements ValueTransformer {
   constructor(private encryptionService: EncryptionService) {}
 
   // Encrypt before saving to DB
-  to(value: string): string {
-    return value ? this.encryptionService.encrypt(value) : value;
+  to(value: any): string | null {
+    if (value === null || value === undefined) return value;
+    // JSON columns pass objects/arrays — stringify them first
+    const str = typeof value === 'string' ? value : JSON.stringify(value);
+    return this.encryptionService.encrypt(str);
   }
 
   // Decrypt after reading from DB
-  from(value: string): string {
-    return value ? this.encryptionService.decrypt(value) : value;
+  from(value: string): any {
+    if (!value) return value;
+    const decrypted = this.encryptionService.decrypt(value);
+    // Try to parse back to object for JSON columns
+    try {
+      return JSON.parse(decrypted);
+    } catch {
+      return decrypted;
+    }
   }
 }
 

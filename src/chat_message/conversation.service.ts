@@ -14,6 +14,19 @@ import {
 import { ConversationEntity } from './entity/conversation.entity';
 import { ConversationParticipantEntity } from './entity/conversation_participant.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
+import { In } from 'typeorm';
+
+export interface ResolvedParticipant {
+  id: string;
+  conversationId: string;
+  participantId: string;
+  participantType: ParticipantType;
+  role: string;
+  isActive: boolean;
+  joinedAt: Date;
+  userName: string;
+}
 
 export interface ConversationWithMetadata extends ConversationEntity {
   unreadCount?: number;
@@ -21,6 +34,7 @@ export interface ConversationWithMetadata extends ConversationEntity {
   isMuted?: boolean;
   lastReadAt?: Date;
   canLeave?: boolean;
+  participants?: ResolvedParticipant[];
 }
 
 @Injectable()
@@ -32,7 +46,41 @@ export class ConversationService {
     private readonly participantRepo: Repository<ConversationParticipantEntity>,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
   ) {}
+
+  /**
+   * Resolve participant UUIDs to user names by looking up the user table.
+   */
+  private async resolveParticipantNames(
+    participants: ConversationParticipantEntity[],
+  ): Promise<ResolvedParticipant[]> {
+    if (!participants.length) return [];
+
+    const userIds = [...new Set(participants.map((p) => p.participantId))];
+    const users = await this.userRepo.find({
+      where: { id: In(userIds) },
+      select: ['id', 'firstName', 'lastName'],
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    return participants.map((p) => {
+      const user = userMap.get(p.participantId);
+      return {
+        id: p.id,
+        conversationId: p.conversationId,
+        participantId: p.participantId,
+        participantType: p.participantType,
+        role: p.role,
+        isActive: p.isActive,
+        joinedAt: p.joinedAt,
+        userName: user
+          ? `${user.firstName} ${user.lastName}`
+          : p.participantId,
+      };
+    });
+  }
 
   async createClinicStaffChat(
     clinicId: string,
@@ -60,7 +108,23 @@ export class ConversationService {
       createdBy,
     });
 
-    return this.conversationRepo.save(conversation);
+    const savedConversation = await this.conversationRepo.save(conversation);
+
+    // Add creator as participant
+    try {
+      await this.addParticipant({
+        conversationId: savedConversation.id,
+        participantId: createdBy,
+        participantType: ParticipantType.CLINIC_MANAGER,
+        role: ParticipantRole.OWNER,
+        canLeave: false,
+        isAutoAdded: false,
+      });
+    } catch (error) {
+      console.error('Failed to add creator to clinic staff chat:', error);
+    }
+
+    return savedConversation;
   }
 
   async createBranchStaffChat(
@@ -271,30 +335,58 @@ export class ConversationService {
     userId: string,
     userType: ParticipantType,
   ): Promise<ConversationWithMetadata[]> {
-    const participants = await this.participantRepo.find({
+    const userParticipants = await this.participantRepo.find({
       where: { participantId: userId, participantType: userType, isActive: true },
       relations: ['conversation'],
       order: { isPinned: 'DESC', pinnedOrder: 'ASC' },
     });
 
-    return participants.map((p) => ({
+    if (!userParticipants.length) return [];
+
+    // Fetch all participants for these conversations in a single query
+    const conversationIds = userParticipants.map((p) => p.conversationId);
+    const allParticipants = await this.participantRepo.find({
+      where: { conversationId: In(conversationIds), isActive: true },
+    });
+
+    // Resolve participant names
+    const resolved = await this.resolveParticipantNames(allParticipants);
+    const participantsByConv = new Map<string, ResolvedParticipant[]>();
+    for (const rp of resolved) {
+      const list = participantsByConv.get(rp.conversationId) || [];
+      list.push(rp);
+      participantsByConv.set(rp.conversationId, list);
+    }
+
+    return userParticipants.map((p) => ({
       ...p.conversation,
       unreadCount: p.unreadCount,
       isPinned: p.isPinned,
       isMuted: p.isMuted,
       lastReadAt: p.lastReadAt,
       canLeave: p.canLeave,
+      participants: participantsByConv.get(p.conversationId) || [],
     }));
   }
 
-  async getConversation(conversationId: string): Promise<ConversationEntity> {
+  async getConversation(conversationId: string): Promise<ConversationWithMetadata> {
     const conversation = await this.conversationRepo.findOne({
       where: { id: conversationId },
     });
     if (!conversation) {
       throw new NotFoundException('Conversation not found');
     }
-    return conversation;
+
+    // Fetch and resolve participants
+    const participants = await this.participantRepo.find({
+      where: { conversationId, isActive: true },
+    });
+    const resolved = await this.resolveParticipantNames(participants);
+
+    return {
+      ...conversation,
+      participants: resolved,
+    } as ConversationWithMetadata;
   }
 
   async leaveConversation(
@@ -372,5 +464,61 @@ export class ConversationService {
     }
 
     return this.getOrCreatePatientDoctorConversation(patientId, doctorId, createdBy);
+  }
+
+  async getOrCreateClinicDoctorConversation(
+    clinicManagerId: string,
+    doctorUserId: string,
+    createdBy: string,
+  ): Promise<ConversationEntity> {
+    if (!clinicManagerId || !doctorUserId) {
+      throw new BadRequestException('clinicManagerId and doctorUserId are required');
+    }
+
+    // Check for existing conversation
+    let conversation = await this.conversationRepo.findOne({
+      where: {
+        type: ConversationType.CLINIC_DOCTOR,
+        patientId: clinicManagerId, // reuse patientId column for clinic manager
+        doctorId: doctorUserId,
+      },
+    });
+
+    if (conversation) {
+      return conversation;
+    }
+
+    conversation = this.conversationRepo.create({
+      type: ConversationType.CLINIC_DOCTOR,
+      patientId: clinicManagerId, // reuse patientId column for clinic manager
+      doctorId: doctorUserId,
+      isGroup: false,
+      isClinicStaffOnly: false,
+      isPermanent: false,
+      isPinnedByDefault: false,
+      allowVoiceMessages: true,
+      allowFileSharing: true,
+      createdBy,
+    });
+
+    conversation = await this.conversationRepo.save(conversation);
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: clinicManagerId,
+      participantType: ParticipantType.CLINIC_MANAGER,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: doctorUserId,
+      participantType: ParticipantType.DOCTOR,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    return conversation;
   }
 }

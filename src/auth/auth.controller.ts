@@ -22,13 +22,13 @@ export class AuthController {
         return await this.authService.register(signUpDto, request, response)
     }
 
-    @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+    // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
     @Post('/login')
     async login(@Body() LoginUserDto: LoginUserDto, @Req() request: Request, @Res() response: Response) {
         return await this.authService.login(LoginUserDto, request, response)
     }
 
-    @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+    // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
     @Post('/verifyOtp')
     async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Req() request: Request, @Res() response: Response) {
         return await this.authService.verifyOtp(verifyOtpDto, request, response)

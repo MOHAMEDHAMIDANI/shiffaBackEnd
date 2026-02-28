@@ -282,6 +282,7 @@ export enum ConversationType {
   CLINIC_STAFF = 'CLINIC_STAFF', // Permanent clinic staff chat
   BRANCH_STAFF = 'BRANCH_STAFF', // Permanent branch staff chat
   PATIENT_DOCTOR = 'PATIENT_DOCTOR', // One-on-one patient-doctor chat
+  CLINIC_DOCTOR = 'CLINIC_DOCTOR', // One-on-one clinic manager-doctor chat
   APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
 }
 export enum ParticipantType {

@@ -41,7 +41,7 @@ export class OtpService {
     const templateId = this.configService.get<string>('EMAILJS_TEMPLATE_ID');
     const publicKey = this.configService.get<string>('EMAILJS_PUBLIC_KEY');
     const privateKey = this.configService.get<string>('EMAILJS_PRIVATE_KEY');
-
+    console.log(otp)
     if (!serviceId || !templateId || !publicKey || !privateKey) {
       throw new BadRequestException(
         'EmailJS configuration is missing. Please set EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, and EMAILJS_PRIVATE_KEY.',

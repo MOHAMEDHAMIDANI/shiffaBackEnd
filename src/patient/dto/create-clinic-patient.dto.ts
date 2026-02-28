@@ -11,6 +11,14 @@ export class CreateClinicPatientDto {
     @IsNotEmpty()
     clinicId: string;
 
+    @IsString()
+    @IsOptional()
+    firstName?: string;
+
+    @IsString()
+    @IsOptional()
+    lastName?: string;
+
     @IsDateString()
     @IsOptional()
     dateOfBirth?: string;

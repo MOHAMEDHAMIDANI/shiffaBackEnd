@@ -37,6 +37,20 @@ export class PatientEntity {
   @Index()
   clinicId: string;
 
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  firstName: string;
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  lastName: string;
+
   @Index()
   @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;

@@ -54,6 +54,18 @@ export class MessageService {
     });
 
     const saved = await this.messageRepo.save(message);
+
+    // Load replyTo relation if this is a reply
+    if (replyToId) {
+      const withReply = await this.messageRepo.findOne({
+        where: { id: saved.id },
+        relations: ['replyTo'],
+      });
+      if (withReply?.replyTo) {
+        saved.replyTo = withReply.replyTo;
+      }
+    }
+
     await this.updateConversationLastMessage(conversationId, saved.sentAt);
     await this.incrementUnreadCounts(conversationId, senderId);
 
@@ -277,6 +289,7 @@ export class MessageService {
 
     const query = this.messageRepo
       .createQueryBuilder('msg')
+      .leftJoinAndSelect('msg.replyTo', 'replyMsg')
       .where('msg.conversationId = :conversationId', {
         conversationId: params.conversationId,
       })
@@ -411,10 +424,10 @@ export class MessageService {
     await this.participantRepo
       .createQueryBuilder()
       .update()
-      .set({ unreadCount: () => 'unread_count + 1' })
+      .set({ unreadCount: () => '"unreadCount" + 1' })
       .where('conversation_id = :conversationId', { conversationId })
-      .andWhere('participant_id != :excludeUserId', { excludeUserId })
-      .andWhere('is_active = true')
+      .andWhere('"participantId" != :excludeUserId', { excludeUserId })
+      .andWhere('"isActive" = true')
       .execute();
   }
 }

@@ -143,11 +143,11 @@ export class NoteController {
   async updateNote(
     @Param('id') noteId: string,
     @Body() updateNoteDto: UpdateNoteDto,
-    // In a real application, you'd get userId from authentication context
-    // For now, it should be passed in the request body or headers
   ): Promise<NoteEntity> {
-    // This is a placeholder - userId should come from auth context
-    throw new BadRequestException('userId is required. Please pass it in the request body or headers.');
+    if (!updateNoteDto.userId) {
+      throw new BadRequestException('userId is required in the request body');
+    }
+    return this.noteService.updateNote(noteId, updateNoteDto, updateNoteDto.userId);
   }
 
   /**
@@ -157,10 +157,12 @@ export class NoteController {
   @Put(':id/visibility')
   async updateNoteVisibility(
     @Param('id') noteId: string,
-    @Body() updateVisibilityDto: UpdateNoteVisibilityDto,
-    // userId should come from auth context
+    @Body() body: UpdateNoteVisibilityDto & { userId?: string },
   ): Promise<NoteEntity> {
-    throw new BadRequestException('userId is required. Please pass it in the request body or headers.');
+    if (!body.userId) {
+      throw new BadRequestException('userId is required in the request body');
+    }
+    return this.noteService.updateNoteVisibility(noteId, body, body.userId);
   }
 
   /**
@@ -170,10 +172,12 @@ export class NoteController {
   @Post(':id/acknowledge')
   async acknowledgeNote(
     @Param('id') noteId: string,
-    @Body() acknowledgeDto: AcknowledgeNoteDto,
-    // patientId should come from auth context
+    @Body() body: AcknowledgeNoteDto & { patientId?: string },
   ): Promise<NoteEntity> {
-    throw new BadRequestException('patientId is required. Please pass it in the request body or headers.');
+    if (!body.patientId) {
+      throw new BadRequestException('patientId is required in the request body');
+    }
+    return this.noteService.acknowledgeNote(noteId, body.patientId);
   }
 
   /**
@@ -182,7 +186,14 @@ export class NoteController {
    * Only the creator can delete
    */
   @Delete(':id')
-  async deleteNote(@Param('id') noteId: string): Promise<{ message: string }> {
-    throw new BadRequestException('userId is required. Please pass it in the request body or headers.');
+  async deleteNote(
+    @Param('id') noteId: string,
+    @Body() body: { userId?: string },
+  ): Promise<{ message: string }> {
+    if (!body?.userId) {
+      throw new BadRequestException('userId is required in the request body');
+    }
+    await this.noteService.deleteNote(noteId, body.userId);
+    return { message: 'Note deleted successfully' };
   }
 }

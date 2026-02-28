@@ -1,14 +1,21 @@
-import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ConflictException, Inject, forwardRef } from '@nestjs/common';
 import { patientRepository } from './patient.repository';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
 import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
+import { CreatePatientWithUserDto } from './dto/create-patient-with-user.dto';
 import { PatientEntity } from './entity/patient.entity';
+import { UserRepository } from 'src/user/user.repository';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class PatientService {
-  constructor(private readonly patientRepository: patientRepository) {}
+  constructor(
+    private readonly patientRepository: patientRepository,
+    @Inject(forwardRef(() => UserRepository))
+    private readonly userRepository: UserRepository,
+  ) {}
 
   /**
    * Create a new patient record linked to a user
@@ -26,7 +33,14 @@ export class PatientService {
       throw new ConflictException('This user already has a patient record');
     }
 
-    return this.patientRepository.createPatient(createPatientDto);
+    const patient = await this.patientRepository.createPatient(createPatientDto);
+
+    // Ensure the linked user has the PATIENT role
+    await this.userRepository.update(createPatientDto.userId, {
+      role: role_type.PATIENT,
+    });
+
+    return patient;
   }
 
   /**
@@ -164,6 +178,11 @@ export class PatientService {
       patientId,
       userId,
     );
+    //TODO: shold be removed after testing, this is to ensure that the linked user has the PATIENT role, but ideally this should be handled in the user service when creating/updating users
+    // Ensure the linked user has the PATIENT role
+    await this.userRepository.update(userId, {
+      role: role_type.PATIENT,
+    });
 
     return linkedPatient;
   }
@@ -258,6 +277,63 @@ export class PatientService {
       searchTerm,
       limit || 20,
     );
+  }
+
+  /**
+   * Create a user and a patient record simultaneously (used by clinics).
+   *
+   * Flow:
+   * 1. Check that no user with the same email / phone already exists
+   * 2. Create the user with role USER
+   * 3. Create a patient record linked to both the new user and the clinic
+   */
+  async createPatientWithUser(
+    dto: CreatePatientWithUserDto,
+  ): Promise<{ user: any; patient: PatientEntity }> {
+    // 1 – Validate no duplicate user
+    const existingUser = await this.userRepository.findOneByEmailOrPhone(
+      dto.user.email,
+      dto.user.phoneNumber,
+    );
+    if (existingUser) {
+      throw new ConflictException(
+        'A user with this email or phone number already exists',
+      );
+    }
+
+    // 2 – Create the user with PATIENT role
+    const newUser = await this.userRepository.create({
+      email: dto.user.email,
+      phoneNumber: dto.user.phoneNumber,
+      firstName: dto.user.firstName,
+      lastName: dto.user.lastName,
+      otp: null,
+      role: role_type.PATIENT,
+    });
+
+    // 3 – Create the patient linked to user + clinic
+    const patient = await this.patientRepository.createPatient({
+      userId: newUser.id,
+      clinicId: dto.clinicId,
+      firstName: dto.user.firstName,
+      lastName: dto.user.lastName,
+      dateOfBirth: dto.dateOfBirth,
+      gender: dto.gender,
+      bloodType: dto.bloodType,
+      height: dto.height,
+      weight: dto.weight,
+      allergies: dto.allergies,
+      chronicConditions: dto.chronicConditions,
+      longitude: dto.longitude,
+      latitude: dto.latitude,
+      address: dto.address,
+      emergencyContactName: dto.emergencyContactName,
+      emergencyContactPhone: dto.emergencyContactPhone,
+      emergencyContactRelation: dto.emergencyContactRelation,
+      documentConsent: dto.documentConsent,
+    });
+
+    return { user: newUser, patient };
   }
 
   /**

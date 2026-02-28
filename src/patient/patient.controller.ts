@@ -14,6 +14,7 @@ import { PatientService } from './patient.service';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
+import { CreatePatientWithUserDto } from './dto/create-patient-with-user.dto';
 import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
 import { PatientEntity } from './entity/patient.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -43,6 +44,17 @@ export class PatientController {
     @Body() createClinicPatientDto: CreateClinicPatientDto,
   ): Promise<PatientEntity> {
     return this.patientService.createClinicPatient(createClinicPatientDto);
+  }
+
+  /**
+   * Create a user and patient record simultaneously (used by clinics)
+   * POST /patient/clinic/with-user
+   */
+  @Post('clinic/with-user')
+  async createPatientWithUser(
+    @Body() createPatientWithUserDto: CreatePatientWithUserDto,
+  ): Promise<{ user: any; patient: PatientEntity }> {
+    return this.patientService.createPatientWithUser(createPatientWithUserDto);
   }
 
   /**
