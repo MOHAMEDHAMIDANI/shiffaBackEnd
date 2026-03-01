@@ -73,7 +73,7 @@ export class AuthService {
    */
   private getCookieOptions(maxAge: number) {
     const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
-    
+
     // For cross-origin cookies to work in development (different ports),
     // we need sameSite: 'none' with secure: true, but browsers require HTTPS for this.
     // Since we're on HTTP in development, we'll use 'lax' which works for same-site requests.
@@ -171,7 +171,7 @@ export class AuthService {
   private async blacklistAllUserRefreshTokens(userId: string): Promise<void> {
     const userTokenKey = this.getRefreshTokenUserKey(userId);
     const tokens = await this.redisCache.smembers(userTokenKey);
-    
+
     if (tokens.length > 0) {
       await Promise.all(tokens.map((token) => this.blacklistRefreshToken(token)));
       await this.redisCache.del(userTokenKey);
@@ -239,7 +239,7 @@ export class AuthService {
 
     this.logger.log(`Login attempt for user: ${user.email}`);
     const otp = await this.OtpService.generateOtp();
-    this.logger.debug(`OTP generated for email: ${user.email}`);
+    this.logger.debug(`OTP ${otp} generated for email: ${user.email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     await this.userRepository.update(user.id, {
@@ -284,7 +284,7 @@ export class AuthService {
     }
 
     const otp = await this.OtpService.generateOtp();
-    this.logger.debug(`OTP generated for email: ${email}`);
+    this.logger.debug(`OTP ${otp} generated for email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     const pendingPayload = {
@@ -330,7 +330,7 @@ export class AuthService {
     // Blacklist all refresh tokens for this user
     if (userId) {
       await this.blacklistAllUserRefreshTokens(userId);
-      
+
       this.logSecurityEvent({
         eventType: SecurityEventType.LOGOUT,
         userId,
@@ -496,7 +496,7 @@ export class AuthService {
       if (isVerified) {
         // Reset failed attempts on successful verification
         await this.resetOtpAttempts(normalizedEmail);
-        
+
         this.logSecurityEvent({
           eventType: SecurityEventType.OTP_VERIFIED,
           userId: existingUser.id,
@@ -520,7 +520,7 @@ export class AuthService {
 
       // Increment failed attempts
       const attempts = await this.incrementOtpAttempts(normalizedEmail);
-      
+
       this.logSecurityEvent({
         eventType: SecurityEventType.OTP_FAILED,
         userId: existingUser.id,
@@ -561,7 +561,7 @@ export class AuthService {
     if (!isValidOtp) {
       // Increment failed attempts for signup
       const attempts = await this.incrementOtpAttempts(normalizedEmail);
-      
+
       this.logSecurityEvent({
         eventType: SecurityEventType.OTP_FAILED,
         email: normalizedEmail,
@@ -617,7 +617,7 @@ export class AuthService {
       const message = await this.OtpService.regenerateOtp({
         email: normalizedEmail,
       });
-      
+
       this.logSecurityEvent({
         eventType: SecurityEventType.OTP_SENT,
         userId: existingUser.id,
@@ -626,7 +626,7 @@ export class AuthService {
         metadata: { action: 'regenerate' },
         timestamp: new Date(),
       });
-      
+
       return res.send({ message, email: normalizedEmail });
     }
 
@@ -678,7 +678,7 @@ export class AuthService {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
     this.logger.log(`Admin registration attempt for email: ${email}`);
     const otp = await this.OtpService.generateOtp();
-    this.logger.debug(`OTP generated for admin email: ${email}`);
+    this.logger.debug(`OTP ${otp} generated for admin email: ${email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
     const pendingPayload = {
