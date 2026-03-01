@@ -38,6 +38,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
+import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
@@ -55,6 +56,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
   imports: [
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
+    ClinicApplicationModule,
     EncryptionModule,
     PrescriptionTemplateModule,
     ClinicMemberModule,
