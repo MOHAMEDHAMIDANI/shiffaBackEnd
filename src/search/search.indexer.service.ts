@@ -31,17 +31,21 @@ export class SearchIndexerService {
   }
 
   async reindexAll() {
+    // Delete existing indices and recreate with correct mappings
+    // This ensures geo_point and field types are correct even if data shape changed
     await Promise.all([
-      this.ensureIndex(this.clinicIndex),
-      this.ensureIndex(this.doctorIndex),
-      this.ensureIndex(this.branchIndex, {
+      this.recreateIndex(this.clinicIndex),
+      this.recreateIndex(this.doctorIndex),
+      this.recreateIndex(this.branchIndex, {
         properties: {
           location: { type: 'geo_point' },
+          openDays: { type: 'object', enabled: false },
+          closedDays: { type: 'object', enabled: false },
         },
       }),
     ]);
 
-    await Promise.all([
+    const [clinics, doctors, branches, geo] = await Promise.allSettled([
       this.reindexClinics(),
       this.reindexDoctors(),
       this.reindexBranches(),
@@ -53,7 +57,13 @@ export class SearchIndexerService {
       ignore_unavailable: true,
     });
 
-    return { message: 'Reindex completed' };
+    return {
+      message: 'Reindex completed',
+      clinics: clinics.status === 'fulfilled' ? clinics.value : { error: clinics.reason?.message },
+      doctors: doctors.status === 'fulfilled' ? doctors.value : { error: doctors.reason?.message },
+      branches: branches.status === 'fulfilled' ? branches.value : { error: branches.reason?.message },
+      geo: geo.status === 'fulfilled' ? geo.value : { error: geo.reason?.message },
+    };
   }
 
   async reindexClinics() {
@@ -75,7 +85,7 @@ export class SearchIndexerService {
 
     const response = await this.elastic.bulk({ refresh: false, body });
     if (response.errors) {
-      this.logger.warn('Some clinic documents failed to index');
+      this.logBulkErrors('clinic', response);
     }
 
     return { indexed: clinics.length };
@@ -100,7 +110,7 @@ export class SearchIndexerService {
 
     const response = await this.elastic.bulk({ refresh: false, body });
     if (response.errors) {
-      this.logger.warn('Some doctor documents failed to index');
+      this.logBulkErrors('doctor', response);
     }
 
     return { indexed: doctors.length };
@@ -129,7 +139,7 @@ export class SearchIndexerService {
 
     const response = await this.elastic.bulk({ refresh: false, body });
     if (response.errors) {
-      this.logger.warn('Some branch documents failed to index');
+      this.logBulkErrors('branch', response);
     }
 
     return { indexed: branches.length };
@@ -175,6 +185,7 @@ export class SearchIndexerService {
     const doctor = await this.doctorRepository.findWithBranches(doctorId);
     if (!doctor) return { indexed: 0 };
 
+    await this.ensureIndex(this.doctorIndex);
     await this.elastic.update({
       index: this.doctorIndex,
       id: doctor.id,
@@ -294,6 +305,35 @@ export class SearchIndexerService {
     }
   }
 
+  /**
+   * Delete and recreate an index with the given mappings.
+   * Used by reindexAll to ensure mappings are always correct.
+   */
+  private async recreateIndex(
+    index: string,
+    mappings?: Record<string, any>,
+  ) {
+    try {
+      const existsResponse = await this.elastic.indices.exists({ index });
+      const exists =
+        typeof existsResponse === 'boolean'
+          ? existsResponse
+          : (existsResponse as any)?.body;
+      if (exists) {
+        await this.elastic.indices.delete({ index });
+        this.logger.log(`Deleted index: ${index}`);
+      }
+    } catch (err) {
+      this.logger.warn(`Could not delete index ${index}: ${err?.message}`);
+    }
+    if (mappings) {
+      await this.elastic.indices.create({ index, mappings });
+    } else {
+      await this.elastic.indices.create({ index });
+    }
+    this.logger.log(`Created index: ${index}`);
+  }
+
   private buildClinicDoc(clinic: any) {
     const branchIds = clinic.branches?.map((b) => b.id) ?? [];
     const branchWilayas = (clinic.branches ?? [])
@@ -348,9 +388,67 @@ export class SearchIndexerService {
     };
   }
 
+  /**
+   * Log details of failed bulk operations so we can see exactly which docs failed and why.
+   */
+  private logBulkErrors(type: string, response: any) {
+    const failed = (response.items ?? []).filter((item: any) => {
+      const action = item.update || item.index || item.delete;
+      return action?.error;
+    });
+    this.logger.warn(
+      `${failed.length} ${type} document(s) failed to index`,
+    );
+    for (const item of failed.slice(0, 5)) {
+      const action = item.update || item.index || item.delete;
+      this.logger.warn(
+        `  [${type}] id=${action?._id} — ${action?.error?.type}: ${action?.error?.reason}`,
+      );
+    }
+    if (failed.length > 5) {
+      this.logger.warn(`  ... and ${failed.length - 5} more`);
+    }
+  }
+
+  /**
+   * Validate that lat/lon are within valid ranges for a geo_point.
+   */
+  /**
+   * Convert openDays/closedDays from {mon: true, tue: false, wed: true} → ['mon', 'wed']
+   */
+  private extractActiveDays(days: any): string[] {
+    if (!days || typeof days !== 'object') return [];
+    if (Array.isArray(days)) return days.map(String);
+    return Object.entries(days)
+      .filter(([, active]) => active)
+      .map(([day]) => day.toLowerCase());
+  }
+
+  private isValidGeoPoint(lat: any, lon: any): boolean {
+    const la = Number(lat);
+    const lo = Number(lon);
+    return (
+      !isNaN(la) && !isNaN(lo) &&
+      la >= -90 && la <= 90 &&
+      lo >= -180 && lo <= 180 &&
+      !(la === 0 && lo === 0) // skip 0,0 — almost certainly bad data
+    );
+  }
+
   private buildBranchDoc(branch: any) {
     const clinicName = branch.clinic?.name;
     const clinicType = branch.clinic?.type;
+
+    const hasValidLocation = this.isValidGeoPoint(branch.latitude, branch.longitude);
+    if (branch.latitude != null && branch.longitude != null && !hasValidLocation) {
+      this.logger.warn(
+        `Branch ${branch.id} has invalid coordinates: lat=${branch.latitude}, lon=${branch.longitude} — skipping geo_point`,
+      );
+    }
+
+    // Convert openDays object {mon: true, tue: true} → ['mon', 'tue'] for ES text compatibility
+    const openDaysList = this.extractActiveDays(branch.openDays);
+    const closedDaysList = this.extractActiveDays(branch.closedDays);
 
     return {
       branchId: branch.id,
@@ -360,27 +458,23 @@ export class SearchIndexerService {
       address: branch.address,
       wilaya: branch.wilaya,
       commune: branch.commune,
-      email: branch.email,
+      // Only index public contact info — no internal fields
       phoneNumber: branch.phoneNumber,
+      email: branch.email,
       isMainBranch: branch.isMainBranch,
       isActive: branch.isActive,
       rating: branch.rating,
       ratingCount: branch.ratingCount,
-      openDays: branch.openDays,
-      closedDays: branch.closedDays,
+      openDays: openDaysList,
+      closedDays: closedDaysList,
       openingTime: branch.openingTime,
       closingTime: branch.closingTime,
       openState: branch.openState,
       openStatus: branch.openStatus,
       onlineBookingEnabled: branch.onlineBookingEnabled,
-      defaultSlotDuration: branch.defaultSlotDuration,
-      maxDailyAppointments: branch.maxDailyAppointments,
-      maxPatientsPerSlot: branch.maxPatientsPerSlot,
-      maxDoctors: branch.maxDoctors,
-      location:
-        branch.latitude != null && branch.longitude != null
-          ? { lat: branch.latitude, lon: branch.longitude }
-          : undefined,
+      location: hasValidLocation
+        ? { lat: Number(branch.latitude), lon: Number(branch.longitude) }
+        : undefined,
     };
   }
 }

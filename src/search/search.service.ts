@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
 import { ConfigService } from '@nestjs/config';
 import { SearchDto } from './dto/search.dto';
@@ -7,6 +7,7 @@ export const ELASTIC_CLIENT = 'ELASTIC_CLIENT';
 
 @Injectable()
 export class SearchService {
+	private readonly logger = new Logger(SearchService.name);
 	private readonly clinicIndex: string;
 	private readonly doctorIndex: string;
 	private readonly branchIndex: string;
@@ -20,26 +21,46 @@ export class SearchService {
 		this.branchIndex = this.configService.get<string>('ELASTICSEARCH_BRANCH_INDEX', 'branches');
 	}
 
+	/**
+	 * Returns a dynamic minimum_should_match based on word count:
+	 * 1 word  -> '1'   (must match)
+	 * 2 words -> '1'   (at least 1 must match — flexible)
+	 * 3+ words -> '75%' (most words must match — precise)
+	 */
+	private getMinimumShouldMatch(text: string): string {
+		const wordCount = text.trim().split(/\s+/).length;
+		if (wordCount <= 2) return '1';
+		return '75%';
+	}
+
 	async search(params: SearchDto) {
 		const limit = params.limit ? Number(params.limit) : 20;
 		const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
 		const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
 		const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
 
-		const branchSearch = await this.searchBranches(
-			params,
-			latitude,
-			longitude,
-			radiusKm,
-			limit,
-		);
+		// Wrap branch search in try/catch — a missing index shouldn't kill doctor/clinic queries
+		let branchSearch: { branches: any[]; branchIds: string[] } = { branches: [], branchIds: [] };
+		try {
+			branchSearch = await this.searchBranches(
+				params,
+				latitude,
+				longitude,
+				radiusKm,
+				limit,
+			);
+		} catch (err) {
+			// Branch index may not exist yet — log and continue
+			this.logger.warn(`Branch search failed (index may not exist): ${err?.message}`);
+		}
 
 		const nearbyBranchIds = branchSearch.branchIds;
 
 		const doctorQuery = this.buildDoctorQuery(params, nearbyBranchIds);
 		const clinicQuery = this.buildClinicQuery(params, nearbyBranchIds);
 
-		const [doctors, clinics] = await Promise.all([
+		// Search doctors and clinics independently — one missing index shouldn't break the other
+		const [doctorsResult, clinicsResult] = await Promise.allSettled([
 			this.elastic.search({
 				index: this.doctorIndex,
 				size: limit,
@@ -52,24 +73,64 @@ export class SearchService {
 			}),
 		]);
 
+		const doctors = doctorsResult.status === 'fulfilled' ? doctorsResult.value : null;
+		const clinics = clinicsResult.status === 'fulfilled' ? clinicsResult.value : null;
+
 		return {
-			doctors: doctors.hits.hits.map((hit) => {
-				const source = hit._source && typeof hit._source === 'object' ? hit._source : {};
+			doctors: (doctors?.hits?.hits ?? []).map((hit) => {
+				const s = hit._source && typeof hit._source === 'object' ? hit._source as any : {} as any;
 				return {
 					id: hit._id,
 					score: hit._score,
-					...source,
+					doctorId: s.doctorId,
+					doctorName: s.doctorName,
+					name: s.name,
+					specialization: s.specialization,
+					clinicName: s.clinicName,
+					clinicType: s.clinicType,
+					branchWilayas: s.branchWilayas,
+					isVerified: s.isVerified,
+					isAvailable: s.isAvailable,
 				};
 			}),
-			clinics: clinics.hits.hits.map((hit) => {
-				const source = hit._source && typeof hit._source === 'object' ? hit._source : {};
+			clinics: (clinics?.hits?.hits ?? []).map((hit) => {
+				const s = hit._source && typeof hit._source === 'object' ? hit._source as any : {} as any;
 				return {
 					id: hit._id,
 					score: hit._score,
-					...source,
+					clinicId: s.clinicId,
+					clinicName: s.clinicName,
+					name: s.name,
+					description: s.description,
+					type: s.type,
+					services: s.services,
+					branchWilayas: s.branchWilayas,
+					isActive: s.isActive,
 				};
 			}),
-			branches: branchSearch.branches,
+			branches: branchSearch.branches.map((b: any) => ({
+				id: b.id,
+				score: b.score,
+				branchId: b.branchId,
+				clinicId: b.clinicId,
+				clinicName: b.clinicName,
+				clinicType: b.clinicType,
+				address: b.address,
+				wilaya: b.wilaya,
+				commune: b.commune,
+				phoneNumber: b.phoneNumber,
+				email: b.email,
+				isActive: b.isActive,
+				rating: b.rating,
+				ratingCount: b.ratingCount,
+				openDays: b.openDays,
+				closedDays: b.closedDays,
+				openingTime: b.openingTime,
+				closingTime: b.closingTime,
+				openState: b.openState,
+				openStatus: b.openStatus,
+				onlineBookingEnabled: b.onlineBookingEnabled,
+			})),
 			nearbyBranchIds,
 		};
 	}
@@ -93,7 +154,9 @@ export class SearchService {
 						'branchWilayas',
 					],
 					type: 'best_fields',
-					operator: 'and',
+					operator: 'or',
+					minimum_should_match: this.getMinimumShouldMatch(searchText),
+					fuzziness: 'AUTO',
 				},
 			});
 		}
@@ -103,7 +166,7 @@ export class SearchService {
 		}
 
 		if (params.wilaya) {
-			filter.push({ term: { 'branchWilayas.keyword': params.wilaya } });
+			filter.push({ match: { branchWilayas: { query: params.wilaya, fuzziness: 'AUTO' } } });
 		}
 
 		if (branchIds.length > 0) {
@@ -136,7 +199,9 @@ export class SearchService {
 						'branchWilayas',
 					],
 					type: 'best_fields',
-					operator: 'and',
+					operator: 'or',
+					minimum_should_match: this.getMinimumShouldMatch(searchText),
+					fuzziness: 'AUTO',
 				},
 			});
 		}
@@ -146,7 +211,7 @@ export class SearchService {
 		}
 
 		if (params.wilaya) {
-			filter.push({ term: { 'branchWilayas.keyword': params.wilaya } });
+			filter.push({ match: { branchWilayas: { query: params.wilaya, fuzziness: 'AUTO' } } });
 		}
 
 		if (branchIds.length > 0) {
@@ -176,21 +241,22 @@ export class SearchService {
 				multi_match: {
 					query: searchText,
 					fields: [
+						'clinicName^3',
+						'clinicType',
 						'address^2',
-						'clinicName^2',
-						'wilaya',
+						'wilaya^2',
 						'commune',
-						'email',
-						'phoneNumber',
 					],
 					type: 'best_fields',
-					operator: 'and',
+					operator: 'or',
+					minimum_should_match: this.getMinimumShouldMatch(searchText),
+					fuzziness: 'AUTO',
 				},
 			});
 		}
 
 		if (params.wilaya) {
-			filter.push({ term: { 'wilaya.keyword': params.wilaya } });
+			filter.push({ match: { wilaya: { query: params.wilaya, fuzziness: 'AUTO' } } });
 		}
 
 		if (params.clinicType) {
@@ -225,7 +291,8 @@ export class SearchService {
 		limit: number = 20,
 	) {
 		const query = this.buildBranchQuery(params, latitude, longitude, radiusKm);
-		const size = Math.max(limit, 200);
+		const hasSearchQuery = !!(params.q || params.clinicName);
+		const size = hasSearchQuery ? limit : Math.max(limit, 200);
 
 		const results = await this.elastic.search({
 			index: this.branchIndex,

@@ -113,6 +113,7 @@ export class DoctorRepository {
     return this.repository.findOne({
       where: { id: doctorId },
       relations: [
+        'user',
         'associations',
         'associations.branch',
         'associations.branch.clinic',
@@ -137,12 +138,12 @@ export class DoctorRepository {
   }
 
   /**
-   * Find all active doctors with their clinic and branch associations
-   * Used for lazy generation of availability lookahead
+   * Find all doctors with their clinic and branch associations.
+   * Used for search indexing — indexes all doctors, not just verified ones.
+   * The search query / frontend can filter by isVerified if needed.
    */
   async findAllActive(): Promise<DoctorEntity[]> {
     return this.repository.find({
-      where: { isVerified: true },
       relations: [
         'primaryBranch',
         'primaryBranch.clinic',
