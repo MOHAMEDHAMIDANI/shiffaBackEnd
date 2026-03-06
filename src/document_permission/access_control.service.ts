@@ -1,9 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { AccessPolicyRepository } from './access_policy.repository';
 import { DocumentAccessLogRepository } from './document_access_log.repository';
 import { DocumentPermissionService, AccessDecision } from './document_permission.service';
 import { AccessPolicyEntity } from './entity/access_policy.entity';
 import { AccessVerificationDto } from './dto/access-verification.dto';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 
 interface PolicyCheckResult {
   passed: boolean;
@@ -13,10 +16,14 @@ interface PolicyCheckResult {
 
 @Injectable()
 export class AccessControlService {
+  private readonly logger = new Logger(AccessControlService.name);
+
   constructor(
     private readonly documentPermissionService: DocumentPermissionService,
     private readonly accessPolicyRepository: AccessPolicyRepository,
     private readonly accessLogRepository: DocumentAccessLogRepository,
+    @InjectRepository(MedicalDocumentEntity)
+    private readonly medicalDocumentRepository: Repository<MedicalDocumentEntity>,
   ) {}
 
   async verifyAccess(params: AccessVerificationDto): Promise<AccessDecision> {
@@ -31,6 +38,34 @@ export class AccessControlService {
     );
 
     if (!decision.allowed || !decision.permission) {
+      // If permission was explicitly revoked, do NOT fall back to owner/uploader
+      if (decision.reason === 'Permission was revoked') {
+        return decision;
+      }
+
+      // Fallback: allow access if the user is the document owner or uploader
+      // This covers documents uploaded before auto-grant was implemented
+      try {
+        const doc = await this.medicalDocumentRepository.findOne({
+          where: { id: params.documentId },
+          select: ['id', 'userId', 'uploaderId'],
+        });
+        if (doc && (doc.userId === params.userId || doc.uploaderId === params.userId)) {
+          this.logger.log(
+            `Allowing owner/uploader access for user ${params.userId} on document ${params.documentId}`,
+          );
+          return {
+            allowed: true,
+            restrictions: {
+              actionsAllowed: ['VIEW', 'DOWNLOAD', 'EDIT'],
+              watermarkRequired: false,
+              auditLevel: 'STANDARD' as const,
+            },
+          };
+        }
+      } catch (err) {
+        // If lookup fails, fall through to original denial
+      }
       return decision;
     }
 

@@ -1,4 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
 import { DoctorAvailabilityController } from './doctor_availability.controller';
 import { DoctorAvailabilityService } from './doctor_availability.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -20,6 +21,7 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
       DoctorLeaveBranchEntity,
       ClinicBranchEntity,
     ]),
+    JwtModule.register({}),
     forwardRef(() => AppointmentModule),
     DoctorModule,
   ],

@@ -7,7 +7,9 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { ConversationService } from './conversation.service';
 import {
   ParticipantRole,
@@ -15,6 +17,7 @@ import {
 } from 'src/common/enum/all.enum';
 
 @Controller('conversations')
+@UseGuards(AuthGuard)
 export class ConversationController {
   constructor(private readonly conversationService: ConversationService) {}
 

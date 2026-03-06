@@ -6,13 +6,16 @@ import {
   Param,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { ClinicStockService } from './clinic_stock.service';
 import { CreateClinicStockDto } from './dto/create-clinic_stock.dto';
 import { UpdateClinicStockDto } from './dto/update-clinic_stock.dto';
 
 @Controller('clinic-stock')
+@UseGuards(AuthGuard)
 export class ClinicStockController {
   constructor(private readonly service: ClinicStockService) {}
 

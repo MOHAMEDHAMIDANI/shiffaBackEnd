@@ -58,6 +58,18 @@ export class PatientController {
   }
 
   /**
+   * Find a user by phone number or email (USER role only)
+   * GET /patient/find-user-by-contact?contact=...
+   */
+  @Get('find-user-by-contact')
+  async findUserByContact(
+    @Query('contact') contact: string,
+  ) {
+    if (!contact) throw new BadRequestException('contact query param is required');
+    return this.patientService.findUserByContact(contact);
+  }
+
+  /**
    * Get patient by ID
    * GET /patient/:id
    */
@@ -142,6 +154,18 @@ export class PatientController {
     @Body() linkPatientToUserDto: LinkPatientToUserDto,
   ): Promise<PatientEntity> {
     return this.patientService.linkPatientToUser(linkPatientToUserDto);
+  }
+
+  /**
+   * Create a new user account for an existing clinic patient and link them
+   * POST /patient/:patientId/create-account
+   */
+  @Post(':patientId/create-account')
+  async createAccountForPatient(
+    @Param('patientId') patientId: string,
+    @Body() body: { phoneNumber: string; email?: string },
+  ) {
+    return this.patientService.createAccountForPatient(patientId, body.phoneNumber, body.email);
   }
 
   /**

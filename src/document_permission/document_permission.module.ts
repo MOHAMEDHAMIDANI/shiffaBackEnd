@@ -27,6 +27,7 @@ import { EmergencyAccessEntity } from './entity/emergency_access.entity';
 import { PatientConsentEntity } from './entity/patient_consent.entity';
 import { PermissionRequestEntity } from './entity/permission_request.entity';
 import { SecurityEventEntity } from './entity/security_event.entity';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { PermissionScheduler } from './schedulers/permission.scheduler';
 
 @Module({
@@ -40,6 +41,7 @@ import { PermissionScheduler } from './schedulers/permission.scheduler';
       PermissionRequestEntity,
       ComplianceReportEntity,
       PatientConsentEntity,
+      MedicalDocumentEntity,
     ]),
     JwtModule.register({}),
     ConfigModule,

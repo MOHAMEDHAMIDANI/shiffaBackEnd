@@ -8,7 +8,9 @@ import {
   Param,
   Query,
   BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { NoteService } from './note.service';
 import { CreateNoteDto } from './dto/create-note.dto';
 import { UpdateNoteDto } from './dto/update-note.dto';
@@ -16,6 +18,7 @@ import { UpdateNoteVisibilityDto, AcknowledgeNoteDto } from './dto/note-visibili
 import { NoteEntity } from './entity/note.entity';
 
 @Controller('note')
+@UseGuards(AuthGuard)
 export class NoteController {
   constructor(private readonly noteService: NoteService) {}
 

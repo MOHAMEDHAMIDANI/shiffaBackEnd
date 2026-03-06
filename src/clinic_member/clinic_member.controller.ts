@@ -1,10 +1,23 @@
-import { BadRequestException, Controller, Get, Param, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ClinicMemberService } from './clinic_member.service';
 import { ClinicMemberEntity } from './entity/clinic_member.entity';
+import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('clinic-member')
+@UseGuards(AuthGuard)
 export class ClinicMemberController {
   constructor(private readonly service: ClinicMemberService) {}
+
+  /**
+   * Get doctors associated with a clinic
+   * GET /clinic-member/clinic/:clinicId/doctors
+   */
+  @Get('clinic/:clinicId/doctors')
+  async getClinicDoctors(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+  ) {
+    return this.service.getClinicDoctors(clinicId);
+  }
 
   /**
    * Get clinic members

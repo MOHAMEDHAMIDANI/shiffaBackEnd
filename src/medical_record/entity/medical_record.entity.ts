@@ -1,4 +1,6 @@
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -7,6 +9,7 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('medical_record')
@@ -14,12 +17,29 @@ export class MedicalRecordEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => UserEntity)
+  @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id' })
+  @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: true })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id', nullable: true })
+  @Index()
+  patientId: string;
+
+  @ManyToOne(() => ClinicEntity, { nullable: true })
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  /** The clinic that created this record (nullable for legacy data) */
+  @Column({ name: 'clinic_id', nullable: true })
+  @Index()
+  clinicId: string;
 
   @Column({ type: 'varchar', length: 100 })
   recordType: string;

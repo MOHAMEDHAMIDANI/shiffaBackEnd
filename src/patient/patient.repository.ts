@@ -1,16 +1,21 @@
 import { Repository } from 'typeorm';
 import { PatientEntity } from './entity/patient.entity';
+import { PatientClinicEntity } from './entity/patient-clinic.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
 
 @Injectable()
 export class patientRepository {
+  private readonly logger = new Logger('patientRepository');
+
   constructor(
     @InjectRepository(PatientEntity)
     private readonly patientRepository: Repository<PatientEntity>,
+    @InjectRepository(PatientClinicEntity)
+    private readonly patientClinicRepository: Repository<PatientClinicEntity>,
   ) {}
 
   /**
@@ -52,32 +57,40 @@ export class patientRepository {
   }
 
   /**
-   * Find all clinic patients (excluding archived)
+   * Find all clinic patients (junction table OR legacy clinicId, excluding archived)
    */
   async findPatientsByClinicId(clinicId: string): Promise<PatientEntity[]> {
-    return this.patientRepository.find({
-      where: { clinicId, isArchived: false },
-      relations: ['user', 'clinic'],
-      order: { createdAt: 'DESC' },
-    });
+    return this.patientRepository
+      .createQueryBuilder('patient')
+      .leftJoinAndSelect('patient.user', 'user')
+      .leftJoinAndSelect('patient.clinic', 'clinic')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .where('patient.isArchived = false')
+      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .orderBy('patient.createdAt', 'DESC')
+      .getMany();
   }
 
   /**
-   * Find all patients for a clinic with pagination
+   * Find all patients for a clinic with pagination (junction table OR legacy clinicId)
    */
   async findPatientsByClinicIdPaginated(
     clinicId: string,
     page: number = 1,
     limit: number = 10,
   ): Promise<{ data: PatientEntity[]; total: number }> {
-    const [data, total] = await this.patientRepository.findAndCount({
-      where: { clinicId, isArchived: false },
-      relations: ['user', 'clinic'],
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const qb = this.patientRepository
+      .createQueryBuilder('patient')
+      .leftJoinAndSelect('patient.user', 'user')
+      .leftJoinAndSelect('patient.clinic', 'clinic')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .where('patient.isArchived = false')
+      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .orderBy('patient.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
 
+    const [data, total] = await qb.getManyAndCount();
     return { data, total };
   }
 
@@ -145,20 +158,27 @@ export class patientRepository {
   }
 
   /**
-   * Check if a clinic has a patient record
+   * Check if a clinic has access to a patient (via legacy clinicId OR junction table)
    */
   async doesClinicHavePatient(
     clinicId: string,
     patientId: string,
   ): Promise<boolean> {
-    const count = await this.patientRepository.count({
+    // Check legacy clinicId first
+    const legacyCount = await this.patientRepository.count({
       where: { id: patientId, clinicId, isArchived: false },
     });
-    return count > 0;
+    if (legacyCount > 0) return true;
+
+    // Check junction table
+    const junctionCount = await this.patientClinicRepository.count({
+      where: { patientId, clinicId, isActive: true },
+    });
+    return junctionCount > 0;
   }
 
   /**
-   * Search patients by criteria
+   * Search patients by criteria (using junction table + legacy clinicId)
    */
   async searchPatients(
     clinicId: string,
@@ -169,25 +189,54 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.clinic', 'clinic')
-      .where('patient.clinicId = :clinicId', { clinicId })
-      .andWhere('patient.isArchived = false')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .where('patient.isArchived = false')
+      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
       .andWhere(
-        'LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm)',
+        '(LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm))',
         { searchTerm: `%${searchTerm}%` },
       )
       .take(limit)
       .getMany();
   }
 
+  // ─── Multi-clinic junction table methods ───────────────────────────
+
   /**
-   * Attach user to patient (legacy method, kept for compatibility)
+   * Add a clinic association for a patient
    */
-  async attachUserToPatient(user_id: string): Promise<void> {
-    await this.patientRepository
-      .createQueryBuilder()
-      .insert()
-      .into(PatientEntity)
-      .values({ userId: user_id })
-      .execute();
+  async addClinicAssociation(patientId: string, clinicId: string): Promise<PatientClinicEntity> {
+    // Check if association already exists
+    const existing = await this.patientClinicRepository.findOne({
+      where: { patientId, clinicId },
+    });
+    if (existing) {
+      // Re-activate if it was deactivated
+      if (!existing.isActive) {
+        existing.isActive = true;
+        return this.patientClinicRepository.save(existing);
+      }
+      return existing;
+    }
+    const association = this.patientClinicRepository.create({ patientId, clinicId });
+    return this.patientClinicRepository.save(association);
+  }
+
+  /**
+   * Get all active clinic IDs for a patient
+   */
+  async getClinicIdsForPatient(patientId: string): Promise<string[]> {
+    const associations = await this.patientClinicRepository.find({
+      where: { patientId, isActive: true },
+      select: ['clinicId'],
+    });
+    return associations.map((a) => a.clinicId);
+  }
+
+  /**
+   * Check if a specific clinic has access to a patient via junction table
+   */
+  async hasClinicAccess(patientId: string, clinicId: string): Promise<boolean> {
+    return this.doesClinicHavePatient(clinicId, patientId);
   }
 }

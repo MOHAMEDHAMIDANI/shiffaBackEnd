@@ -4,7 +4,10 @@ import {
   Column,
   CreateDateColumn,
   Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 
 @Entity('document_access_log')
 @Index(['documentId', 'accessedAt'])
@@ -16,6 +19,10 @@ export class DocumentAccessLogEntity {
 
   @Column({ type: 'uuid' })
   documentId: string;
+
+  @ManyToOne(() => MedicalDocumentEntity, { nullable: true, eager: false })
+  @JoinColumn({ name: 'documentId' })
+  document: MedicalDocumentEntity;
 
   @Column({ type: 'uuid' })
   accessedBy: string;

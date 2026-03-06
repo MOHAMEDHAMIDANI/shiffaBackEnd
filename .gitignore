@@ -3,6 +3,9 @@
 /node_modules
 /build
 
+# Uploaded files (local storage — TODO: remove when migrating to S3)
+/uploads
+
 # Logs
 logs
 *.log

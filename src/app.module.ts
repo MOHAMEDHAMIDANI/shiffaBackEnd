@@ -86,7 +86,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
         database: configService.get<string>('DB_NAME'),
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: true, // TEMPORARY: revert to false after restart
+        synchronize: configService.get<string>('NODE_ENV') !== 'production',
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         migrationsRun: false,
         logging: false,

@@ -10,13 +10,16 @@ import {
   BadRequestException,
   ParseIntPipe,
   DefaultValuePipe,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { MedicalRecordService } from './medical_record.service';
 import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
 import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
 import { MedicalRecordEntity } from './entity/medical_record.entity';
 
 @Controller('medical-records')
+@UseGuards(AuthGuard)
 export class MedicalRecordController {
   constructor(private readonly recordService: MedicalRecordService) {}
 
@@ -45,6 +48,19 @@ export class MedicalRecordController {
       throw new BadRequestException('Page and limit must be positive integers');
     }
     return this.recordService.getUserRecords(userId, page, limit);
+  }
+
+  @Get('patient/:patientId')
+  async getPatientRecords(
+    @Param('patientId') patientId: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getPatientRecords(patientId, page, limit, clinicId);
   }
 
   @Get('user/:userId/timeline')

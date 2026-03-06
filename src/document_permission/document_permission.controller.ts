@@ -3,13 +3,16 @@ import {
 	Body,
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
 	Param,
 	Patch,
 	Post,
 	Query,
+	Req,
 	UseGuards,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { AccessPolicyRepository } from './access_policy.repository';
 import { ComplianceService } from './compliance.service';
 import { ConsentManagementService } from './consent_management.service';
@@ -39,6 +42,16 @@ export class DocumentPermissionController {
 		private readonly complianceService: ComplianceService,
 		private readonly consentManagementService: ConsentManagementService,
 	) {}
+
+	/** Verify the authenticated user owns the requested resource or has an elevated role */
+	private assertOwnershipOrRole(req: Request, targetUserId: string): void {
+		const caller = req.user?.sub;
+		const role = req.user?.role;
+		if (caller === targetUserId) return;
+		// Doctors and clinics may need to view patient permission data
+		if (['DOCTOR', 'CLINIC', 'ADMIN'].includes(role as string)) return;
+		throw new ForbiddenException('You can only access your own data');
+	}
 
 	@Post('request')
 	async requestPermission(@Body() body: RequestPermissionDto) {
@@ -77,9 +90,165 @@ export class DocumentPermissionController {
 	}
 
 	@Get('requests/my-requests')
-	async getMyRequests(@Query('userId') userId: string) {
+	async getMyRequests(@Req() req: Request, @Query('userId') userId: string) {
+		this.assertOwnershipOrRole(req, userId);
 		return this.permissionService.getMyRequests(userId);
 	}
+
+	@Get('user/:userId')
+	async getUserPermissions(@Req() req: Request, @Param('userId') userId: string) {
+		this.assertOwnershipOrRole(req, userId);
+		return this.permissionService.getUserPermissions(userId);
+	}
+
+	@Get('patient/:patientId')
+	async getPatientPermissions(@Req() req: Request, @Param('patientId') patientId: string) {
+		this.assertOwnershipOrRole(req, patientId);
+		return this.permissionService.getPatientPermissions(patientId);
+	}
+
+	@Get('requests/patient/:patientId')
+	async getPatientRequests(@Req() req: Request, @Param('patientId') patientId: string) {
+		this.assertOwnershipOrRole(req, patientId);
+		return this.permissionService.getRequestsForPatient(patientId);
+	}
+
+	@Get('requests/patient/:patientId/pending')
+	async getPendingPatientRequests(@Req() req: Request, @Param('patientId') patientId: string) {
+		this.assertOwnershipOrRole(req, patientId);
+		return this.permissionService.getPendingRequestsForPatient(patientId);
+	}
+
+	@Get('document/:documentId')
+	async getDocumentPermissions(@Param('documentId') documentId: string) {
+		return this.permissionService.getDocumentPermissions(documentId);
+	}
+
+	@Get('logs')
+	async getAccessLogs(@Req() req: Request, @Query('userId') userId: string) {
+		if (!userId) {
+			throw new BadRequestException('userId query parameter is required');
+		}
+		this.assertOwnershipOrRole(req, userId);
+		const logs = await this.accessLogRepository.findByUser(userId);
+		// Map to include document title and patient name, excluding sensitive fields
+		return logs.map((log) => ({
+			id: log.id,
+			documentId: log.documentId,
+			documentTitle: log.document?.title || null,
+			patientName: log.document?.user
+				? `${log.document.user.firstName || ''} ${log.document.user.lastName || ''}`.trim() || null
+				: null,
+			accessType: log.accessType,
+			accessedAt: log.accessedAt,
+			wasAuthorized: log.wasAuthorized,
+			ipAddress: log.ipAddress,
+			location: log.location,
+			durationSeconds: log.durationSeconds,
+			denialReason: log.denialReason,
+			wasWatermarked: log.wasWatermarked,
+		}));
+	}
+
+	@Post('emergency-access/initiate')
+	async initiateEmergencyAccess(@Body() body: EmergencyAccessDto) {
+		return this.emergencyAccessService.initiateEmergencyAccess(body);
+	}
+
+	@Get('emergency-access/my')
+	async getMyEmergencyAccesses(@Req() req: Request, @Query('userId') userId: string) {
+		if (!userId) {
+			throw new BadRequestException('userId query parameter is required');
+		}
+		this.assertOwnershipOrRole(req, userId);
+		return this.emergencyAccessService.getByUser(userId);
+	}
+
+	@Get('emergency-access/pending-review')
+	async getEmergencyPendingReviews() {
+		return this.emergencyAccessService.getPendingReviews();
+	}
+
+	@Post('emergency-access/:id/review')
+	async reviewEmergencyAccess(
+		@Param('id') accessId: string,
+		@Body('reviewedBy') reviewedBy: string,
+		@Body('reviewStatus') reviewStatus: string,
+		@Body('reviewNotes') reviewNotes?: string,
+	) {
+		await this.emergencyAccessService.reviewEmergencyAccess(accessId, {
+			reviewedBy,
+			reviewStatus: reviewStatus as any,
+			reviewNotes,
+		});
+		return { message: 'Emergency access reviewed' };
+	}
+
+	@Get('security/events')
+	async getSecurityEvents() {
+		return this.securityMonitoringService.getSecurityEvents({});
+	}
+
+	@Get('security/events/:id')
+	async getSecurityEvent(@Param('id') eventId: string) {
+		return this.securityMonitoringService.getSecurityEventById(eventId);
+	}
+
+	@Get('security/user/:userId/risk-score')
+	async getUserRiskScore(@Param('userId') userId: string) {
+		return {
+			userId,
+			riskScore: await this.securityMonitoringService.calculateUserRiskScore(userId),
+		};
+	}
+
+	@Post('compliance/reports/generate')
+	async generateComplianceReport(@Body() body: ComplianceReportDto) {
+		return this.complianceService.generateComplianceReport(body);
+	}
+
+	@Get('compliance/reports')
+	async listComplianceReports() {
+		return this.complianceService.listReports();
+	}
+
+	@Get('compliance/reports/:id')
+	async getComplianceReport(@Param('id') reportId: string) {
+		return this.complianceService.getReportById(reportId);
+	}
+
+	@Post('consent/record')
+	async recordConsent(@Body() body: RecordConsentDto) {
+		return this.consentManagementService.recordConsent(body);
+	}
+
+	@Get('consent/patient/:patientId')
+	async getPatientConsents(@Param('patientId') patientId: string) {
+		return this.consentManagementService.getPatientConsents(patientId);
+	}
+
+	@Post('consent/:id/revoke')
+	async revokeConsent(
+		@Param('id') consentId: string,
+		@Body('reason') reason: string,
+	) {
+		await this.consentManagementService.revokeConsent(consentId, reason);
+		return { message: 'Consent revoked' };
+	}
+
+	@Get('consent/verify')
+	async verifyConsent(
+		@Query('patientId') patientId: string,
+		@Query('purpose') purpose: string,
+	) {
+		const hasConsent = await this.consentManagementService.verifyConsent(
+			patientId,
+			purpose,
+		);
+		return { patientId, purpose, hasConsent };
+	}
+
+	// ── Parameterized routes MUST come last ─────────────────────────
 
 	@Post('grant')
 	async grantPermission(@Body() body: GrantPermissionDto) {
@@ -122,16 +291,6 @@ export class DocumentPermissionController {
 	) {
 		await this.permissionService.revokePermission(permissionId, revokedBy, reason);
 		return { message: 'Permission revoked' };
-	}
-
-	@Get('user/:userId')
-	async getUserPermissions(@Param('userId') userId: string) {
-		return this.permissionService.getUserPermissions(userId);
-	}
-
-	@Get('document/:documentId')
-	async getDocumentPermissions(@Param('documentId') documentId: string) {
-		return this.permissionService.getDocumentPermissions(documentId);
 	}
 
 	@Get(':id')
@@ -181,94 +340,5 @@ export class DocumentPermissionController {
 	async deletePolicy(@Param('id') permissionId: string) {
 		await this.accessPolicyRepository.deactivate(permissionId);
 		return { message: 'Policy deactivated' };
-	}
-
-	@Post('/emergency-access/initiate')
-	async initiateEmergencyAccess(@Body() body: EmergencyAccessDto) {
-		return this.emergencyAccessService.initiateEmergencyAccess(body);
-	}
-
-	@Get('/emergency-access/pending-review')
-	async getEmergencyPendingReviews() {
-		return this.emergencyAccessService.getPendingReviews();
-	}
-
-	@Post('/emergency-access/:id/review')
-	async reviewEmergencyAccess(
-		@Param('id') accessId: string,
-		@Body('reviewedBy') reviewedBy: string,
-		@Body('reviewStatus') reviewStatus: string,
-		@Body('reviewNotes') reviewNotes?: string,
-	) {
-		await this.emergencyAccessService.reviewEmergencyAccess(accessId, {
-			reviewedBy,
-			reviewStatus: reviewStatus as any,
-			reviewNotes,
-		});
-		return { message: 'Emergency access reviewed' };
-	}
-
-	@Get('/security/events')
-	async getSecurityEvents() {
-		return this.securityMonitoringService.getSecurityEvents({});
-	}
-
-	@Get('/security/events/:id')
-	async getSecurityEvent(@Param('id') eventId: string) {
-		return this.securityMonitoringService.getSecurityEventById(eventId);
-	}
-
-	@Get('/security/user/:userId/risk-score')
-	async getUserRiskScore(@Param('userId') userId: string) {
-		return {
-			userId,
-			riskScore: await this.securityMonitoringService.calculateUserRiskScore(userId),
-		};
-	}
-
-	@Post('/compliance/reports/generate')
-	async generateComplianceReport(@Body() body: ComplianceReportDto) {
-		return this.complianceService.generateComplianceReport(body);
-	}
-
-	@Get('/compliance/reports')
-	async listComplianceReports() {
-		return this.complianceService.listReports();
-	}
-
-	@Get('/compliance/reports/:id')
-	async getComplianceReport(@Param('id') reportId: string) {
-		return this.complianceService.getReportById(reportId);
-	}
-
-	@Post('/consent/record')
-	async recordConsent(@Body() body: RecordConsentDto) {
-		return this.consentManagementService.recordConsent(body);
-	}
-
-	@Get('/consent/patient/:patientId')
-	async getPatientConsents(@Param('patientId') patientId: string) {
-		return this.consentManagementService.getPatientConsents(patientId);
-	}
-
-	@Post('/consent/:id/revoke')
-	async revokeConsent(
-		@Param('id') consentId: string,
-		@Body('reason') reason: string,
-	) {
-		await this.consentManagementService.revokeConsent(consentId, reason);
-		return { message: 'Consent revoked' };
-	}
-
-	@Get('/consent/verify')
-	async verifyConsent(
-		@Query('patientId') patientId: string,
-		@Query('purpose') purpose: string,
-	) {
-		const hasConsent = await this.consentManagementService.verifyConsent(
-			patientId,
-			purpose,
-		);
-		return { patientId, purpose, hasConsent };
 	}
 }

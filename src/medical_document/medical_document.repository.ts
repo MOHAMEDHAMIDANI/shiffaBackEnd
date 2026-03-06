@@ -29,7 +29,7 @@ export class MedicalDocumentRepository {
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
         const [data, total] = await this.medicalDocumentRepository.findAndCount({
             where: { userId },
-            relations: ['user', 'appointment', 'verifiedBy'],
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -37,18 +37,76 @@ export class MedicalDocumentRepository {
         return { data, total };
     }
 
+    async findDocumentsByPatientId(
+        patientId: string,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: { patientId },
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async findDocumentsByPatientOrUser(
+        patientId: string,
+        userId?: string,
+        page: number = 1,
+        limit: number = 10,
+        clinicId?: string,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const whereConditions: any[] = [{ patientId }];
+        if (userId) whereConditions.push({ userId });
+
+        // If clinicId is provided, add clinic filter to each condition
+        if (clinicId) {
+            const clinicFiltered: any[] = whereConditions.map(c => ({ ...c, clinicId }));
+            const [data, total] = await this.medicalDocumentRepository.findAndCount({
+                where: clinicFiltered,
+                relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+                order: { createdAt: 'DESC' },
+                skip: (page - 1) * limit,
+                take: limit,
+            });
+            return { data, total };
+        }
+
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: whereConditions,
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async migrateDocumentsToUser(patientId: string, userId: string): Promise<number> {
+        const result = await this.medicalDocumentRepository.update(
+            { patientId, userId: null as any },
+            { userId },
+        );
+        return result.affected || 0;
+    }
+
     async findDocumentsByClinic(
         clinicId: string,
         page: number = 1,
         limit: number = 10,
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        // Use direct clinicId column (preferred) with fallback to appointment join for legacy data
         const query = this.medicalDocumentRepository
             .createQueryBuilder('doc')
             .leftJoinAndSelect('doc.user', 'user')
+            .leftJoinAndSelect('doc.patient', 'patient')
             .leftJoinAndSelect('doc.appointment', 'appointment')
             .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
-            .where('appointment.clinic_id = :clinicId', { clinicId })
-            .orWhere('user.clinic_id = :clinicId', { clinicId })
+            .where('doc.clinic_id = :clinicId', { clinicId })
+            .orWhere('appointment.clinic_id = :clinicId', { clinicId })
             .orderBy('doc.createdAt', 'DESC')
             .skip((page - 1) * limit)
             .take(limit);

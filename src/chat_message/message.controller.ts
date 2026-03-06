@@ -8,11 +8,14 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { MessageService } from './message.service';
 import { ParticipantType } from 'src/common/enum/all.enum';
 
 @Controller('conversations/:conversationId/messages')
+@UseGuards(AuthGuard)
 export class MessageController {
   constructor(private readonly messageService: MessageService) {}
 

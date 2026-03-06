@@ -4,28 +4,28 @@ import {
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { AccessControlService } from '../access_control.service';
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
-  constructor(private readonly accessControlService: AccessControlService) {}
+  constructor(
+    private readonly accessControlService: AccessControlService,
+    private readonly reflector: Reflector,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const request = context.switchToHttp().getRequest();
-    const { user, params, ip, headers, method, query, body } = request;
+    const { user, params, ip, headers, method } = request;
     const documentId = params.documentId || params.id;
-    const userId =
-      user?.id ||
-      query?.userId ||
-      query?.verifiedById ||
-      body?.userId ||
-      body?.grantedById ||
-      body?.requestedBy;
+    const userId = user?.sub || user?.id;
 
     const startTime = Date.now();
-    const action = this.getActionFromMethod(method);
+    const action =
+      this.reflector.get<string>('action', context.getHandler()) ||
+      this.getActionFromMethod(method);
 
     return next.handle().pipe(
       tap(async () => {

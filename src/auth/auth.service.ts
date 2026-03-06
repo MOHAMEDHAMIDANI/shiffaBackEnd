@@ -588,7 +588,16 @@ export class AuthService {
     });
 
     if (user.role === role_type.PATIENT) {
-      await this.patientRepository.attachUserToPatient(user.id);
+      // Create a basic patient record for the new user
+      try {
+        await this.patientRepository.createPatient({
+          userId: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        } as any);
+      } catch {
+        // Patient record may already exist or creation may fail — non-blocking
+      }
     }
 
     user.isEmailVerified = true;

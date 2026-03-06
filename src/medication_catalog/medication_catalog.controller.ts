@@ -7,13 +7,16 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { MedicationCatalogService } from './medication_catalog.service';
 import { CreateMedicationCatalogDto } from './dto/create-medication_catalog.dto';
 import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto';
 
 @Controller('medication-catalog')
+@UseGuards(AuthGuard)
 export class MedicationCatalogController {
   constructor(private readonly service: MedicationCatalogService) {}
 
