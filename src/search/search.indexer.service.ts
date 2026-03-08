@@ -347,6 +347,7 @@ export class SearchIndexerService {
       clinicId: clinic.id,
       clinicName: clinic.name,
       name: clinic.name,
+      subdomain: clinic.subdomain,
       description: clinic.description,
       type: clinic.type,
       services: clinic.services ?? [],
@@ -373,6 +374,12 @@ export class SearchIndexerService {
       .filter(Boolean);
     const branchName = branches.map((b) => b.address).filter(Boolean);
 
+    const primaryBranch = doctor.primaryBranch;
+    const primaryBranchId = primaryBranch?.id ?? branchIds[0] ?? null;
+    const primaryBranchSubdomain = primaryBranch?.clinic?.subdomain
+      ?? branches[0]?.clinic?.subdomain
+      ?? null;
+
     return {
       doctorId: doctor.id,
       doctorName,
@@ -383,6 +390,8 @@ export class SearchIndexerService {
       clinicBranchId: branchIds,
       branchWilayas,
       branchName,
+      primaryBranchId,
+      primaryBranchSubdomain,
       isVerified: doctor.isVerified,
       isAvailable: doctor.isAvailable,
     };
@@ -450,11 +459,14 @@ export class SearchIndexerService {
     const openDaysList = this.extractActiveDays(branch.openDays);
     const closedDaysList = this.extractActiveDays(branch.closedDays);
 
+    const clinicSubdomain = branch.clinic?.subdomain;
+
     return {
       branchId: branch.id,
       clinicId: branch.clinicId,
       clinicName,
       clinicType,
+      clinicSubdomain,
       address: branch.address,
       wilaya: branch.wilaya,
       commune: branch.commune,

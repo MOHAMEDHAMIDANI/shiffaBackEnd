@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
-import { DoctorController } from './doctor.controller';
+import { DoctorController, PublicDoctorController } from './doctor.controller';
 import { DoctorService } from './doctor.service';
 import { DoctorEntity } from './entity/doctor.entity';
 import { DoctorRepository } from './doctor.repository';
@@ -21,7 +21,7 @@ import { UserModule } from 'src/user/user.module';
     DoctorBranchAssociationModule,
     UserModule
   ],
-  controllers: [DoctorController],
+  controllers: [DoctorController, PublicDoctorController],
   providers: [
     DoctorService,
     DoctorRepository,
@@ -31,4 +31,5 @@ import { UserModule } from 'src/user/user.module';
   ],
   exports: [DoctorService, DoctorRepository, DoctorClinicRepository],
 })
-export class DoctorModule {}
+export class DoctorModule { }
+

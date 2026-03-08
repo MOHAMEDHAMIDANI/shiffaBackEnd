@@ -72,6 +72,15 @@ export class ClinicEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   services: string[];
 
+  @Column({ type: 'jsonb', nullable: true })
+  services_data: any[];
+
+  @Column({ type: 'jsonb', nullable: true })
+  faqs: any[];
+
+  @Column({ type: 'text', nullable: true })
+  biography: string;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

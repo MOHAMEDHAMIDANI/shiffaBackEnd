@@ -16,6 +16,9 @@ import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association
 import { UserRepository } from 'src/user/user.repository';
 import { role_type } from 'src/common/enum/all.enum';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { PublicDoctorProfileDto, PublicDoctorBranchDto } from './dto/public-doctor.dto';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+
 
 @Injectable()
 export class DoctorService {
@@ -48,7 +51,7 @@ export class DoctorService {
       phoneNumber: phoneNumber,
       otp: null,
     });
-    this.logger.log(`Created user for doctor with ID: ${createdUser.id} ` );
+    this.logger.log(`Created user for doctor with ID: ${createdUser.id} `);
     if (!createdUser) {
       throw new BadRequestException('Failed to create user for doctor');
     }
@@ -138,6 +141,66 @@ export class DoctorService {
   ): Promise<DoctorEntity> {
     return this.DoctorRepository.update(id, payload as UpdateDoctorDto);
   }
+
+  /**
+   * Public doctor profile — no auth required.
+   * Fetches doctor by ID and maps to sanitized DTO (no PII from user entity).
+   */
+  async getPublicDoctorProfile(doctorId: string): Promise<PublicDoctorProfileDto> {
+    const doctor = await this.DoctorRepository.findWithBranches(doctorId);
+    if (!doctor) throw new NotFoundException('Doctor not found');
+
+    const u = doctor.user;
+    const fullName = u ? `${u.firstName} ${u.lastName}` : '';
+
+    const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
+      .filter((a) => a.isActive && a.branch)
+      .map((a) => this.mapAssociation(a));
+
+    const primaryCity =
+      doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
+
+    return {
+      id: doctor.id,
+      fullName,
+      specialization: doctor.specialization,
+      subSpecializations: doctor.subSpecializations ?? [],
+      languages: doctor.languages ?? [],
+      rating: doctor.rating,
+      ratingCount: doctor.ratingCount,
+      isVerified: doctor.isVerified,
+      isAvailable: doctor.isAvailable,
+      bio: doctor.bio ?? null,
+      education: doctor.education ?? null,
+      certifications: doctor.certifications ?? null,
+      yearsOfExperience: doctor.yearsOfExperience ?? null,
+      profileImageUrl: doctor.profileImageUrl ?? null,
+      primaryBranchCity: primaryCity,
+      branches,
+    };
+  }
+
+  private mapAssociation(a: DoctorBranchAssociationEntity): PublicDoctorBranchDto {
+    const b = a.branch;
+    const c = b?.clinic;
+    return {
+      id: b.id,
+      address: b.address,
+      wilaya: b.wilaya ?? null,
+      commune: b.commune ?? null,
+      phoneNumber: b.phoneNumber ?? null,
+      openingTime: b.openingTime,
+      closingTime: b.closingTime,
+      openDays: b.openDays ?? null,
+      clinicName: c?.name ?? '',
+      clinicSubdomain: c?.subdomain ?? '',
+      clinicLogoUrl: c?.logoImageUrl ?? null,
+      associationType: a.associationType,
+      consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
+      workingHours: a.workingHours ?? null,
+    };
+  }
+
 
   private async syncDoctorBranchAssignments(
     doctorId: string,

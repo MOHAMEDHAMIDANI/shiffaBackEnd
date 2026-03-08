@@ -12,6 +12,8 @@ import { AppointmentModule } from 'src/appointment/appointment.module';
 import { DoctorModule } from 'src/doctor/doctor.module';
 import { DoctorLeaveRepository } from 'src/doctor_leave/doctor_leave.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 @Module({
   imports: [
@@ -20,10 +22,12 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
       DoctorLeaveRequestEntity,
       DoctorLeaveBranchEntity,
       ClinicBranchEntity,
+      DoctorBranchAssociationEntity,
     ]),
     JwtModule.register({}),
     forwardRef(() => AppointmentModule),
     DoctorModule,
+    DoctorBranchAssociationModule,
   ],
   controllers: [DoctorAvailabilityController],
   providers: [
@@ -34,4 +38,4 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
   ],
   exports: [DoctorAvailabilityService, DoctorAvailabilityRepository],
 })
-export class DoctorAvailabilityModule {}
+export class DoctorAvailabilityModule { }

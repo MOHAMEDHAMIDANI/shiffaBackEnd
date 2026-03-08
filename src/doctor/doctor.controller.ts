@@ -18,6 +18,7 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
 import { Request } from 'express';
+import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
@@ -71,3 +72,17 @@ export class DoctorController {
     return this.service.remove(id);
   }
 }
+
+/** Public doctor profile — no auth, separate controller to avoid route conflicts. */
+@Controller('public')
+export class PublicDoctorController {
+  constructor(private readonly service: DoctorService) { }
+
+  @Get('doctor/:id')
+  getPublicDoctor(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<PublicDoctorProfileDto> {
+    return this.service.getPublicDoctorProfile(id);
+  }
+}
+
