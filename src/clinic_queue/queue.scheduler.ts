@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { QueueRepository } from './clinic_queue.repository';
+import { ClinicQueueService } from './clinic_queue.service';
 import { queue_session_status } from 'src/common/enum/all.enum';
 import { EventPublisher } from 'src/events/event.publisher';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
 
 @Injectable()
 export class QueueScheduler {
@@ -10,7 +15,10 @@ export class QueueScheduler {
 
   constructor(
     private readonly queueRepo: QueueRepository,
+    private readonly queueService: ClinicQueueService,
     private readonly eventPublisher: EventPublisher,
+    @InjectRepository(DoctorAvailabilityEntity)
+    private readonly availabilityRepo: Repository<DoctorAvailabilityEntity>,
   ) {}
 
   /**
@@ -127,6 +135,135 @@ export class QueueScheduler {
       }
     } catch (error) {
       this.logger.error('Wait time recalculation failed:', error);
+    }
+  }
+
+  /**
+   * 7:00 AM: Auto-open queue sessions for doctors working today
+   */
+  @Cron('0 0 7 * * *')
+  async handleMorningAutoOpen() {
+    this.logger.log('Running 7 AM auto-open for scheduled doctors...');
+    const todayDay = new Date().getDay(); // 0=Sun … 6=Sat
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    try {
+      const availabilities = await this.availabilityRepo.find({
+        where: { dayOfWeek: todayDay, isAvailable: true },
+      });
+
+      let opened = 0;
+      for (const avail of availabilities) {
+        try {
+          const session = await this.queueRepo.findOrCreateSession(
+            avail.doctorId,
+            avail.branchId,
+            avail.clinicId,
+            todayStr,
+          );
+
+          if (session.status === queue_session_status.OPEN) {
+            opened++;
+            await this.eventPublisher.publishQueue('queue:sessionOpened', {
+              sessionId: session.id,
+              branchId: avail.branchId,
+              doctorId: avail.doctorId,
+              reason: 'morning_auto_open',
+            });
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Auto-open skipped for doctor ${avail.doctorId} branch ${avail.branchId}: ${err.message}`,
+          );
+        }
+      }
+
+      this.logger.log(
+        `Morning auto-open: ${opened} sessions opened from ${availabilities.length} scheduled availabilities`,
+      );
+    } catch (error) {
+      this.logger.error('Morning auto-open failed:', error);
+    }
+  }
+
+  /**
+   * Every minute: Check DoctorQueueSchedule for auto open/close times.
+   * All time comparisons use Africa/Algiers (UTC+1, no DST).
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async handleScheduledAutoOpenClose() {
+    try {
+      const schedules = await this.queueRepo.findAllSchedulesWithTimes();
+      if (schedules.length === 0) return;
+
+      // Current time in Algeria (UTC+1)
+      const now = new Date();
+      const algeriaOffset = 60; // UTC+1 in minutes
+      const algeriaMs =
+        now.getTime() + (now.getTimezoneOffset() + algeriaOffset) * 60_000;
+      const algeriaDate = new Date(algeriaMs);
+      const currentTime =
+        String(algeriaDate.getHours()).padStart(2, '0') +
+        ':' +
+        String(algeriaDate.getMinutes()).padStart(2, '0');
+      const todayStr =
+        algeriaDate.getFullYear() +
+        '-' +
+        String(algeriaDate.getMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(algeriaDate.getDate()).padStart(2, '0');
+
+      for (const sched of schedules) {
+        const shouldOpen =
+          currentTime === sched.morningOpenTime ||
+          currentTime === sched.afternoonOpenTime;
+        const shouldClose =
+          currentTime === sched.morningCloseTime ||
+          currentTime === sched.afternoonCloseTime;
+
+        if (!shouldOpen && !shouldClose) continue;
+
+        try {
+          if (shouldOpen) {
+            // Try to open via the service (handles "already closed" gracefully)
+            await this.queueService.openQueue(
+              {
+                doctorId: sched.doctorId,
+                branchId: sched.branchId,
+                date: todayStr,
+              },
+              null, // system-initiated, no user
+            );
+            this.logger.log(
+              `Schedule auto-open: doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+            );
+          }
+
+          if (shouldClose) {
+            const session = await this.queueRepo.findSessionByDoctorBranchDate(
+              sched.doctorId,
+              sched.branchId,
+              todayStr,
+            );
+            if (
+              session &&
+              (session.status === queue_session_status.OPEN ||
+                session.status === queue_session_status.PAUSED)
+            ) {
+              await this.queueService.closeQueue(session.id);
+              this.logger.log(
+                `Schedule auto-close: doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+              );
+            }
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Schedule action failed for doctor ${sched.doctorId}: ${err.message}`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error('Scheduled auto open/close check failed:', error);
     }
   }
 }

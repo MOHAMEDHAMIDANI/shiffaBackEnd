@@ -1,4 +1,5 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { stock_status } from 'src/common/enum/all.enum';
 import { MedicationCatalogEntity } from 'src/medication_catalog/entity/medication_catalog.entity';
 import {
@@ -16,6 +17,7 @@ import {
 @Index(['clinicId', 'status'])
 @Index(['clinicId', 'expiryDate'])
 @Index(['clinicId', 'batchNumber'])
+@Index(['branchId', 'status'])
 @Entity('clinic_medication_stock')
 export class ClinicMedicationStockEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -28,12 +30,22 @@ export class ClinicMedicationStockEntity {
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
-  @ManyToOne(() => MedicationCatalogEntity)
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
+
+  @ManyToOne(() => MedicationCatalogEntity, { nullable: true })
   @JoinColumn({ name: 'medication_id' })
   medication: MedicationCatalogEntity;
 
-  @Column({ name: 'medication_id' })
+  @Column({ name: 'medication_id', nullable: true })
   medicationId: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  customMedicationName: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   dosage: string;

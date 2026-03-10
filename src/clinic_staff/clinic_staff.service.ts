@@ -23,8 +23,14 @@ import { UpdateStaffLeaveStatusDto } from './dto/update-staff-leave-status.dto';
 import { CreateClinicRoleDto } from './dto/create-clinic-role.dto';
 import { UpdateClinicRoleDto } from './dto/update-clinic-role.dto';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
-import { staff_status, role_type, ParticipantType, leave_request_status } from 'src/common/enum/all.enum';
+import {
+  staff_status,
+  role_type,
+  ParticipantType,
+  leave_request_status,
+} from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 
 @Injectable()
 export class ClinicStaffService {
@@ -40,7 +46,35 @@ export class ClinicStaffService {
     private readonly conversationService: ConversationService,
     private readonly otpService: OtpService,
     private readonly auditRepository: ClinicStaffAuditLogRepository,
+    private readonly clinicOwnerRepository: ClinicOwnerRepository,
   ) {}
+
+  // ==================== Multi-Tenant Isolation Helper ====================
+
+  /**
+   * Verify that the requesting user belongs to the specified clinic
+   * (either as an owner or as active staff). Throws ForbiddenException if not.
+   */
+  private async verifyClinicAccess(
+    userId: string,
+    clinicId: string,
+  ): Promise<void> {
+    // Check if user is a clinic owner
+    const ownerRecord = await this.clinicOwnerRepository.findByUserAndClinic(
+      userId,
+      clinicId,
+    );
+    if (ownerRecord) return;
+
+    // Check if user is active staff at this clinic
+    const staffRecord = await this.staffRepository.findByClinicAndUser(
+      clinicId,
+      userId,
+    );
+    if (staffRecord && staffRecord.status === staff_status.ACTIVE) return;
+
+    throw new BadRequestException('You do not have access to this clinic');
+  }
 
   private async logAudit(
     clinicId: string,
@@ -64,7 +98,10 @@ export class ClinicStaffService {
     }
   }
 
-  async createStaff(dto: CreateClinicStaffDto, adminId?: string): Promise<any> {
+  async createStaff(dto: CreateClinicStaffDto, adminId: string): Promise<any> {
+    // 0. Verify the admin belongs to this clinic
+    await this.verifyClinicAccess(adminId, dto.clinicId);
+
     // 1. Verify branch if provided
     if (dto.branchId) {
       const branch = await this.branchRepository.findById(dto.branchId);
@@ -113,9 +150,22 @@ export class ClinicStaffService {
       });
       this.logger.log(`Created new invited staff account: ${user.id}`);
 
-      // TODO: In a production app, trigger NotificationService here
-      // For now, we log the token for testing/seed purposes
-      this.logger.debug(`Invitation token for ${user.email}: ${invitationToken}`);
+      // Send invitation email (non-blocking — log error but don't fail staff creation)
+      if (user.email) {
+        const staffName =
+          `${dto.firstName ?? ''} ${dto.lastName ?? ''}`.trim() || 'Membre';
+        this.otpService
+          .sendInvitationEmail(user.email, staffName, invitationToken)
+          .catch((err) =>
+            this.logger.error(
+              `Failed to send invitation email to ${user.email}: ${err.message}`,
+            ),
+          );
+      } else {
+        this.logger.warn(
+          `Staff ${user.id} created without email — invitation email not sent`,
+        );
+      }
     }
 
     // 3. Check for existing staff assignment
@@ -124,7 +174,9 @@ export class ClinicStaffService {
       user.id,
     );
     if (existingStaff) {
-      throw new BadRequestException('This user is already staff at this clinic');
+      throw new BadRequestException(
+        'This user is already staff at this clinic',
+      );
     }
 
     // 4. Create Staff Record
@@ -150,14 +202,37 @@ export class ClinicStaffService {
         adminId,
         'CREATE_STAFF',
         null,
-        { role: dto.role, permissions: dto.permissions, baseSalary: dto.baseSalary },
+        {
+          role: dto.role,
+          permissions: dto.permissions,
+          baseSalary: dto.baseSalary,
+        },
       );
     }
 
     const result = await this.staffRepository.findOne({
       where: { id: staff.id },
-      relations: ['user', 'branch']
+      relations: ['user', 'branch'],
     });
+
+    // 6. Auto-add staff to clinic (and optionally branch) chat channels
+    try {
+      const participantType = this.mapRoleToParticipantType(dto.role);
+      await this.conversationService.addStaffToClinicChat(
+        user.id,
+        participantType,
+        dto.clinicId,
+      );
+      if (dto.branchId) {
+        await this.conversationService.addStaffToBranchChat(
+          user.id,
+          participantType,
+          dto.branchId,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to add staff to chat channels: ${err.message}`);
+    }
 
     return {
       ...result,
@@ -165,8 +240,42 @@ export class ClinicStaffService {
     };
   }
 
-  async updateStaff(id: string, dto: UpdateClinicStaffDto, adminId?: string): Promise<any> {
+  /** Map staff_role_type to ParticipantType for chat channels */
+  private mapRoleToParticipantType(role: string): ParticipantType {
+    switch (role) {
+      case 'NURSE':
+        return ParticipantType.NURSE;
+      case 'CLINIC_ADMIN':
+        return ParticipantType.ADMIN;
+      default:
+        return ParticipantType.NURSE;
+    }
+  }
+
+  async updateStaff(
+    id: string,
+    dto: UpdateClinicStaffDto,
+    adminId: string,
+  ): Promise<any> {
     const staff = await this.findOne(id);
+
+    // Multi-tenant: verify admin belongs to the staff's clinic
+    await this.verifyClinicAccess(adminId, staff.clinicId);
+
+    // Prevent self-update (privilege escalation)
+    if (staff.userId === adminId) {
+      throw new BadRequestException('You cannot modify your own staff record');
+    }
+
+    // Block clinicId mutation
+    if (dto.clinicId && dto.clinicId !== staff.clinicId) {
+      throw new BadRequestException(
+        'Cannot transfer staff to a different clinic via update',
+      );
+    }
+    // Strip clinicId from the update to prevent accidental mutation
+    delete (dto as any).clinicId;
+
     const oldValues = {
       role: staff.role,
       permissions: staff.permissions,
@@ -196,8 +305,16 @@ export class ClinicStaffService {
 
     // Audit Log (Staff Updated) - Only if sensitive fields changed or admin provided
     if (adminId) {
-      const sensitiveFields = ['role', 'permissions', 'baseSalary', 'customRoleId', 'status'];
-      const changed = sensitiveFields.filter(f => dto[f] !== undefined && dto[f] !== staff[f]);
+      const sensitiveFields = [
+        'role',
+        'permissions',
+        'baseSalary',
+        'customRoleId',
+        'status',
+      ];
+      const changed = sensitiveFields.filter(
+        (f) => dto[f] !== undefined && dto[f] !== staff[f],
+      );
 
       if (changed.length > 0) {
         await this.logAudit(
@@ -214,8 +331,17 @@ export class ClinicStaffService {
     return updatedStaff;
   }
 
-  async findAllByClinic(clinicId: string): Promise<any[]> {
-    return this.staffRepository.findByClinic(clinicId);
+  async findAllByClinic(
+    clinicId: string,
+    requestingUserId?: string,
+    page: number = 1,
+    limit: number = 50,
+    branchId?: string,
+  ): Promise<any> {
+    if (requestingUserId) {
+      await this.verifyClinicAccess(requestingUserId, clinicId);
+    }
+    return this.staffRepository.findByClinic(clinicId, page, limit, branchId);
   }
 
   async findOne(id: string): Promise<any> {
@@ -229,8 +355,22 @@ export class ClinicStaffService {
 
   // ==================== Staff Schedule Methods ====================
 
-  async createSchedule(dto: CreateStaffScheduleDto): Promise<any> {
+  async createSchedule(
+    dto: CreateStaffScheduleDto,
+    adminId?: string,
+  ): Promise<any> {
     const staff = await this.findOne(dto.staffId);
+    if (adminId) {
+      await this.verifyClinicAccess(adminId, staff.clinicId);
+      await this.logAudit(
+        staff.clinicId,
+        staff.id,
+        adminId,
+        'SCHEDULE_CREATED',
+        null,
+        dto,
+      );
+    }
     return this.scheduleRepository.create({
       ...dto,
       staff: staff,
@@ -242,11 +382,43 @@ export class ClinicStaffService {
     return this.scheduleRepository.findByStaffId(staffId);
   }
 
-  async updateSchedule(scheduleId: string, dto: UpdateStaffScheduleDto): Promise<any> {
+  async updateSchedule(
+    scheduleId: string,
+    dto: UpdateStaffScheduleDto,
+    adminId?: string,
+  ): Promise<any> {
+    const schedule =
+      await this.scheduleRepository.findByIdWithStaff(scheduleId);
+    if (!schedule) throw new NotFoundException('Schedule not found');
+    if (adminId) {
+      await this.verifyClinicAccess(adminId, schedule.staff.clinicId);
+      await this.logAudit(
+        schedule.staff.clinicId,
+        schedule.staffId,
+        adminId,
+        'SCHEDULE_UPDATED',
+        { scheduleId },
+        dto,
+      );
+    }
     return this.scheduleRepository.update(scheduleId, dto);
   }
 
-  async deleteSchedule(scheduleId: string): Promise<void> {
+  async deleteSchedule(scheduleId: string, adminId?: string): Promise<void> {
+    const schedule =
+      await this.scheduleRepository.findByIdWithStaff(scheduleId);
+    if (!schedule) throw new NotFoundException('Schedule not found');
+    if (adminId) {
+      await this.verifyClinicAccess(adminId, schedule.staff.clinicId);
+      await this.logAudit(
+        schedule.staff.clinicId,
+        schedule.staffId,
+        adminId,
+        'SCHEDULE_DELETED',
+        { scheduleId, dayOfWeek: schedule.dayOfWeek },
+        null,
+      );
+    }
     await this.scheduleRepository.delete(scheduleId);
   }
 
@@ -274,6 +446,9 @@ export class ClinicStaffService {
     const leave = await this.leaveRepository.findById(leaveId);
     if (!leave) throw new NotFoundException('Leave request not found');
 
+    // Multi-tenant: verify approver belongs to same clinic
+    await this.verifyClinicAccess(approvedById, leave.staff.clinicId);
+
     const result = await this.leaveRepository.update(leaveId, {
       status: leave_request_status.APPROVED,
       approvedById,
@@ -292,9 +467,16 @@ export class ClinicStaffService {
     return result;
   }
 
-  async rejectLeave(leaveId: string, approvedById: string, dto: UpdateStaffLeaveStatusDto): Promise<any> {
+  async rejectLeave(
+    leaveId: string,
+    approvedById: string,
+    dto: UpdateStaffLeaveStatusDto,
+  ): Promise<any> {
     const leave = await this.leaveRepository.findById(leaveId);
     if (!leave) throw new NotFoundException('Leave request not found');
+
+    // Multi-tenant: verify rejector belongs to same clinic
+    await this.verifyClinicAccess(approvedById, leave.staff.clinicId);
 
     const result = await this.leaveRepository.update(leaveId, {
       status: leave_request_status.REJECTED,
@@ -315,11 +497,21 @@ export class ClinicStaffService {
     return result;
   }
 
-  async removeStaff(id: string, adminId?: string): Promise<any> {
+  async removeStaff(id: string, adminId: string): Promise<any> {
     const staff = await this.staffRepository.findOne({ where: { id } });
     if (!staff) throw new NotFoundException('Staff not found');
 
-    const result = await this.staffRepository.update(id, { status: staff_status.INACTIVE });
+    // Multi-tenant: verify admin belongs to same clinic
+    await this.verifyClinicAccess(adminId, staff.clinicId);
+
+    // Prevent self-deactivation
+    if (staff.userId === adminId) {
+      throw new BadRequestException('You cannot deactivate your own account');
+    }
+
+    const result = await this.staffRepository.update(id, {
+      status: staff_status.INACTIVE,
+    });
 
     if (adminId) {
       await this.logAudit(
@@ -346,19 +538,150 @@ export class ClinicStaffService {
       throw new BadRequestException('Invitation token has expired');
     }
 
-    // Update user: activate, set password (hash it!), clear token
-    // Assuming userRepository has a way to handle password updates
-    // For this prototype, we'll just update the user record
+    // Complete profile — staff must have both phone + email for OTP login
+    if (dto.firstName) user.firstName = dto.firstName;
+    if (dto.lastName) user.lastName = dto.lastName;
+    if (dto.phoneNumber) user.phoneNumber = dto.phoneNumber;
+    if (dto.email) user.email = dto.email;
+
+    // Audit: track invitation claim
+    const staffRecords = await this.staffRepository.findByUser(user.id);
+    for (const staff of staffRecords) {
+      await this.logAudit(
+        staff.clinicId,
+        staff.id,
+        user.id,
+        'INVITATION_CLAIMED',
+        { isActive: false },
+        { isActive: true },
+      );
+    }
+
+    // Validate: after claiming, user must have phone + email for OTP login
+    if (!user.phoneNumber) {
+      throw new BadRequestException(
+        'Phone number is required to activate your account. Please provide your phone number.',
+      );
+    }
+    if (!user.email) {
+      throw new BadRequestException(
+        'Email is required to activate your account. Please provide your email address.',
+      );
+    }
+
+    // Activate user and clear invitation token
     user.isActive = true;
     user.invitationToken = null;
     user.invitationExpiresAt = null;
-    if (dto.firstName) user.firstName = dto.firstName;
-    if (dto.lastName) user.lastName = dto.lastName;
 
-    // TODO: In a real app, hash the password here before saving
-    // user.password = await bcrypt.hash(dto.password, 10);
+    const savedUser = await this.userRepository.save(user);
 
-    return this.userRepository.save(user);
+    // Return sanitized user info
+    const { otp, invitationToken, invitationExpiresAt, ...safeUser } =
+      savedUser as any;
+    return safeUser;
+  }
+
+  async activateStaff(staffId: string, adminId: string): Promise<any> {
+    const staff = await this.staffRepository.findOne({
+      where: { id: staffId },
+      relations: ['user'],
+    });
+    if (!staff) throw new NotFoundException('Staff not found');
+
+    // Multi-tenant: verify admin belongs to same clinic
+    await this.verifyClinicAccess(adminId, staff.clinicId);
+
+    const user = staff.user;
+    if (user.isActive) {
+      throw new BadRequestException('This staff member is already active');
+    }
+
+    // Manual activation — clear invitation token and activate
+    user.isActive = true;
+    user.invitationToken = null;
+    user.invitationExpiresAt = null;
+    await this.userRepository.save(user);
+
+    // Also ensure staff status is ACTIVE
+    if (staff.status !== staff_status.ACTIVE) {
+      await this.staffRepository.update(staffId, {
+        status: staff_status.ACTIVE,
+      });
+    }
+
+    if (adminId) {
+      await this.logAudit(
+        staff.clinicId,
+        staff.id,
+        adminId,
+        'STAFF_ACTIVATED',
+        { isActive: false },
+        { isActive: true },
+      );
+    }
+
+    return { message: 'Staff member activated successfully' };
+  }
+
+  async resendInvitation(staffId: string, adminId: string): Promise<any> {
+    const staff = await this.staffRepository.findOne({
+      where: { id: staffId },
+      relations: ['user'],
+    });
+    if (!staff) throw new NotFoundException('Staff not found');
+
+    // Multi-tenant: verify admin belongs to same clinic
+    await this.verifyClinicAccess(adminId, staff.clinicId);
+
+    const user = staff.user;
+    if (user.isActive) {
+      throw new BadRequestException(
+        'This staff member is already active — no invitation needed',
+      );
+    }
+
+    // Generate new invitation token with 7-day expiry
+    const invitationToken = nanoid(32);
+    const invitationExpiresAt = new Date();
+    invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7);
+
+    user.invitationToken = invitationToken;
+    user.invitationExpiresAt = invitationExpiresAt;
+    await this.userRepository.save(user);
+
+    // Send invitation email (non-blocking)
+    if (user.email) {
+      const staffName =
+        `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || 'Membre';
+      this.otpService
+        .sendInvitationEmail(user.email, staffName, invitationToken)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to resend invitation email to ${user.email}: ${err.message}`,
+          ),
+        );
+    }
+
+    this.logger.log(
+      `Resent invitation for staff ${staffId}, new token generated`,
+    );
+
+    if (adminId) {
+      await this.logAudit(
+        staff.clinicId,
+        staff.id,
+        adminId,
+        'INVITATION_RESENT',
+        null,
+        { invitationToken },
+      );
+    }
+
+    return {
+      invitationToken,
+      name: `${user.firstName} ${user.lastName}`,
+    };
   }
 
   // ==================== Coverage Analysis ====================
@@ -369,10 +692,22 @@ export class ClinicStaffService {
     startTime: string,
     endTime: string,
     branchId?: string,
+    requestingUserId?: string,
   ): Promise<any> {
+    if (requestingUserId) {
+      await this.verifyClinicAccess(requestingUserId, clinicId);
+    }
     const searchDate = new Date(date);
     const dayOfWeek = searchDate.getDay(); // 0-6 (Sunday-Saturday)
-    const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+    const days = [
+      'SUNDAY',
+      'MONDAY',
+      'TUESDAY',
+      'WEDNESDAY',
+      'THURSDAY',
+      'FRIDAY',
+      'SATURDAY',
+    ];
     const dayName = days[dayOfWeek];
 
     // 1. Get all active staff for the clinic/branch
@@ -385,19 +720,21 @@ export class ClinicStaffService {
       relations: ['user', 'schedules', 'leaves'],
     });
 
-    const coverage = allStaff.map(staff => {
+    const coverage = allStaff.map((staff) => {
       // Check if they are scheduled for this day/time
-      const hasShift = staff.schedules.some(s =>
-        s.dayOfWeek === dayName &&
-        s.startTime <= startTime &&
-        s.endTime >= endTime
+      const hasShift = staff.schedules.some(
+        (s) =>
+          s.dayOfWeek === dayName &&
+          s.startTime <= startTime &&
+          s.endTime >= endTime,
       );
 
       // Check if they are on leave
-      const onLeave = staff.leaves.some(l =>
-        l.status === leave_request_status.APPROVED &&
-        new Date(l.startDate) <= searchDate &&
-        new Date(l.endDate) >= searchDate
+      const onLeave = staff.leaves.some(
+        (l) =>
+          l.status === leave_request_status.APPROVED &&
+          new Date(l.startDate) <= searchDate &&
+          new Date(l.endDate) >= searchDate,
       );
 
       return {
@@ -405,7 +742,11 @@ export class ClinicStaffService {
         name: `${staff.user.firstName} ${staff.user.lastName}`,
         role: staff.role,
         isAvailable: hasShift && !onLeave,
-        reason: !hasShift ? 'Not scheduled' : (onLeave ? 'On approved leave' : null),
+        reason: !hasShift
+          ? 'Not scheduled'
+          : onLeave
+            ? 'On approved leave'
+            : null,
       };
     });
 
@@ -413,14 +754,20 @@ export class ClinicStaffService {
       date,
       timeRange: `${startTime} - ${endTime}`,
       totalStaff: allStaff.length,
-      availableCount: coverage.filter(c => c.isAvailable).length,
+      availableCount: coverage.filter((c) => c.isAvailable).length,
       coverage,
     };
   }
 
   // ==================== Custom Clinic Roles Methods ====================
 
-  async createRole(clinicId: string, dto: CreateClinicRoleDto, adminId?: string): Promise<any> {
+  async createRole(
+    clinicId: string,
+    dto: CreateClinicRoleDto,
+    adminId: string,
+  ): Promise<any> {
+    // Multi-tenant: verify admin belongs to this clinic
+    await this.verifyClinicAccess(adminId, clinicId);
     const role = await this.roleRepository.create({
       clinicId,
       name: dto.name,
@@ -428,14 +775,10 @@ export class ClinicStaffService {
     });
 
     if (adminId) {
-      await this.logAudit(
-        clinicId,
-        null,
-        adminId,
-        'ROLE_CREATED',
-        null,
-        { name: dto.name, permissions: dto.permissions },
-      );
+      await this.logAudit(clinicId, null, adminId, 'ROLE_CREATED', null, {
+        name: dto.name,
+        permissions: dto.permissions,
+      });
     }
     return role;
   }
@@ -452,8 +795,15 @@ export class ClinicStaffService {
     return role;
   }
 
-  async updateRole(id: string, dto: UpdateClinicRoleDto, adminId?: string): Promise<any> {
+  async updateRole(
+    id: string,
+    dto: UpdateClinicRoleDto,
+    adminId: string,
+  ): Promise<any> {
     const role = await this.getRoleById(id);
+
+    // Multi-tenant: verify admin belongs to same clinic as the role
+    await this.verifyClinicAccess(adminId, role.clinicId);
     const oldValues = { name: role.name, permissions: role.permissions };
 
     const updatedRole = await this.roleRepository.update(id, dto);
@@ -471,8 +821,11 @@ export class ClinicStaffService {
     return updatedRole;
   }
 
-  async deleteRole(id: string, adminId?: string): Promise<void> {
+  async deleteRole(id: string, adminId: string): Promise<void> {
     const role = await this.getRoleById(id);
+
+    // Multi-tenant: verify admin belongs to same clinic as the role
+    await this.verifyClinicAccess(adminId, role.clinicId);
 
     await this.roleRepository.delete(id);
 
@@ -486,5 +839,19 @@ export class ClinicStaffService {
         null,
       );
     }
+  }
+
+  // ==================== Audit Log Retrieval Methods ====================
+
+  async getAuditLogsByClinic(
+    clinicId: string,
+    requestingUserId: string,
+  ): Promise<any[]> {
+    await this.verifyClinicAccess(requestingUserId, clinicId);
+    return this.auditRepository.findByClinic(clinicId);
+  }
+
+  async getAuditLogsByStaff(staffId: string): Promise<any[]> {
+    return this.auditRepository.findByStaff(staffId);
   }
 }

@@ -6,7 +6,6 @@ import {
   IsArray,
   IsNumber,
   IsEmail,
-  IsPhoneNumber,
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -15,6 +14,10 @@ import {
   staff_permission,
   employment_type,
 } from 'src/common/enum/all.enum';
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicStaffDto {
   @ApiProperty({ description: 'The clinic ID where the staff will work' })
@@ -22,7 +25,8 @@ export class CreateClinicStaffDto {
   clinicId: string;
 
   @ApiPropertyOptional({
-    description: 'The branch ID where the staff will work. Null means clinic-wide',
+    description:
+      'The branch ID where the staff will work. Null means clinic-wide',
   })
   @IsOptional()
   @IsUUID()
@@ -58,7 +62,8 @@ export class CreateClinicStaffDto {
     description: 'Phone number of the staff member',
   })
   @ValidateIf((o) => !o.email)
-  @IsPhoneNumber()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
   phoneNumber?: string;
 
   @ApiProperty({ enum: staff_role_type, description: 'Role of the staff' })
@@ -68,7 +73,8 @@ export class CreateClinicStaffDto {
   @ApiProperty({
     enum: staff_permission,
     isArray: true,
-    description: 'Granular permissions for the staff (optional if using customRoleId)',
+    description:
+      'Granular permissions for the staff (optional if using customRoleId)',
   })
   @IsOptional()
   @IsArray()

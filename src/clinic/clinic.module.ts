@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicController } from './clinic.controller';
 import { ClinicService } from './clinic.service';
@@ -9,9 +9,22 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
+import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ClinicEntity , ClinicBranchEntity , ClinicOwnerEntity]) , JwtModule , ClinicBranchModule , ClinicOwnerModule],
+  imports: [
+    TypeOrmModule.forFeature([
+      ClinicEntity,
+      ClinicBranchEntity,
+      ClinicOwnerEntity,
+      DoctorBranchAssociationEntity,
+    ]),
+    JwtModule,
+    ClinicBranchModule,
+    ClinicOwnerModule,
+    forwardRef(() => ClinicStaffModule),
+  ],
   controllers: [ClinicController],
   providers: [ClinicService, ClinicRepository],
   exports: [ClinicRepository],

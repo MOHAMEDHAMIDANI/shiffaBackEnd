@@ -62,6 +62,18 @@ export class DoctorAvailabilityService {
     return this.doctorAvailabilityRepository.findAll();
   }
 
+  async findByDoctorId(doctorId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findSchedulesForDoctor(doctorId);
+  }
+
+  async findByClinicId(clinicId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findByClinicId(clinicId);
+  }
+
+  async findByBranchId(branchId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findByBranchId(branchId);
+  }
+
   async findOne(id: string): Promise<DoctorAvailabilityEntity> {
     return this.doctorAvailabilityRepository.findById(id);
   }

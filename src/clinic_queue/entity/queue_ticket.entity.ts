@@ -145,6 +145,9 @@ export class QueueTicketEntity {
   @Column({ type: 'boolean', default: true })
   hasArrived: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  approachingSmsSent: boolean;
+
   @Column({ type: 'int', nullable: true })
   counterNumber: number;
 

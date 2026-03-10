@@ -27,7 +27,10 @@ export class ClinicStaffRepository {
     return this.repo.find(options);
   }
 
-  async update(id: string, data: Partial<ClinicStaffEntity>): Promise<ClinicStaffEntity> {
+  async update(
+    id: string,
+    data: Partial<ClinicStaffEntity>,
+  ): Promise<ClinicStaffEntity> {
     await this.repo.update(id, data);
     return this.findOne({ where: { id }, relations: ['user', 'branch'] });
   }
@@ -36,16 +39,36 @@ export class ClinicStaffRepository {
     await this.repo.delete(id);
   }
 
-  async findByClinicAndUser(clinicId: string, userId: string): Promise<ClinicStaffEntity> {
+  async findByClinicAndUser(
+    clinicId: string,
+    userId: string,
+  ): Promise<ClinicStaffEntity> {
     return this.repo.findOne({ where: { clinicId, userId } });
   }
 
-  async findByClinic(clinicId: string): Promise<ClinicStaffEntity[]> {
-    return this.repo.find({
-      where: { clinicId },
+  async findByClinic(
+    clinicId: string,
+    page: number = 1,
+    limit: number = 50,
+    branchId?: string,
+  ): Promise<{
+    data: ClinicStaffEntity[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    const where: any = { clinicId };
+    if (branchId) {
+      where.branchId = branchId;
+    }
+    const [data, total] = await this.repo.findAndCount({
+      where,
       relations: ['user', 'branch'],
       order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
     });
+    return { data, total, page, limit };
   }
 
   async findByUser(userId: string): Promise<ClinicStaffEntity[]> {

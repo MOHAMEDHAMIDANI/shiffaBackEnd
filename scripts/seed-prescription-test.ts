@@ -22,7 +22,6 @@ import { AppModule } from '../src/app.module';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcrypt';
 
 import { UserEntity } from '../src/user/entity/user.entity';
 import { DoctorEntity } from '../src/doctor/entity/doctor.entity';
@@ -64,8 +63,6 @@ async function seed() {
   const templateRepo = ds.getRepository(PrescriptionTemplateEntity);
   const templateItemRepo = ds.getRepository(PrescriptionTemplateItemEntity);
 
-  const hash = await bcrypt.hash('Test1234!', 10);
-
   console.log('\n══════════════════════════════════════════════════');
   console.log('  🏥 PRESCRIPTION SYSTEM — TEST SEED');
   console.log('══════════════════════════════════════════════════\n');
@@ -85,7 +82,6 @@ async function seed() {
         lastName: 'Benali',
         phoneNumber: '0555100200',
         email: 'dr.benali@shiffa.dz',
-        password: hash,
         role: role_type.DOCTOR,
         isActive: true,
         isPhoneVerified: true,
@@ -109,7 +105,6 @@ async function seed() {
         lastName: 'Hadj',
         phoneNumber: '0555200300',
         email: 'patient.test@shiffa.dz',
-        password: hash,
         role: role_type.PATIENT,
         isActive: true,
         isPhoneVerified: true,
@@ -133,7 +128,6 @@ async function seed() {
         lastName: 'Meziane',
         phoneNumber: '0555300400',
         email: 'pharmacist@shiffa.dz',
-        password: hash,
         role: role_type.PHARMACIST,
         isActive: true,
         isPhoneVerified: true,
@@ -157,7 +151,6 @@ async function seed() {
         lastName: 'Bouzid',
         phoneNumber: '0555400500',
         email: 'clinic.owner@shiffa.dz',
-        password: hash,
         role: role_type.CLINIC_OWNER,
         isActive: true,
         isPhoneVerified: true,

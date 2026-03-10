@@ -62,6 +62,8 @@ export enum appointment_status {
 }
 
 export enum prescription_status {
+  DRAFT = 'DRAFT',
+  FINALIZED = 'FINALIZED',
   ACTIVE = 'ACTIVE',
   FILLED = 'FILLED',
   PARTIALLY_FILLED = 'PARTIALLY_FILLED',

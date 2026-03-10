@@ -40,4 +40,17 @@ export class ClinicOwnerRepository {
       relations: ['clinics', 'clinics.branches'],
     });
   }
+
+  async findByUserAndClinic(
+    userId: string,
+    clinicId: string,
+  ): Promise<ClinicOwnerEntity | null> {
+    const owner = await this.clinicOwnerRepository.findOne({
+      where: { userId },
+      relations: ['clinics'],
+    });
+    if (!owner) return null;
+    const ownsClinic = owner.clinics?.some((c) => c.id === clinicId);
+    return ownsClinic ? owner : null;
+  }
 }

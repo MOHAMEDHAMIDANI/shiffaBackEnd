@@ -23,6 +23,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { SmsService } from './sms.service';
 
 @Injectable()
 export class ClinicQueueService {
@@ -32,6 +33,7 @@ export class ClinicQueueService {
     private readonly queueRepo: QueueRepository,
     private readonly eventPublisher: EventPublisher,
     private readonly eventEmitter: EventEmitter2,
+    private readonly smsService: SmsService,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
   ) {}
@@ -308,37 +310,22 @@ export class ClinicQueueService {
     dto.entryType = queue_entry_type.ONLINE_REMOTE;
     const ticket = await this.joinQueue(dto, userId);
 
-    await this.queueRepo.updateTicket(ticket.id, {
-      isOnlineJoin: true,
-      hasArrived: false,
-    });
+    // Send bilingual SMS confirmation for online ticket
+    if (dto.patientPhone) {
+      const ticketNum =
+        ticket.ticketDisplay || String(ticket.ticketNumber).padStart(3, '0');
+      const estWait = ticket.estimatedWaitMinutes || 0;
+      this.smsService.sendSms(
+        dto.patientPhone,
+        `مرحبا، رقم تذكرتك هو ${ticketNum}. وقت الانتظار المتوقع: ${estWait} دقيقة / Bonjour, votre numéro est ${ticketNum}. Attente estimée: ${estWait} min`,
+      );
+    }
 
     return this.queueRepo.getTicket(ticket.id);
   }
 
-  async checkInOnlinePatient(ticketId: string): Promise<QueueTicketEntity> {
-    const ticket = await this.getTicketOrFail(ticketId);
-    if (!ticket.isOnlineJoin) {
-      throw new BadRequestException('This is not an online join ticket');
-    }
-    if (ticket.hasArrived) {
-      throw new BadRequestException('Patient has already checked in');
-    }
-
-    const updated = await this.queueRepo.updateTicket(ticketId, {
-      hasArrived: true,
-    });
-
-    await this.queueRepo.recalculatePositions(ticket.queueSessionId);
-
-    await this.eventPublisher.publishQueue('queue:patientCheckedIn', {
-      sessionId: ticket.queueSessionId,
-      ticketId: ticket.id,
-      ticketDisplay: ticket.ticketDisplay,
-    });
-
-    return updated;
-  }
+  // checkInOnlinePatient removed — online tickets now join as WAITING directly, same as walk-in.
+  // entryType ONLINE_REMOTE is preserved as a label.
 
   // ==================== Queue Flow ====================
 
@@ -373,19 +360,20 @@ export class ClinicQueueService {
       userId: nextTicket.userId,
     });
 
+    // TODO: replace with SMS
     // Notification: your turn has been called
-    if (nextTicket.userId) {
-      this.eventEmitter.emit('queue.ticket.called', {
-        eventName: 'queue.ticket.called',
-        ticketId: nextTicket.id,
-        sessionId,
-        branchId: session.branchId,
-        patientId: nextTicket.userId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
-        context: { ticketNumber: nextTicket.ticketDisplay },
-        data: { ticketId: nextTicket.id, sessionId },
-      });
-    }
+    // if (nextTicket.userId) {
+    //   this.eventEmitter.emit('queue.ticket.called', {
+    //     eventName: 'queue.ticket.called',
+    //     ticketId: nextTicket.id,
+    //     sessionId,
+    //     branchId: session.branchId,
+    //     patientId: nextTicket.userId,
+    //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+    //     context: { ticketNumber: nextTicket.ticketDisplay },
+    //     data: { ticketId: nextTicket.id, sessionId },
+    //   });
+    // }
 
     const nextInLine = await this.queueRepo.findNextInQueue(sessionId);
     if (nextInLine) {
@@ -397,16 +385,35 @@ export class ClinicQueueService {
         position: 1,
       });
 
+      // TODO: replace with SMS
       // Notification: your turn is approaching
-      if (nextInLine.userId) {
-        this.eventEmitter.emit('queue.turn.approaching', {
-          eventName: 'queue.turn.approaching',
-          ticketId: nextInLine.id,
-          sessionId,
-          patientId: nextInLine.userId,
-          channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
-          context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
-          data: { ticketId: nextInLine.id, sessionId },
+      // if (nextInLine.userId) {
+      //   this.eventEmitter.emit('queue.turn.approaching', {
+      //     eventName: 'queue.turn.approaching',
+      //     ticketId: nextInLine.id,
+      //     sessionId,
+      //     patientId: nextInLine.userId,
+      //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+      //     context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
+      //     data: { ticketId: nextInLine.id, sessionId },
+      //   });
+      // }
+    }
+
+    // SMS approaching alert for ticket at position 2 (2 positions away from being called)
+    const waitingTickets = await this.queueRepo.getWaitingTickets(sessionId);
+    if (waitingTickets.length >= 2) {
+      const ticketAt2 = waitingTickets[1]; // index 1 = 2nd in line
+      if (ticketAt2?.patientPhone && !ticketAt2.approachingSmsSent) {
+        const ticketNum =
+          ticketAt2.ticketDisplay ||
+          String(ticketAt2.ticketNumber).padStart(3, '0');
+        this.smsService.sendSms(
+          ticketAt2.patientPhone,
+          `دورك قريب، رقمك ${ticketNum} / Votre tour approche, numéro ${ticketNum}`,
+        );
+        await this.queueRepo.updateTicket(ticketAt2.id, {
+          approachingSmsSent: true,
         });
       }
     }
@@ -433,6 +440,16 @@ export class ClinicQueueService {
       branchId: ticket.queueSession?.branchId,
       ticketId,
       status: queue_ticket_status.IN_PROGRESS,
+    });
+
+    // Request auto-draft prescription for this ticket
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    this.eventEmitter.emit('prescription.draft.requested', {
+      queueTicketId: ticketId,
+      patientId: ticket.userId,
+      doctorId: session.doctorId,
+      clinicId: session.clinicId,
+      branchId: session.branchId,
     });
 
     return updated;
@@ -679,18 +696,19 @@ export class ClinicQueueService {
       ticketId,
     });
 
+    // TODO: replace with SMS
     // Notification: your ticket was cancelled
-    if (ticket.userId) {
-      this.eventEmitter.emit('queue.ticket.cancelled', {
-        eventName: 'queue.ticket.cancelled',
-        ticketId,
-        sessionId: ticket.queueSessionId,
-        patientId: ticket.userId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
-        context: { ticketNumber: ticket.ticketDisplay },
-        data: { ticketId },
-      });
-    }
+    // if (ticket.userId) {
+    //   this.eventEmitter.emit('queue.ticket.cancelled', {
+    //     eventName: 'queue.ticket.cancelled',
+    //     ticketId,
+    //     sessionId: ticket.queueSessionId,
+    //     patientId: ticket.userId,
+    //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+    //     context: { ticketNumber: ticket.ticketDisplay },
+    //     data: { ticketId },
+    //   });
+    // }
 
     return updated;
   }
@@ -879,5 +897,32 @@ export class ClinicQueueService {
     const ticket = await this.queueRepo.getTicket(ticketId);
     if (!ticket) throw new NotFoundException('Queue ticket not found');
     return ticket;
+  }
+
+  // ==================== Schedule Management ====================
+
+  async getSchedule(doctorId: string, branchId: string) {
+    const schedule = await this.queueRepo.getSchedule(doctorId, branchId);
+    return (
+      schedule || {
+        morningOpenTime: null,
+        morningCloseTime: null,
+        afternoonOpenTime: null,
+        afternoonCloseTime: null,
+      }
+    );
+  }
+
+  async upsertSchedule(
+    doctorId: string,
+    branchId: string,
+    data: {
+      morningOpenTime?: string | null;
+      morningCloseTime?: string | null;
+      afternoonOpenTime?: string | null;
+      afternoonCloseTime?: string | null;
+    },
+  ) {
+    return this.queueRepo.upsertSchedule(doctorId, branchId, data);
   }
 }

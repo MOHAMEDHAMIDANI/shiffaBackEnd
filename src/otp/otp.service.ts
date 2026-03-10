@@ -25,8 +25,93 @@ export class OtpService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly configService: ConfigService,
-  ) { }
+  ) {}
   private readonly logger = new Logger(OtpService.name);
+
+  // ==================== Generic EmailJS sender ====================
+
+  private async sendEmailJS(
+    templateId: string,
+    templateParams: Record<string, string>,
+  ): Promise<void> {
+    const serviceId = this.configService.get<string>('EMAILJS_SERVICE_ID');
+    const publicKey = this.configService.get<string>('EMAILJS_PUBLIC_KEY');
+    const privateKey = this.configService.get<string>('EMAILJS_PRIVATE_KEY');
+
+    if (!serviceId || !templateId || !publicKey || !privateKey) {
+      this.logger.warn(
+        'EmailJS configuration incomplete — skipping email send',
+      );
+      return;
+    }
+
+    const payload = {
+      service_id: serviceId,
+      template_id: templateId,
+      user_id: publicKey,
+      accessToken: privateKey,
+      template_params: templateParams,
+    };
+
+    const response = await fetch(
+      'https://api.emailjs.com/api/v1.0/email/send',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    );
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      this.logger.error(`EmailJS send failed: ${response.status} ${errorText}`);
+      throw new BadRequestException('Failed to send email');
+    }
+  }
+
+  // ==================== Invitation Email ====================
+
+  /**
+   * Send a staff invitation email with a link to claim the account.
+   * Uses EMAILJS_INVITATION_TEMPLATE_ID template.
+   * Template variables: to_name, email, invitation_link, clinic_name, expires_in
+   */
+  async sendInvitationEmail(
+    email: string,
+    toName: string,
+    invitationToken: string,
+    clinicName?: string,
+  ): Promise<void> {
+    const templateId = this.configService.get<string>(
+      'EMAILJS_INVITATION_TEMPLATE_ID',
+    );
+    if (!templateId) {
+      this.logger.warn(
+        'EMAILJS_INVITATION_TEMPLATE_ID not configured — invitation email NOT sent. ' +
+          `Token for ${email}: ${invitationToken}`,
+      );
+      return;
+    }
+
+    const frontendUrl =
+      this.configService.get<string>('FRONTEND_URL') ||
+      this.configService.get<string>('CORS_ORIGIN') ||
+      'http://localhost:3001';
+
+    const invitationLink = `${frontendUrl}/claim-invitation?token=${invitationToken}`;
+
+    this.logger.log(`Sending invitation email to ${email}`);
+
+    await this.sendEmailJS(templateId, {
+      to_name: toName,
+      email,
+      invitation_link: invitationLink,
+      clinic_name: clinicName || 'Shiffa Clinic',
+      expires_in: '7 jours',
+    });
+
+    this.logger.log(`Invitation email sent successfully to ${email}`);
+  }
   async generateOtp(phoneNumber?: number): Promise<string> {
     const otpGenerator = customAlphabet('0123456789', 6);
     return otpGenerator();
@@ -37,15 +122,9 @@ export class OtpService {
     toName: string,
     expirationTime: Date,
   ): Promise<void> {
-    const serviceId = this.configService.get<string>('EMAILJS_SERVICE_ID');
     const templateId = this.configService.get<string>('EMAILJS_TEMPLATE_ID');
-    const publicKey = this.configService.get<string>('EMAILJS_PUBLIC_KEY');
-    const privateKey = this.configService.get<string>('EMAILJS_PRIVATE_KEY');
-    console.log(otp)
-    if (!serviceId || !templateId || !publicKey || !privateKey) {
-      throw new BadRequestException(
-        'EmailJS configuration is missing. Please set EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, and EMAILJS_PRIVATE_KEY.',
-      );
+    if (!templateId) {
+      throw new BadRequestException('EMAILJS_TEMPLATE_ID is not configured.');
     }
 
     const formattedTime = expirationTime.toLocaleTimeString('en-US', {
@@ -54,35 +133,12 @@ export class OtpService {
       hour12: true,
     });
 
-    const payload = {
-      service_id: serviceId,
-      template_id: templateId,
-      user_id: publicKey,
-      accessToken: privateKey,
-      template_params: {
-        to_name: toName,
-        email,
-        otp,
-        time: formattedTime,
-      },
-    };
-
-    const response = await fetch(
-      'https://api.emailjs.com/api/v1.0/email/send',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      },
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      this.logger.error(`EmailJS send failed: ${response.status} ${errorText}`);
-      throw new BadRequestException('Failed to send OTP email');
-    }
+    await this.sendEmailJS(templateId, {
+      to_name: toName,
+      email,
+      otp,
+      time: formattedTime,
+    });
   }
 
   async regenerateOtp(regenerateOtpDto: SendOtpDto): Promise<string> {

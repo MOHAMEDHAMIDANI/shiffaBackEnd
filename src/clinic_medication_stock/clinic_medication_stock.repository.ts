@@ -22,6 +22,27 @@ export class ClinicMedicationStockRepository {
 
   async findAll(): Promise<ClinicMedicationStockEntity[]> {
     return this.clinicMedicationStockRepository.find({
+      relations: ['medication'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findByClinicId(
+    clinicId: string,
+  ): Promise<ClinicMedicationStockEntity[]> {
+    return this.clinicMedicationStockRepository.find({
+      where: { clinicId },
+      relations: ['medication'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findByBranchId(
+    branchId: string,
+  ): Promise<ClinicMedicationStockEntity[]> {
+    return this.clinicMedicationStockRepository.find({
+      where: { branchId },
+      relations: ['medication'],
       order: { createdAt: 'DESC' },
     });
   }

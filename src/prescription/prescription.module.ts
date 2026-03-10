@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule } from '@nestjs/config';
@@ -9,6 +9,10 @@ import { PrescriptionRepository } from './prescription.repository';
 import { PrescriptionExpiryScheduler } from './schedulers/prescription-expiry.scheduler';
 import { PrescriptionPdfService } from './services/prescription-pdf.service';
 import { StockReservationListener } from './listeners/stock-reservation.listener';
+import { PrescriptionDraftListener } from './listeners/prescription-draft.listener';
+import { UserEntity } from 'src/user/entity/user.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { PrescriptionItemModule } from 'src/prescription_item/prescription_item.module';
 import { PrescriptionHistoryModule } from 'src/prescription_history/prescription_history.module';
 import { ClinicMedicationStockModule } from 'src/clinic_medication_stock/clinic_medication_stock.module';
@@ -16,10 +20,16 @@ import { PrescriptionTemplateModule } from 'src/prescription_template/prescripti
 import { MedicationCatalogModule } from 'src/medication_catalog/medication_catalog.module';
 import { PatientModule } from 'src/patient/patient.module';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
+import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PrescriptionEntity]),
+    TypeOrmModule.forFeature([
+      PrescriptionEntity,
+      UserEntity,
+      DoctorEntity,
+      PatientEntity,
+    ]),
     JwtModule,
     ConfigModule,
     PrescriptionItemModule,
@@ -29,6 +39,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
     MedicationCatalogModule,
     PatientModule,
     ClinicMemberModule,
+    forwardRef(() => ClinicQueueModule),
   ],
   controllers: [PrescriptionController],
   providers: [
@@ -37,6 +48,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
     PrescriptionExpiryScheduler,
     PrescriptionPdfService,
     StockReservationListener,
+    PrescriptionDraftListener,
   ],
   exports: [PrescriptionService],
 })

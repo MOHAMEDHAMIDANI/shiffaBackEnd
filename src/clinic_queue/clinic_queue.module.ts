@@ -8,6 +8,8 @@ import { QueueTicketEntity } from './entity/queue_ticket.entity';
 import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
 import { BranchQueueEntity } from './entity/branch_queue.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
 import { ClinicQueueController } from './clinic_queue.controller';
 import { ClinicQueueService } from './clinic_queue.service';
 import { QueuePriorityService } from './queue_priority.service';
@@ -16,6 +18,7 @@ import { QueueRepository } from './clinic_queue.repository';
 import { QueueGateway } from './queue.gateway';
 import { QueueScheduler } from './queue.scheduler';
 import { QueueProcessor } from './queue.processor';
+import { SmsService } from './sms.service';
 import { EventPublisher } from 'src/events/event.publisher';
 import { RealtimeModule } from 'src/realtime/realtime.module';
 
@@ -29,6 +32,8 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
       QueuePriorityCategoryEntity,
       BranchQueueEntity,
       ClinicBranchEntity,
+      DoctorAvailabilityEntity,
+      DoctorQueueScheduleEntity,
     ]),
     BullModule.registerQueue({ name: 'queue-processing' }),
     forwardRef(() => RealtimeModule),
@@ -42,8 +47,9 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
     QueueGateway,
     QueueScheduler,
     QueueProcessor,
+    SmsService,
     EventPublisher,
   ],
-  exports: [ClinicQueueService, QueueGateway],
+  exports: [ClinicQueueService, QueueGateway, QueueRepository],
 })
-export class ClinicQueueModule { }
+export class ClinicQueueModule {}

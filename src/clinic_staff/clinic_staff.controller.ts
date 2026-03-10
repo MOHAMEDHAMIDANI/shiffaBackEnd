@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Put,
+  Patch,
   Delete,
   Param,
   Body,
@@ -28,7 +29,11 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { PermissionsGuard } from 'src/common/guards/permissions.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Permissions } from 'src/common/decorators/permissions.decorator';
-import { role_type, staff_permission, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
+import {
+  role_type,
+  staff_permission,
+  ALL_CLINIC_ROLES,
+} from 'src/common/enum/all.enum';
 
 @ApiTags('Clinic Staff')
 @ApiBearerAuth()
@@ -43,7 +48,10 @@ export class ClinicStaffController {
   @UseGuards(RolesGuard, PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN)
   @Permissions(staff_permission.MANAGE_STAFF)
-  async createStaff(@Body() createClinicStaffDto: CreateClinicStaffDto, @Req() req: Request) {
+  async createStaff(
+    @Body() createClinicStaffDto: CreateClinicStaffDto,
+    @Req() req: Request,
+  ) {
     const adminId = (req as any).user.sub;
     return this.staffService.createStaff(createClinicStaffDto, adminId);
   }
@@ -64,15 +72,40 @@ export class ClinicStaffController {
     @Query('date') date: string,
     @Query('startTime') startTime: string,
     @Query('endTime') endTime: string,
-    @Query('branchId') branchId?: string,
+    @Query('branchId') branchId: string,
+    @Req() req: Request,
   ) {
+    const userId = (req as any).user.sub;
     return this.staffService.checkStaffCoverage(
       clinicId,
       date,
       startTime,
       endTime,
       branchId,
+      userId,
     );
+  }
+
+  // ==================== Audit Logs Endpoints ====================
+
+  @Get('audit/clinic/:clinicId')
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({ summary: 'Get audit logs for a clinic' })
+  async getClinicAuditLogs(
+    @Param('clinicId') clinicId: string,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getAuditLogsByClinic(clinicId, userId);
+  }
+
+  @Get('audit/staff/:staffId')
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({ summary: 'Get audit logs for a specific staff member' })
+  async getStaffAuditLogs(@Param('staffId') staffId: string) {
+    return this.staffService.getAuditLogsByStaff(staffId);
   }
 
   // ==================== Custom Roles Endpoints ====================
@@ -81,15 +114,19 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Create a new custom role template for a clinic' })
-  async createRole(@Body() dto: CreateClinicRoleDto) {
-    return this.staffService.createRole(dto.clinicId, dto);
+  async createRole(@Body() dto: CreateClinicRoleDto, @Req() req: Request) {
+    const adminId = (req as any).user.sub;
+    return this.staffService.createRole(dto.clinicId, dto, adminId);
   }
 
   @Get('roles/clinic/:clinicId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Get all custom roles for a clinic' })
-  async getRolesByClinic(@Param('clinicId') clinicId: string) {
+  async getRolesByClinic(
+    @Param('clinicId') clinicId: string,
+    @Req() req: Request,
+  ) {
     return this.staffService.getRolesByClinic(clinicId);
   }
 
@@ -97,21 +134,44 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Update a custom role' })
-  async updateRole(@Param('id') id: string, @Body() dto: UpdateClinicRoleDto) {
-    return this.staffService.updateRole(id, dto);
+  async updateRole(
+    @Param('id') id: string,
+    @Body() dto: UpdateClinicRoleDto,
+    @Req() req: Request,
+  ) {
+    const adminId = (req as any).user.sub;
+    return this.staffService.updateRole(id, dto, adminId);
   }
 
   @Delete('roles/:id')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Delete a custom role' })
-  async deleteRole(@Param('id') id: string) {
-    await this.staffService.deleteRole(id);
+  async deleteRole(@Param('id') id: string, @Req() req: Request) {
+    const adminId = (req as any).user.sub;
+    await this.staffService.deleteRole(id, adminId);
     return { success: true, message: 'Role deleted successfully' };
   }
 
   // ==================== Staff Endpoints ====================
 
+  @Patch(':id/activate')
+  @ApiOperation({ summary: 'Manually activate a staff member account' })
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  async activateStaff(@Param('id') id: string, @Req() req: Request) {
+    const adminId = (req as any).user.sub;
+    return this.staffService.activateStaff(id, adminId);
+  }
+
+  @Post(':id/resend-invitation')
+  @ApiOperation({ summary: 'Resend invitation for a pending staff member' })
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  async resendInvitation(@Param('id') id: string, @Req() req: Request) {
+    const adminId = (req as any).user.sub;
+    return this.staffService.resendInvitation(id, adminId);
+  }
 
   // ==================== Schedule Endpoints ====================
 
@@ -119,8 +179,12 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_SCHEDULES)
   @ApiOperation({ summary: 'Create a schedule entry for a staff member' })
-  async createSchedule(@Body() dto: CreateStaffScheduleDto) {
-    return this.staffService.createSchedule(dto);
+  async createSchedule(
+    @Body() dto: CreateStaffScheduleDto,
+    @Req() req: Request,
+  ) {
+    const adminId = (req as any).user.sub;
+    return this.staffService.createSchedule(dto, adminId);
   }
 
   @Get('schedule/:staffId')
@@ -139,16 +203,19 @@ export class ClinicStaffController {
   async updateSchedule(
     @Param('id') id: string,
     @Body() dto: UpdateStaffScheduleDto,
+    @Req() req: Request,
   ) {
-    return this.staffService.updateSchedule(id, dto);
+    const adminId = (req as any).user.sub;
+    return this.staffService.updateSchedule(id, dto, adminId);
   }
 
   @Delete('schedule/:id')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_SCHEDULES)
   @ApiOperation({ summary: 'Delete a staff schedule entry' })
-  async deleteSchedule(@Param('id') id: string) {
-    await this.staffService.deleteSchedule(id);
+  async deleteSchedule(@Param('id') id: string, @Req() req: Request) {
+    const adminId = (req as any).user.sub;
+    await this.staffService.deleteSchedule(id, adminId);
     return { success: true, message: 'Schedule deleted successfully' };
   }
 
@@ -181,10 +248,7 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Approve a leave request' })
-  async approveLeave(
-    @Param('id') id: string,
-    @Req() req: Request,
-  ) {
+  async approveLeave(@Param('id') id: string, @Req() req: Request) {
     const userId = (req as any).user.sub;
     return this.staffService.approveLeave(id, userId);
   }
@@ -208,8 +272,21 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Get all staff members for a clinic' })
-  async getStaffByClinic(@Param('clinicId') clinicId: string) {
-    return this.staffService.findAllByClinic(clinicId);
+  async getStaffByClinic(
+    @Param('clinicId') clinicId: string,
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+    @Query('branchId') branchId: string,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.findAllByClinic(
+      clinicId,
+      userId,
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 50,
+      branchId || undefined,
+    );
   }
 
   @Get(':id')

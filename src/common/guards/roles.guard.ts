@@ -5,25 +5,28 @@ import { role_type } from '../enum/all.enum';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-    constructor(private readonly reflector: Reflector) { }
+  constructor(private readonly reflector: Reflector) {}
 
-    canActivate(context: ExecutionContext): boolean {
-        const requiredRoles = this.reflector.get<role_type[]>(ROLES_KEY, context.getHandler());
-        if (!requiredRoles) {
-            return true;
-        }
-
-        const request = context.switchToHttp().getRequest();
-        const user = request.user;
-
-        if (!user || !user.role) {
-            return false; 
-        }
-
-        if (user.role === role_type.ADMIN) {
-            return true;
-        }
-
-        return requiredRoles.includes(user.role);
+  canActivate(context: ExecutionContext): boolean {
+    const requiredRoles = this.reflector.getAllAndOverride<role_type[]>(
+      ROLES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (!requiredRoles) {
+      return true;
     }
+
+    const request = context.switchToHttp().getRequest();
+    const user = request.user;
+
+    if (!user || !user.role) {
+      return false;
+    }
+
+    if (user.role === role_type.ADMIN) {
+      return true;
+    }
+
+    return requiredRoles.includes(user.role);
+  }
 }

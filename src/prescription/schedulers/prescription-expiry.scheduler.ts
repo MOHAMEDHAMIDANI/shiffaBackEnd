@@ -23,4 +23,19 @@ export class PrescriptionExpiryScheduler {
       );
     }
   }
+
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async handleAbandonedDrafts(): Promise<void> {
+    try {
+      const count = await this.prescriptionService.cleanupAbandonedDrafts();
+      if (count > 0) {
+        this.logger.log(`Cancelled ${count} abandoned draft prescription(s)`);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to cleanup abandoned drafts: ${error.message}`,
+        error.stack,
+      );
+    }
+  }
 }

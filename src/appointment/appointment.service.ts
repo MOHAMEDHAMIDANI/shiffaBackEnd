@@ -100,9 +100,22 @@ export class AppointmentService {
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
-      const patient = await this.patientRepository.findPatientByUserId(user.id);
-      if (!patient) {
-        throw new BadRequestException('Patient profile not found for user');
+
+      let patient;
+      if (bookAppointmentDto.patientId) {
+        // Staff/owner booking on behalf of a patient
+        patient = await this.patientRepository.findPatientById(
+          bookAppointmentDto.patientId,
+        );
+        if (!patient) {
+          throw new BadRequestException('Patient not found');
+        }
+      } else {
+        // Patient booking for themselves
+        patient = await this.patientRepository.findPatientByUserId(user.id);
+        if (!patient) {
+          throw new BadRequestException('Patient profile not found for user');
+        }
       }
       const { clinicId, doctorId, startTime, endTime, date } =
         bookAppointmentDto;
@@ -191,12 +204,10 @@ export class AppointmentService {
         });
       } catch (txErr) {
         console.error('Transaction failed while booking appointment:', txErr);
-        return res
-          .status(400)
-          .send({
-            message: 'Failed to book appointment',
-            error: txErr?.message,
-          });
+        return res.status(400).send({
+          message: 'Failed to book appointment',
+          error: txErr?.message,
+        });
       }
 
       // emit events
@@ -247,11 +258,9 @@ export class AppointmentService {
 
     // Ensure ownership
     if (appointment.userId !== user.id) {
-      return res
-        .status(403)
-        .send({
-          message: 'Forbidden: cannot cancel appointment you do not own',
-        });
+      return res.status(403).send({
+        message: 'Forbidden: cannot cancel appointment you do not own',
+      });
     }
 
     // Do cancel inside a transaction to keep appointment status and slot consistent
@@ -277,12 +286,10 @@ export class AppointmentService {
       });
     } catch (txErr) {
       console.error('Failed to cancel appointment inside transaction:', txErr);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to cancel appointment',
-          error: txErr?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to cancel appointment',
+        error: txErr?.message,
+      });
     }
 
     this.events.emitStatusChanged({
@@ -378,12 +385,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('bookRecurringAppointment error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to book recurring appointment',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to book recurring appointment',
+        error: err?.message,
+      });
     }
   }
 
@@ -423,12 +428,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('userCancelRecurringAppointment error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to cancel recurring appointment',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to cancel recurring appointment',
+        error: err?.message,
+      });
     }
   }
 
@@ -481,12 +484,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('getUserAppointments error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get user appointments',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get user appointments',
+        error: err?.message,
+      });
     }
   }
 
@@ -506,12 +507,10 @@ export class AppointmentService {
       return res.send({ appointments: upcoming });
     } catch (err) {
       console.error('getUpcomingAppointments error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get upcoming appointments',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get upcoming appointments',
+        error: err?.message,
+      });
     }
   }
 
@@ -609,12 +608,10 @@ export class AppointmentService {
         ) {
           return res.status(404).send({ message: 'Appointment not found' });
         }
-        return res
-          .status(400)
-          .send({
-            message: 'Failed to reschedule appointment',
-            error: txErr?.message,
-          });
+        return res.status(400).send({
+          message: 'Failed to reschedule appointment',
+          error: txErr?.message,
+        });
       }
 
       // re-fetch appointment for event payload
@@ -645,12 +642,10 @@ export class AppointmentService {
       return res.send({ message: 'Appointment rescheduled successfully' });
     } catch (err) {
       console.error('rescheduleAppointment error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to reschedule appointment',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to reschedule appointment',
+        error: err?.message,
+      });
     }
   }
 
@@ -690,12 +685,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('getUserRecurringAppointments error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get recurring appointments',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get recurring appointments',
+        error: err?.message,
+      });
     }
   }
 
@@ -719,12 +712,10 @@ export class AppointmentService {
       return res.send({ recurringAppointment });
     } catch (err) {
       console.error('getRecurringAppointmentById error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get recurring appointment',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get recurring appointment',
+        error: err?.message,
+      });
     }
   }
 
@@ -754,12 +745,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('cancelRecurringAppointment error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to cancel recurring appointment series',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to cancel recurring appointment series',
+        error: err?.message,
+      });
     }
   }
 
@@ -794,12 +783,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('resumeRecurringAppointment error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to resume recurring appointment series',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to resume recurring appointment series',
+        error: err?.message,
+      });
     }
   }
 
@@ -844,12 +831,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('getDoctorAppointments error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get doctor appointments',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get doctor appointments',
+        error: err?.message,
+      });
     }
   }
 
@@ -894,12 +879,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('getClinicAppointments error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get clinic appointments',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get clinic appointments',
+        error: err?.message,
+      });
     }
   }
 
@@ -954,10 +937,21 @@ export class AppointmentService {
     }
   }
 
-  async getAvailableSlots(clinicId: string, branchId: string, doctorId: string, date: Date, res: Response) {
+  async getAvailableSlots(
+    clinicId: string,
+    branchId: string,
+    doctorId: string,
+    date: Date,
+    res: Response,
+  ) {
     try {
       // Ensure appointment day and slots exist
-      const day = await this.appointmentDayRepository.ensureDayWithSlots(doctorId, clinicId, date, branchId);
+      const day = await this.appointmentDayRepository.ensureDayWithSlots(
+        doctorId,
+        clinicId,
+        date,
+        branchId,
+      );
 
       if (!day) {
         return res.send({ slots: [], date });
@@ -967,29 +961,36 @@ export class AppointmentService {
       return res.send({ slots, date });
     } catch (err) {
       console.error('getAvailableSlots error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get available slots',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get available slots',
+        error: err?.message,
+      });
     }
   }
 
-  async getAvailabilitySummary(clinicId: string, branchId: string, doctorId: string, startDate: Date, endDate: Date, res: Response) {
+  async getAvailabilitySummary(
+    clinicId: string,
+    branchId: string,
+    doctorId: string,
+    startDate: Date,
+    endDate: Date,
+    res: Response,
+  ) {
     try {
       const summary = await this.calenderService.getAvailabilitySummary(
-        clinicId, branchId, doctorId, startDate, endDate
+        clinicId,
+        branchId,
+        doctorId,
+        startDate,
+        endDate,
       );
       return res.send(summary);
     } catch (err) {
       console.error('getAvailabilitySummary error:', err);
-      return res
-        .status(500)
-        .send({
-          message: 'Failed to get availability summary',
-          error: err?.message,
-        });
+      return res.status(500).send({
+        message: 'Failed to get availability summary',
+        error: err?.message,
+      });
     }
   }
 }

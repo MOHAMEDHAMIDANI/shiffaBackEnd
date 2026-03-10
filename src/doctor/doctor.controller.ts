@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,14 +17,14 @@ import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type } from 'src/common/enum/all.enum';
+import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { Request } from 'express';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER)
 export class DoctorController {
-  constructor(private readonly service: DoctorService) { }
+  constructor(private readonly service: DoctorService) {}
 
   @Post()
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
@@ -32,7 +33,17 @@ export class DoctorController {
   }
 
   @Get()
-  findAll() {
+  @Roles(...ALL_CLINIC_ROLES)
+  findAll(
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.service.findByBranch(branchId);
+    }
+    if (clinicId) {
+      return this.service.findByClinic(clinicId);
+    }
     return this.service.findAll();
   }
 
@@ -44,6 +55,7 @@ export class DoctorController {
     return this.service.findOne(userId);
   }
   @Get(':id')
+  @Roles(...ALL_CLINIC_ROLES)
   findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.findOne(id);
   }

@@ -25,7 +25,14 @@ import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.d
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import Redis from 'ioredis';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
-import { SecurityAuditService, SecurityEventType } from 'src/common/services/security-audit.service';
+import {
+  SecurityAuditService,
+  SecurityEventType,
+} from 'src/common/services/security-audit.service';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
+import { ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class AuthService {
@@ -44,6 +51,8 @@ export class AuthService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     @Inject(REDIS_CLIENTS.CACHE) private readonly redisCache: Redis,
     private readonly securityAuditService: SecurityAuditService,
+    @InjectRepository(ClinicStaffEntity)
+    private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,
   ) {}
   logger = new Logger(AuthService.name);
 
@@ -72,7 +81,8 @@ export class AuthService {
    * Get cookie options with explicit path and security settings
    */
   private getCookieOptions(maxAge: number) {
-    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production';
 
     // For cross-origin cookies to work in development (different ports),
     // we need sameSite: 'none' with secure: true, but browsers require HTTPS for this.
@@ -122,7 +132,10 @@ export class AuthService {
   private async incrementOtpAttempts(email: string): Promise<number> {
     const attemptsKey = this.getOtpAttemptsKey(email);
     const attempts = await this.redisCache.incr(attemptsKey);
-    await this.redisCache.expire(attemptsKey, Math.floor(this.LOCKOUT_DURATION_MS / 1000));
+    await this.redisCache.expire(
+      attemptsKey,
+      Math.floor(this.LOCKOUT_DURATION_MS / 1000),
+    );
 
     if (attempts >= this.MAX_OTP_ATTEMPTS) {
       await this.lockAccount(email);
@@ -153,16 +166,27 @@ export class AuthService {
    */
   private async blacklistRefreshToken(token: string): Promise<void> {
     const blacklistKey = this.getRefreshTokenBlacklistKey(token);
-    await this.redisCache.set(blacklistKey, '1', 'EX', this.REFRESH_TOKEN_BLACKLIST_TTL);
+    await this.redisCache.set(
+      blacklistKey,
+      '1',
+      'EX',
+      this.REFRESH_TOKEN_BLACKLIST_TTL,
+    );
   }
 
   /**
    * Store refresh token for user (for logout invalidation)
    */
-  private async storeRefreshTokenForUser(userId: string, token: string): Promise<void> {
+  private async storeRefreshTokenForUser(
+    userId: string,
+    token: string,
+  ): Promise<void> {
     const userTokenKey = this.getRefreshTokenUserKey(userId);
     await this.redisCache.sadd(userTokenKey, token);
-    await this.redisCache.expire(userTokenKey, this.REFRESH_TOKEN_BLACKLIST_TTL);
+    await this.redisCache.expire(
+      userTokenKey,
+      this.REFRESH_TOKEN_BLACKLIST_TTL,
+    );
   }
 
   /**
@@ -173,7 +197,9 @@ export class AuthService {
     const tokens = await this.redisCache.smembers(userTokenKey);
 
     if (tokens.length > 0) {
-      await Promise.all(tokens.map((token) => this.blacklistRefreshToken(token)));
+      await Promise.all(
+        tokens.map((token) => this.blacklistRefreshToken(token)),
+      );
       await this.redisCache.del(userTokenKey);
     }
   }
@@ -181,10 +207,14 @@ export class AuthService {
   /**
    * Non-blocking security audit logging - doesn't throw errors
    */
-  private async logSecurityEvent(log: Parameters<SecurityAuditService['logEvent']>[0]): Promise<void> {
+  private async logSecurityEvent(
+    log: Parameters<SecurityAuditService['logEvent']>[0],
+  ): Promise<void> {
     // Fire and forget - don't block authentication flow
     this.securityAuditService.logEvent(log).catch((error) => {
-      this.logger.warn(`Security audit logging failed (non-critical): ${error.message}`);
+      this.logger.warn(
+        `Security audit logging failed (non-critical): ${error.message}`,
+      );
     });
   }
 
@@ -228,14 +258,14 @@ export class AuthService {
       );
     }
 
-      this.logSecurityEvent({
-        eventType: SecurityEventType.LOGIN_ATTEMPT,
-        userId: user.id,
-        email: user.email,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        timestamp: new Date(),
-      });
+    this.logSecurityEvent({
+      eventType: SecurityEventType.LOGIN_ATTEMPT,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      timestamp: new Date(),
+    });
 
     this.logger.log(`Login attempt for user: ${user.email}`);
     const otp = await this.OtpService.generateOtp();
@@ -254,18 +284,22 @@ export class AuthService {
       expirationTime,
     );
 
-      this.logSecurityEvent({
-        eventType: SecurityEventType.OTP_SENT,
-        userId: user.id,
-        email: user.email,
-        ipAddress: req.ip,
-        timestamp: new Date(),
-      });
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      timestamp: new Date(),
+    });
 
     return res.send({ message: 'OTP sent to your email', email: user.email });
   }
 
-  async register(createUserDto: signUpDto, req: Request, res: Response): Promise<Response> {
+  async register(
+    createUserDto: signUpDto,
+    req: Request,
+    res: Response,
+  ): Promise<Response> {
     const { email, phoneNumber, firstName, lastName } = createUserDto;
     this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
@@ -306,14 +340,14 @@ export class AuthService {
     const userName = firstName || lastName || 'User';
     await this.OtpService.sendEmailOtp(email, otp, userName, expirationTime);
 
-      this.logSecurityEvent({
-        eventType: SecurityEventType.OTP_SENT,
-        email: email.toLowerCase(),
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        metadata: { action: 'registration' },
-        timestamp: new Date(),
-      });
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      email: email.toLowerCase(),
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'registration' },
+      timestamp: new Date(),
+    });
 
     return res.send({ message: 'OTP sent to your email', email });
   }
@@ -366,8 +400,16 @@ export class AuthService {
     await this.storeRefreshTokenForUser(user.id, refreshToken);
 
     // Set cookies with explicit path and security settings
-    res.cookie('access_token', accessToken, this.getCookieOptions(15 * 60 * 1000));
-    res.cookie('refresh_token', refreshToken, this.getCookieOptions(7 * 24 * 60 * 60 * 1000));
+    res.cookie(
+      'access_token',
+      accessToken,
+      this.getCookieOptions(15 * 60 * 1000),
+    );
+    res.cookie(
+      'refresh_token',
+      refreshToken,
+      this.getCookieOptions(7 * 24 * 60 * 60 * 1000),
+    );
 
     // Only return sanitized user data — tokens are in httpOnly cookies only
     const { otp, verificationExpiresAt, ...safeUser } = user as any;
@@ -437,10 +479,18 @@ export class AuthService {
       const userTokenKey = this.getRefreshTokenUserKey(user.id);
       await this.redisCache.srem(userTokenKey, refreshToken);
 
-      res.cookie('refresh_token', newRefreshToken, this.getCookieOptions(7 * 24 * 60 * 60 * 1000));
+      res.cookie(
+        'refresh_token',
+        newRefreshToken,
+        this.getCookieOptions(7 * 24 * 60 * 60 * 1000),
+      );
     }
 
-    res.cookie('access_token', accessToken, this.getCookieOptions(15 * 60 * 1000));
+    res.cookie(
+      'access_token',
+      accessToken,
+      this.getCookieOptions(15 * 60 * 1000),
+    );
 
     this.logSecurityEvent({
       eventType: SecurityEventType.TOKEN_REFRESH,
@@ -566,7 +616,11 @@ export class AuthService {
         eventType: SecurityEventType.OTP_FAILED,
         email: normalizedEmail,
         ipAddress: req.ip,
-        metadata: { reason: 'Invalid OTP', attempts, maxAttempts: this.MAX_OTP_ATTEMPTS },
+        metadata: {
+          reason: 'Invalid OTP',
+          attempts,
+          maxAttempts: this.MAX_OTP_ATTEMPTS,
+        },
         timestamp: new Date(),
       });
 
@@ -741,6 +795,27 @@ export class AuthService {
     if (!user) {
       throw new BadRequestException('User not found');
     }
-    return user;
+
+    // Enrich response with staff permissions for clinic roles
+    const staffRoles = ALL_CLINIC_ROLES.map((r) => r as string);
+    if (user.role === role_type.CLINIC_OWNER) {
+      // Owner gets all permissions implicitly
+      return { ...user, permissions: Object.values(staff_permission) };
+    }
+    if (staffRoles.includes(user.role)) {
+      // Load staff records with customRole (eager) to merge both permission sources
+      const staffRecords = await this.clinicStaffRepo.find({
+        where: { userId: id },
+      });
+      // Union: direct permissions + custom role template permissions (deduplicated)
+      const perms = new Set<string>();
+      for (const s of staffRecords) {
+        for (const p of s.permissions ?? []) perms.add(p);
+        for (const p of s.customRole?.permissions ?? []) perms.add(p);
+      }
+      return { ...user, permissions: Array.from(perms) };
+    }
+
+    return { ...user, permissions: [] };
   }
 }

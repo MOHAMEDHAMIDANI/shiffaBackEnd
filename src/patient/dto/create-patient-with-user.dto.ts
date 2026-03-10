@@ -13,7 +13,10 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { blood_type, gender_type } from 'src/common/enum/all.enum';
-import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
 
 /**
  * Nested DTO for user information when creating a patient + user together
@@ -28,6 +31,7 @@ export class CreateUserInfoDto {
   lastName: string;
 
   @IsNotEmpty()
+  @NormalizeAlgerianPhone()
   @IsAlgerianPhoneNumber()
   phoneNumber: string;
 
@@ -98,8 +102,9 @@ export class CreatePatientWithUserDto {
   @IsOptional()
   emergencyContactName?: string;
 
-  @IsString()
   @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
   emergencyContactPhone?: string;
 
   @IsString()

@@ -13,6 +13,45 @@ import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.en
 
 @Injectable()
 export class QueuePriorityService {
+  private readonly DEFAULT_PRIORITIES = [
+    {
+      name: 'Urgent',
+      code: 'U',
+      priorityScore: 1,
+      color: '#FF0000',
+      icon: 'alert-circle',
+      isDefault: false,
+      description: 'Urgent cases requiring immediate attention',
+    },
+    {
+      name: 'High',
+      code: 'H',
+      priorityScore: 2,
+      color: '#FF8C00',
+      icon: 'arrow-up',
+      isDefault: false,
+      description: 'High priority patients (elderly, pregnant, disabled)',
+    },
+    {
+      name: 'Normal',
+      code: 'N',
+      priorityScore: 3,
+      color: '#4CAF50',
+      icon: 'minus',
+      isDefault: true,
+      description: 'Standard priority for regular patients',
+    },
+    {
+      name: 'Low',
+      code: 'L',
+      priorityScore: 4,
+      color: '#2196F3',
+      icon: 'arrow-down',
+      isDefault: false,
+      description: 'Low priority - follow-ups, prescription renewals',
+    },
+  ];
+
   constructor(private readonly queueRepo: QueueRepository) {}
 
   async create(
@@ -44,7 +83,21 @@ export class QueuePriorityService {
   }
 
   async findAll(clinicId: string): Promise<QueuePriorityCategoryEntity[]> {
-    return this.queueRepo.findPriorityCategories(clinicId);
+    let categories = await this.queueRepo.findPriorityCategories(clinicId);
+
+    // Auto-seed default categories if none exist for this clinic
+    if (categories.length === 0) {
+      for (const priority of this.DEFAULT_PRIORITIES) {
+        await this.queueRepo.createPriorityCategory({
+          ...priority,
+          clinicId,
+          isActive: true,
+        });
+      }
+      categories = await this.queueRepo.findPriorityCategories(clinicId);
+    }
+
+    return categories;
   }
 
   async findOne(id: string): Promise<QueuePriorityCategoryEntity> {

@@ -48,32 +48,35 @@ export class PrescriptionItemEntity {
 
   @Column({
     type: 'text',
+    nullable: true,
     transformer: getEncryptionTransformer(),
   })
   dosage: string;
 
   @Column({
     type: 'text',
+    nullable: true,
     transformer: getEncryptionTransformer(),
   })
   frequency: string;
 
   @Column({
     type: 'text',
+    nullable: true,
     transformer: getEncryptionTransformer(),
   })
   route: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'int', nullable: true })
   quantity: number;
 
-  @Column({ type: 'varchar', length: 50 })
+  @Column({ type: 'varchar', length: 50, nullable: true })
   unit: string;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   qsp: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'int', nullable: true })
   durationDays: number;
 
   @Column({

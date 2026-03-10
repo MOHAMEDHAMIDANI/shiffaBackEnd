@@ -12,6 +12,7 @@ import { QueueSessionEntity } from './entity/queue_session.entity';
 import { QueueTicketEntity } from './entity/queue_ticket.entity';
 import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
 import { BranchQueueEntity } from './entity/branch_queue.entity';
+import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
 import {
   queue_session_status,
   queue_ticket_status,
@@ -28,6 +29,8 @@ export class QueueRepository {
     private readonly priorityRepo: Repository<QueuePriorityCategoryEntity>,
     @InjectRepository(BranchQueueEntity)
     private readonly branchQueueRepo: Repository<BranchQueueEntity>,
+    @InjectRepository(DoctorQueueScheduleEntity)
+    private readonly scheduleRepo: Repository<DoctorQueueScheduleEntity>,
   ) {}
 
   // =============== Session Methods ===============
@@ -55,6 +58,16 @@ export class QueueRepository {
       session = await this.sessionRepo.save(session);
     }
     return session;
+  }
+
+  async findSessionByDoctorBranchDate(
+    doctorId: string,
+    branchId: string,
+    date: string,
+  ): Promise<QueueSessionEntity | null> {
+    return this.sessionRepo.findOne({
+      where: { doctorId, branchId, date },
+    });
   }
 
   async getSession(sessionId: string): Promise<QueueSessionEntity> {
@@ -510,7 +523,7 @@ export class QueueRepository {
     const where: any = {
       branchId,
       date: today,
-      status: queue_session_status.OPEN,
+      status: In([queue_session_status.OPEN, queue_session_status.PAUSED]),
     };
     if (doctorId) where.doctorId = doctorId;
 
@@ -533,6 +546,20 @@ export class QueueRepository {
         order: { calledAt: 'DESC' },
       });
 
+      // Last 3 called/completed tickets (served before current)
+      const lastCalledTickets = await this.ticketRepo.find({
+        where: {
+          queueSessionId: session.id,
+          status: In([
+            queue_ticket_status.COMPLETED,
+            queue_ticket_status.NO_SHOW,
+            queue_ticket_status.SKIPPED,
+          ]),
+        },
+        order: { calledAt: 'DESC' },
+        take: 3,
+      });
+
       const waitingTickets = await this.ticketRepo.find({
         where: {
           queueSessionId: session.id,
@@ -540,7 +567,7 @@ export class QueueRepository {
           hasArrived: true,
         },
         order: { priorityScore: 'ASC', joinedAt: 'ASC' },
-        take: 5, // Next 5 in queue
+        take: 2,
       });
 
       const waitingCount = await this.ticketRepo.count({
@@ -553,16 +580,20 @@ export class QueueRepository {
       displayData.push({
         sessionId: session.id,
         doctorName: session.doctor?.user
-          ? `Dr. ${session.doctor.user.lastName}`
+          ? `Dr. ${session.doctor.user.firstName || ''} ${session.doctor.user.lastName || ''}`.trim()
           : 'Unknown',
         status: session.status,
         currentTicket: currentTicket
           ? {
               ticketDisplay: currentTicket.ticketDisplay,
               patientName: currentTicket.patientName,
-              counterNumber: currentTicket.counterNumber,
+              status: currentTicket.status,
             }
           : null,
+        lastCalledTickets: lastCalledTickets.map((t) => ({
+          ticketDisplay: t.ticketDisplay,
+          status: t.status,
+        })),
         nextTickets: waitingTickets.map((t) => ({
           ticketDisplay: t.ticketDisplay,
           positionInQueue: t.positionInQueue,
@@ -690,5 +721,39 @@ export class QueueRepository {
       },
       relations: ['queueSession'],
     });
+  }
+
+  // =============== Schedule Methods ===============
+
+  async getSchedule(
+    doctorId: string,
+    branchId: string,
+  ): Promise<DoctorQueueScheduleEntity | null> {
+    return this.scheduleRepo.findOne({ where: { doctorId, branchId } });
+  }
+
+  async upsertSchedule(
+    doctorId: string,
+    branchId: string,
+    data: Partial<DoctorQueueScheduleEntity>,
+  ): Promise<DoctorQueueScheduleEntity> {
+    let schedule = await this.scheduleRepo.findOne({
+      where: { doctorId, branchId },
+    });
+    if (schedule) {
+      Object.assign(schedule, data);
+    } else {
+      schedule = this.scheduleRepo.create({ doctorId, branchId, ...data });
+    }
+    return this.scheduleRepo.save(schedule);
+  }
+
+  async findAllSchedulesWithTimes(): Promise<DoctorQueueScheduleEntity[]> {
+    return this.scheduleRepo
+      .createQueryBuilder('s')
+      .where(
+        's.morningOpenTime IS NOT NULL OR s.morningCloseTime IS NOT NULL OR s.afternoonOpenTime IS NOT NULL OR s.afternoonCloseTime IS NOT NULL',
+      )
+      .getMany();
   }
 }

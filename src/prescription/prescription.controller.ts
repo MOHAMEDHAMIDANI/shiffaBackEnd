@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -46,6 +47,60 @@ export class PrescriptionController {
   }
 
   // ─── Static routes MUST come before :id routes ─────────────
+
+  @Get('my-prescriptions')
+  @Roles(role_type.USER, role_type.PATIENT)
+  getMyPrescriptions(
+    @Req() req: Request,
+    @Query() filters: FilterPrescriptionDto,
+  ) {
+    return this.prescriptionService.getPrescriptionsByPatient(
+      req.user.sub,
+      filters,
+    );
+  }
+
+  @Post('from-ticket/:ticketId')
+  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  createFromTicket(
+    @Req() req: Request,
+    @Param('ticketId', new ParseUUIDPipe({ version: '4' })) ticketId: string,
+  ) {
+    return this.prescriptionService.createDraftFromTicket(ticketId, {
+      performedBy: req.user.sub,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('from-appointment/:appointmentId')
+  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  createFromAppointment(
+    @Req() req: Request,
+    @Param('appointmentId', new ParseUUIDPipe({ version: '4' }))
+    appointmentId: string,
+  ) {
+    return this.prescriptionService.createDraftFromAppointment(appointmentId, {
+      performedBy: req.user.sub,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Get('by-ticket/:ticketId')
+  findByTicket(
+    @Param('ticketId', new ParseUUIDPipe({ version: '4' })) ticketId: string,
+  ) {
+    return this.prescriptionService.getPrescriptionByTicket(ticketId);
+  }
+
+  @Get('by-appointment/:appointmentId')
+  findByAppointmentNullable(
+    @Param('appointmentId', new ParseUUIDPipe({ version: '4' }))
+    appointmentId: string,
+  ) {
+    return this.prescriptionService.getPrescriptionByAppointment(appointmentId);
+  }
 
   @Get('patient/:userId')
   findByPatient(
@@ -152,6 +207,19 @@ export class PrescriptionController {
     });
   }
 
+  @Patch(':id/finalize')
+  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  finalize(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.prescriptionService.finalizePrescription(id, {
+      performedBy: req.user.sub,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
   @Get(':id/history')
   getHistory(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.prescriptionService.getHistory(id);
@@ -165,7 +233,7 @@ export class PrescriptionController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreatePrescriptionItemDto,
   ) {
-    return this.prescriptionItemService.addItem(id, dto);
+    return this.prescriptionService.addItemWithWarnings(id, dto);
   }
 
   @Patch('items/:itemId')
@@ -232,8 +300,15 @@ export class PrescriptionController {
   // ─── PDF Generation ────────────────────────────────────────
 
   @Get(':id/pdf')
-  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.PHARMACIST,
+    role_type.ADMIN,
+    role_type.USER,
+    role_type.PATIENT,
+  )
   async downloadPdf(
+    @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Res() res: Response,
     @Query('clinicName') clinicName?: string,
@@ -243,6 +318,17 @@ export class PrescriptionController {
     @Query('doctorName') doctorName?: string,
     @Query('doctorSpecialty') doctorSpecialty?: string,
   ) {
+    // Ownership check: patients can only access their own prescriptions
+    const prescription = await this.prescriptionService.getPrescription(id);
+    const userRole = req.user.role;
+    if (
+      (userRole === role_type.USER || userRole === role_type.PATIENT) &&
+      prescription.userId !== req.user.sub
+    ) {
+      throw new ForbiddenException(
+        'You can only access your own prescriptions',
+      );
+    }
     const clinicInfo = clinicName
       ? {
           name: clinicName,

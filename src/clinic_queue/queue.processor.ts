@@ -53,14 +53,15 @@ export class QueueProcessor extends WorkerHost {
       const position = await this.queueRepo.getQueuePosition(data.ticketId);
 
       if (position <= 2) {
+        // TODO: replace with SMS
         // Patient is 1st or 2nd in line
-        await this.eventPublisher.publishQueue('queue:turnApproaching', {
-          sessionId: data.sessionId,
-          ticketId: data.ticketId,
-          ticketDisplay: ticket.ticketDisplay,
-          userId: data.userId,
-          position,
-        });
+        // await this.eventPublisher.publishQueue('queue:turnApproaching', {
+        //   sessionId: data.sessionId,
+        //   ticketId: data.ticketId,
+        //   ticketDisplay: ticket.ticketDisplay,
+        //   userId: data.userId,
+        //   position,
+        // });
 
         this.logger.debug(
           `Approaching notification sent for ticket ${ticket.ticketDisplay} (position: ${position})`,

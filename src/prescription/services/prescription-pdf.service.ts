@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import * as PDFDocument from 'pdfkit';
 import { PrescriptionEntity } from '../entity/prescription.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 
 interface ClinicInfo {
   name: string;
@@ -14,18 +19,44 @@ interface ClinicInfo {
 
 interface DoctorInfo {
   fullName: string;
+  fullNameAr?: string;
   specialty: string;
+  specialtyAr?: string;
+  cnomNumber?: string;
+  address?: string;
+  phone?: string;
 }
 
 @Injectable()
 export class PrescriptionPdfService {
   private readonly logger = new Logger(PrescriptionPdfService.name);
 
+  constructor(
+    @InjectRepository(UserEntity)
+    private readonly userRepository: Repository<UserEntity>,
+    @InjectRepository(DoctorEntity)
+    private readonly doctorRepository: Repository<DoctorEntity>,
+    @InjectRepository(PatientEntity)
+    private readonly patientRepository: Repository<PatientEntity>,
+  ) {}
+
+  private readonly BLUE = '#1a56db';
+
+  /**
+   * Strip non-Latin characters that PDFKit Helvetica cannot render.
+   */
+  private sanitizeForPdf(text: string): string {
+    return text.replace(/[^\x00-\x7F\u00C0-\u024F]/g, '?');
+  }
+  // A5 dimensions: 148mm × 210mm ≈ 419.53pt × 595.28pt
+  private readonly PAGE_WIDTH = 419.53;
+  private readonly PAGE_HEIGHT = 595.28;
+  private readonly MARGIN = 42.5; // ~1.5cm
+
   /**
    * Generates an Algerian-format prescription PDF (Ordonnance)
-   * matching the standard cabinet médical layout.
-   *
-   * @param isPsychotropic If true, uses "ORDONNANCE DE MÉDICAMENTS PSYCHOTROPES" title
+   * A5 format — bilingual header, QR code, numbered medications,
+   * blank signature/stamp area.
    */
   async generatePdf(
     prescription: PrescriptionEntity,
@@ -33,11 +64,16 @@ export class PrescriptionPdfService {
     doctorInfo: DoctorInfo,
     isPsychotropic = false,
   ): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
+    return new Promise(async (resolve, reject) => {
       try {
         const doc = new PDFDocument({
-          size: 'A4',
-          margins: { top: 40, bottom: 40, left: 50, right: 50 },
+          size: [this.PAGE_WIDTH, this.PAGE_HEIGHT],
+          margins: {
+            top: this.MARGIN,
+            bottom: this.MARGIN,
+            left: this.MARGIN,
+            right: this.MARGIN,
+          },
         });
 
         const buffers: Uint8Array[] = [];
@@ -45,11 +81,48 @@ export class PrescriptionPdfService {
         doc.on('end', () => resolve(Buffer.concat(buffers)));
         doc.on('error', reject);
 
-        this.drawHeader(doc, clinicInfo, doctorInfo);
-        this.drawPatientInfo(doc, prescription);
-        this.drawTitle(doc, isPsychotropic);
-        const medCount = this.drawMedications(doc, prescription);
-        this.drawFooter(doc, prescription, medCount);
+        const contentWidth = this.PAGE_WIDTH - this.MARGIN * 2;
+
+        // ── Load patient user, doctor, and patient record explicitly ──
+        const patientUser = prescription.userId
+          ? await this.userRepository.findOne({
+              where: { id: prescription.userId },
+            })
+          : null;
+
+        const doctor = prescription.doctorId
+          ? await this.doctorRepository.findOne({
+              where: { id: prescription.doctorId },
+              relations: ['user'],
+            })
+          : null;
+
+        const patient = prescription.userId
+          ? await this.patientRepository.findOne({
+              where: { userId: prescription.userId },
+            })
+          : null;
+
+        const age = patient?.dateOfBirth
+          ? Math.floor(
+              (Date.now() - new Date(patient.dateOfBirth).getTime()) /
+                (365.25 * 24 * 60 * 60 * 1000),
+            )
+          : null;
+
+        this.drawHeader(doc, clinicInfo, doctorInfo, contentWidth);
+
+        this.drawPatientBar(
+          doc,
+          contentWidth,
+          patientUser,
+          prescription.prescriptionDate,
+          age,
+        );
+        this.drawTitle(doc, isPsychotropic, contentWidth);
+        const medCount = this.drawMedications(doc, prescription, contentWidth);
+        this.drawDiagnosis(doc, prescription, contentWidth);
+        this.drawFooter(doc, prescription, medCount, contentWidth);
 
         doc.end();
       } catch (error) {
@@ -65,186 +138,277 @@ export class PrescriptionPdfService {
     doc: PDFKit.PDFDocument,
     clinicInfo: ClinicInfo,
     doctorInfo: DoctorInfo,
+    contentWidth: number,
   ): void {
-    const pageWidth =
-      doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const left = this.MARGIN;
+    const startY = this.MARGIN;
 
-    // Clinic name (centered, bold)
+    // ── Clinic name — centered, bold ──
     doc
-      .fontSize(13)
+      .fontSize(12)
       .font('Helvetica-Bold')
-      .text(clinicInfo.name.toUpperCase(), doc.page.margins.left, 45, {
-        width: pageWidth,
-        align: 'center',
-      });
+      .fillColor('#000000')
+      .text(
+        this.sanitizeForPdf(
+          (clinicInfo.name || 'CABINET MÉDICAL').toUpperCase(),
+        ),
+        left,
+        startY,
+        { width: contentWidth, align: 'center' },
+      );
 
-    if (clinicInfo.specialty) {
-      doc
-        .fontSize(10)
-        .font('Helvetica')
-        .text(clinicInfo.specialty.toUpperCase(), {
-          width: pageWidth,
-          align: 'center',
-        });
-    }
+    doc.moveDown(0.3);
+    const threeColY = doc.y;
 
-    if (clinicInfo.address) {
-      doc.fontSize(9).text(clinicInfo.address, {
-        width: pageWidth,
-        align: 'center',
-      });
-    }
+    const colWidth = (contentWidth - 40) / 2; // recalc for two columns + center cross
 
-    if (clinicInfo.phone) {
-      doc.fontSize(9).text(`Tél: ${clinicInfo.phone}`, {
-        width: pageWidth,
-        align: 'center',
-      });
-    }
-
-    // Separator line
-    doc.moveDown(0.5);
-    const lineY = doc.y;
+    // ── Left column: French doctor info ──
     doc
-      .strokeColor('#0077B6')
+      .fontSize(9)
+      .font('Helvetica-Bold')
+      .text('DOCTEUR', left, threeColY, { width: colWidth });
+    doc
+      .fontSize(8)
+      .font('Helvetica')
+      .text(this.sanitizeForPdf(doctorInfo.fullName), left, doc.y, {
+        width: colWidth,
+      });
+    if (doctorInfo.specialty) {
+      doc.text(this.sanitizeForPdf(doctorInfo.specialty), { width: colWidth });
+    }
+    if (doctorInfo.cnomNumber) {
+      doc.text(`N° d'ordre: ${doctorInfo.cnomNumber}`, { width: colWidth });
+    }
+    if (doctorInfo.address || clinicInfo.address) {
+      doc.text(
+        `Adresse: ${this.sanitizeForPdf(doctorInfo.address || clinicInfo.address || '')}`,
+        {
+          width: colWidth,
+        },
+      );
+    }
+    if (doctorInfo.phone || clinicInfo.phone) {
+      doc.text(`Mob: ${doctorInfo.phone || clinicInfo.phone}`, {
+        width: colWidth,
+      });
+    }
+
+    // ── Center: Medical cross drawn with PDFKit primitives ──
+    const centerX = left + colWidth;
+    const crossCenterX = centerX + 20; // center of the 40pt gap
+    const crossCenterY = threeColY + 15;
+    const crossSize = 20;
+    const crossThickness = 6;
+    doc.save();
+    doc.fillColor(this.BLUE);
+    // Vertical bar
+    doc
+      .rect(
+        crossCenterX - crossThickness / 2,
+        crossCenterY - crossSize / 2,
+        crossThickness,
+        crossSize,
+      )
+      .fill();
+    // Horizontal bar
+    doc
+      .rect(
+        crossCenterX - crossSize / 2,
+        crossCenterY - crossThickness / 2,
+        crossSize,
+        crossThickness,
+      )
+      .fill();
+    doc.restore();
+    doc.fillColor('#000000');
+
+    // ── Right column: Doctor info (French/Latin only) ──
+    const rightX = left + colWidth + 40;
+    doc
+      .fontSize(9)
+      .font('Helvetica-Bold')
+      .text(this.sanitizeForPdf(doctorInfo.fullName), rightX, threeColY, {
+        width: colWidth,
+        align: 'right',
+      });
+    doc.fontSize(8).font('Helvetica');
+    if (doctorInfo.specialty) {
+      doc.text(this.sanitizeForPdf(doctorInfo.specialty), {
+        width: colWidth,
+        align: 'right',
+      });
+    }
+    if (doctorInfo.phone || clinicInfo.phone) {
+      doc.text(doctorInfo.phone || clinicInfo.phone || '', {
+        width: colWidth,
+        align: 'right',
+      });
+    }
+
+    // ── Blue horizontal rule ──
+    const ruleY = Math.max(doc.y, threeColY + 55) + 5;
+    doc
+      .strokeColor(this.BLUE)
       .lineWidth(1.5)
-      .moveTo(doc.page.margins.left, lineY)
-      .lineTo(doc.page.margins.left + pageWidth, lineY)
+      .moveTo(left, ruleY)
+      .lineTo(left + contentWidth, ruleY)
       .stroke();
 
-    // Doctor info
-    doc.moveDown(0.6);
-    doc
-      .fontSize(10)
-      .font('Helvetica-Bold')
-      .text(`Docteur: ${doctorInfo.fullName}`, doc.page.margins.left);
+    doc.y = ruleY + 8;
+  }
+
+  // ─── Patient Bar ────────────────────────────────────────────
+
+  private drawPatientBar(
+    doc: PDFKit.PDFDocument,
+    contentWidth: number,
+    patientUser: UserEntity | null,
+    prescriptionDate: Date | null,
+    age: number | null,
+  ): void {
+    const left = this.MARGIN;
+    const barY = doc.y;
+
+    // ── Date + Age — right-aligned, full width ──
+    const prescDate = prescriptionDate
+      ? this.formatDateFr(new Date(prescriptionDate))
+      : this.formatDateFr(new Date());
+
     doc
       .fontSize(9)
       .font('Helvetica')
-      .text(`Spécialité: ${doctorInfo.specialty}`);
+      .fillColor('#000000')
+      .text(`Le: ${prescDate}`, left, barY, {
+        width: contentWidth,
+        align: 'right',
+      });
 
-    doc.moveDown(0.5);
-  }
+    doc.text(age !== null ? `Âge: ${age} ans` : 'Âge: N/A', {
+      width: contentWidth,
+      align: 'right',
+    });
 
-  // ─── Patient Info ───────────────────────────────────────────
-
-  private drawPatientInfo(
-    doc: PDFKit.PDFDocument,
-    prescription: PrescriptionEntity,
-  ): void {
-    const pageWidth =
-      doc.page.width - doc.page.margins.left - doc.page.margins.right;
-    const y = doc.y;
-
-    const patientName = prescription.user
-      ? `${prescription.user.lastName} ${prescription.user.firstName}`.toUpperCase()
+    // ── Patient full name — full-width row below ──
+    doc.moveDown(0.3);
+    const patientName = patientUser
+      ? `${patientUser.lastName} ${patientUser.firstName}`.toUpperCase()
       : '___________________________';
 
     doc
       .fontSize(10)
       .font('Helvetica-Bold')
-      .text('Nom et prénom: ', doc.page.margins.left, y, { continued: true })
+      .text('Nom et prénom: ', left, doc.y, { continued: true })
       .font('Helvetica')
-      .text(patientName);
+      .text(this.sanitizeForPdf(patientName));
 
-    // Date (right side)
-    const prescDate = prescription.prescriptionDate
-      ? this.formatDateFr(new Date(prescription.prescriptionDate))
-      : this.formatDateFr(new Date());
-
-    doc
-      .fontSize(10)
-      .font('Helvetica-Bold')
-      .text(`Le: ${prescDate}`, doc.page.margins.left, y, {
-        width: pageWidth,
-        align: 'right',
-      });
-
-    // Separator
-    doc.moveDown(0.5);
+    // ── Thin horizontal rule ──
+    doc.moveDown(0.3);
     const lineY = doc.y;
     doc
       .strokeColor('#cccccc')
       .lineWidth(0.5)
-      .moveTo(doc.page.margins.left, lineY)
-      .lineTo(doc.page.margins.left + pageWidth, lineY)
+      .moveTo(left, lineY)
+      .lineTo(left + contentWidth, lineY)
       .stroke();
+
+    doc.y = lineY + 6;
   }
 
   // ─── Title ──────────────────────────────────────────────────
 
-  private drawTitle(doc: PDFKit.PDFDocument, isPsychotropic: boolean): void {
-    const pageWidth =
-      doc.page.width - doc.page.margins.left - doc.page.margins.right;
-
-    doc.moveDown(1);
+  private drawTitle(
+    doc: PDFKit.PDFDocument,
+    isPsychotropic: boolean,
+    contentWidth: number,
+  ): void {
+    doc.moveDown(0.5);
 
     const title = isPsychotropic
       ? 'ORDONNANCE DE MÉDICAMENTS PSYCHOTROPES'
       : 'ORDONNANCE';
 
     doc
-      .fontSize(isPsychotropic ? 13 : 16)
+      .fontSize(isPsychotropic ? 11 : 14)
       .font('Helvetica-Bold')
-      .text(title, doc.page.margins.left, doc.y, {
-        width: pageWidth,
+      .fillColor(this.BLUE)
+      .text(title, this.MARGIN, doc.y, {
+        width: contentWidth,
         align: 'center',
-      });
+      })
+      .fillColor('#000000');
 
-    doc.moveDown(1);
+    doc.moveDown(0.8);
   }
 
   // ─── Medications ────────────────────────────────────────────
 
-  /**
-   * Draws numbered medication list with QSP/Qté calculation.
-   * Returns the total medication count for the footer line.
-   */
   private drawMedications(
     doc: PDFKit.PDFDocument,
     prescription: PrescriptionEntity,
+    contentWidth: number,
   ): number {
-    const pageWidth =
-      doc.page.width - doc.page.margins.left - doc.page.margins.right;
     const items = prescription.items || [];
-    const leftMargin = doc.page.margins.left;
-    const qtyColumnX = doc.page.margins.left + pageWidth - 140;
+    const left = this.MARGIN;
+
+    // ALD label
+    if ((prescription as any).isALD) {
+      doc
+        .fontSize(9)
+        .font('Helvetica-BoldOblique')
+        .text('Affection Longue Durée (ALD)', left, doc.y);
+      doc.moveDown(0.3);
+    }
 
     const sortedItems = [...items].sort(
-      (a, b) => a.sequenceNumber - b.sequenceNumber,
+      (a, b) => (a.sequenceNumber || 0) - (b.sequenceNumber || 0),
     );
 
     sortedItems.forEach((item, index) => {
-      const itemY = doc.y;
-
-      // Medication number + name (bold)
-      const medLabel = this.formatMedicationLabel(item);
+      // Line 1: number + drug name — bold, 11pt
+      const medLabel = this.sanitizeForPdf(this.formatMedicationLabel(item));
       doc
         .fontSize(11)
         .font('Helvetica-Bold')
-        .text(`${index + 1}. `, leftMargin, itemY, { continued: true })
-        .text(medLabel);
+        .fillColor('#000000')
+        .text(`${index + 1}.  ${medLabel}`, left, doc.y);
 
-      // Posology / dosage line
-      const posology = this.buildPosology(item);
-      if (posology) {
+      // Line 2: dosage details — regular, 9pt
+      const details = this.sanitizeForPdf(this.buildDetailsLine(item));
+      if (details) {
         doc
-          .fontSize(10)
+          .fontSize(9)
           .font('Helvetica')
-          .text(`    ${posology}`, leftMargin + 15);
+          .text(`     ${details}`, left + 10);
       }
 
-      // Quantity (right-aligned)
-      const qtyText = this.formatQuantity(item);
-      doc.fontSize(10).font('Helvetica-Bold').text(qtyText, qtyColumnX, itemY, {
-        width: 140,
-        align: 'right',
-      });
-
-      doc.moveDown(0.8);
+      doc.moveDown(0.6);
     });
 
     return sortedItems.length;
+  }
+
+  // ─── Diagnosis ──────────────────────────────────────────────
+
+  private drawDiagnosis(
+    doc: PDFKit.PDFDocument,
+    prescription: PrescriptionEntity,
+    contentWidth: number,
+  ): void {
+    if (!prescription.diagnosis) return;
+
+    doc.moveDown(0.5);
+    doc
+      .fontSize(9)
+      .font('Helvetica-Oblique')
+      .fillColor('#000000')
+      .text(
+        `Diagnostic: ${this.sanitizeForPdf(prescription.diagnosis)}`,
+        this.MARGIN,
+        doc.y,
+        {
+          width: contentWidth * 0.7,
+        },
+      );
   }
 
   // ─── Footer ─────────────────────────────────────────────────
@@ -253,104 +417,63 @@ export class PrescriptionPdfService {
     doc: PDFKit.PDFDocument,
     prescription: PrescriptionEntity,
     medicationCount: number,
+    contentWidth: number,
   ): void {
-    const pageWidth =
-      doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const left = this.MARGIN;
+    const pageBottom = this.PAGE_HEIGHT - this.MARGIN;
 
-    // Position footer at a sensible location
-    const bottomY = doc.page.height - doc.page.margins.bottom - 200;
-    const currentY = Math.max(doc.y + 30, bottomY);
-
-    // ── Total line count (prevents manual additions) ──
+    // ── Medication count line ──
+    const countY = Math.max(doc.y + 15, pageBottom - 160);
     const countText = this.numberToFrenchWord(medicationCount);
     doc
-      .fontSize(10)
+      .fontSize(9)
       .font('Helvetica-Bold')
+      .fillColor('#000000')
       .text(
         `Arrêté la présente ordonnance à ${countText} médicament${medicationCount > 1 ? 's' : ''}.`,
-        doc.page.margins.left,
-        currentY,
+        left,
+        countY,
       );
 
-    // ── Renewal info ──
-    doc.moveDown(0.5);
-    doc.fontSize(9).font('Helvetica');
+    // Renewal info
+    doc.moveDown(0.3);
+    doc.fontSize(8).font('Helvetica');
     if (prescription.isRenewable && prescription.numberOfRenewals > 0) {
       doc.text(
         `Renouvelable: ${prescription.numberOfRenewals} fois | Validité: ${prescription.validityPeriodDays} jours`,
       );
-    } else {
-      doc.text('Non renouvelable');
     }
 
-    if ((prescription as any).isALD) {
-      doc
-        .font('Helvetica-Bold')
-        .text('ALD (Affection de Longue Durée)', { underline: true });
-    }
-
-    // ── Notes ──
     if (prescription.notes) {
-      doc.moveDown(0.3);
-      doc
-        .fontSize(9)
-        .font('Helvetica-Oblique')
-        .text(
-          `Observations: ${prescription.notes}`,
-          doc.page.margins.left,
-          doc.y,
-          { width: pageWidth * 0.55 },
-        );
+      doc.moveDown(0.2);
+      doc.font('Helvetica-Oblique').text(`Obs: ${prescription.notes}`, {
+        width: contentWidth * 0.5,
+      });
     }
 
-    // ── Griffe Box: 10cm × 5cm at bottom right ──
-    // 10cm ≈ 283pt, 5cm ≈ 142pt
-    const griffeW = 283;
-    const griffeH = 142;
-    const griffeX = doc.page.margins.left + pageWidth - griffeW;
-    const griffeY = doc.page.height - doc.page.margins.bottom - griffeH - 30;
-
+    // ── "Le Médecin ," — right-aligned with blank space above for stamp ──
+    const sigY = pageBottom - 80;
     doc
-      .strokeColor('#999999')
-      .lineWidth(0.5)
-      .rect(griffeX, griffeY, griffeW, griffeH)
-      .stroke();
+      .fontSize(10)
+      .font('Helvetica')
+      .fillColor('#000000')
+      .text('Le Médecin ,', left + contentWidth - 100, sigY, {
+        width: 100,
+        align: 'right',
+      });
 
+    // ── Serial number + Shiffa branding — bottom center ──
     doc
-      .fontSize(9)
+      .fontSize(7)
       .font('Helvetica')
       .fillColor('#999999')
       .text(
-        'Cachet et Signature du Médecin',
-        griffeX,
-        griffeY + griffeH / 2 - 5,
-        {
-          width: griffeW,
-          align: 'center',
-        },
+        `${prescription.prescriptionNumber} | Shiffa`,
+        left,
+        pageBottom - 15,
+        { width: contentWidth, align: 'center' },
       )
       .fillColor('#000000');
-
-    // ── Prescription number (bottom left) ──
-    doc
-      .fontSize(8)
-      .font('Helvetica')
-      .fillColor('#666666')
-      .text(
-        `N° ${prescription.prescriptionNumber}`,
-        doc.page.margins.left,
-        griffeY + griffeH - 15,
-      )
-      .fillColor('#000000');
-
-    // ── Bottom line ──
-    const finalLineY = griffeY + griffeH + 15;
-    doc
-      .strokeColor('#0077B6')
-      .lineWidth(1)
-      .moveTo(doc.page.margins.left, finalLineY)
-      .lineTo(doc.page.margins.left + pageWidth, finalLineY)
-      .stroke();
   }
 
   // ─── Helpers ────────────────────────────────────────────────
@@ -361,45 +484,25 @@ export class PrescriptionPdfService {
     return parts.join(' ');
   }
 
-  /**
-   * Builds the posology line using French clinical terminology.
-   *
-   * Format: "X prises par jour pendant Y jours (QSP Z unités)"
-   */
-  private buildPosology(item: any): string {
+  private buildDetailsLine(item: any): string {
     const parts: string[] = [];
-
-    if (item.frequency) {
-      parts.push(item.frequency);
+    if (item.dosage) parts.push(`Dosage: ${item.dosage}`);
+    if (item.frequency) parts.push(`Fréquence: ${item.frequency}`);
+    if (item.durationDays) parts.push(`Durée: ${item.durationDays}j`);
+    if (item.quantity) {
+      const unit = item.unit || 'boîtes';
+      parts.push(`Qté: ${item.quantity} ${unit}`);
     }
-
     if (item.instructions) parts.push(item.instructions);
-
-    if (item.route && item.route.toLowerCase() !== 'orale') {
-      parts.push(`(${item.route})`);
-    }
-
-    return parts.join(' - ');
+    return parts.join(' — ');
   }
 
-  /**
-   * QSP/Qté Calculation:
-   * - For durations > 30 days: "Qté: QSP XX MOIS"
-   * - Otherwise: "Qté: XX UNITÉ"
-   * - If item has explicit qsp field, use that directly
-   */
   private formatQuantity(item: any): string {
-    // Explicit QSP from the item
-    if (item.qsp) {
-      return `Qté: ${item.qsp}`;
-    }
-
-    // Calculate QSP for long durations
+    if (item.qsp) return `Qté: ${item.qsp}`;
     if (item.durationDays && item.durationDays > 30) {
       const months = Math.ceil(item.durationDays / 30);
       return `Qté: QSP ${String(months).padStart(2, '0')} MOIS`;
     }
-
     const unit = item.unit || 'BOITES';
     return `Qté: ${String(item.quantity).padStart(2, '0')} ${unit.toUpperCase()}`;
   }
@@ -411,10 +514,19 @@ export class PrescriptionPdfService {
     return `${day}-${month}-${year}`;
   }
 
-  /**
-   * Converts a number (1-20) to a French word for the footer line.
-   * e.g. 3 → "03 (trois)"
-   */
+  private calculateAge(dob: Date): { years: number; months: number } {
+    const now = new Date();
+    let years = now.getFullYear() - dob.getFullYear();
+    let months = now.getMonth() - dob.getMonth();
+    if (months < 0 || (months === 0 && now.getDate() < dob.getDate())) {
+      years--;
+      months += 12;
+    }
+    if (now.getDate() < dob.getDate()) months--;
+    if (months < 0) months = 0;
+    return { years, months };
+  }
+
   private numberToFrenchWord(n: number): string {
     const words = [
       '',

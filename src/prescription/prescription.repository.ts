@@ -56,6 +56,15 @@ export class PrescriptionRepository {
     });
   }
 
+  async findByTicket(
+    queueTicketId: string,
+  ): Promise<PrescriptionEntity | null> {
+    return this.repository.findOne({
+      where: { queueTicketId },
+      relations: ['items', 'user', 'doctor', 'clinic'],
+    });
+  }
+
   async save(entity: PrescriptionEntity): Promise<PrescriptionEntity> {
     return this.repository.save(entity);
   }
@@ -86,6 +95,11 @@ export class PrescriptionRepository {
 
     if (filters?.status) {
       qb.andWhere('prescription.status = :status', { status: filters.status });
+    }
+    if (filters?.clinicId) {
+      qb.andWhere('prescription.clinicId = :clinicId', {
+        clinicId: filters.clinicId,
+      });
     }
     if (filters?.startDate) {
       qb.andWhere('prescription.prescriptionDate >= :startDate', {

@@ -7,6 +7,10 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { queue_entry_type } from 'src/common/enum/all.enum';
 
@@ -55,9 +59,9 @@ export class JoinQueueDto {
   patientName?: string;
 
   @ApiPropertyOptional({ description: 'Walk-in patient phone' })
-  @IsString()
   @IsOptional()
-  @MaxLength(20)
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
   patientPhone?: string;
 
   @ApiProperty({

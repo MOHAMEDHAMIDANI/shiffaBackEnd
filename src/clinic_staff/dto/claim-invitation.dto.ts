@@ -1,14 +1,13 @@
-import { IsNotEmpty, IsString, IsOptional, MinLength } from 'class-validator';
+import { IsNotEmpty, IsString, IsOptional, IsEmail } from 'class-validator';
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class ClaimInvitationDto {
   @IsNotEmpty()
   @IsString()
   token: string;
-
-  @IsNotEmpty()
-  @IsString()
-  @MinLength(8)
-  password: string;
 
   @IsOptional()
   @IsString()
@@ -17,4 +16,13 @@ export class ClaimInvitationDto {
   @IsOptional()
   @IsString()
   lastName?: string;
+
+  @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  phoneNumber?: string;
+
+  @IsOptional()
+  @IsEmail()
+  email?: string;
 }

@@ -36,29 +36,29 @@ export class CreatePrescriptionItemDto {
   dosageForm?: dosage_form;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @MaxLength(100)
-  dosage: string;
+  dosage?: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @MaxLength(100)
-  frequency: string;
+  frequency?: string;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @MaxLength(100)
-  route: string;
+  route?: string;
 
   @IsInt()
   @Min(1)
-  @IsNotEmpty()
-  quantity: number;
+  @IsOptional()
+  quantity?: number;
 
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @MaxLength(50)
-  unit: string;
+  unit?: string;
 
   @IsString()
   @IsOptional()
@@ -67,8 +67,8 @@ export class CreatePrescriptionItemDto {
 
   @IsInt()
   @Min(1)
-  @IsNotEmpty()
-  durationDays: number;
+  @IsOptional()
+  durationDays?: number;
 
   @IsString()
   @IsOptional()

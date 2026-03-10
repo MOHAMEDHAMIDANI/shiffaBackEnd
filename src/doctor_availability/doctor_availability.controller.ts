@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { DoctorAvailabilityService } from './doctor_availability.service';
 import { QueryDoctorAvailabilityDto } from './dto/query-doctor_availability.dto';
@@ -25,7 +26,20 @@ export class DoctorAvailabilityController {
   }
 
   @Get()
-  findAll() {
+  findAll(
+    @Query('doctorId') doctorId?: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.doctorAvailabilityService.findByBranchId(branchId);
+    }
+    if (doctorId) {
+      return this.doctorAvailabilityService.findByDoctorId(doctorId);
+    }
+    if (clinicId) {
+      return this.doctorAvailabilityService.findByClinicId(clinicId);
+    }
     return this.doctorAvailabilityService.findAll();
   }
 

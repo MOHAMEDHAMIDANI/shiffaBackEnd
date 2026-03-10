@@ -19,7 +19,6 @@ import { AppModule } from '../src/app.module';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcrypt';
 
 import { UserEntity } from '../src/user/entity/user.entity';
 import { DoctorEntity } from '../src/doctor/entity/doctor.entity';
@@ -55,8 +54,6 @@ async function seed() {
   const sessionRepo = ds.getRepository(QueueSessionEntity);
   const priorityCatRepo = ds.getRepository(QueuePriorityCategoryEntity);
 
-  const hash = await bcrypt.hash('Test1234!', 10);
-
   console.log('\n══════════════════════════════════════════════════');
   console.log('  🏥 QUEUE SYSTEM — TEST SEED');
   console.log('══════════════════════════════════════════════════\n');
@@ -88,7 +85,6 @@ async function seed() {
         lastName: 'Khelifi',
         phoneNumber: '0555601001',
         email: 'dr.queue@shiffa.dz',
-        password: hash,
         role: role_type.DOCTOR,
         isActive: true,
         isPhoneVerified: true,
@@ -112,7 +108,6 @@ async function seed() {
         lastName: 'Mansouri',
         phoneNumber: '0555601002',
         email: 'dr.queue2@shiffa.dz',
-        password: hash,
         role: role_type.DOCTOR,
         isActive: true,
         isPhoneVerified: true,
@@ -136,7 +131,6 @@ async function seed() {
         lastName: 'Belkacem',
         phoneNumber: '0555601003',
         email: 'receptionist.queue@shiffa.dz',
-        password: hash,
         role: role_type.RECEPTIONIST,
         isActive: true,
         isPhoneVerified: true,
@@ -160,7 +154,6 @@ async function seed() {
         lastName: 'Ouali',
         phoneNumber: '0555601004',
         email: 'patient.queue@shiffa.dz',
-        password: hash,
         role: role_type.PATIENT,
         isActive: true,
         isPhoneVerified: true,
@@ -184,7 +177,6 @@ async function seed() {
         lastName: 'Tounsi',
         phoneNumber: '0555601005',
         email: 'admin.queue@shiffa.dz',
-        password: hash,
         role: role_type.CLINIC_ADMIN,
         isActive: true,
         isPhoneVerified: true,
@@ -208,7 +200,6 @@ async function seed() {
         lastName: 'Zerrouki',
         phoneNumber: '0555601006',
         email: 'owner.queue@shiffa.dz',
-        password: hash,
         role: role_type.CLINIC_OWNER,
         isActive: true,
         isPhoneVerified: true,

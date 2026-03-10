@@ -86,7 +86,7 @@ export class DoctorRepository {
       .innerJoin('association.branch', 'branch')
       .innerJoin('branch.clinic', 'clinic')
       .where('clinic.id IN (:...clinicIds)', { clinicIds })
-      .andWhere('doctor.isVerified = :isVerified', { isVerified: true })
+      .andWhere('association.isActive = :isActive', { isActive: true })
       .select(['doctor.id'])
       .getMany();
     return doctors.map((doctor) => doctor.id);
@@ -101,7 +101,7 @@ export class DoctorRepository {
       .innerJoin('doctor.associations', 'association')
       .innerJoin('association.branch', 'branch')
       .where('branch.id IN (:...branchIds)', { branchIds })
-      .andWhere('doctor.isVerified = :isVerified', { isVerified: true })
+      .andWhere('association.isActive = :isActive', { isActive: true })
       .select(['doctor.id'])
       .getMany();
 

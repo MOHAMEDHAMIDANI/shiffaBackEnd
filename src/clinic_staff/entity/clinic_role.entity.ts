@@ -9,9 +9,11 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   Index,
+  Unique,
 } from 'typeorm';
 
 @Entity('clinic_role')
+@Unique(['clinicId', 'name'])
 export class ClinicRoleEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

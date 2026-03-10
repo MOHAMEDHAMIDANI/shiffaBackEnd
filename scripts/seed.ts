@@ -1,7 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { DataSource } from 'typeorm';
-import * as bcrypt from 'bcrypt';
 import { UserEntity } from '../src/user/entity/user.entity';
 import { DoctorEntity } from '../src/doctor/entity/doctor.entity';
 import { ClinicEntity } from '../src/clinic/entity/clinic.entity';
@@ -38,13 +37,11 @@ async function bootstrap() {
   if (existingUser) {
     doctorUser = existingUser;
   } else {
-    const hashedPassword = await bcrypt.hash('password123', 10);
     const userToCreate = userRepo.create({
       firstName: 'John',
       lastName: 'Doe',
       phoneNumber: '1000000000',
       email: 'doctor@example.com',
-      password: hashedPassword,
       role: role_type.DOCTOR,
       isActive: true,
       isPhoneVerified: true,

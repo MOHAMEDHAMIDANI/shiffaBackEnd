@@ -18,10 +18,9 @@ export class PermissionsGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const requiredPermissions = this.reflector.getAllAndOverride<staff_permission[]>(
-      PERMISSIONS_KEY,
-      [context.getHandler(), context.getClass()],
-    );
+    const requiredPermissions = this.reflector.getAllAndOverride<
+      staff_permission[]
+    >(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
     if (!requiredPermissions) {
       return true;
     }
@@ -52,7 +51,10 @@ export class PermissionsGuard implements CanActivate {
 
     if (clinicId) {
       // If endpoint provides a clinicId, check strictly for that clinic
-      const record = await this.staffRepository.findByClinicAndUser(clinicId, user.sub);
+      const record = await this.staffRepository.findByClinicAndUser(
+        clinicId,
+        user.sub,
+      );
       if (record) staffRecords.push(record);
     } else {
       // If no clinicId is provided in the request payload/params, fetch all staff profiles for this user.
@@ -61,24 +63,25 @@ export class PermissionsGuard implements CanActivate {
     }
 
     if (!staffRecords || staffRecords.length === 0) {
-      throw new ForbiddenException('You do not have a staff profile for this action.');
+      throw new ForbiddenException(
+        'You do not have a staff profile for this action.',
+      );
     }
 
     // Check if ANY of the user's staff records have the required permissions
+    // Merges custom role permissions + direct permissions into a single set
     const hasPermission = staffRecords.some((staff) => {
-      // If they have a custom role template, check the template's permissions
-      if (staff.customRole && staff.customRole.permissions) {
-        return requiredPermissions.some((perm) => staff.customRole.permissions.includes(perm));
-      }
-      // Otherwise check their direct, standard permissions array
-      if (staff.permissions) {
-        return requiredPermissions.some((perm) => staff.permissions.includes(perm));
-      }
-      return false;
+      const allPerms = new Set<staff_permission>([
+        ...(staff.customRole?.permissions ?? []),
+        ...(staff.permissions ?? []),
+      ]);
+      return requiredPermissions.some((perm) => allPerms.has(perm));
     });
 
     if (!hasPermission) {
-      throw new ForbiddenException('You lack the required granular permissions for this action.');
+      throw new ForbiddenException(
+        'You lack the required granular permissions for this action.',
+      );
     }
 
     return true;

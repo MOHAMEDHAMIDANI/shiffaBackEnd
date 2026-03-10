@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicStaffEntity } from './entity/clinic_staff.entity';
 import { StaffScheduleEntity } from './entity/staff_schedule.entity';
@@ -30,7 +30,7 @@ import { JwtModule } from '@nestjs/jwt';
       ClinicStaffAuditLogEntity,
     ]),
     UserModule,
-    ClinicModule,
+    forwardRef(() => ClinicModule),
     ClinicBranchModule,
     ChatSystemModule,
     ClinicOwnerModule,

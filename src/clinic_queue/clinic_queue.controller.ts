@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -28,6 +29,7 @@ import {
   UpdatePriorityCategoryDto,
 } from './dto/priority-category.dto';
 import { UpdateBranchQueueSettingsDto } from './dto/branch-queue-settings.dto';
+import { UpsertDoctorQueueScheduleDto } from './dto/upsert-doctor-queue-schedule.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
@@ -47,7 +49,13 @@ export class ClinicQueueController {
 
   @Post('session/open')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Open queue for doctor+branch+date' })
   openSession(@Req() req: Request, @Body() dto: CreateQueueSessionDto) {
     return this.queueService.openQueue(dto, req['user'].sub);
@@ -55,7 +63,13 @@ export class ClinicQueueController {
 
   @Patch('session/:id/pause')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Pause queue session' })
   pauseSession(@Param('id') id: string) {
     return this.queueService.pauseQueue(id);
@@ -63,7 +77,12 @@ export class ClinicQueueController {
 
   @Patch('session/:id/resume')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Resume queue session' })
   resumeSession(@Param('id') id: string) {
     return this.queueService.resumeQueue(id);
@@ -71,7 +90,12 @@ export class ClinicQueueController {
 
   @Patch('session/:id/close')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Close queue session' })
   closeSession(@Param('id') id: string) {
     return this.queueService.closeQueue(id);
@@ -95,7 +119,13 @@ export class ClinicQueueController {
 
   @Post('join')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @Roles(
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+    role_type.DOCTOR,
+  )
   @ApiOperation({ summary: 'Add walk-in patient to queue' })
   joinQueue(@Req() req: Request, @Body() dto: JoinQueueDto) {
     return this.queueService.joinQueue(dto, req['user'].sub);
@@ -109,18 +139,18 @@ export class ClinicQueueController {
     return this.queueService.joinOnline(dto, req['user'].sub);
   }
 
-  @Patch('ticket/:id/check-in')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.PATIENT, role_type.RECEPTIONIST, role_type.NURSE)
-  @ApiOperation({ summary: 'Online patient arrives/checks in' })
-  checkIn(@Param('id') id: string) {
-    return this.queueService.checkInOnlinePatient(id);
-  }
+  // check-in endpoint removed — online tickets now join as WAITING directly.
 
   @Post('call-next/:sessionId')
   @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Call next patient in queue' })
   callNext(@Req() req: Request, @Param('sessionId') sessionId: string) {
     return this.queueService.callNext(sessionId, req['user'].sub);
@@ -128,7 +158,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/start')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Start service for called patient' })
   startService(@Param('id') id: string) {
     return this.queueService.startService(id);
@@ -136,7 +172,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/complete')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Complete service' })
   completeService(@Param('id') id: string) {
     return this.queueService.completeService(id);
@@ -144,7 +186,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/no-show')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Mark patient as no-show' })
   markNoShow(@Param('id') id: string) {
     return this.queueService.markNoShow(id);
@@ -152,7 +200,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/skip')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Skip patient' })
   skipTicket(@Param('id') id: string) {
     return this.queueService.skipTicket(id);
@@ -160,7 +214,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/hold')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Put ticket on hold' })
   holdTicket(@Param('id') id: string, @Body() dto: HoldTicketDto) {
     return this.queueService.putOnHold(id, dto);
@@ -168,7 +228,13 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/resume-hold')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Resume ticket from hold' })
   resumeHold(@Param('id') id: string) {
     return this.queueService.resumeFromHold(id);
@@ -184,7 +250,14 @@ export class ClinicQueueController {
 
   @Patch('ticket/:id/cancel')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.PATIENT, role_type.RECEPTIONIST)
+  @Roles(
+    role_type.PATIENT,
+    role_type.DOCTOR,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+    role_type.CLINIC_OWNER,
+  )
   @ApiOperation({ summary: 'Cancel ticket' })
   cancelTicket(@Param('id') id: string) {
     return this.queueService.cancelTicket(id);
@@ -205,6 +278,14 @@ export class ClinicQueueController {
   }
 
   // ==================== Display Endpoints (Public) ====================
+
+  @Get('branch/:branchId/display')
+  @ApiOperation({
+    summary: 'Branch TV display — all active sessions with full context',
+  })
+  getBranchDisplay(@Param('branchId') branchId: string) {
+    return this.queueService.getDisplayData(branchId);
+  }
 
   @Get('display/:branchId')
   @ApiOperation({ summary: 'TV/display screen data — current + next N' })
@@ -232,7 +313,7 @@ export class ClinicQueueController {
 
   @Post('priority-category')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Create priority category' })
   createPriorityCategory(@Body() dto: CreatePriorityCategoryDto) {
     return this.priorityService.create(dto);
@@ -247,7 +328,7 @@ export class ClinicQueueController {
 
   @Patch('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Update priority category' })
   updatePriorityCategory(
     @Param('id') id: string,
@@ -258,7 +339,7 @@ export class ClinicQueueController {
 
   @Delete('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Delete priority category' })
   deletePriorityCategory(@Param('id') id: string) {
     return this.priorityService.remove(id);
@@ -345,5 +426,30 @@ export class ClinicQueueController {
     @Query() query: QueueStatsQueryDto,
   ) {
     return this.analyticsService.getWaitTimeTrends(branchId, query);
+  }
+
+  // ==================== Schedule Endpoints ====================
+
+  @Get('schedule/:branchId/:doctorId')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @ApiOperation({ summary: 'Get auto-schedule for doctor+branch' })
+  getSchedule(
+    @Param('branchId') branchId: string,
+    @Param('doctorId') doctorId: string,
+  ) {
+    return this.queueService.getSchedule(doctorId, branchId);
+  }
+
+  @Put('schedule/:branchId/:doctorId')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @ApiOperation({ summary: 'Upsert auto-schedule for doctor+branch' })
+  upsertSchedule(
+    @Param('branchId') branchId: string,
+    @Param('doctorId') doctorId: string,
+    @Body() dto: UpsertDoctorQueueScheduleDto,
+  ) {
+    return this.queueService.upsertSchedule(doctorId, branchId, dto);
   }
 }
