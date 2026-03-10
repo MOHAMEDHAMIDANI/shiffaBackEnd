@@ -48,7 +48,7 @@ export function normalizeAlgerianPhone(
   // Valid Algerian subscriber numbers are exactly 9 digits, starting with 5, 6, 7 (mobile) or 2, 3, 4 (landline)
   if (!/^\d{9}$/.test(digits)) return null;
 
-  return `+${DZ_COUNTRY_CODE}${digits}`;
+  return `${DZ_COUNTRY_CODE}${digits}`;
 }
 
 /**
@@ -72,7 +72,7 @@ export function formatAlgerianPhoneDisplay(
   const digits = extractAlgerianDigits(raw);
   if (!digits) return raw ?? '';
   // 0X XX XX XX XX
-  return `0${digits[0]} ${digits.slice(1, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 7)} ${digits.slice(7, 9)}`;
+  return `${digits[0]} ${digits.slice(1, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 7)} ${digits.slice(7, 9)}`;
 }
 
 /**
