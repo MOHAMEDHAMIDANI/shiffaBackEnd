@@ -38,9 +38,9 @@ export class MedicalRecordService {
       );
     }
 
-    // Validate userId
-    if (!createDto.userId) {
-      throw new BadRequestException('User ID is required');
+    // Validate userId or patientId
+    if (!createDto.userId && !createDto.patientId) {
+      throw new BadRequestException('Either userId or patientId is required');
     }
 
     // Validate createdBy
@@ -82,6 +82,18 @@ export class MedicalRecordService {
       throw new BadRequestException('User ID is required');
     }
     return this.recordRepository.findRecordsByUserId(userId, page, limit);
+  }
+
+  async getPatientRecords(
+    patientId: string,
+    page: number = 1,
+    limit: number = 10,
+    clinicId?: string,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (!patientId) {
+      throw new BadRequestException('Patient ID is required');
+    }
+    return this.recordRepository.findRecordsByPatientOrUser(patientId, undefined, page, limit, clinicId);
   }
 
   async getRecordsByType(

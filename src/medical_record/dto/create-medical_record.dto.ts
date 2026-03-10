@@ -2,8 +2,16 @@ import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-valid
 
 export class CreateMedicalRecordDto {
   @IsUUID()
-  @IsNotEmpty()
-  userId: string;
+  @IsOptional()
+  userId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  patientId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  clinicId?: string;
 
   @IsString()
   @IsNotEmpty()

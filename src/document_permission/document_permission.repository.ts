@@ -43,9 +43,24 @@ export class DocumentPermissionRepository {
         });
     }
 
+    async hasRevokedPermission(
+        granteeId: string,
+        documentId: string,
+    ): Promise<boolean> {
+        const revoked = await this.documentPermissionRepository.findOne({
+            where: {
+                granteeId,
+                documentId,
+                isActive: false,
+            },
+            order: { revokedAt: 'DESC' },
+        });
+        return !!revoked?.revokedAt;
+    }
+
     async findByGrantee(granteeId: string): Promise<DocumentPermissionEntity[]> {
         return this.documentPermissionRepository.find({
-            where: { granteeId, isActive: true },
+            where: { granteeId },
             order: { grantedAt: 'DESC' },
         });
     }
@@ -103,4 +118,12 @@ export class DocumentPermissionRepository {
             where: { isActive: false },
         });
     }
+
+	async findByPatient(patientId: string): Promise<DocumentPermissionEntity[]> {
+		return this.documentPermissionRepository.find({
+			where: { patientId },
+			relations: ['document'],
+			order: { grantedAt: 'DESC' },
+		});
+	}
 }

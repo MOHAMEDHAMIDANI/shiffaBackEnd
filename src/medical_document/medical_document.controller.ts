@@ -13,7 +13,11 @@ import {
   ParseIntPipe,
   DefaultValuePipe,
   Res,
+  Req,
+  UploadedFile,
+  StreamableFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { MedicalDocumentService } from './medical_document.service';
 import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
 import { UpdateMedicalDocumentDto } from './dto/update-medical_document.dto';
@@ -38,6 +42,103 @@ export class MedicalDocumentController {
     }
 
     return this.documentService.uploadDocument(createDto);
+  }
+
+  /**
+   * Upload a file locally with encryption.
+   * Accepts multipart/form-data with a single file field plus metadata fields.
+   * TODO: Replace local storage with S3 when ready.
+   */
+  @Post('upload-file')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadFile(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('userId') userId: string,
+    @Body('patientId') patientId: string,
+    @Body('clinicId') clinicId: string,
+    @Body('uploaderId') uploaderId: string,
+    @Body('uploaderType') uploaderType: string,
+    @Body('documentType') documentType: string,
+    @Body('title') title: string,
+    @Body('description') description?: string,
+    @Body('securityLevel') securityLevel?: string,
+    @Body('documentDate') documentDate?: string,
+    @Body('tags') tags?: string,
+  ): Promise<MedicalDocumentEntity> {
+    if (!file) {
+      throw new BadRequestException('File is required');
+    }
+    if (!uploaderId || !uploaderType || !documentType || !title || !documentDate) {
+      throw new BadRequestException('uploaderId, uploaderType, documentType, title, and documentDate are required');
+    }
+    if (!userId && !patientId) {
+      throw new BadRequestException('Either userId or patientId is required');
+    }
+
+    const parsedTags = tags ? JSON.parse(tags) : undefined;
+
+    return this.documentService.uploadFileLocally(file, {
+      userId: userId || undefined,
+      patientId: patientId || undefined,
+      clinicId: clinicId || undefined,
+      uploaderId,
+      uploaderType,
+      documentType,
+      title,
+      description,
+      securityLevel: (securityLevel as security_level) || security_level.PRIVATE,
+      documentDate,
+      tags: parsedTags,
+    });
+  }
+
+  /**
+   * View / stream a decrypted document file in-app (logged as VIEW).
+   */
+  @Get(':id/view')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('VIEW')
+  async viewDocument(
+    @Param('id') documentId: string,
+    @Query('userId') userId: string,
+    @Res({ passthrough: true }) res: any,
+    @Req() req: any,
+  ): Promise<StreamableFile> {
+    if (!documentId) {
+      throw new BadRequestException('Document ID is required');
+    }
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    const authenticatedUserId = req.user?.sub || req.user?.id || userId;
+    return this.documentService.downloadDecryptedDocument(documentId, res, authenticatedUserId);
+  }
+
+  /**
+   * Download / serve a decrypted document file.
+   * TODO: Replace with S3 presigned URL when ready.
+   */
+  @Get(':id/download')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('DOWNLOAD')
+  async downloadDocument(
+    @Param('id') documentId: string,
+    @Query('userId') userId: string,
+    @Res({ passthrough: true }) res: any,
+    @Req() req: any,
+  ): Promise<StreamableFile> {
+    if (!documentId) {
+      throw new BadRequestException('Document ID is required');
+    }
+    if (!userId) {
+      throw new BadRequestException('User ID is required');
+    }
+    // Use authenticated user's ID for watermark (the doctor who is viewing/downloading)
+    // JWT payload stores the user ID in 'sub' field
+    const authenticatedUserId = req.user?.sub || req.user?.id || userId;
+    return this.documentService.downloadDecryptedDocument(documentId, res, authenticatedUserId);
   }
 
   @Get(':id')
@@ -67,6 +168,19 @@ export class MedicalDocumentController {
       throw new BadRequestException('Page and limit must be positive integers');
     }
     return this.documentService.getUserDocuments(userId, page, limit);
+  }
+
+  @Get('patient/:patientId')
+  async getPatientDocuments(
+    @Param('patientId') patientId: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.documentService.getPatientDocuments(patientId, page, limit, clinicId);
   }
 
   @Get('user/:userId/search')
@@ -127,11 +241,14 @@ export class MedicalDocumentController {
   async archiveDocument(
     @Param('id') documentId: string,
     @Query('userId') userId: string,
+    @Req() req: any,
   ): Promise<{ message: string }> {
-    if (!userId) {
+    // Prefer authenticated user from JWT for security
+    const effectiveUserId = req.user?.sub || userId;
+    if (!effectiveUserId) {
       throw new BadRequestException('User ID is required');
     }
-    await this.documentService.archiveDocument(documentId, userId);
+    await this.documentService.archiveDocument(documentId, effectiveUserId);
     return { message: 'Document archived successfully' };
   }
 
@@ -199,8 +316,9 @@ export class MedicalDocumentController {
   async decryptDocument(
     @Param('id') documentId: string,
     @Query('userId') userId: string,
-    @Res() response: any,
-  ): Promise<void> {
+    @Res({ passthrough: true }) response: any,
+    @Req() req: any,
+  ): Promise<StreamableFile> {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
     }
@@ -208,13 +326,8 @@ export class MedicalDocumentController {
       throw new BadRequestException('User ID is required');
     }
 
-    // Decrypt and return file
-    const tempPath = `/tmp/decrypted_${documentId}`;
-    try {
-      await this.documentService.decryptAndGetDocument(documentId, tempPath);
-      response.download(tempPath);
-    } catch (error) {
-      throw new BadRequestException(`Failed to decrypt document: ${error.message}`);
-    }
+    // Use authenticated user's ID for watermark
+    const authenticatedUserId = req.user?.sub || req.user?.id || userId;
+    return this.documentService.downloadDecryptedDocument(documentId, response, authenticatedUserId);
   }
 }

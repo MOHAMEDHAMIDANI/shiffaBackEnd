@@ -8,12 +8,11 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
 
 @Controller('search')
-@UseGuards(AuthGuard)
 export class SearchController {
 	constructor(
 		private readonly searchService: SearchService,
 		private readonly searchIndexerService: SearchIndexerService,
-	) {}
+	) { }
 
 	@Get()
 	async search(@Query() query: SearchDto) {
@@ -21,7 +20,7 @@ export class SearchController {
 	}
 
 	@Post('reindex')
-	@UseGuards(RolesGuard)
+	@UseGuards(AuthGuard, RolesGuard)
 	@Roles(role_type.ADMIN)
 	async reindex() {
 		return this.searchIndexerService.reindexAll();

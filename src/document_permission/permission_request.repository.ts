@@ -36,4 +36,32 @@ export class PermissionRequestRepository {
       order: { requestedAt: 'DESC' },
     });
   }
+
+  async findPendingByRequesterAndDocuments(
+    requestedBy: string,
+    documentIds: string[],
+  ): Promise<PermissionRequestEntity[]> {
+    if (!documentIds.length) return [];
+    return this.permissionRequestRepository
+      .createQueryBuilder('req')
+      .where('req.requestedBy = :requestedBy', { requestedBy })
+      .andWhere('req.status = :status', { status: 'PENDING' })
+      .andWhere('req.documentIds && :documentIds', { documentIds })
+      .orderBy('req.requestedAt', 'DESC')
+      .getMany();
+  }
+
+  async findByPatient(patientId: string): Promise<PermissionRequestEntity[]> {
+    return this.permissionRequestRepository.find({
+      where: { patientId },
+      order: { requestedAt: 'DESC' },
+    });
+  }
+
+  async findPendingByPatient(patientId: string): Promise<PermissionRequestEntity[]> {
+    return this.permissionRequestRepository.find({
+      where: { patientId, status: 'PENDING' },
+      order: { requestedAt: 'DESC' },
+    });
+  }
 }

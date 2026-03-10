@@ -9,6 +9,7 @@ import {
   Query,
   UseGuards,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
 import { PatientService } from './patient.service';
 import { CreatePatientDto } from './dto/create-patient.dto';
@@ -18,6 +19,7 @@ import { CreatePatientWithUserDto } from './dto/create-patient-with-user.dto';
 import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
 import { PatientEntity } from './entity/patient.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { Request } from 'express';
 
 @Controller('patient')
 @UseGuards(AuthGuard)
@@ -58,6 +60,18 @@ export class PatientController {
   }
 
   /**
+   * Find a user by phone number or email (USER role only)
+   * GET /patient/find-user-by-contact?contact=...
+   */
+  @Get('find-user-by-contact')
+  async findUserByContact(
+    @Query('contact') contact: string,
+  ) {
+    if (!contact) throw new BadRequestException('contact query param is required');
+    return this.patientService.findUserByContact(contact);
+  }
+
+  /**
    * Get patient by ID
    * GET /patient/:id
    */
@@ -70,8 +84,10 @@ export class PatientController {
    * Get patient by user ID
    * GET /patient/user/:userId
    */
-  @Get('user/:userId')
-  async getPatientByUserId(@Param('userId') userId: string): Promise<PatientEntity> {
+  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
+  @Get('user/')
+  async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
+    const userId = req.user?.sub;
     return this.patientService.getPatientByUserId(userId);
   }
 
@@ -79,6 +95,7 @@ export class PatientController {
    * Get all clinic patients with pagination support
    * GET /patient/clinic/:clinicId?page=1&limit=10
    */
+  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
   @Get('clinic/:clinicId')
   async getClinicPatients(
     @Param('clinicId') clinicId: string,
@@ -100,6 +117,7 @@ export class PatientController {
    * PUT /patient/:id
    */
   @Put(':id')
+  @UseGuards(AuthGuard)
   async updatePatient(
     @Param('id') patientId: string,
     @Body() updatePatientDto: UpdatePatientDto,
@@ -112,6 +130,7 @@ export class PatientController {
    * DELETE /patient/:id
    */
   @Delete(':id')
+  @UseGuards(AuthGuard)
   async archivePatient(@Param('id') patientId: string): Promise<{ message: string }> {
     await this.patientService.archivePatient(patientId);
     return { message: `Patient ${patientId} has been archived` };
@@ -122,6 +141,7 @@ export class PatientController {
    * POST /patient/:id/restore
    */
   @Post(':id/restore')
+  @UseGuards(AuthGuard)
   async restorePatient(@Param('id') patientId: string): Promise<{ message: string }> {
     await this.patientService.restorePatient(patientId);
     return { message: `Patient ${patientId} has been restored` };
@@ -142,6 +162,18 @@ export class PatientController {
     @Body() linkPatientToUserDto: LinkPatientToUserDto,
   ): Promise<PatientEntity> {
     return this.patientService.linkPatientToUser(linkPatientToUserDto);
+  }
+
+  /**
+   * Create a new user account for an existing clinic patient and link them
+   * POST /patient/:patientId/create-account
+   */
+  @Post(':patientId/create-account')
+  async createAccountForPatient(
+    @Param('patientId') patientId: string,
+    @Body() body: { phoneNumber: string; email?: string },
+  ) {
+    return this.patientService.createAccountForPatient(patientId, body.phoneNumber, body.email);
   }
 
   /**

@@ -115,5 +115,6 @@ export class DocumentPermissionEntity {
     requestTicketId?: string;
     approvalWorkflowId?: string;
     complianceFlags?: string[];
+    emergencyAccessId?: string;
   };
 }

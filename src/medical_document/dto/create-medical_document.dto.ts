@@ -7,6 +7,10 @@ export class CreateMedicalDocumentDto {
     userId: string;
 
     @IsUUID()
+    @IsOptional()
+    clinicId?: string;
+
+    @IsUUID()
     @IsNotEmpty()
     uploaderId: string;
 

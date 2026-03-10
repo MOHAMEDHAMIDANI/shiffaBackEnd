@@ -15,6 +15,9 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { SearchIndexerService } from './search.indexer.service';
 import { SearchIndexerListener } from './search.indexer.listener';
+import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 @Module({
   imports: [
@@ -25,7 +28,9 @@ import { SearchIndexerListener } from './search.indexer.listener';
       ClinicEntity,
       ClinicBranchEntity,
       DoctorEntity,
+      DoctorBranchAssociationEntity,
     ]),
+    DoctorBranchAssociationModule,
   ],
   controllers: [SearchController],
   providers: [
@@ -47,4 +52,4 @@ import { SearchIndexerListener } from './search.indexer.listener';
   ],
   exports: [SearchService, SearchRepository, SearchIndexerService],
 })
-export class SearchModule {}
+export class SearchModule { }

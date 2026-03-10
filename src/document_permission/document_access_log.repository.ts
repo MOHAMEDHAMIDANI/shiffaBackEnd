@@ -34,6 +34,7 @@ export class DocumentAccessLogRepository {
   ): Promise<DocumentAccessLogEntity[]> {
     return this.accessLogRepository.find({
       where: { accessedBy: userId },
+      relations: ['document', 'document.user'],
       order: { accessedAt: 'DESC' },
       take: limit,
     });

@@ -12,6 +12,7 @@ import { OtpService } from 'src/otp/otp.service';
 import { UserModule } from 'src/user/user.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { PatientClinicEntity } from 'src/patient/entity/patient-clinic.entity';
 import { patientRepository } from 'src/patient/patient.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';

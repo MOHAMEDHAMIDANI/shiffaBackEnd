@@ -5,12 +5,14 @@ import {
 } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { PatientClinicEntity } from './patient-clinic.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
   JoinColumn,
   OneToOne,
+  OneToMany,
   ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -36,6 +38,10 @@ export class PatientEntity {
   @Column({ name: 'clinic_id', nullable: true })
   @Index()
   clinicId: string;
+
+  /** All clinics this patient is associated with */
+  @OneToMany(() => PatientClinicEntity, (pc) => pc.patient)
+  clinicAssociations: PatientClinicEntity[];
 
   @Column({
     type: 'text',

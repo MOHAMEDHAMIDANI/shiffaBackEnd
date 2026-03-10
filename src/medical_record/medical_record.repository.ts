@@ -28,12 +28,68 @@ export class MedicalRecordRepository {
     ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
         const [data, total] = await this.medicalRecordRepository.findAndCount({
             where: { userId },
-            relations: ['user'],
+            relations: ['user', 'patient'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
         });
         return { data, total };
+    }
+
+    async findRecordsByPatientId(
+        patientId: string,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+        const [data, total] = await this.medicalRecordRepository.findAndCount({
+            where: { patientId },
+            relations: ['user', 'patient'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async findRecordsByPatientOrUser(
+        patientId: string,
+        userId?: string,
+        page: number = 1,
+        limit: number = 10,
+        clinicId?: string,
+    ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+        const whereConditions: any[] = [{ patientId }];
+        if (userId) whereConditions.push({ userId });
+
+        // If clinicId is provided, add clinic filter to each condition
+        if (clinicId) {
+            const clinicFiltered: any[] = whereConditions.map(c => ({ ...c, clinicId }));
+            const [data, total] = await this.medicalRecordRepository.findAndCount({
+                where: clinicFiltered,
+                relations: ['user', 'patient'],
+                order: { createdAt: 'DESC' },
+                skip: (page - 1) * limit,
+                take: limit,
+            });
+            return { data, total };
+        }
+
+        const [data, total] = await this.medicalRecordRepository.findAndCount({
+            where: whereConditions,
+            relations: ['user', 'patient'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async migrateRecordsToUser(patientId: string, userId: string): Promise<number> {
+        const result = await this.medicalRecordRepository.update(
+            { patientId, userId: null as any },
+            { userId },
+        );
+        return result.affected || 0;
     }
 
     async findRecordsByUserIdAndType(

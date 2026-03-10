@@ -1,9 +1,11 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { security_level, uploader_type } from 'src/common/enum/all.enum';
 import {
   getEncryptionTransformer,
   getEncryptionArrayTransformer,
 } from 'src/encryption/encryption-transformer.factory';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
@@ -12,6 +14,7 @@ import {
   ManyToOne,
   JoinColumn,
   CreateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('medical_document')
@@ -19,12 +22,29 @@ export class MedicalDocumentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => UserEntity)
+  @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id' })
+  @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: true })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id', nullable: true })
+  @Index()
+  patientId: string;
+
+  @ManyToOne(() => ClinicEntity, { nullable: true })
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  /** The clinic that created/uploaded this document (nullable for legacy data) */
+  @Column({ name: 'clinic_id', nullable: true })
+  @Index()
+  clinicId: string;
 
   @Column({ type: 'uuid' })
   uploaderId: string;

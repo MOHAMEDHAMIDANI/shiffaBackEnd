@@ -8,7 +8,7 @@ export class PermissionScheduler {
 
   constructor(private readonly permissionService: DocumentPermissionService) {}
 
-  @Cron('0 * * * *')
+  @Cron('*/5 * * * *')
   async cleanupExpiredPermissions(): Promise<void> {
     const count = await this.permissionService.cleanupExpiredPermissions();
     if (count > 0) {

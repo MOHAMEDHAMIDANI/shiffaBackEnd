@@ -42,6 +42,35 @@ export class DocumentPermissionService {
 	async requestPermission(
 		params: RequestPermissionDto,
 	): Promise<PermissionRequestEntity> {
+		// --- Guard: block duplicate PENDING requests for any overlapping documents ---
+		const pendingDuplicates =
+			await this.permissionRequestRepository.findPendingByRequesterAndDocuments(
+				params.requestedBy,
+				params.documentIds,
+			);
+		if (pendingDuplicates.length > 0) {
+			const overlapping = pendingDuplicates
+				.flatMap((r) => r.documentIds)
+				.filter((id) => params.documentIds.includes(id));
+			throw new BadRequestException(
+				`You already have a pending request for ${overlapping.length} of these documents. Please wait for a response or cancel the existing request.`,
+			);
+		}
+
+		// --- Guard: block requests when user already has active permission ---
+		for (const docId of params.documentIds) {
+			const existing =
+				await this.documentPermissionRepository.findActivePermission(
+					params.granteeId,
+					docId,
+				);
+			if (existing) {
+				throw new BadRequestException(
+					`You already have active access to one or more of these documents. No new request needed.`,
+				);
+			}
+		}
+
 		return this.permissionRequestRepository.createRequest({
 			documentIds: params.documentIds,
 			requestedBy: params.requestedBy,
@@ -255,12 +284,21 @@ export class DocumentPermissionService {
 		documentId: string,
 		action: string,
 	): Promise<AccessDecision> {
+		// Check for active permission first (including emergency access)
 		const permission = await this.documentPermissionRepository.findActivePermission(
 			userId,
 			documentId,
 		);
 
 		if (!permission) {
+			// No active permission — check if it was explicitly revoked
+			const wasRevoked = await this.documentPermissionRepository.hasRevokedPermission(
+				userId,
+				documentId,
+			);
+			if (wasRevoked) {
+				return { allowed: false, reason: 'Permission was revoked' };
+			}
 			return { allowed: false, reason: 'No active permission found' };
 		}
 
@@ -319,6 +357,24 @@ export class DocumentPermissionService {
 
 	async getMyRequests(userId: string): Promise<PermissionRequestEntity[]> {
 		return this.permissionRequestRepository.findByRequester(userId);
+	}
+
+	async getPatientPermissions(
+		patientId: string,
+	): Promise<DocumentPermissionEntity[]> {
+		return this.documentPermissionRepository.findByPatient(patientId);
+	}
+
+	async getPendingRequestsForPatient(
+		patientId: string,
+	): Promise<PermissionRequestEntity[]> {
+		return this.permissionRequestRepository.findPendingByPatient(patientId);
+	}
+
+	async getRequestsForPatient(
+		patientId: string,
+	): Promise<PermissionRequestEntity[]> {
+		return this.permissionRequestRepository.findByPatient(patientId);
 	}
 
 	async getPermissionChain(

@@ -8,13 +8,16 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { DoctorAvailabilityService } from './doctor_availability.service';
 import { QueryDoctorAvailabilityDto } from './dto/query-doctor_availability.dto';
 import { CreateDoctorAvailabilityDto } from './dto/create-doctor_availability.dto';
 import { UpdateDoctorAvailabilityDto } from './dto/update-doctor_availability.dto';
 
 @Controller('doctor-availability')
+@UseGuards(AuthGuard)
 export class DoctorAvailabilityController {
   constructor(
     private readonly doctorAvailabilityService: DoctorAvailabilityService,
