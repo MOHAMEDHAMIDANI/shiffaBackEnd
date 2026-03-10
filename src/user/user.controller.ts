@@ -5,7 +5,9 @@ import {
   Patch,
   Post,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -18,11 +20,13 @@ import {
   UpdateDoctorProfileDto,
   UpdateOwnerProfileDto,
 } from './dto/user.dto';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Controller('user')
 @UseGuards(AuthGuard)
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly userService: UserService , private readonly supabaseService: SupabaseService) {}
 
   /** GET /user/profile – return the authenticated user's profile */
   @Get('profile')
@@ -30,7 +34,7 @@ export class UserController {
     return this.userService.getProfile(req.user!.sub);
   }
 
-  /** PATCH /user/profile – update basic info (name, language, image) */
+  /** PATCH /user/profile – update basic info (name, language,) */
   @Patch('profile')
   async updateProfile(
     @Req() req: Request,
@@ -39,6 +43,23 @@ export class UserController {
     return this.userService.updateProfile(req.user!.sub, dto);
   }
 
+  @Patch('profile/image')
+  @UseInterceptors(FileInterceptor('file'))
+   async uploadDoc(@UploadedFile() file: Express.Multer.File , @Req() req: Request) {
+      const user = await this.userService.getProfile(req.user!.sub);
+    if (!user) {
+      throw new Error('User not found');
+    }
+    const { message, path, publicUrl } = await this.supabaseService.uploadFile(file , user.profileImageUrl || null);
+    if(!publicUrl) {
+      throw new Error('Failed to upload file');
+    }
+    const updated = await this.userService.updateProfileImageUrl(req.user!.sub, publicUrl);
+    if (!updated) {
+      throw new Error('Failed to update user profile with image URL');
+    }
+    return { message, path, publicUrl };
+  }
   /** POST /user/change-email/initiate – send OTP to the new email */
   @Post('change-email/initiate')
   async initiateEmailChange(

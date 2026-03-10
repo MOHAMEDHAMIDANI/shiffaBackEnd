@@ -125,11 +125,11 @@ export class AppointmentDayRepository {
 
                         if (branch.appointmentDuration) {
                             slotDuration = branch.appointmentDuration;
-                        } else if (branch.defaultSlotDuration) {
-                            slotDuration = `${branch.defaultSlotDuration} minutes`;
+                        } else if (branch.appointmentPreferences?.defaultSlotDuration) {
+                            slotDuration = `${branch.appointmentPreferences.defaultSlotDuration} minutes`;
                         }
 
-                        maxPatients = branch.maxPatientsPerSlot ?? maxPatients;
+                        maxPatients = branch.appointmentPreferences?.maxPatientsPerSlot ?? maxPatients;
                         this.logger.debug(`Using branch defaults: start=${startTime} end=${endTime} duration=${slotDuration} maxPatients=${maxPatients}`);
                     }
                 } catch (err) {
@@ -287,11 +287,11 @@ export class AppointmentDayRepository {
 
                         if (branch.appointmentDuration) {
                             defaultSlotDuration = branch.appointmentDuration;
-                        } else if (branch.defaultSlotDuration) {
-                            defaultSlotDuration = `${branch.defaultSlotDuration} minutes`;
+                        } else if (branch.appointmentPreferences?.defaultSlotDuration) {
+                            defaultSlotDuration = `${branch.appointmentPreferences.defaultSlotDuration} minutes`;
                         }
 
-                        defaultMaxPatients = branch.maxPatientsPerSlot ?? defaultMaxPatients;
+                        defaultMaxPatients = branch.appointmentPreferences?.maxPatientsPerSlot ?? defaultMaxPatients;
                     }
                 } catch (err) {
                     this.logger.warn(`Failed to fetch branch defaults: ${err?.message || err}`);
@@ -666,12 +666,11 @@ export class AppointmentDayRepository {
 
         // Convert to ISO date string (YYYY-MM-DD) for exact comparison
         const isoDate = targetDate.toISOString().split('T')[0];
-
+        console.log(`Finding day for doctor=${doctorId} clinic=${clinicId} branch=${branchId} date=${isoDate}`);
         return this.appointmentDayRepository
             .createQueryBuilder('day')
             .leftJoinAndSelect('day.slots', 'slot')
             .where('day.doctorId = :doctorId', { doctorId })
-            .andWhere('day.clinicId = :clinicId', { clinicId })
             .andWhere('day.branchId = :branchId', { branchId })
             .andWhere('day.isActive = :isActive', { isActive: true })
             .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })

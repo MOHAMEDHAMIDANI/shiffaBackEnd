@@ -105,8 +105,6 @@ export class UserService {
     if (dto.lastName !== undefined) updates.lastName = dto.lastName;
     if (dto.preferredLanguage !== undefined)
       updates.preferredLanguage = dto.preferredLanguage;
-    if (dto.profileImageUrl !== undefined)
-      updates.profileImageUrl = dto.profileImageUrl;
 
     if (Object.keys(updates).length === 0) {
       throw new BadRequestException('No fields to update');
@@ -126,7 +124,16 @@ export class UserService {
       role: updated.role,
     };
   }
+ async updateProfileImageUrl(userId: string, imageUrl: string) {
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) throw new BadRequestException('User not found');
 
+    const updated = await this.userRepository.update(userId, { profileImageUrl: imageUrl });
+    if (!updated) {
+      throw new BadRequestException('Failed to update profile image URL');
+    }
+    return { profileImageUrl: updated.profileImageUrl };
+  }
   /* ------------------------------------------------------------------ */
   /*  EMAIL CHANGE  –  step 1: send OTP to new email                     */
   /* ------------------------------------------------------------------ */

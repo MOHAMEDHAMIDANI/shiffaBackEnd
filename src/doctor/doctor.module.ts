@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { DoctorController, PublicDoctorController } from './doctor.controller';
@@ -12,6 +12,8 @@ import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.reposito
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 import { UserModule } from 'src/user/user.module';
+import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
+import { DoctorAvailabilityModule } from 'src/doctor_availability/doctor_availability.module';
 
 @Module({
   imports: [
@@ -19,7 +21,8 @@ import { UserModule } from 'src/user/user.module';
     JwtModule,
     ClinicOwnerModule,
     DoctorBranchAssociationModule,
-    UserModule
+    UserModule,
+    forwardRef(() => DoctorAvailabilityModule)
   ],
   controllers: [DoctorController, PublicDoctorController],
   providers: [

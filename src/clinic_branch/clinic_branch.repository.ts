@@ -46,6 +46,8 @@ export class ClinicBranchRepository {
       phoneNumber,
       wilaya,
       onlineBookingEnabled,
+      isMainBranch: _isMainBranch, // ignore if provided in DTO, use function arg
+
     } = createBranchDto;
 
     const safeOpeningTime = this.normalizeTime(openingTime, '08:00');
@@ -69,7 +71,6 @@ export class ClinicBranchRepository {
       openingTime: safeOpeningTime,
       openDays,
       closingTime: safeClosingTime,
-      onlineBookingEnabled,
     });
     return this.clinicBranchRepository.save(branch);
   }

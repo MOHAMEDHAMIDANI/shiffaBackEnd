@@ -1,4 +1,3 @@
-
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { clinic_type } from 'src/common/enum/all.enum';
@@ -63,17 +62,12 @@ export class ClinicEntity {
   @Column({ type: 'boolean', default: true })
   documentUploadEnabled: boolean;
 
+  // Clinic-level branding (fallback for all branches)
   @Column({ type: 'text', nullable: true })
-  logoImageUrl: string;
+  logoImageUrl: string | null;
 
   @Column({ type: 'text', nullable: true })
-  bannerImageUrl: string;
-
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
-  services: string[];
-
-  @Column({ type: 'jsonb', nullable: true })
-  services_data: any[];
+  bannerImageUrl: string | null;
 
   @Column({ type: 'jsonb', nullable: true })
   faqs: any[];
@@ -89,6 +83,7 @@ export class ClinicEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
   @Column({ type: 'int', default: 1 })
   maxBranches: number;
 }

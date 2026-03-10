@@ -34,13 +34,20 @@ export class AppointmentEntity {
   @Column({ name: 'slot_id', unique: true })
   slotId: string;
 
-  @ManyToOne(() => UserEntity)
+  @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
   @Index()
-  @Column({ name: 'user_id' })
+  @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  // For guest/walk-in bookings (no user account)
+  @Column({ type: 'varchar', length: 255, transformer: getEncryptionTransformer(), nullable: true })
+  guestName: string;
+
+  @Column({ type: 'varchar', length: 50, transformer: getEncryptionTransformer(), nullable: true })
+  guestPhone: string;
 
   @ManyToOne(() => ClinicEntity)
   @JoinColumn({ name: 'clinic_id' })
@@ -68,10 +75,10 @@ export class AppointmentEntity {
   @Column({ type: 'timestamptz', nullable: true })
   statusChangedAt: Date;
 
-  @Column({ type: 'text' , transformer : getEncryptionTransformer(), nullable: true })
+  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   notes: string;
 
-  @Column({ type: 'text', transformer : getEncryptionTransformer(), nullable: true })
+  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   symptoms: string;
 
   @Column({ type: 'varchar', length: 50 })
@@ -92,7 +99,7 @@ export class AppointmentEntity {
   @Column({ type: 'boolean', default: false })
   reminderSent: boolean;
 
-  @Column({ type: 'text', transformer : getEncryptionTransformer(), nullable: true })
+  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   insuranceDetails: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })

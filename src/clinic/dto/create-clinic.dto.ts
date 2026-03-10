@@ -1,8 +1,6 @@
 import {
-  IsString, IsBoolean, IsOptional, IsEnum, IsArray,
-  MinLength, MaxLength, Matches,
-  isNotEmpty,
-  IsNotEmpty
+  IsString, IsBoolean, IsOptional, IsEnum,
+  MinLength, MaxLength, Matches, IsNotEmpty
 } from 'class-validator';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { clinic_type } from 'src/common/enum/all.enum';
@@ -33,11 +31,6 @@ export class CreateClinicDto {
   @MaxLength(50)
   subdomain: string;
 
-  @IsNotEmpty()
-  @IsArray()
-  @IsString({ each: true })
-  services?: string[];
-
   @IsOptional()
   @IsString()
   logoImageUrl?: string;
@@ -48,7 +41,7 @@ export class CreateClinicDto {
 
   @IsOptional()
   @IsBoolean()
-  documentUploadEnabled?: boolean ;
+  documentUploadEnabled?: boolean;
 
   @IsNotEmpty()
   firstBranch: CreateBranchDto;

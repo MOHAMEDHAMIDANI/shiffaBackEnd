@@ -26,7 +26,7 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
     ]),
     JwtModule.register({}),
     forwardRef(() => AppointmentModule),
-    DoctorModule,
+    forwardRef(() => DoctorModule),
     DoctorBranchAssociationModule,
   ],
   controllers: [DoctorAvailabilityController],

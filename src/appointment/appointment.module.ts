@@ -45,8 +45,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
     RedisModule,
     forwardRef(() => UserModule),
     JwtModule,
-    DoctorModule,
-    // provide branch defaults (opening/closing times, slot duration)
+    forwardRef(() => DoctorModule),
     ClinicBranchModule,
     PatientModule,
     ClinicMemberModule

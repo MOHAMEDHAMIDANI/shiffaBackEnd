@@ -1,3 +1,5 @@
+import { DoctorAvailabilityEntity } from "src/doctor_availability/entity/doctor_availability.entity";
+
 export class PublicDoctorBranchDto {
     id: string;
     address: string;
@@ -32,4 +34,5 @@ export class PublicDoctorProfileDto {
     profileImageUrl: string | null;
     primaryBranchCity: string | null;
     branches: PublicDoctorBranchDto[];
+    availability:DoctorAvailabilityEntity[] | null;
 }

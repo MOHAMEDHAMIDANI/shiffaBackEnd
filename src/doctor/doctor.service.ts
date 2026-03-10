@@ -18,6 +18,7 @@ import { role_type } from 'src/common/enum/all.enum';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PublicDoctorProfileDto, PublicDoctorBranchDto } from './dto/public-doctor.dto';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
 
 
 @Injectable()
@@ -29,6 +30,7 @@ export class DoctorService {
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
     private readonly eventEmitter: EventEmitter2,
+    private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(CreateDoctorDto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
@@ -156,7 +158,7 @@ export class DoctorService {
     const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
       .filter((a) => a.isActive && a.branch)
       .map((a) => this.mapAssociation(a));
-
+      console.log('Mapped branches for public profile:', doctor.associations);
     const primaryCity =
       doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
 
@@ -174,9 +176,10 @@ export class DoctorService {
       education: doctor.education ?? null,
       certifications: doctor.certifications ?? null,
       yearsOfExperience: doctor.yearsOfExperience ?? null,
-      profileImageUrl: doctor.profileImageUrl ?? null,
+      profileImageUrl: doctor.user.profileImageUrl ?? null,
       primaryBranchCity: primaryCity,
       branches,
+      availability: null, // Placeholder until we integrate availability data
     };
   }
 

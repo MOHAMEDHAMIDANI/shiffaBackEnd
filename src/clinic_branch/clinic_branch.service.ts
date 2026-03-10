@@ -31,6 +31,9 @@ export class ClinicBranchService {
             id: branch.id,
             address: branch.address,
             wilaya: branch.wilaya ?? null,
+            logoImageUrl: branch.logoImageUrl ?? null,
+            bannerImageUrl: branch.bannerImageUrl ?? null,
+            services: branch.services ?? null,
             commune: branch.commune ?? null,
             phoneNumber: branch.phoneNumber ?? null,
             email: branch.email ?? null,
@@ -42,7 +45,7 @@ export class ClinicBranchService {
             openDays: branch.openDays ?? null,
             closedDays: branch.closedDays ?? null,
             openState: branch.openState,
-            onlineBookingEnabled: branch.onlineBookingEnabled,
+            appointmentPreferences: branch.appointmentPreferences ?? null,
             acceptedInsurance: branch.acceptedInsurance ?? [],
             clinic: this.mapClinic(branch),
             siblingBranches: siblings.map(this.mapSiblingBranch),
@@ -59,8 +62,6 @@ export class ClinicBranchService {
             type: c.type,
             logoImageUrl: c.logoImageUrl ?? null,
             bannerImageUrl: c.bannerImageUrl ?? null,
-            services: c.services ?? [],
-            services_data: c.services_data ?? [],
             faqs: c.faqs ?? [],
             biography: c.biography ?? null,
             isVerified: c.isVerified,
@@ -83,7 +84,7 @@ export class ClinicBranchService {
             closingTime: b.closingTime,
             openDays: b.openDays ?? null,
             openState: b.openState,
-            onlineBookingEnabled: b.onlineBookingEnabled,
+            appointmentPreferences: b.appointmentPreferences ?? null,
         };
     }
 

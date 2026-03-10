@@ -17,7 +17,13 @@ import {
 import { Request, Response } from 'express';
 import { AppointmentService } from './appointment.service';
 import { BookAppointmentDto } from './dto/book-appointment.dto';
+import { GuestBookAppointmentDto } from './dto/guest-book-appointment.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { Public } from 'src/common/decorators/public.decorator';
+import { role_type } from 'src/common/enum/all.enum';
+import { Throttle } from '@nestjs/throttler';
 import { CalenderService } from './calender.service';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
@@ -30,7 +36,7 @@ export class AppointmentController {
     private readonly appointmentService: AppointmentService,
     private readonly calendarService: CalenderService,
     private readonly appointmentAvailabilityService: AppointmentAvailabilityService,
-  ) {}
+  ) { }
 
   // ==========================================
   // APPOINTMENT MANAGEMENT
@@ -103,6 +109,39 @@ export class AppointmentController {
     @Res() res?: Response,
   ) {
     return this.appointmentService.userCancelAppointment(id, req, res);
+  }
+
+  // Public endpoint — no AuthGuard. Rate-limit via @Throttle once ThrottlerModule is added.
+  @Post('guest-book')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  async guestBookAppointment(
+    @Body() dto: GuestBookAppointmentDto,
+    @Res() res: Response,
+  ) {
+    return this.appointmentService.guestBookAppointment(dto, res);
+  }
+
+  // Doctor / Clinic only — role enforcement in service layer
+  @Patch('no-show/:id')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async markNoShow(
+    @Param('id') id: string,
+    @Req() req?: Request,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.markNoShow(id, req, res);
+  }
+
+  @Patch('complete/:id')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async markComplete(
+    @Param('id') id: string,
+    @Req() req?: Request,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.markComplete(id, req, res);
   }
 
   // ==========================================
@@ -272,7 +311,7 @@ export class AppointmentController {
   }
 
   @Get('slots/available')
-  @UseGuards(AuthGuard)
+  @Public()
   async getAvailableSlots(
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId: string,
@@ -291,7 +330,7 @@ export class AppointmentController {
   }
 
   @Get('slots/availability-summary')
-  @UseGuards(AuthGuard)
+  @Public()
   async getAvailabilitySummary(
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId: string,
