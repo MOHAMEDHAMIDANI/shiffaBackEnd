@@ -1,66 +1,91 @@
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { blood_type, gender_type } from 'src/common/enum/all.enum';
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreatePatientDto {
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+  @IsUUID()
+  @IsOptional()
+  userId?: string;
 
-    @IsDateString()
-    @IsOptional()
-    dateOfBirth?: string;
+  @IsUUID()
+  @IsOptional()
+  clinicId?: string;
 
-    @IsEnum(gender_type)
-    @IsOptional()
-    gender?: gender_type;
+  @IsString()
+  @IsOptional()
+  firstName?: string;
 
-    @IsEnum(blood_type)
-    @IsOptional()
-    bloodType?: blood_type;
+  @IsString()
+  @IsOptional()
+  lastName?: string;
 
-    @IsNumber()
-    @IsOptional()
-    height?: number;
+  @IsDateString()
+  @IsOptional()
+  dateOfBirth?: string;
 
-    @IsNumber()
-    @IsOptional()
-    weight?: number;
+  @IsEnum(gender_type)
+  @IsOptional()
+  gender?: gender_type;
 
-    @IsArray()
-    @IsOptional()
-    allergies?: string[];
+  @IsEnum(blood_type)
+  @IsOptional()
+  bloodType?: blood_type;
 
-    @IsArray()
-    @IsOptional()
-    chronicConditions?: string[];
+  @IsNumber()
+  @IsOptional()
+  height?: number;
 
-    @IsNumber()
-    @IsOptional()
-    longitude?: number;
+  @IsNumber()
+  @IsOptional()
+  weight?: number;
 
-    @IsNumber()
-    @IsOptional()
-    latitude?: number;
+  @IsArray()
+  @IsOptional()
+  allergies?: string[];
 
-    @IsString()
-    @IsOptional()
-    address?: string;
+  @IsArray()
+  @IsOptional()
+  chronicConditions?: string[];
 
-    @IsString()
-    @IsOptional()
-    emergencyContactName?: string;
+  @IsNumber()
+  @IsOptional()
+  longitude?: number;
 
-    @IsString()
-    @IsOptional()
-    emergencyContactPhone?: string;
+  @IsNumber()
+  @IsOptional()
+  latitude?: number;
 
-    @IsString()
-    @IsOptional()
-    emergencyContactRelation?: string;
+  @IsString()
+  @IsOptional()
+  address?: string;
 
-    @IsBoolean()
-    @IsOptional()
-    documentConsent?: boolean;
+  @IsString()
+  @IsOptional()
+  emergencyContactName?: string;
+
+  @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  emergencyContactPhone?: string;
+
+  @IsString()
+  @IsOptional()
+  emergencyContactRelation?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  documentConsent?: boolean;
 }
-
-

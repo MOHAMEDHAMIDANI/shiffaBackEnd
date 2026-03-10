@@ -1,4 +1,174 @@
-import { Controller } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  BadRequestException,
+  ParseIntPipe,
+  DefaultValuePipe,
+  UseGuards,
+} from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
+import { MedicalRecordService } from './medical_record.service';
+import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
+import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
+import { MedicalRecordEntity } from './entity/medical_record.entity';
 
-@Controller('medical-record')
-export class MedicalRecordController {}
+@Controller('medical-records')
+@UseGuards(AuthGuard)
+export class MedicalRecordController {
+  constructor(private readonly recordService: MedicalRecordService) {}
+
+  @Post()
+  async createRecord(
+    @Body() createDto: CreateMedicalRecordDto,
+  ): Promise<MedicalRecordEntity> {
+    return this.recordService.createRecord(createDto);
+  }
+
+  @Get(':id')
+  async getRecord(@Param('id') recordId: string): Promise<MedicalRecordEntity> {
+    if (!recordId) {
+      throw new BadRequestException('Record ID is required');
+    }
+    return this.recordService.getRecordById(recordId);
+  }
+
+  @Get('user/:userId')
+  async getUserRecords(
+    @Param('userId') userId: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getUserRecords(userId, page, limit);
+  }
+
+  @Get('patient/:patientId')
+  async getPatientRecords(
+    @Param('patientId') patientId: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getPatientRecords(patientId, page, limit, clinicId);
+  }
+
+  @Get('user/:userId/timeline')
+  async getRecordTimeline(
+    @Param('userId') userId: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number = 20,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getRecordTimeline(userId, page, limit);
+  }
+
+  @Get('user/:userId/type/:recordType')
+  async getRecordsByType(
+    @Param('userId') userId: string,
+    @Param('recordType') recordType: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getRecordsByType(userId, recordType, page, limit);
+  }
+
+  @Get('user/:userId/date-range')
+  async getRecordsByDateRange(
+    @Param('userId') userId: string,
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getRecordsByDateRange(
+      userId,
+      new Date(startDate),
+      new Date(endDate),
+      page,
+      limit,
+    );
+  }
+
+  @Get('user/:userId/search')
+  async searchRecords(
+    @Param('userId') userId: string,
+    @Query('search') searchTerm: string,
+    @Query('recordType') recordType?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.searchRecords(userId, searchTerm, recordType, page, limit);
+  }
+
+  @Get('user/:userId/types')
+  async getRecordTypes(@Param('userId') userId: string): Promise<string[]> {
+    return this.recordService.getRecordTypes(userId);
+  }
+
+  @Get('creator/:createdBy')
+  async getRecordsByCreator(
+    @Param('createdBy') createdBy: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.recordService.getRecordsByCreator(createdBy, page, limit);
+  }
+
+  @Patch(':id')
+  async updateRecord(
+    @Param('id') recordId: string,
+    @Body() updateDto: UpdateMedicalRecordDto,
+    @Query('createdBy') createdBy: string,
+  ): Promise<MedicalRecordEntity> {
+    if (!createdBy) {
+      throw new BadRequestException('Creator ID is required');
+    }
+    return this.recordService.updateRecord(recordId, updateDto, createdBy);
+  }
+
+  @Delete(':id')
+  async deleteRecord(
+    @Param('id') recordId: string,
+    @Query('createdBy') createdBy: string,
+  ): Promise<{ message: string }> {
+    if (!createdBy) {
+      throw new BadRequestException('Creator ID is required');
+    }
+    await this.recordService.deleteRecord(recordId, createdBy);
+    return { message: 'Record deleted successfully' };
+  }
+
+  @Get('user/:userId/type/:recordType/count')
+  async getRecordCountByType(
+    @Param('userId') userId: string,
+    @Param('recordType') recordType: string,
+  ): Promise<{ count: number }> {
+    const count = await this.recordService.getRecordCountByType(userId, recordType);
+    return { count };
+  }
+}

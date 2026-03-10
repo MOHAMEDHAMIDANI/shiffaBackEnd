@@ -18,6 +18,18 @@ export class ClinicMedicationStockService {
     return this.repository.findAll();
   }
 
+  async findByClinicId(
+    clinicId: string,
+  ): Promise<ClinicMedicationStockEntity[]> {
+    return this.repository.findByClinicId(clinicId);
+  }
+
+  async findByBranchId(
+    branchId: string,
+  ): Promise<ClinicMedicationStockEntity[]> {
+    return this.repository.findByBranchId(branchId);
+  }
+
   async findOne(id: string): Promise<ClinicMedicationStockEntity> {
     return this.repository.findOne(id);
   }

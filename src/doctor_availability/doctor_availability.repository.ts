@@ -18,6 +18,7 @@ export class DoctorAvailabilityRepository {
     const entity = this.repository.create({
       doctorId: payload.doctorId,
       clinicId: payload.clinicId ?? null,
+      branchId: payload.branchId ?? null,
       dayOfWeek: payload.dayOfWeek,
       startTime: payload.startTime,
       endTime: payload.endTime,
@@ -55,6 +56,9 @@ export class DoctorAvailabilityRepository {
     }
     if (payload.clinicId !== undefined) {
       availability.clinicId = payload.clinicId;
+    }
+    if (payload.branchId !== undefined) {
+      availability.branchId = payload.branchId;
     }
     if (payload.dayOfWeek !== undefined) {
       availability.dayOfWeek = payload.dayOfWeek;
@@ -94,15 +98,33 @@ export class DoctorAvailabilityRepository {
   async findSchedulesForDoctor(
     doctorId: string,
     clinicId?: string,
+    branchId?: string,
   ): Promise<DoctorAvailabilityEntity[]> {
     const where: Partial<DoctorAvailabilityEntity> = { doctorId };
     if (clinicId) {
       where.clinicId = clinicId;
     }
+    if (branchId) {
+      where.branchId = branchId;
+    }
 
     return this.repository.find({
-      where: where as any,
-      order: { dayOfWeek: 'ASC', startTime: 'ASC' } as any,
+      where: where,
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' },
+    });
+  }
+
+  async findByBranchId(branchId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.repository.find({
+      where: { branchId },
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' },
+    });
+  }
+
+  async findByClinicId(clinicId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.repository.find({
+      where: { clinicId },
+      order: { dayOfWeek: 'ASC', startTime: 'ASC' },
     });
   }
 }

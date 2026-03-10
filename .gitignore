@@ -3,6 +3,9 @@
 /node_modules
 /build
 
+# Uploaded files (local storage — TODO: remove when migrating to S3)
+/uploads
+
 # Logs
 logs
 *.log
@@ -37,6 +40,7 @@ lerna-debug.log*
 
 # dotenv environment variable files
 .env
+.env.docker
 .env.development.local
 .env.test.local
 .env.production.local
@@ -54,3 +58,56 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+tmpclaude-0d64-cwd
+tmpclaude-1ac7-cwd
+tmpclaude-1af6-cwd
+tmpclaude-1d4b-cwd
+tmpclaude-1fda-cwd
+tmpclaude-2a21-cwd
+tmpclaude-2ffd-cwd
+tmpclaude-3de1-cwd
+tmpclaude-4b01-cwd
+tmpclaude-6e49-cwd
+tmpclaude-7d2d-cwd
+tmpclaude-7e3a-cwd
+tmpclaude-8b24-cwd
+tmpclaude-0b71-cwd
+tmpclaude-8e33-cwd
+tmpclaude-8fa6-cwd
+tmpclaude-9a97-cwd
+tmpclaude-9a77-cwd
+tmpclaude-31b3-cwd
+tmpclaude-9ca6-cwd
+tmpclaude-73d6-cwd
+tmpclaude-046d-cwd
+tmpclaude-74ec-cwd
+tmpclaude-76b5-cwd
+tmpclaude-77b4-cwd
+tmpclaude-83ef-cwd
+tmpclaude-0325-cwd
+tmpclaude-350c-cwd
+tmpclaude-516c-cwd
+tmpclaude-379e-cwd
+tmpclaude-567d-cwd
+tmpclaude-0539-cwd
+tmpclaude-717b-cwd
+tmpclaude-2589-cwd
+tmpclaude-4988-cwd
+tmpclaude-5919-cwd
+tmpclaude-a28f-cwd
+tmpclaude-7527-cwd
+tmpclaude-a701-cwd
+tmpclaude-b4ed-cwd
+tmpclaude-b7d2-cwd
+tmpclaude-b24a-cwd
+tmpclaude-bedd-cwd
+tmpclaude-cde6-cwd
+tmpclaude-bf7c-cwd
+tmpclaude-d8bc-cwd
+tmpclaude-fb7d-cwd
+tmpclaude-fe84-cwd
+tmpclaude-f871-cwd
+tmpclaude-e486-cwd
+tmpclaude-d93b-cwd
+tmpclaude-ddef-cwd
+tmpclaude-e095-cwd

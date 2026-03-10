@@ -15,6 +15,13 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { role_type } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  PublicDoctorProfileDto,
+  PublicDoctorBranchDto,
+} from './dto/public-doctor.dto';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
 
 @Injectable()
 export class DoctorService {
@@ -24,9 +31,14 @@ export class DoctorService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
-  ) { }
+    private readonly eventEmitter: EventEmitter2,
+    private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
+  ) {}
   logger = new Logger(DoctorService.name);
-  async create(CreateDoctorDto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
+  async create(
+    CreateDoctorDto: CreateDoctorDto,
+    ownerId?: string,
+  ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
 
     // ✅ CORRECTED: Use branchIds instead of clinicBranchIds
@@ -46,7 +58,7 @@ export class DoctorService {
       phoneNumber: phoneNumber,
       otp: null,
     });
-    this.logger.log(`Created user for doctor with ID: ${createdUser.id} ` );
+    this.logger.log(`Created user for doctor with ID: ${createdUser.id} `);
     if (!createdUser) {
       throw new BadRequestException('Failed to create user for doctor');
     }
@@ -54,7 +66,10 @@ export class DoctorService {
       ...rest,
       primaryBranchId,
     } as CreateDoctorDto;
-    const doctor = await this.DoctorRepository.create(createdUser, doctorPayload);
+    const doctor = await this.DoctorRepository.create(
+      createdUser,
+      doctorPayload,
+    );
 
     await this.syncDoctorBranchAssociations(
       doctor.id,
@@ -63,6 +78,11 @@ export class DoctorService {
       ownerContext,
     );
 
+    this.eventEmitter.emit('doctor.created', {
+      doctorId: doctor.id,
+      ownerId,
+    });
+
     return doctor;
   }
 
@@ -70,8 +90,35 @@ export class DoctorService {
     return this.DoctorRepository.findAll();
   }
 
+  async findByClinic(clinicId: string): Promise<DoctorEntity[]> {
+    const doctorIds = await this.DoctorRepository.findIdsByClinicIds([
+      clinicId,
+    ]);
+    if (doctorIds.length === 0) return [];
+    // Return full doctor entities with relations for each matched doctor
+    const doctors = await Promise.all(
+      doctorIds.map((id) => this.DoctorRepository.findOne(id)),
+    );
+    return doctors.filter(Boolean) as DoctorEntity[];
+  }
+
+  async findByBranch(branchId: string): Promise<DoctorEntity[]> {
+    const doctorIds = await this.DoctorRepository.findIdsByBranchIds([
+      branchId,
+    ]);
+    if (doctorIds.length === 0) return [];
+    const doctors = await Promise.all(
+      doctorIds.map((id) => this.DoctorRepository.findOne(id)),
+    );
+    return doctors.filter(Boolean) as DoctorEntity[];
+  }
+
   async findOne(id: string): Promise<DoctorEntity> {
-    return this.DoctorRepository.findOne(id);
+    const found = await this.userRepository.findOneById(id);
+    if (!found) {
+      throw new NotFoundException('Doctor not found');
+    }
+    return this.DoctorRepository.findOneByUserId(found.id);
   }
 
   async update(
@@ -80,10 +127,8 @@ export class DoctorService {
     ownerId?: string,
   ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
-    const existingDoctor = await this.DoctorRepository.findOne(id);
-
-    // 🆕 UPDATED: Check ownership through primary branch's clinic
-    if (!await this.isDoctorOwnedByClinics(existingDoctor, ownerContext)) {
+    const existingDoctor = await this.DoctorRepository.findOneByUserId(id);
+    if (!(await this.isDoctorOwnedByClinics(existingDoctor, ownerContext))) {
       throw new ForbiddenException('Doctor not assigned to your clinics');
     }
 
@@ -110,11 +155,17 @@ export class DoctorService {
       );
     }
 
+    this.eventEmitter.emit('doctor.updated', {
+      doctorId: doctor.id,
+      ownerId,
+    });
+
     return doctor;
   }
 
   async remove(id: string): Promise<void> {
-    return this.DoctorRepository.remove(id);
+    await this.DoctorRepository.remove(id);
+    this.eventEmitter.emit('doctor.deleted', { doctorId: id });
   }
 
   async updateRaw(
@@ -122,6 +173,70 @@ export class DoctorService {
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
     return this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+  }
+
+  /**
+   * Public doctor profile — no auth required.
+   * Fetches doctor by ID and maps to sanitized DTO (no PII from user entity).
+   */
+  async getPublicDoctorProfile(
+    doctorId: string,
+  ): Promise<PublicDoctorProfileDto> {
+    const doctor = await this.DoctorRepository.findWithBranches(doctorId);
+    if (!doctor) throw new NotFoundException('Doctor not found');
+
+    const u = doctor.user;
+    const fullName = u ? `${u.firstName} ${u.lastName}` : '';
+
+    const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
+      .filter((a) => a.isActive && a.branch)
+      .map((a) => this.mapAssociation(a));
+    console.log('Mapped branches for public profile:', doctor.associations);
+    const primaryCity =
+      doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
+
+    return {
+      id: doctor.id,
+      fullName,
+      specialization: doctor.specialization,
+      subSpecializations: doctor.subSpecializations ?? [],
+      languages: doctor.languages ?? [],
+      rating: doctor.rating,
+      ratingCount: doctor.ratingCount,
+      isVerified: doctor.isVerified,
+      isAvailable: doctor.isAvailable,
+      bio: doctor.bio ?? null,
+      education: doctor.education ?? null,
+      certifications: doctor.certifications ?? null,
+      yearsOfExperience: doctor.yearsOfExperience ?? null,
+      profileImageUrl: doctor.user.profileImageUrl ?? null,
+      primaryBranchCity: primaryCity,
+      branches,
+      availability: null, // Placeholder until we integrate availability data
+    };
+  }
+
+  private mapAssociation(
+    a: DoctorBranchAssociationEntity,
+  ): PublicDoctorBranchDto {
+    const b = a.branch;
+    const c = b?.clinic;
+    return {
+      id: b.id,
+      address: b.address,
+      wilaya: b.wilaya ?? null,
+      commune: b.commune ?? null,
+      phoneNumber: b.phoneNumber ?? null,
+      openingTime: b.openingTime,
+      closingTime: b.closingTime,
+      openDays: b.openDays ?? null,
+      clinicName: c?.name ?? '',
+      clinicSubdomain: c?.subdomain ?? '',
+      clinicLogoUrl: c?.logoImageUrl ?? null,
+      associationType: a.associationType,
+      consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
+      workingHours: a.workingHours ?? null,
+    };
   }
 
   private async syncDoctorBranchAssignments(
@@ -175,7 +290,6 @@ export class DoctorService {
     return assignments;
   }
 
-
   private resolvePrimaryClinicId(
     requestedPrimary: string | undefined,
     ownerContext: OwnerContext,
@@ -200,7 +314,9 @@ export class DoctorService {
     // Validate all branches belong to owner's clinics
     for (const branchId of allBranchIds) {
       if (!ownerContext.branchToClinic.has(branchId)) {
-        throw new ForbiddenException(`Branch ${branchId} not owned by this clinic owner`);
+        throw new ForbiddenException(
+          `Branch ${branchId} not owned by this clinic owner`,
+        );
       }
     }
 
@@ -218,20 +334,26 @@ export class DoctorService {
   ): Promise<boolean> {
     // Check primary branch first
     if (doctor.primaryBranchId) {
-      const primaryBranchClinicId = ownerContext.branchToClinic.get(doctor.primaryBranchId);
-      if (primaryBranchClinicId && ownerContext.clinicIds.has(primaryBranchClinicId)) {
+      const primaryBranchClinicId = ownerContext.branchToClinic.get(
+        doctor.primaryBranchId,
+      );
+      if (
+        primaryBranchClinicId &&
+        ownerContext.clinicIds.has(primaryBranchClinicId)
+      ) {
         return true;
       }
     }
 
     // Check all branch associations
-    const associations = await this.doctorBranchAssociationRepository.findByDoctorId(doctor.id);
+    const associations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(doctor.id);
     const clinicIdsFromAssociations = associations
-      .map(assoc => assoc.branch?.clinicId)
+      .map((assoc) => assoc.branch?.clinicId)
       .filter(Boolean);
 
-    return clinicIdsFromAssociations.some(clinicId =>
-      ownerContext.clinicIds.has(clinicId!)
+    return clinicIdsFromAssociations.some((clinicId) =>
+      ownerContext.clinicIds.has(clinicId!),
     );
   }
 
@@ -260,7 +382,9 @@ export class DoctorService {
         branchToClinic.set(branch.id, clinic.id);
       });
     });
-    this.logger.debug(`Resolved owner context for userId=${userId}: clinics=${[...clinicIds].join(', ')} branches=${[...branchToClinic.keys()].join(', ')}`);
+    this.logger.debug(
+      `Resolved owner context for userId=${userId}: clinics=${[...clinicIds].join(', ')} branches=${[...branchToClinic.keys()].join(', ')}`,
+    );
     return { owner, clinicIds, branchToClinic };
   }
 
@@ -273,20 +397,23 @@ export class DoctorService {
       // Use first available branch from owner's clinics
       const firstBranch = Array.from(ownerContext.branchToClinic.keys())[0];
       if (!firstBranch) {
-        throw new BadRequestException('No branches available for this clinic owner');
+        throw new BadRequestException(
+          'No branches available for this clinic owner',
+        );
       }
       return firstBranch;
     }
 
     // Validate the requested primary branch belongs to owner
     if (!ownerContext.branchToClinic.has(requestedPrimary)) {
-      throw new ForbiddenException('Primary branch not owned by this clinic owner');
+      throw new ForbiddenException(
+        'Primary branch not owned by this clinic owner',
+      );
     }
 
     return requestedPrimary;
   }
 }
-
 
 interface OwnerContext {
   owner: ClinicOwnerEntity;

@@ -1,0 +1,2101 @@
+{
+  "info": {
+    "_postman_id": "a2c8f3d1-4e9a-4b7a-8d1c-3f5e7a9b2c4d",
+    "name": "Shiffa — Queue System Tests",
+    "description": "Complete test scenarios for the Clinic Queue module.\n\nRun the scenarios IN ORDER (top → bottom) because later requests\ndepend on IDs captured from earlier ones.\n\n**Pre-requisites:**\n1. Server running on {{baseUrl}}\n2. Seed priority categories:\n```\nnpx ts-node -r tsconfig-paths/register scripts/seed-queue-priorities.ts\n```\n3. Fill in the collection variables below with valid IDs from your DB:\n   - `doctorToken`, `receptionistToken`, `patientToken`, `clinicAdminToken`\n   - `doctorId`, `branchId`, `clinicId`, `patientId`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0 — Setup & Priority Categories",
+      "item": [
+        {
+          "name": "0.1 Create Priority Category — Urgent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has id and correct priority score', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.priorityScore).to.eql(1);",
+                  "    pm.expect(res.code).to.eql('U');",
+                  "    pm.collectionVariables.set('urgentCategoryId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"{{clinicId}}\",\n  \"name\": \"Urgent\",\n  \"code\": \"U\",\n  \"priorityScore\": 1,\n  \"color\": \"#FF0000\",\n  \"icon\": \"alert-circle\",\n  \"isDefault\": false,\n  \"description\": \"Cas urgent — priorité maximale\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/priority-category",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "priority-category"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.2 Create Priority Category — Normal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has id and correct priority score', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.priorityScore).to.eql(3);",
+                  "    pm.expect(res.code).to.eql('N');",
+                  "    pm.collectionVariables.set('normalCategoryId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"{{clinicId}}\",\n  \"name\": \"Normal\",\n  \"code\": \"N\",\n  \"priorityScore\": 3,\n  \"color\": \"#4CAF50\",\n  \"icon\": \"account\",\n  \"isDefault\": true,\n  \"description\": \"Rendez-vous standard\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/priority-category",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "priority-category"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.3 List Priority Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns array of categories', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "    pm.expect(res.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/priority-categories/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "priority-categories", "{{clinicId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.4 Update Priority Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Color updated', () => {",
+                  "    pm.expect(res.color).to.eql('#FF4444');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"color\": \"#FF4444\",\n  \"description\": \"Cas très urgent — priorité absolue\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/priority-category/{{urgentCategoryId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "priority-category",
+                "{{urgentCategoryId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.5 Update Branch Queue Settings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Branch has queue settings', () => {",
+                  "    pm.expect(res).to.have.property('branchQueueSettings');",
+                  "    pm.expect(res.branchQueueSettings.onlineJoinEnabled).to.eql(true);",
+                  "    pm.expect(res.branchQueueSettings.holdBehavior).to.eql('KEEP_POSITION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"holdBehavior\": \"KEEP_POSITION\",\n  \"useSharedQueue\": false,\n  \"dispatchMode\": \"MANUAL\",\n  \"autoCallNext\": false,\n  \"maxQueueSize\": 50,\n  \"onlineJoinEnabled\": true,\n  \"displayConfig\": {\n    \"showDoctorName\": true,\n    \"showEstimatedWait\": true,\n    \"showQueueLength\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/branch-settings/{{branchId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "branch-settings", "{{branchId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Setup priority categories and branch settings before testing queue flow."
+    },
+    {
+      "name": "1 — Session Management",
+      "item": [
+        {
+          "name": "1.1 Open Queue Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Session has required fields', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res).to.have.property('doctorId');",
+                  "    pm.expect(res).to.have.property('branchId');",
+                  "    pm.expect(res).to.have.property('status');",
+                  "    pm.collectionVariables.set('sessionId', res.id);",
+                  "});",
+                  "",
+                  "pm.test('Session status is OPEN', () => {",
+                  "    pm.expect(res.status).to.eql('OPEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctorId\": \"{{doctorId}}\",\n  \"branchId\": \"{{branchId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/open",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "open"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.2 Get Session Details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Session returned with tickets array', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res).to.have.property('tickets');",
+                  "    pm.expect(res.tickets).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.3 List Sessions (filter by branch)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns array of sessions', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "    pm.expect(res.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/sessions?branchId={{branchId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "sessions"],
+              "query": [{ "key": "branchId", "value": "{{branchId}}" }]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.4 Pause Queue Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Session status is PAUSED', () => {",
+                  "    pm.expect(res.status).to.eql('PAUSED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId}}/pause",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId}}", "pause"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.5 Resume Queue Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Session status is OPEN', () => {",
+                  "    pm.expect(res.status).to.eql('OPEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId}}/resume",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId}}", "resume"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Open, pause, resume, and query queue sessions."
+    },
+    {
+      "name": "2 — Walk-in Queue Flow (Receptionist)",
+      "item": [
+        {
+          "name": "2.1 Join Queue — Walk-in Patient #1 (Normal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket has required fields', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res).to.have.property('ticketNumber');",
+                  "    pm.expect(res).to.have.property('ticketDisplay');",
+                  "    pm.expect(res).to.have.property('status');",
+                  "    pm.collectionVariables.set('ticketId1', res.id);",
+                  "});",
+                  "",
+                  "pm.test('Ticket status is WAITING', () => {",
+                  "    pm.expect(res.status).to.eql('WAITING');",
+                  "});",
+                  "",
+                  "pm.test('Entry type is WALK_IN', () => {",
+                  "    pm.expect(res.entryType).to.eql('WALK_IN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"patientName\": \"Ahmed Benali\",\n  \"patientPhone\": \"0555123456\",\n  \"entryType\": \"WALK_IN\",\n  \"priorityCategoryId\": \"{{normalCategoryId}}\",\n  \"notes\": \"Patient avec tension\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.2 Join Queue — Walk-in Patient #2 (Urgent)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket created with urgent priority', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.priorityScore).to.eql(1);",
+                  "    pm.collectionVariables.set('ticketId2', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"patientName\": \"Fatima Zouaoui\",\n  \"patientPhone\": \"0661987654\",\n  \"entryType\": \"WALK_IN\",\n  \"priorityCategoryId\": \"{{urgentCategoryId}}\",\n  \"notes\": \"Douleur thoracique aiguë\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.3 Join Queue — Walk-in Patient #3 (Normal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket created', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res).to.have.property('ticketDisplay');",
+                  "    pm.collectionVariables.set('ticketId3', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"patientName\": \"Karim Meziane\",\n  \"patientPhone\": \"0770456789\",\n  \"entryType\": \"WALK_IN\",\n  \"priorityCategoryId\": \"{{normalCategoryId}}\",\n  \"notes\": \"Contrôle de routine\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.4 Join Queue — Appointment Patient",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket linked to appointment', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.entryType).to.eql('APPOINTMENT');",
+                  "    pm.collectionVariables.set('ticketId4', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"patientId\": \"{{patientId}}\",\n  \"entryType\": \"APPOINTMENT\",\n  \"priorityCategoryId\": \"{{normalCategoryId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.5 Get Ticket Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket has ticket display and joinedAt', () => {",
+                  "    pm.expect(res).to.have.property('ticketDisplay');",
+                  "    pm.expect(res).to.have.property('joinedAt');",
+                  "    pm.expect(res).to.have.property('patientName');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{ticketId1}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{ticketId1}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.6 Get Queue Position",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Position data returned', () => {",
+                  "    pm.expect(res).to.have.property('position');",
+                  "    pm.expect(res).to.have.property('estimatedWaitMinutes');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/position/{{ticketId1}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "position", "{{ticketId1}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Receptionist adds walk-in and appointment patients to queue."
+    },
+    {
+      "name": "3 — Online Join (Patient)",
+      "item": [
+        {
+          "name": "3.1 Patient Joins Queue Online",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket created as online join', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.isOnlineJoin).to.eql(true);",
+                  "    pm.expect(res.hasArrived).to.eql(false);",
+                  "    pm.collectionVariables.set('onlineTicketId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"entryType\": \"ONLINE_REMOTE\",\n  \"notes\": \"Je serai là dans 15 minutes\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join/online",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join", "online"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Check In (Patient Arrives)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Patient has arrived', () => {",
+                  "    pm.expect(res.hasArrived).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{onlineTicketId}}/check-in",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "ticket",
+                "{{onlineTicketId}}",
+                "check-in"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 Patient Gets My Tickets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns array with active ticket(s)', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "    pm.expect(res.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/my-ticket",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "my-ticket"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Patient joins queue remotely from the app, then checks in on arrival."
+    },
+    {
+      "name": "4 — Doctor Queue Flow",
+      "item": [
+        {
+          "name": "4.1 Call Next Patient (urgent first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is CALLED', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.status).to.eql('CALLED');",
+                  "    pm.expect(res).to.have.property('calledAt');",
+                  "    pm.collectionVariables.set('calledTicketId', res.id);",
+                  "});",
+                  "",
+                  "pm.test('Urgent patient called first (priorityScore = 1)', () => {",
+                  "    pm.expect(res.priorityScore).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.2 Start Service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is IN_PROGRESS', () => {",
+                  "    pm.expect(res.status).to.eql('IN_PROGRESS');",
+                  "    pm.expect(res).to.have.property('serviceStartAt');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{calledTicketId}}/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{calledTicketId}}", "start"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.3 Complete Service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is COMPLETED', () => {",
+                  "    pm.expect(res.status).to.eql('COMPLETED');",
+                  "    pm.expect(res).to.have.property('serviceEndAt');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{calledTicketId}}/complete",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "ticket",
+                "{{calledTicketId}}",
+                "complete"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.4 Call Next Patient (#2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Next patient called', () => {",
+                  "    pm.expect(res.status).to.eql('CALLED');",
+                  "    pm.collectionVariables.set('calledTicketId2', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.5 Mark No-Show",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is NO_SHOW', () => {",
+                  "    pm.expect(res.status).to.eql('NO_SHOW');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{calledTicketId2}}/no-show",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "ticket",
+                "{{calledTicketId2}}",
+                "no-show"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.6 Call Next & Skip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Patient called', () => {",
+                  "    pm.expect(res.status).to.eql('CALLED');",
+                  "    pm.collectionVariables.set('skipTicketId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.7 Skip Patient",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is SKIPPED', () => {",
+                  "    pm.expect(res.status).to.eql('SKIPPED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{skipTicketId}}/skip",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{skipTicketId}}", "skip"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Doctor calls next, starts service, completes, handles no-shows, skips."
+    },
+    {
+      "name": "5 — Hold & Resume",
+      "item": [
+        {
+          "name": "5.1 Call Next Patient",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Patient called', () => {",
+                  "    pm.expect(res.status).to.eql('CALLED');",
+                  "    pm.collectionVariables.set('holdTicketId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.2 Start Service",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Service started', () => {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.status).to.eql('IN_PROGRESS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{holdTicketId}}/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{holdTicketId}}", "start"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.3 Put On Hold",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket is ON_HOLD', () => {",
+                  "    pm.expect(res.status).to.eql('ON_HOLD');",
+                  "    pm.expect(res).to.have.property('holdAt');",
+                  "    pm.expect(res.holdReason).to.include('radio');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"holdReason\": \"En attente de radio pulmonaire\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{holdTicketId}}/hold",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{holdTicketId}}", "hold"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.4 Resume From Hold",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket resumed to WAITING', () => {",
+                  "    pm.expect(res.status).to.eql('WAITING');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{holdTicketId}}/resume-hold",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "ticket",
+                "{{holdTicketId}}",
+                "resume-hold"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Put a patient on hold (e.g. awaiting lab results) and resume."
+    },
+    {
+      "name": "6 — Transfer & Cancel",
+      "item": [
+        {
+          "name": "6.1 Open Second Doctor Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Second session created', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.collectionVariables.set('sessionId2', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctorId\": \"{{doctor2Id}}\",\n  \"branchId\": \"{{branchId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/open",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "open"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.2 Transfer Ticket to Doctor 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket transferred to new session', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.queueSessionId).to.eql(pm.collectionVariables.get('sessionId2'));",
+                  "    pm.expect(res.status).to.eql('WAITING');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetQueueSessionId\": \"{{sessionId2}}\",\n  \"reason\": \"Besoin d'un spécialiste\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{holdTicketId}}/transfer",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{holdTicketId}}", "transfer"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.3 Cancel Ticket (Patient)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Ticket status is CANCELLED', () => {",
+                  "    pm.expect(res.status).to.eql('CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/{{onlineTicketId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "ticket", "{{onlineTicketId}}", "cancel"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Transfer patient to another doctor, cancel a ticket."
+    },
+    {
+      "name": "7 — Display & Public Endpoints",
+      "item": [
+        {
+          "name": "7.1 Get Branch Display Data (Public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Display data has queue info', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/display/{{branchId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "display", "{{branchId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.2 Get Display for Specific Doctor (Public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Display data returned', () => {",
+                  "    pm.expect(res).to.not.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/display/{{branchId}}/{{doctorId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "display",
+                "{{branchId}}",
+                "{{doctorId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "TV/display screen endpoints — no auth required."
+    },
+    {
+      "name": "8 — Analytics & Stats",
+      "item": [
+        {
+          "name": "8.1 Get Session Stats (Daily Report)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Stats returned', () => {",
+                  "    pm.expect(res).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/stats/session/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "stats", "session", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.2 Get Doctor Performance",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Performance data returned', () => {",
+                  "    pm.expect(res).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/stats/doctor/{{doctorId}}?dateFrom=2026-01-01&dateTo=2026-12-31",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "stats", "doctor", "{{doctorId}}"],
+              "query": [
+                { "key": "dateFrom", "value": "2026-01-01" },
+                { "key": "dateTo", "value": "2026-12-31" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.3 Get Branch Report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Branch report returned', () => {",
+                  "    pm.expect(res).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/stats/branch/{{branchId}}?dateFrom=2026-01-01&dateTo=2026-12-31",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "stats", "branch", "{{branchId}}"],
+              "query": [
+                { "key": "dateFrom", "value": "2026-01-01" },
+                { "key": "dateTo", "value": "2026-12-31" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.4 Get Peak Hours Analysis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Peak hours data returned', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/stats/peak-hours/{{branchId}}?dateFrom=2026-01-01&dateTo=2026-12-31",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "stats", "peak-hours", "{{branchId}}"],
+              "query": [
+                { "key": "dateFrom", "value": "2026-01-01" },
+                { "key": "dateTo", "value": "2026-12-31" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.5 Get Wait Time Trends",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Trends data returned', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/stats/trends/{{branchId}}?dateFrom=2026-01-01&dateTo=2026-12-31&groupBy=day",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "stats", "trends", "{{branchId}}"],
+              "query": [
+                { "key": "dateFrom", "value": "2026-01-01" },
+                { "key": "dateTo", "value": "2026-12-31" },
+                { "key": "groupBy", "value": "day" }
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Analytics: session stats, doctor perf, branch report, peak hours, trends."
+    },
+    {
+      "name": "9 — Session Close & Cleanup",
+      "item": [
+        {
+          "name": "9.1 Close Queue Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Session status is CLOSED', () => {",
+                  "    pm.expect(res.status).to.eql('CLOSED');",
+                  "    pm.expect(res).to.have.property('closedAt');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId}}/close",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId}}", "close"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.2 Close Second Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Second session closed', () => {",
+                  "    pm.expect(res.status).to.eql('CLOSED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId2}}/close",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId2}}", "close"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.3 Delete Priority Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Expect 409 Conflict since tickets were created using this category",
+                  "pm.test('Status is 409 (category in use)', () => {",
+                  "    pm.response.to.have.status(409);",
+                  "});",
+                  "",
+                  "pm.test('Error message explains FK constraint', () => {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.message).to.include('ticket');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{clinicAdminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/priority-category/{{urgentCategoryId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "priority-category",
+                "{{urgentCategoryId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.4 Verify Session Shows Stats After Close",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Closed session has aggregate stats', () => {",
+                  "    pm.expect(res).to.have.property('totalServed');",
+                  "    pm.expect(res).to.have.property('totalNoShow');",
+                  "    pm.expect(res).to.have.property('totalSkipped');",
+                  "    pm.expect(res.status).to.eql('CLOSED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Close sessions and verify final state."
+    },
+    {
+      "name": "10 — Edge Cases & Negative Tests",
+      "item": [
+        {
+          "name": "10.1 Open Duplicate Session (Should Fail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should fail — session already exists for today', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 409, 500]);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Re-open the same doctor+branch for today — should conflict"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctorId\": \"{{doctorId}}\",\n  \"branchId\": \"{{branchId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/open",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "open"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.2 Join Closed Session (Should Fail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should fail — session is closed', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 403, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{receptionistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueSessionId\": \"{{sessionId}}\",\n  \"patientName\": \"Late Patient\",\n  \"patientPhone\": \"0555000000\",\n  \"entryType\": \"WALK_IN\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/join",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "join"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.3 Call Next on Empty Queue (Should Fail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should fail — no patients waiting', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 404, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId2}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId2}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.4 Invalid Ticket ID (Should 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should return 404 or 500', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([404, 500]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{doctorToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/ticket/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "clinic-queue",
+                "ticket",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.5 Unauthorized — Patient Tries to Open Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should be 403 Forbidden', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([401, 403]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"doctorId\": \"{{doctorId}}\",\n  \"branchId\": \"{{branchId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/session/open",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "session", "open"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.6 Unauthorized — Patient Tries to Call Next",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Should be 403 Forbidden', () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([401, 403]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{patientToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clinic-queue/call-next/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["clinic-queue", "call-next", "{{sessionId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Edge cases: duplicates, closed session joins, empty queues, auth failures."
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Set today's date for all requests",
+          "const today = new Date().toISOString().split('T')[0];",
+          "pm.collectionVariables.set('todayDate', today);"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "doctorToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0NzM3ZWVhMy1kYzY3LTQzYjEtYTMzOS0zNWViNWUxODg2NGEiLCJyb2xlIjoiRE9DVE9SIiwicGhvbmVOdW1iZXIiOiIwNTU1NjAxMDAxIiwiZW1haWwiOiJkci5xdWV1ZUBzaGlmZmEuZHoiLCJpYXQiOjE3NzA4MjgyNDQsImV4cCI6MTc3MTQzMzA0NH0.IxPSXtuSoYBiO3Yq6sqvZi-_BYrtsbqYgJNKLuPro_8",
+      "type": "string"
+    },
+    {
+      "key": "receptionistToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1NmUzN2UxMS00ZTZmLTRlNmEtOGQyOS1mZWY5MmQzOWYyOWIiLCJyb2xlIjoiUkVDRVBUSU9OSVNUIiwicGhvbmVOdW1iZXIiOiIwNTU1NjAxMDAzIiwiZW1haWwiOiJyZWNlcHRpb25pc3QucXVldWVAc2hpZmZhLmR6IiwiaWF0IjoxNzcwODI4MjQ0LCJleHAiOjE3NzE0MzMwNDR9.HE6HCOAukHMuGBPYeoom5quBU6d1vbgPcu8M540Z63M",
+      "type": "string"
+    },
+    {
+      "key": "patientToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwNTExOWVlYS0xZTQzLTQ1OTgtYmE5Ni03NWM1YzNiNGViMWMiLCJyb2xlIjoiUEFUSUVOVCIsInBob25lTnVtYmVyIjoiMDU1NTYwMTAwNCIsImVtYWlsIjoicGF0aWVudC5xdWV1ZUBzaGlmZmEuZHoiLCJpYXQiOjE3NzA4MjgyNDQsImV4cCI6MTc3MTQzMzA0NH0.3bOtZALyLiS7dz8aT89j5VKLDhCmLYdew1Pe_YWFpcw",
+      "type": "string"
+    },
+    {
+      "key": "clinicAdminToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmNDk1Y2U5Yy1kYzgxLTQ5OGYtYmQxZS02NDA0NmIyMGY5ZDUiLCJyb2xlIjoiQ0xJTklDX0FETUlOIiwicGhvbmVOdW1iZXIiOiIwNTU1NjAxMDA1IiwiZW1haWwiOiJhZG1pbi5xdWV1ZUBzaGlmZmEuZHoiLCJpYXQiOjE3NzA4MjgyNDQsImV4cCI6MTc3MTQzMzA0NH0.AdmFgPt4zmRkD-EbTzkiWeoznmu-RTkhSVe12zQ2VQw",
+      "type": "string"
+    },
+    {
+      "key": "doctorId",
+      "value": "f6b9f51d-a77f-42f9-88b6-c197f74f5312",
+      "type": "string"
+    },
+    {
+      "key": "doctor2Id",
+      "value": "0ba099f0-27a4-4440-90aa-e67a6147da1b",
+      "type": "string"
+    },
+    {
+      "key": "branchId",
+      "value": "96489c69-1a58-4467-8142-bd5cf077d44d",
+      "type": "string"
+    },
+    {
+      "key": "clinicId",
+      "value": "088851b1-f8ec-4058-9955-be16f2e6739f",
+      "type": "string"
+    },
+    {
+      "key": "patientId",
+      "value": "cacab8ed-3b75-48ad-8511-150871342e72",
+      "type": "string"
+    },
+    {
+      "key": "todayDate",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sessionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sessionId2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "urgentCategoryId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "normalCategoryId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticketId1",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticketId2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticketId3",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticketId4",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "onlineTicketId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calledTicketId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "calledTicketId2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "skipTicketId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "holdTicketId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

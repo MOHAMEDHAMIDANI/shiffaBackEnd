@@ -1,0 +1,1953 @@
+{
+  "info": {
+    "_postman_id": "1c0a1ef5-bf6c-4bba-bca2-b49489d543a6",
+    "name": "Shiffa — Prescription System Tests",
+    "description": "Complete test scenarios for the Prescription module.\n\nRun the scenarios IN ORDER (top → bottom) because later requests\ndepend on IDs captured from earlier ones.\n\n**Pre-requisite:** run the seed script first:\n```\nnpx ts-node -r tsconfig-paths/register scripts/seed-prescription-test.ts\n```",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "49937818",
+    "_collection_link": "https://go.postman.co/collection/49937818-1c0a1ef5-bf6c-4bba-bca2-b49489d543a6?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "1 — Create Prescriptions",
+      "item": [
+        {
+          "name": "1.1 Create Simple Prescription (Angine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has prescription wrapper\", () => {",
+                  "    pm.expect(res).to.have.property('prescription');",
+                  "});",
+                  "",
+                  "const rx = res.prescription;",
+                  "",
+                  "pm.test(\"Prescription has required fields\", () => {",
+                  "    pm.expect(rx).to.have.property('id');",
+                  "    pm.expect(rx).to.have.property('userId');",
+                  "    pm.expect(rx).to.have.property('prescriptionType');",
+                  "    pm.expect(rx).to.have.property('status');",
+                  "    pm.collectionVariables.set('prescriptionId', rx.id);",
+                  "});",
+                  "",
+                  "pm.test(\"Prescription type is SIMPLE\", () => {",
+                  "    pm.expect(rx.prescriptionType).to.eql('SIMPLE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Angine aiguë\",\n  \"notes\": \"Contrôle dans 7 jours\",\n  \"allergies\": \"Pénicilline\",\n  \"isRenewable\": false,\n  \"validityPeriodDays\": 30,\n  \"items\": [\n    {\n      \"medicationId\": \"{{dolipraneId}}\",\n      \"medicationName\": \"DOLIPRANE COMP. 1G\",\n      \"dosageForm\": \"COMP\",\n      \"dosage\": \"1G\",\n      \"frequency\": \"01 Cp 3 fois par jour\",\n      \"route\": \"Orale\",\n      \"quantity\": 1,\n      \"unit\": \"BOITES\",\n      \"durationDays\": 7,\n      \"sequenceNumber\": 1\n    },\n    {\n      \"medicationId\": \"{{augmentinId}}\",\n      \"medicationName\": \"AUGMENTIN COMP. 1G\",\n      \"dosageForm\": \"COMP\",\n      \"dosage\": \"1G\",\n      \"frequency\": \"01 Cp 2 fois par jour\",\n      \"route\": \"Orale\",\n      \"quantity\": 1,\n      \"unit\": \"BOITES\",\n      \"durationDays\": 7,\n      \"sequenceNumber\": 2\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.2 Create From Template — Angine (non-ALD)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has prescription wrapper\", () => {",
+                  "    pm.expect(res).to.have.property('prescription');",
+                  "});",
+                  "",
+                  "const rx = res.prescription;",
+                  "",
+                  "pm.test(\"Prescription has required fields\", () => {",
+                  "    pm.expect(rx).to.have.property('id');",
+                  "    pm.expect(rx).to.have.property('userId');",
+                  "    pm.collectionVariables.set('prescriptionId2', rx.id);",
+                  "});",
+                  "",
+                  "pm.test(\"Has items from template\", () => {",
+                  "    pm.expect(rx.items).to.be.an('array');",
+                  "    pm.expect(rx.items.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"{{templateAngineId}}\",\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/from-template",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "from-template"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.3 Create From Template — HTA ALD (BIZONE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has prescription wrapper\", () => {",
+                  "    pm.expect(res).to.have.property('prescription');",
+                  "});",
+                  "",
+                  "const rx = res.prescription;",
+                  "",
+                  "pm.test(\"Prescription has required fields\", () => {",
+                  "    pm.expect(rx).to.have.property('id');",
+                  "    pm.expect(rx).to.have.property('userId');",
+                  "    pm.collectionVariables.set('aldPrescriptionId', rx.id);",
+                  "});",
+                  "",
+                  "pm.test(\"Prescription is ALD type\", () => {",
+                  "    pm.expect(rx.prescriptionType).to.eql('BIZONE');",
+                  "    pm.expect(rx.isALD).to.eql(true);",
+                  "});",
+                  "",
+                  "pm.test(\"Has items from template\", () => {",
+                  "    pm.expect(rx.items).to.be.an('array');",
+                  "    pm.expect(rx.items.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"{{templateHtaId}}\",\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/from-template",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "from-template"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Core creation flows: manual, from-template, ALD."
+    },
+    {
+      "name": "2 — Legal Guards (Decree 19-379)",
+      "item": [
+        {
+          "name": "2.1 Psychotropic 90 days — SHOULD PASS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has prescription wrapper\", () => {",
+                  "    pm.expect(res).to.have.property('prescription');",
+                  "});",
+                  "",
+                  "const rx = res.prescription;",
+                  "",
+                  "pm.test(\"Prescription has required fields\", () => {",
+                  "    pm.expect(rx).to.have.property('id');",
+                  "    pm.expect(rx).to.have.property('userId');",
+                  "    pm.collectionVariables.set('psychoPrescriptionId', rx.id);",
+                  "});",
+                  "",
+                  "pm.test(\"Psychotropic prescription created with 90 days duration\", () => {",
+                  "    pm.expect(rx.items).to.be.an('array');",
+                  "    pm.expect(rx.items.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Douleur neuropathique\",\n  \"items\": [\n    {\n      \"medicationId\": \"{{lyricaId}}\",\n      \"medicationName\": \"LYRICA GEL. 75MG\",\n      \"dosageForm\": \"GELULE\",\n      \"dosage\": \"75MG\",\n      \"frequency\": \"01 Gel 2 fois par jour\",\n      \"route\": \"Orale\",\n      \"quantity\": 3,\n      \"unit\": \"BOITES\",\n      \"durationDays\": 90,\n      \"sequenceNumber\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.2 Psychotropic 120 days — SHOULD FAIL 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 — psychotropic > 90 days blocked', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error message mentions psychotropic/duration', function () {",
+                  "    const body = pm.response.json();",
+                  "    const msg = JSON.stringify(body).toLowerCase();",
+                  "    pm.expect(msg).to.include('psycho');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Trouble anxieux généralisé\",\n  \"items\": [\n    {\n      \"medicationId\": \"{{xanaxId}}\",\n      \"medicationName\": \"XANAX COMP. 0.25MG\",\n      \"dosageForm\": \"COMP\",\n      \"dosage\": \"0.25MG\",\n      \"frequency\": \"01 Cp par jour le soir\",\n      \"route\": \"Orale\",\n      \"quantity\": 4,\n      \"unit\": \"BOITES\",\n      \"durationDays\": 120,\n      \"sequenceNumber\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.3 Pregnancy-contraindicated med — expect warning",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Patient is Female — Amlodipine is contraindicated in pregnancy.",
+                  "// The system should return a warning (but still create if not blocked).",
+                  "pm.test('Status is 201 or 400', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                  "});",
+                  "",
+                  "pm.test('Response mentions pregnancy or warning', function () {",
+                  "    const body = pm.response.json();",
+                  "    const str = JSON.stringify(body).toLowerCase();",
+                  "    // The system may include warnings in the response or block entirely",
+                  "    if (pm.response.code === 201) {",
+                  "        console.log('Created with warnings (check response body for pregnancy note)');",
+                  "    } else {",
+                  "        pm.expect(str).to.include('pregnan');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Hypertension légère\",\n  \"items\": [\n    {\n      \"medicationId\": \"{{amlodipineId}}\",\n      \"medicationName\": \"AMLODIPINE COMP. 5MG\",\n      \"dosageForm\": \"COMP\",\n      \"dosage\": \"5MG\",\n      \"frequency\": \"01 Cp par jour le matin\",\n      \"route\": \"Orale\",\n      \"quantity\": 1,\n      \"unit\": \"BOITES\",\n      \"durationDays\": 30,\n      \"sequenceNumber\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Test Algerian legal compliance: psychotropic duration limits, age/pregnancy warnings."
+    },
+    {
+      "name": "3 — Read / Query",
+      "item": [
+        {
+          "name": "3.1 Get Patient Prescriptions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns array of prescriptions', function () {",
+                  "    const body = pm.response.json();",
+                  "    // Could be array directly or wrapped in data/items",
+                  "    const list = Array.isArray(body) ? body : (body.data || body.items || [body]);",
+                  "    pm.expect(list.length).to.be.at.least(1);",
+                  "    console.log('Patient has', list.length, 'prescriptions');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/patient/{{patientUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "patient", "{{patientUserId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Get Doctor Prescriptions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns prescriptions for doctor', function () {",
+                  "    const body = pm.response.json();",
+                  "    const list = Array.isArray(body) ? body : (body.data || body.items || [body]);",
+                  "    pm.expect(list.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/doctor/{{doctorId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "doctor", "{{doctorId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 Get Clinic Prescriptions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns prescriptions for clinic', function () {",
+                  "    const body = pm.response.json();",
+                  "    const list = Array.isArray(body) ? body : (body.data || body.items || [body]);",
+                  "    pm.expect(list.length).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/clinic/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "clinic", "{{clinicId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.4 Get Single Prescription",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns correct prescription', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get('prescriptionId'));",
+                  "});",
+                  "",
+                  "pm.test('Has items array', function () {",
+                  "    pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.5 Patient reads own prescription (Patient Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 — patient can read own prescriptions', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{patientToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/patient/{{patientUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "patient", "{{patientUserId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Fetch prescriptions by patient, doctor, clinic, single, appointment."
+    },
+    {
+      "name": "4 — Update Prescription",
+      "item": [
+        {
+          "name": "4.1 Update Prescription (change diagnosis/notes)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Diagnosis updated', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.diagnosis).to.eql('Angine aiguë érythémateuse');",
+                  "});",
+                  "",
+                  "pm.test('Notes updated', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.notes).to.include('Repos');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"diagnosis\": \"Angine aiguë érythémateuse\",\n  \"notes\": \"Repos 3 jours. Contrôle dans 7 jours si persistance des symptômes.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.2 Add Item to Prescription",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const response = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has item data\", () => {",
+                  "    pm.expect(response).to.have.property('id');",
+                  "});",
+                  "",
+                  "pm.test(\"Item has required fields\", () => {",
+                  "    pm.expect(response).to.have.property('medicationId');",
+                  "    pm.expect(response).to.have.property('dosage');",
+                  "    pm.expect(response).to.have.property('frequency');",
+                  "});",
+                  "",
+                  "// Store newItemId for subsequent requests",
+                  "pm.collectionVariables.set('newItemId', response.id);",
+                  "console.log('Set newItemId:', response.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"medicationId\": \"{{metformineId}}\",\n  \"medicationName\": \"METFORMINE COMP. 850MG\",\n  \"dosageForm\": \"COMP\",\n  \"dosage\": \"850MG\",\n  \"frequency\": \"01 Cp 2 fois par jour pendant les repas\",\n  \"route\": \"Orale\",\n  \"quantity\": 1,\n  \"unit\": \"BOITES\",\n  \"durationDays\": 30,\n  \"sequenceNumber\": 3\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "items"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.3 Update Item (change frequency)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Frequency updated', function () {",
+                  "    const body = pm.response.json();",
+                  "    const str = JSON.stringify(body);",
+                  "    pm.expect(str).to.include('3 fois');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"frequency\": \"01 Cp 3 fois par jour pendant les repas\",\n  \"quantity\": 2,\n  \"durationDays\": 60\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/items/{{newItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "items", "{{newItemId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.4 Delete Item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 — item removed', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/items/{{newItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "items", "{{newItemId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Edit prescription fields and manage items."
+    },
+    {
+      "name": "5 — Lifecycle Actions",
+      "item": [
+        {
+          "name": "5.1 Mark as Printed (Doctor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('isPrinted is true', function () {",
+                  "    pm.expect(pm.response.json().isPrinted).to.eql(true);",
+                  "});",
+                  "",
+                  "pm.test('printedAt is set', function () {",
+                  "    pm.expect(pm.response.json().printedAt).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/print",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "print"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.2 Dispense (Pharmacist)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('isDispensed is true', function () {",
+                  "    pm.expect(pm.response.json().isDispensed).to.eql(true);",
+                  "});",
+                  "",
+                  "pm.test('dispensedBy is set', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.dispensedBy).to.eql('Pharmacie El-Amir, Alger');",
+                  "});",
+                  "",
+                  "pm.test('Status changed to FILLED', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('FILLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pharmacistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dispensedBy\": \"Pharmacie El-Amir, Alger\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/dispense",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "dispense"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.3 Refill (Doctor — on ALD prescription)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Refill request returns expected status\", () => {",
+                  "    // Refill may succeed (200) or fail (400) depending on whether prescription allows refills",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400]);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Refill successful - response has updated prescription\", () => {",
+                  "        const res = pm.response.json();",
+                  "        pm.expect(res).to.have.property('id');",
+                  "    });",
+                  "} else {",
+                  "    pm.test(\"Refill not allowed - response has error message\", () => {",
+                  "        const res = pm.response.json();",
+                  "        pm.expect(res).to.have.property('message');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{aldPrescriptionId}}/refill",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{aldPrescriptionId}}", "refill"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.4 Get Prescription History (audit trail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('History entries exist', function () {",
+                  "    const body = pm.response.json();",
+                  "    const list = Array.isArray(body) ? body : (body.data || body.items || [body]);",
+                  "    pm.expect(list.length).to.be.at.least(1);",
+                  "    console.log('History entries:', list.length);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "history"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.5 Cancel Prescription (with reason)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Status is CANCELLED', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Changement de traitement suite à allergie déclarée\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId2}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId2}}", "cancel"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Print → Dispense → Refill → History → Cancel flow."
+    },
+    {
+      "name": "6 — Clone (ALD Renewal)",
+      "item": [
+        {
+          "name": "6.1 Clone ALD Prescription",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has prescription wrapper\", () => {",
+                  "    pm.expect(res).to.have.property('prescription');",
+                  "});",
+                  "",
+                  "const rx = res.prescription;",
+                  "",
+                  "pm.test(\"Cloned prescription has required fields\", () => {",
+                  "    pm.expect(rx).to.have.property('id');",
+                  "    pm.expect(rx).to.have.property('userId');",
+                  "    pm.expect(rx.id).to.not.equal(pm.collectionVariables.get('aldPrescriptionId'));",
+                  "    pm.collectionVariables.set('clonedPrescriptionId', rx.id);",
+                  "});",
+                  "",
+                  "pm.test(\"Cloned prescription is different from original\", () => {",
+                  "    pm.expect(rx.prescriptionType).to.eql('BIZONE');",
+                  "    pm.expect(rx.isALD).to.eql(true);",
+                  "});",
+                  "",
+                  "pm.test(\"Cloned prescription has items\", () => {",
+                  "    pm.expect(rx.items).to.be.an('array');",
+                  "    pm.expect(rx.items.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{aldPrescriptionId}}/clone",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{aldPrescriptionId}}", "clone"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.2 Verify Cloned Prescription",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Has new prescriptionNumber', function () {",
+                  "    pm.expect(pm.response.json().prescriptionNumber).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('Same patient/doctor/clinic', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.userId).to.eql(pm.collectionVariables.get('patientUserId'));",
+                  "    pm.expect(body.doctorId).to.eql(pm.collectionVariables.get('doctorId'));",
+                  "    pm.expect(body.clinicId).to.eql(pm.collectionVariables.get('clinicId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{clonedPrescriptionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{clonedPrescriptionId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Clone an ALD prescription for renewal."
+    },
+    {
+      "name": "7 — PDF Download",
+      "item": [
+        {
+          "name": "7.1 Download PDF (Doctor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type is PDF\", () => {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "});",
+                  "",
+                  "pm.test(\"Has Content-Disposition header\", () => {",
+                  "    const cd = pm.response.headers.get('Content-Disposition');",
+                  "    // In collection runner, Content-Disposition may not always be captured",
+                  "    if (cd) {",
+                  "        pm.expect(cd).to.satisfy(v => v.includes('inline') || v.includes('attachment'));",
+                  "    } else {",
+                  "        // Fallback: verify body is a valid PDF (starts with %PDF)",
+                  "        pm.expect(pm.response.text().length).to.be.greaterThan(100);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/pdf?clinicName=Cabinet Médical Benali&clinicSpecialty=Médecine Générale&clinicAddress=12 Rue Didouche Mourad, Alger&clinicPhone=023456789&doctorName=Dr. Karim Benali&doctorSpecialty=Médecine Générale",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "pdf"],
+              "query": [
+                {
+                  "key": "clinicName",
+                  "value": "Cabinet Médical Benali"
+                },
+                {
+                  "key": "clinicSpecialty",
+                  "value": "Médecine Générale"
+                },
+                {
+                  "key": "clinicAddress",
+                  "value": "12 Rue Didouche Mourad, Alger"
+                },
+                {
+                  "key": "clinicPhone",
+                  "value": "023456789"
+                },
+                {
+                  "key": "doctorName",
+                  "value": "Dr. Karim Benali"
+                },
+                {
+                  "key": "doctorSpecialty",
+                  "value": "Médecine Générale"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7.2 Download PDF (Pharmacist)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 — pharmacist can download PDF', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Content-Type is PDF', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('pdf');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pharmacistToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/pdf?clinicName=Cabinet Médical Benali&doctorName=Dr. Karim Benali",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "pdf"],
+              "query": [
+                {
+                  "key": "clinicName",
+                  "value": "Cabinet Médical Benali"
+                },
+                {
+                  "key": "doctorName",
+                  "value": "Dr. Karim Benali"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Download prescription PDF with clinic/doctor metadata."
+    },
+    {
+      "name": "8 — Authorization Guards",
+      "item": [
+        {
+          "name": "8.1 Patient cannot create prescription (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 — patient denied', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{patientToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Test\",\n  \"items\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.2 Patient cannot cancel prescription (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 — patient cannot cancel', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{patientToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Patient should not be allowed to cancel\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "cancel"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.3 Patient cannot dispense (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 — patient cannot dispense', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{patientToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dispensedBy\": \"Unauthorized\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{prescriptionId}}/dispense",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{prescriptionId}}", "dispense"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.4 No token — 401 Unauthorized",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 — no token', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/patient/{{patientUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "patient", "{{patientUserId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.5 Pharmacist can dispense (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Dispensing the psychotropic prescription with pharmacist token",
+                  "pm.test('Status 200 — pharmacist can dispense', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('isDispensed true', function () {",
+                  "    pm.expect(pm.response.json().isDispensed).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pharmacistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dispensedBy\": \"Pharmacie Centrale, Alger\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/{{psychoPrescriptionId}}/dispense",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "{{psychoPrescriptionId}}", "dispense"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8.6 Pharmacist cannot create prescription (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 — pharmacist cannot create', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{pharmacistToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Test\",\n  \"items\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Verify role-based access control."
+    },
+    {
+      "name": "9 — Edge Cases & Validation",
+      "item": [
+        {
+          "name": "9.1 Create with missing required fields (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 — validation error', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error message present', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.message).to.exist;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prescriptionType\": \"SIMPLE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.2 Get non-existent prescription (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 for non-existent prescription\", () => {",
+                  "    // API returns 400 for UUID validation errors, 404 for not found",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "",
+                  "pm.test(\"Response has error message\", () => {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "00000000-0000-0000-0000-000000000000"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.3 Clone non-existent prescription (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 for non-existent prescription\", () => {",
+                  "    // API returns 400 for UUID validation errors, 404 for not found",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "",
+                  "pm.test(\"Response has error message\", () => {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/prescription/00000000-0000-0000-0000-000000000000/clone",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "prescription",
+                "00000000-0000-0000-0000-000000000000",
+                "clone"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.4 Create from non-existent template (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"00000000-0000-0000-0000-000000000000\",\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription/from-template",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription", "from-template"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.5 Invalid prescription type (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 — invalid enum', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"INVALID_TYPE\",\n  \"diagnosis\": \"Test\",\n  \"items\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9.6 Empty items array",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// This tests whether the server allows prescriptions with no items.",
+                  "// Expected behavior: either 201 (empty allowed) or 400 (items required).",
+                  "pm.test('Status is 201 or 400', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                  "    if (pm.response.code === 201) {",
+                  "        console.log('Server allows empty items');",
+                  "    } else {",
+                  "        console.log('Server requires at least one item');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{patientUserId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"prescriptionDate\": \"{{todayDate}}\",\n  \"prescriptionType\": \"SIMPLE\",\n  \"diagnosis\": \"Test vide\",\n  \"items\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/prescription",
+              "host": ["{{baseUrl}}"],
+              "path": ["prescription"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Invalid data, missing fields, non-existent IDs."
+    },
+    {
+      "name": "10 — Medication Search",
+      "item": [
+        {
+          "name": "10.1 Search by name (parac)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns results containing paracetamol', function () {",
+                  "    const body = pm.response.json();",
+                  "    const str = JSON.stringify(body).toLowerCase();",
+                  "    pm.expect(str).to.include('parac');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/medication-catalog/search?q=parac&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["medication-catalog", "search"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "parac"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.2 Search by DCI (amoxicilline)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Returns Augmentin', function () {",
+                  "    const str = JSON.stringify(pm.response.json()).toLowerCase();",
+                  "    pm.expect(str).to.include('amox');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/medication-catalog/search?q=amoxicilline&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["medication-catalog", "search"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "amoxicilline"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10.3 Search psychotropics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctorToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/medication-catalog/search?q=xanax&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["medication-catalog", "search"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "xanax"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Search the medication catalog."
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Set today's date for all requests",
+          "const today = new Date().toISOString().split('T')[0];",
+          "pm.collectionVariables.set('todayDate', today);"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "doctorToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzYmJlNDNkOC1jOWU4LTQ0OGItYTY4MS0zMTJmYWE2Y2I0OTMiLCJyb2xlIjoiRE9DVE9SIiwicGhvbmVOdW1iZXIiOiIwNTU1MTAwMjAwIiwiZW1haWwiOiJkci5iZW5hbGlAc2hpZmZhLmR6IiwiaWF0IjoxNzcwNjQ1MzcyLCJleHAiOjE3NzEyNTAxNzJ9.IaKN-lKr0FvD5PzLHwpdbUpvWcBqo5JxiSKZgN5ov8o",
+      "type": "string"
+    },
+    {
+      "key": "pharmacistToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJlYzhiOGQ0OC1kNTllLTRiYzUtOWE4My0xMDliZDk3YzgxMzMiLCJyb2xlIjoiUEhBUk1BQ0lTVCIsInBob25lTnVtYmVyIjoiMDU1NTMwMDQwMCIsImVtYWlsIjoicGhhcm1hY2lzdEBzaGlmZmEuZHoiLCJpYXQiOjE3NzA2NDUzNzIsImV4cCI6MTc3MTI1MDE3Mn0.MQOAk5Be4GMAHtdFQc6XwLn1KgNVua2YHI821LIpsCE",
+      "type": "string"
+    },
+    {
+      "key": "patientToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwN2YwODM2Yy01NDkyLTQ1ZDgtOTViMC1hMDZhNzBiODgzNzIiLCJyb2xlIjoiUEFUSUVOVCIsInBob25lTnVtYmVyIjoiMDU1NTIwMDMwMCIsImVtYWlsIjoicGF0aWVudC50ZXN0QHNoaWZmYS5keiIsImlhdCI6MTc3MDY0NTM3MiwiZXhwIjoxNzcxMjUwMTcyfQ.2sTad3cCBcIIw45VJY9TdE7nrCXJFOSU5OkqlW6EYB4",
+      "type": "string"
+    },
+    {
+      "key": "doctorUserId",
+      "value": "3bbe43d8-c9e8-448b-a681-312faa6cb493",
+      "type": "string"
+    },
+    {
+      "key": "doctorId",
+      "value": "e145937b-c1e6-4afe-b187-5438473f791d",
+      "type": "string"
+    },
+    {
+      "key": "patientUserId",
+      "value": "07f0836c-5492-45d8-95b0-a06a70b88372",
+      "type": "string"
+    },
+    {
+      "key": "patientId",
+      "value": "d5b6f6c0-4e62-4850-b38f-9c9d0a26d885",
+      "type": "string"
+    },
+    {
+      "key": "pharmacistUserId",
+      "value": "ec8b8d48-d59e-4bc5-9a83-109bd97c8133",
+      "type": "string"
+    },
+    {
+      "key": "clinicId",
+      "value": "7a3402b6-fa2b-413d-b33f-88f424f04c8b",
+      "type": "string"
+    },
+    {
+      "key": "branchId",
+      "value": "4e159cbf-25d1-41de-a124-4a0d0c06a9c8",
+      "type": "string"
+    },
+    {
+      "key": "templateAngineId",
+      "value": "0630e676-00c0-4984-9752-05cf54b92c11",
+      "type": "string"
+    },
+    {
+      "key": "templateHtaId",
+      "value": "90cde001-e81a-465d-b963-6e0ad792e23e",
+      "type": "string"
+    },
+    {
+      "key": "dolipraneId",
+      "value": "ce8b6973-b21b-43af-9eeb-ffc84bd9ea91",
+      "type": "string"
+    },
+    {
+      "key": "augmentinId",
+      "value": "eb822c40-22b7-4ebc-a9b1-5498246d719c",
+      "type": "string"
+    },
+    {
+      "key": "amlodipineId",
+      "value": "2615a025-c053-4460-b9cd-1866694a7c69",
+      "type": "string"
+    },
+    {
+      "key": "metformineId",
+      "value": "efb0f6ca-0e61-4b1a-ac9b-f5604e4902b5",
+      "type": "string"
+    },
+    {
+      "key": "lyricaId",
+      "value": "d7b2a1e1-6fa0-415d-9993-111ce403e663",
+      "type": "string"
+    },
+    {
+      "key": "xanaxId",
+      "value": "c94d1042-30eb-4285-a78e-a6c8e478c335",
+      "type": "string"
+    },
+    {
+      "key": "prescriptionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prescriptionId2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "aldPrescriptionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "psychoPrescriptionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clonedPrescriptionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "newItemId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "todayDate",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

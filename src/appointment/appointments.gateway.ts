@@ -1,16 +1,48 @@
 import { Logger } from '@nestjs/common';
 import { WebSocketGateway, WebSocketServer, SubscribeMessage, MessageBody, ConnectedSocket } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 
-@WebSocketGateway({ namespace: '/appointments', cors: { origin: '*' } })
+@WebSocketGateway({
+  namespace: '/appointments',
+})
 export class AppointmentsGateway {
   @WebSocketServer()
   server: Server;
 
   private readonly logger = new Logger(AppointmentsGateway.name);
 
-  handleConnection(client: Socket) {
-    const { userId, doctorId, clinicId } = client.handshake.query as any;
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  async handleConnection(client: Socket) {
+    try {
+      const token =
+        client.handshake.auth?.token ||
+        client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      if (!token) {
+        this.logger.warn(`Appointments client ${client.id} connected without token`);
+        client.disconnect(true);
+        return;
+      }
+
+      const payload = this.jwtService.verify(token, {
+        secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
+      });
+
+      client.data.userId = payload.sub;
+      client.data.role = payload.role;
+    } catch (error) {
+      this.logger.warn(`Appointments client ${client.id} failed JWT verification`);
+      client.disconnect(true);
+      return;
+    }
+
+    const { userId, doctorId, clinicId } = client.handshake.query;
     if (userId) client.join(`user:${userId}`);
     if (doctorId) client.join(`doctor:${doctorId}`);
     if (clinicId) client.join(`clinic:${clinicId}`);

@@ -6,13 +6,17 @@ import {
   Param,
   Patch,
   Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { MedicationCatalogService } from './medication_catalog.service';
 import { CreateMedicationCatalogDto } from './dto/create-medication_catalog.dto';
 import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto';
 
 @Controller('medication-catalog')
+@UseGuards(AuthGuard)
 export class MedicationCatalogController {
   constructor(private readonly service: MedicationCatalogService) {}
 
@@ -24,6 +28,16 @@ export class MedicationCatalogController {
   @Get()
   findAll() {
     return this.service.findAll();
+  }
+
+  @Get('search')
+  search(@Query('q') query: string, @Query('limit') limit?: number) {
+    return this.service.search(query || '', limit ? Number(limit) : undefined);
+  }
+
+  @Get('therapeutic-class/:className')
+  findByTherapeuticClass(@Param('className') className: string) {
+    return this.service.findByTherapeuticClass(className);
   }
 
   @Get(':id')

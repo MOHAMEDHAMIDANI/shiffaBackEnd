@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder, Between } from 'typeorm';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
+import { security_level } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class MedicalDocumentRepository {
@@ -9,4 +10,260 @@ export class MedicalDocumentRepository {
         @InjectRepository(MedicalDocumentEntity)
         private readonly medicalDocumentRepository: Repository<MedicalDocumentEntity>,
     ) { }
+
+    async createDocument(document: Partial<MedicalDocumentEntity>): Promise<MedicalDocumentEntity> {
+        return this.medicalDocumentRepository.save(document);
+    }
+
+    async findDocumentById(documentId: string): Promise<MedicalDocumentEntity | null> {
+        return this.medicalDocumentRepository.findOne({
+            where: { id: documentId },
+            relations: ['user', 'appointment', 'verifiedBy'],
+        });
+    }
+
+    async findDocumentsByUserId(
+        userId: string,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: { userId },
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async findDocumentsByPatientId(
+        patientId: string,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: { patientId },
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async findDocumentsByPatientOrUser(
+        patientId: string,
+        userId?: string,
+        page: number = 1,
+        limit: number = 10,
+        clinicId?: string,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const whereConditions: any[] = [{ patientId }];
+        if (userId) whereConditions.push({ userId });
+
+        // If clinicId is provided, add clinic filter to each condition
+        if (clinicId) {
+            const clinicFiltered: any[] = whereConditions.map(c => ({ ...c, clinicId }));
+            const [data, total] = await this.medicalDocumentRepository.findAndCount({
+                where: clinicFiltered,
+                relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+                order: { createdAt: 'DESC' },
+                skip: (page - 1) * limit,
+                take: limit,
+            });
+            return { data, total };
+        }
+
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: whereConditions,
+            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async migrateDocumentsToUser(patientId: string, userId: string): Promise<number> {
+        const result = await this.medicalDocumentRepository.update(
+            { patientId, userId: null as any },
+            { userId },
+        );
+        return result.affected || 0;
+    }
+
+    async findDocumentsByClinic(
+        clinicId: string,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        // Use direct clinicId column (preferred) with fallback to appointment join for legacy data
+        const query = this.medicalDocumentRepository
+            .createQueryBuilder('doc')
+            .leftJoinAndSelect('doc.user', 'user')
+            .leftJoinAndSelect('doc.patient', 'patient')
+            .leftJoinAndSelect('doc.appointment', 'appointment')
+            .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
+            .where('doc.clinic_id = :clinicId', { clinicId })
+            .orWhere('appointment.clinic_id = :clinicId', { clinicId })
+            .orderBy('doc.createdAt', 'DESC')
+            .skip((page - 1) * limit)
+            .take(limit);
+
+        const [data, total] = await query.getManyAndCount();
+        return { data, total };
+    }
+
+    async findDocumentByHash(fileHash: string): Promise<MedicalDocumentEntity | null> {
+        return this.medicalDocumentRepository.findOne({
+            where: { fileHash },
+        });
+    }
+
+    async updateDocument(
+        documentId: string,
+        updateData: Partial<MedicalDocumentEntity>,
+    ): Promise<MedicalDocumentEntity> {
+        await this.medicalDocumentRepository.update(documentId, updateData);
+        return this.findDocumentById(documentId);
+    }
+
+    async archiveDocument(documentId: string): Promise<MedicalDocumentEntity> {
+        await this.medicalDocumentRepository.update(documentId, {
+            expiresAt: new Date(),
+        });
+        return this.findDocumentById(documentId);
+    }
+
+    async verifyDocument(
+        documentId: string,
+        verifiedById: string,
+    ): Promise<MedicalDocumentEntity> {
+        return this.updateDocument(documentId, {
+            isVerified: true,
+            verifiedById,
+        });
+    }
+
+    async searchDocuments(
+        userId: string,
+        searchTerm: string,
+        documentType?: string,
+        securityLevel?: security_level,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        let query = this.medicalDocumentRepository
+            .createQueryBuilder('doc')
+            .leftJoinAndSelect('doc.user', 'user')
+            .leftJoinAndSelect('doc.appointment', 'appointment')
+            .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
+            .where('doc.user_id = :userId', { userId })
+            .andWhere(
+                '(LOWER(doc.title) LIKE LOWER(:searchTerm) OR LOWER(doc.description) LIKE LOWER(:searchTerm) OR LOWER(doc.documentType) LIKE LOWER(:searchTerm))',
+                { searchTerm: `%${searchTerm}%` },
+            );
+
+        if (documentType) {
+            query = query.andWhere('LOWER(doc.documentType) = LOWER(:documentType)', {
+                documentType,
+            });
+        }
+
+        if (securityLevel) {
+            query = query.andWhere('doc.securityLevel = :securityLevel', {
+                securityLevel,
+            });
+        }
+
+        query = query
+            .orderBy('doc.createdAt', 'DESC')
+            .skip((page - 1) * limit)
+            .take(limit);
+
+        const [data, total] = await query.getManyAndCount();
+        return { data, total };
+    }
+
+    async findDocumentsByDateRange(
+        userId: string,
+        startDate: Date,
+        endDate: Date,
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: {
+                userId,
+                createdAt: Between(new Date(startDate), new Date(endDate)),
+            },
+            relations: ['user', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async findDocumentsByAppointment(appointmentId: string): Promise<MedicalDocumentEntity[]> {
+        return this.medicalDocumentRepository.find({
+            where: { appointmentId },
+            relations: ['user', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+        });
+    }
+
+    async findDocumentsByTags(
+        userId: string,
+        tags: string[],
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const query = this.medicalDocumentRepository
+            .createQueryBuilder('doc')
+            .leftJoinAndSelect('doc.user', 'user')
+            .leftJoinAndSelect('doc.appointment', 'appointment')
+            .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
+            .where('doc.user_id = :userId', { userId });
+
+        // For array containment in PostgreSQL
+        tags.forEach((tag, index) => {
+            query.andWhere(`:tag${index} = ANY(doc.tags)`, {
+                [`tag${index}`]: tag,
+            });
+        });
+
+        const [data, total] = await query
+            .orderBy('doc.createdAt', 'DESC')
+            .skip((page - 1) * limit)
+            .take(limit)
+            .getManyAndCount();
+
+        return { data, total };
+    }
+
+    async findUnverifiedDocuments(
+        page: number = 1,
+        limit: number = 10,
+    ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+        const [data, total] = await this.medicalDocumentRepository.findAndCount({
+            where: { isVerified: false },
+            relations: ['user', 'appointment', 'verifiedBy'],
+            order: { createdAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, total };
+    }
+
+    async countDocumentsByUser(userId: string): Promise<number> {
+        return this.medicalDocumentRepository.count({
+            where: { userId },
+        });
+    }
+
+    async deleteDocument(documentId: string): Promise<void> {
+        await this.medicalDocumentRepository.delete(documentId);
+    }
 }

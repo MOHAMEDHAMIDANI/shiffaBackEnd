@@ -184,4 +184,15 @@ export class NotificationNotFoundException extends HttpException {
   constructor(message?: string) {
     super(message || 'Notification not found', HttpStatus.NOT_FOUND);
   }
+}
+export class clinicOwnerReachedLImitException extends HttpException {
+  constructor(message?: string) {
+    super(message || 'Clinic owner has reached the limit of clinics they can create', HttpStatus.FORBIDDEN);
+  }
+}
+
+export class ClinicOwnerNotFoundException extends HttpException {
+  constructor(message?: string) {
+    super(message || 'Clinic owner not found', HttpStatus.NOT_FOUND);
+  }
 } 

@@ -6,13 +6,17 @@ import {
   Param,
   Patch,
   Post,
+  UseGuards,
+  Query,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { ClinicStockService } from './clinic_stock.service';
 import { CreateClinicStockDto } from './dto/create-clinic_stock.dto';
 import { UpdateClinicStockDto } from './dto/update-clinic_stock.dto';
 
 @Controller('clinic-stock')
+@UseGuards(AuthGuard)
 export class ClinicStockController {
   constructor(private readonly service: ClinicStockService) {}
 
@@ -22,7 +26,16 @@ export class ClinicStockController {
   }
 
   @Get()
-  findAll() {
+  findAll(
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.service.findByBranchId(branchId);
+    }
+    if (clinicId) {
+      return this.service.findByClinicId(clinicId);
+    }
     return this.service.findAll();
   }
 

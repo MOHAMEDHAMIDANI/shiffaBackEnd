@@ -12,21 +12,38 @@ import { OtpService } from 'src/otp/otp.service';
 import { UserModule } from 'src/user/user.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { PatientClinicEntity } from 'src/patient/entity/patient-clinic.entity';
 import { patientRepository } from 'src/patient/patient.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
+import { SecurityAuditModule } from 'src/common/services/security-audit.module';
+import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserEntity, DoctorEntity, ClinicEntity , PatientEntity , ClinicOwnerEntity]), JwtModule.registerAsync({
-    imports: [ConfigModule],
-    useFactory: async (ConfigService: ConfigService) => ({
-      secret: ConfigService.get<string>('ACCESS_TOKEN_SECRET'),
-      signOptions: { expiresIn: '1H' }
+  imports: [
+    TypeOrmModule.forFeature([
+      UserEntity,
+      DoctorEntity,
+      ClinicEntity,
+      PatientEntity,
+      ClinicOwnerEntity,
+      ClinicStaffEntity,
+    ]),
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: async (ConfigService: ConfigService) => ({
+        secret: ConfigService.get<string>('ACCESS_TOKEN_SECRET'),
+        signOptions: { expiresIn: '15m' },
+      }),
+      inject: [ConfigService],
     }),
-    inject: [ConfigService]
-  }), UserModule, OtpModule , ClinicOwnerModule],
+    UserModule,
+    OtpModule,
+    ClinicOwnerModule,
+    SecurityAuditModule,
+  ],
   controllers: [AuthController],
-  providers: [AuthService , patientRepository],
-  exports: []
+  providers: [AuthService, patientRepository],
+  exports: [],
 })
-export class AuthModule { }
+export class AuthModule {}

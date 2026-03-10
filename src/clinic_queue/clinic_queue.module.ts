@@ -1,4 +1,55 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { BullModule } from '@nestjs/bullmq';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule } from '@nestjs/config';
+import { QueueSessionEntity } from './entity/queue_session.entity';
+import { QueueTicketEntity } from './entity/queue_ticket.entity';
+import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
+import { BranchQueueEntity } from './entity/branch_queue.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
+import { ClinicQueueController } from './clinic_queue.controller';
+import { ClinicQueueService } from './clinic_queue.service';
+import { QueuePriorityService } from './queue_priority.service';
+import { QueueAnalyticsService } from './queue_analytics.service';
+import { QueueRepository } from './clinic_queue.repository';
+import { QueueGateway } from './queue.gateway';
+import { QueueScheduler } from './queue.scheduler';
+import { QueueProcessor } from './queue.processor';
+import { SmsService } from './sms.service';
+import { EventPublisher } from 'src/events/event.publisher';
+import { RealtimeModule } from 'src/realtime/realtime.module';
 
-@Module({})
+@Module({
+  imports: [
+    ConfigModule,
+    JwtModule.register({}),
+    TypeOrmModule.forFeature([
+      QueueSessionEntity,
+      QueueTicketEntity,
+      QueuePriorityCategoryEntity,
+      BranchQueueEntity,
+      ClinicBranchEntity,
+      DoctorAvailabilityEntity,
+      DoctorQueueScheduleEntity,
+    ]),
+    BullModule.registerQueue({ name: 'queue-processing' }),
+    forwardRef(() => RealtimeModule),
+  ],
+  controllers: [ClinicQueueController],
+  providers: [
+    ClinicQueueService,
+    QueuePriorityService,
+    QueueAnalyticsService,
+    QueueRepository,
+    QueueGateway,
+    QueueScheduler,
+    QueueProcessor,
+    SmsService,
+    EventPublisher,
+  ],
+  exports: [ClinicQueueService, QueueGateway, QueueRepository],
+})
 export class ClinicQueueModule {}

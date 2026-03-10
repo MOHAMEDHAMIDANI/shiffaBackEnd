@@ -1,0 +1,1173 @@
+{
+  "info": {
+    "_postman_id": "d4e8f2a1-7b3c-4d9e-a1f5-6c8e0b2d4f7a",
+    "name": "Shiffa — Notification System Tests",
+    "description": "Complete test scenarios for the Notification module.\n\nRun the scenarios IN ORDER (top → bottom) because later requests\ndepend on IDs captured from earlier ones.\n\n**Pre-requisite:** run the seed script first:\n```\nnpx ts-node -r tsconfig-paths/register scripts/seed-notification-test.ts\n```\n\nThe seed script will print:\n- JWT token (valid 7 days)\n- User IDs, email, phone\n- Postman variables JSON\n- Ready-to-use curl commands\n\n**Channels:**\n- `IN_APP` — Saved to DB + pushed via WebSocket/SSE\n- `EMAIL` — Sent via Gmail SMTP (chemsoc16@gmail.com)\n- `SMS` — Sent via Twilio to 0553081189\n- `PUSH` — Sent via Firebase FCM to registered devices",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 — Test & Trigger",
+      "item": [
+        {
+          "name": "1.1 Test IN_APP Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('IN_APP dispatch confirmed', () => {",
+                  "    pm.expect(res.success).to.eql(true);",
+                  "    pm.expect(res.message).to.include('IN_APP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Test In-App\",\n  \"message\": \"This is a test in-app notification. Check your notification list.\",\n  \"channels\": [\"IN_APP\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.2 Test EMAIL Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('EMAIL dispatch confirmed', () => {",
+                  "    pm.expect(res.success).to.eql(true);",
+                  "    pm.expect(res.message).to.include('EMAIL');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Email Test from Shiffa\",\n  \"message\": \"If you received this email at chemsoc16@gmail.com, the SMTP channel is working!\",\n  \"channels\": [\"EMAIL\"],\n  \"category\": \"GENERAL_ALERT\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.3 Test SMS Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('SMS dispatch confirmed', () => {",
+                  "    pm.expect(res.success).to.eql(true);",
+                  "    pm.expect(res.message).to.include('SMS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"SMS Test from Shiffa\",\n  \"message\": \"If you received this SMS on 0553081189, the Twilio channel is working!\",\n  \"channels\": [\"SMS\"],\n  \"category\": \"GENERAL_ALERT\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.4 Test PUSH Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('PUSH dispatch confirmed', () => {",
+                  "    pm.expect(res.success).to.eql(true);",
+                  "    pm.expect(res.message).to.include('PUSH');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Push Test\",\n  \"message\": \"This should trigger a push notification to your registered device.\",\n  \"channels\": [\"PUSH\"],\n  \"category\": \"GENERAL_ALERT\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.5 Test IN_APP + EMAIL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Both channels dispatched', () => {",
+                  "    pm.expect(res.message).to.include('IN_APP');",
+                  "    pm.expect(res.message).to.include('EMAIL');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Multi-Channel Test\",\n  \"message\": \"This notification should appear in-app AND arrive by email.\",\n  \"channels\": [\"IN_APP\", \"EMAIL\"],\n  \"category\": \"APPOINTMENT_REMINDER\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.6 Test IN_APP + SMS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('IN_APP and SMS dispatched', () => {",
+                  "    pm.expect(res.message).to.include('IN_APP');",
+                  "    pm.expect(res.message).to.include('SMS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"In-App + SMS Test\",\n  \"message\": \"You should see this in-app AND receive an SMS on your phone.\",\n  \"channels\": [\"IN_APP\", \"SMS\"],\n  \"category\": \"QUEUE_TURN_APPROACHING\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.7 Test EMAIL + SMS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('EMAIL and SMS dispatched', () => {",
+                  "    pm.expect(res.message).to.include('EMAIL');",
+                  "    pm.expect(res.message).to.include('SMS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Email + SMS Test\",\n  \"message\": \"You should receive this as both an email and an SMS.\",\n  \"channels\": [\"EMAIL\", \"SMS\"],\n  \"category\": \"PRESCRIPTION_READY\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.8 Test ALL Channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('All 4 channels dispatched', () => {",
+                  "    pm.expect(res.message).to.include('IN_APP');",
+                  "    pm.expect(res.message).to.include('EMAIL');",
+                  "    pm.expect(res.message).to.include('SMS');",
+                  "    pm.expect(res.message).to.include('PUSH');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Full Channel Test\",\n  \"message\": \"Testing ALL notification channels: in-app, email, SMS, and push.\",\n  \"channels\": [\"IN_APP\", \"EMAIL\", \"SMS\", \"PUSH\"],\n  \"category\": \"SECURITY_ALERT\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/test",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "test"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Test notification dispatch through individual channels and combinations.\nEach request uses the test endpoint which auto-fetches email & phone from DB."
+    },
+    {
+      "name": "2 — List & Read",
+      "item": [
+        {
+          "name": "2.1 List Notifications (page 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has notifications array and pagination', () => {",
+                  "    pm.expect(res).to.have.property('items');",
+                  "    pm.expect(res).to.have.property('total');",
+                  "    pm.expect(res.items).to.be.an('array');",
+                  "    if (res.items.length > 0) {",
+                  "        pm.collectionVariables.set('notificationId', res.items[0].id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.2 List by Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns filtered data', () => {",
+                  "    pm.expect(res).to.have.property('items');",
+                  "    pm.expect(res.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications?category=APPOINTMENT_REMINDER&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications"],
+              "query": [
+                { "key": "category", "value": "APPOINTMENT_REMINDER" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.3 List Unread Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns unread notifications', () => {",
+                  "    pm.expect(res).to.have.property('items');",
+                  "    pm.expect(res.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications?isRead=false&limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications"],
+              "query": [
+                { "key": "isRead", "value": "false" },
+                { "key": "limit", "value": "20" }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.4 Get Unread Count",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has total and byCategory', () => {",
+                  "    pm.expect(res).to.have.property('total');",
+                  "    pm.expect(res).to.have.property('byCategory');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "unread-count"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.5 Mark One as Read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('isRead is true', () => {",
+                  "    pm.expect(res.isRead).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/{{notificationId}}/read",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "{{notificationId}}", "read"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.6 Mark All as Read",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has affected count', () => {",
+                  "    pm.expect(res).to.have.property('affected');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "read-all"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.7 Mark All Read (by category)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"APPOINTMENT_REMINDER\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "read-all"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2.8 Dismiss Notification",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Success true', () => {",
+                  "    pm.expect(pm.response.json().success).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/{{notificationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "{{notificationId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "CRUD operations on notifications: list, filter, read, dismiss."
+    },
+    {
+      "name": "3 — Preferences",
+      "item": [
+        {
+          "name": "3.1 Get All Preferences",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns array of preferences', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/preferences",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "preferences"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Enable All Channels for Appointments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferences\": [\n    {\n      \"category\": \"APPOINTMENT_CONFIRMED\",\n      \"inAppEnabled\": true,\n      \"pushEnabled\": true,\n      \"emailEnabled\": true,\n      \"smsEnabled\": true\n    },\n    {\n      \"category\": \"APPOINTMENT_REMINDER\",\n      \"inAppEnabled\": true,\n      \"pushEnabled\": true,\n      \"emailEnabled\": true,\n      \"smsEnabled\": true\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/preferences",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "preferences"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 Enable SMS for Queue Notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferences\": [\n    {\n      \"category\": \"QUEUE_TURN_APPROACHING\",\n      \"inAppEnabled\": true,\n      \"pushEnabled\": true,\n      \"emailEnabled\": false,\n      \"smsEnabled\": true\n    },\n    {\n      \"category\": \"QUEUE_CALLED\",\n      \"inAppEnabled\": true,\n      \"pushEnabled\": true,\n      \"emailEnabled\": false,\n      \"smsEnabled\": true\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/preferences",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "preferences"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3.4 Disable All for a Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferences\": [\n    {\n      \"category\": \"CLINIC_ANNOUNCEMENT\",\n      \"inAppEnabled\": false,\n      \"pushEnabled\": false,\n      \"emailEnabled\": false,\n      \"smsEnabled\": false\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/preferences",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "preferences"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Manage per-category notification preferences (which channels are ON/OFF)."
+    },
+    {
+      "name": "4 — Quiet Hours",
+      "item": [
+        {
+          "name": "4.1 Get Quiet Hours",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Has quiet hours fields', () => {",
+                  "    pm.expect(res).to.have.property('enabled');",
+                  "    pm.expect(res).to.have.property('startTime');",
+                  "    pm.expect(res).to.have.property('endTime');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/quiet-hours",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "quiet-hours"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.2 Enable Quiet Hours (22:00-07:00)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Quiet hours enabled', () => {",
+                  "    pm.expect(res.enabled).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"startTime\": \"22:00\",\n  \"endTime\": \"07:00\",\n  \"timezone\": \"Africa/Algiers\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/quiet-hours",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "quiet-hours"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.3 Disable Quiet Hours",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Quiet hours disabled', () => {",
+                  "    pm.expect(res.enabled).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/quiet-hours",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "quiet-hours"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.4 Set DND Until (1 hour from now)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Set DND to 1 hour from now",
+                  "const dnd = new Date(Date.now() + 60 * 60 * 1000).toISOString();",
+                  "pm.collectionVariables.set('dndUntil', dnd);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('DND is set', () => {",
+                  "    pm.expect(res.dndUntil).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"dndUntil\": \"{{dndUntil}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/quiet-hours",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "quiet-hours"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Quiet hours and Do-Not-Disturb configuration."
+    },
+    {
+      "name": "5 — Devices",
+      "item": [
+        {
+          "name": "5.1 Register Device (Android)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Device registered with correct platform', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.platform).to.eql('ANDROID');",
+                  "    pm.collectionVariables.set('deviceId', res.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceToken\": \"fcm-test-token-android-12345\",\n  \"platform\": \"ANDROID\",\n  \"deviceName\": \"Samsung Galaxy S24\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/devices",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "devices"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.2 Register Device (iOS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Device registered with correct platform', () => {",
+                  "    pm.expect(res).to.have.property('id');",
+                  "    pm.expect(res.platform).to.eql('IOS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceToken\": \"apns-test-token-ios-67890\",\n  \"platform\": \"IOS\",\n  \"deviceName\": \"iPhone 15 Pro\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/notifications/devices",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "devices"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.3 List Devices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('Returns array of devices', () => {",
+                  "    pm.expect(res).to.be.an('array');",
+                  "    pm.expect(res.length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/devices",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "devices"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5.4 Unregister Device",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Success true', () => {",
+                  "    pm.expect(pm.response.json().success).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/devices/{{deviceId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "devices", "{{deviceId}}"]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "FCM device token registration and management for push notifications."
+    },
+    {
+      "name": "6 — SSE (Real-time)",
+      "item": [
+        {
+          "name": "6.1 SSE Stream (open in browser/curl)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/sse",
+              "host": ["{{baseUrl}}"],
+              "path": ["notifications", "sse"]
+            },
+            "description": "Opens an SSE connection. In Postman, this will hang (expected).\n\nBetter tested via curl:\n```\ncurl -N -H \"Authorization: Bearer <TOKEN>\" http://localhost:3000/notifications/sse\n```\n\nOr in browser console:\n```js\nconst es = new EventSource('http://localhost:3000/notifications/sse');\nes.onmessage = (e) => console.log(JSON.parse(e.data));\n```"
+          },
+          "response": []
+        }
+      ],
+      "description": "Server-Sent Events for real-time notification streaming."
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Set today's date for all requests",
+          "const today = new Date().toISOString().split('T')[0];",
+          "pm.collectionVariables.set('todayDate', today);"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "authToken",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMGJkNGE4Ni05NDNiLTRmNDAtYTJkZi1lZmFjNDhkOGM4MWEiLCJyb2xlIjoiRE9DVE9SIiwicGhvbmVOdW1iZXIiOiIwNTUzMDgxMTg5IiwiZW1haWwiOiJjaGVtc29jMTZAZ21haWwuY29tIiwiaWF0IjoxNzcwOTE0MTkyLCJleHAiOjE3NzE1MTg5OTJ9.w_JdsjSrbkDGn-DuzCvaDV2oc4ZMU7aIYuPxLcqpWEw",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "10bd4a86-943b-4f40-a2df-efac48d8c81a",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deviceId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "todayDate",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dndUntil",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -82,6 +82,7 @@ export class DoctorEntity {
     association => association.doctor,
   )
   associations: DoctorBranchAssociationEntity[];
+
   @ManyToOne(() => ClinicBranchEntity, { nullable: true })
   @JoinColumn({ name: 'primary_branch_id' })
   primaryBranch: ClinicBranchEntity;

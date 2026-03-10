@@ -1,6 +1,10 @@
-import { PartialType } from '@nestjs/swagger';
-import { CreateDocumentRecordLinkDto } from './create-document_record_link.dto';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
-export class UpdateDocumentRecordLinkDto extends PartialType(CreateDocumentRecordLinkDto) {}
+export class UpdateDocumentRecordLinkDto {
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  relationshipType?: string;
+}
 
 

@@ -13,9 +13,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToOne,
+  Unique,
+  Index,
 } from 'typeorm';
 
 @Entity('appointment_slot')
+@Unique(['appointmentDayId', 'startTime', 'endTime'])
+@Index(['appointmentDayId', 'startTime', 'endTime'])
 export class AppointmentSlotEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,6 +37,9 @@ export class AppointmentSlotEntity {
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @Column({ name: 'branch_id' })
+  branchId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })

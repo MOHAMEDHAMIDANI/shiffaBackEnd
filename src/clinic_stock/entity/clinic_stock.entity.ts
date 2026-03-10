@@ -1,4 +1,5 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { stock_status } from 'src/common/enum/all.enum';
 import {
   Entity,
@@ -24,6 +25,14 @@ export class ClinicStockEntity {
   @Index()
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Index()
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
 
   @Column({ type: 'varchar', length: 255 })
   itemName: string;

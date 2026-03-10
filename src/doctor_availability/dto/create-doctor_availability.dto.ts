@@ -18,6 +18,10 @@ export class CreateDoctorAvailabilityDto {
   @IsOptional()
   clinicId?: string;
 
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
+
   @IsInt()
   @Min(0)
   @Max(6)

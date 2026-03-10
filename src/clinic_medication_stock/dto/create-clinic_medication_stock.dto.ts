@@ -18,8 +18,17 @@ export class CreateClinicMedicationStockDto {
   clinicId: string;
 
   @IsUUID()
-  @IsNotEmpty()
-  medicationId: string;
+  @IsOptional()
+  branchId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  medicationId?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  customMedicationName?: string;
 
   @IsString()
   @IsOptional()

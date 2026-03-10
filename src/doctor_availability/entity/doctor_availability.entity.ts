@@ -1,5 +1,6 @@
 import { IsMilitaryTime, Matches } from 'class-validator';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
   Entity,
@@ -30,6 +31,13 @@ export class DoctorAvailabilityEntity {
   @Column({ name: 'clinic_id', nullable: true })
   clinicId: string;
 
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
+
   @Column({ type: 'int' })
   dayOfWeek: number;
 
@@ -50,12 +58,16 @@ export class DoctorAvailabilityEntity {
 
   @Column({ type: 'time' })
   @IsMilitaryTime()
-  @Matches(/^([01]\d|2[0-3]):00$/, { message: 'breakStartTime must be in HH:00 format (hourly only)', })
+  @Matches(/^([01]\d|2[0-3]):00$/, {
+    message: 'breakStartTime must be in HH:00 format (hourly only)',
+  })
   breakStartTime: string;
-  
+
   @Column({ type: 'time' })
   @IsMilitaryTime()
-  @Matches(/^([01]\d|2[0-3]):00$/, { message: 'breakEndTime must be in HH:00 format (hourly only)', })
+  @Matches(/^([01]\d|2[0-3]):00$/, {
+    message: 'breakEndTime must be in HH:00 format (hourly only)',
+  })
   breakEndTime: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

@@ -1,11 +1,19 @@
 import { blood_type, gender_type } from 'src/common/enum/all.enum';
+import {
+  getEncryptionTransformer,
+  getEncryptionArrayTransformer,
+} from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { PatientClinicEntity } from './patient-clinic.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
   JoinColumn,
   OneToOne,
+  OneToMany,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   Index,
@@ -16,19 +24,45 @@ export class PatientEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => UserEntity, { onDelete: 'CASCADE' })
+  @OneToOne(() => UserEntity, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id', unique: true })
+  @Column({ name: 'user_id', nullable: true, unique: true })
   userId: string;
 
+  @ManyToOne(() => ClinicEntity, { nullable: true })
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
+  @Column({ name: 'clinic_id', nullable: true })
   @Index()
-  @Column({ type: 'date' ,nullable: true})
+  clinicId: string;
+
+  /** All clinics this patient is associated with */
+  @OneToMany(() => PatientClinicEntity, (pc) => pc.patient)
+  clinicAssociations: PatientClinicEntity[];
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  firstName: string;
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  lastName: string;
+
+  @Index()
+  @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;
 
   @Index()
-  @Column({ type: 'enum', enum: gender_type , nullable: true})
+  @Column({ type: 'enum', enum: gender_type, nullable: true })
   gender: gender_type;
 
   @Column({ type: 'enum', enum: blood_type, nullable: true })
@@ -40,10 +74,18 @@ export class PatientEntity {
   @Column({ type: 'double precision', nullable: true })
   weight: number;
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" , nullable: true})
+  @Column({
+    type: 'text',
+    transformer: getEncryptionArrayTransformer(),
+    nullable: true,
+  })
   allergies: string[];
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" , nullable: true})
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionArrayTransformer(),
+  })
   chronicConditions: string[];
 
   @Column({ type: 'double precision', nullable: true })
@@ -52,20 +94,43 @@ export class PatientEntity {
   @Column({ type: 'double precision', nullable: true })
   latitude: number;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   address: string;
 
-  @Column({ type: 'varchar', length: 20, nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   emergencyContactName: string;
 
-  @Column({ type: 'varchar', length: 20, nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   emergencyContactPhone: string;
 
-  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   emergencyContactRelation: string;
 
   @Column({ type: 'boolean', default: false })
   documentConsent: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  isArchived: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  archivedAt: Date;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

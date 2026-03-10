@@ -8,9 +8,15 @@ import {
   ManyToOne,
   JoinColumn,
   CreateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('document_permission')
+@Index(['granteeId', 'isActive'])
+@Index(['documentId', 'isActive'])
+@Index(['expiresAt'])
+@Index(['patientId'])
+@Index(['delegatedFrom'])
 export class DocumentPermissionEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -52,4 +58,63 @@ export class DocumentPermissionEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ type: 'uuid' })
+  patientId: string;
+
+  @Column({ type: 'boolean', default: false })
+  patientConsentObtained: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  patientConsentDate: Date;
+
+  @Column({ type: 'text', nullable: true })
+  consentDocumentId: string;
+
+  @Column({ type: 'text', nullable: true })
+  purpose: string;
+
+  @Column({ type: 'boolean', default: false })
+  canDelegate: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  delegatedFrom: string;
+
+  @Column({ type: 'integer', default: 0 })
+  delegationLevel: number;
+
+  @Column({ type: 'integer', nullable: true })
+  maxDelegationDepth: number;
+
+  @Column({ type: 'text', array: true, nullable: true })
+  allowedActions: string[];
+
+  @Column({ type: 'text', nullable: true })
+  watermarkToken: string;
+
+  @Column({ type: 'boolean', default: true })
+  requiresEncryption: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  requireMfa: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  requireDeviceVerification: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  notifyOnAccess: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  notifyPatientOnGrant: boolean;
+
+  @Column({ type: 'text', nullable: true })
+  legalBasis: string;
+
+  @Column({ type: 'json', nullable: true })
+  metadata: {
+    requestTicketId?: string;
+    approvalWorkflowId?: string;
+    complianceFlags?: string[];
+    emergencyAccessId?: string;
+  };
 }

@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,8 +17,9 @@ import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type } from 'src/common/enum/all.enum';
+import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { Request } from 'express';
+import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
@@ -26,19 +28,35 @@ export class DoctorController {
   constructor(private readonly service: DoctorService) {}
 
   @Post()
-  @UseGuards(AuthGuard , RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
     return this.service.create(CreateDoctorDto, userId);
   }
 
   @Get()
-  findAll() {
+  @Roles(...ALL_CLINIC_ROLES)
+  findAll(
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.service.findByBranch(branchId);
+    }
+    if (clinicId) {
+      return this.service.findByClinic(clinicId);
+    }
     return this.service.findAll();
   }
 
+  @Get('my-clinics')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR)
+  async findMyBranches(@Req() req: Request) {
+    const userId = req.user?.sub;
+    return this.service.findOne(userId);
+  }
   @Get(':id')
+  @Roles(...ALL_CLINIC_ROLES)
   findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.findOne(id);
   }
@@ -66,3 +84,17 @@ export class DoctorController {
     return this.service.remove(id);
   }
 }
+
+/** Public doctor profile — no auth, separate controller to avoid route conflicts. */
+@Controller('public')
+export class PublicDoctorController {
+  constructor(private readonly service: DoctorService) { }
+
+  @Get('doctor/:id')
+  getPublicDoctor(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<PublicDoctorProfileDto> {
+    return this.service.getPublicDoctorProfile(id);
+  }
+}
+

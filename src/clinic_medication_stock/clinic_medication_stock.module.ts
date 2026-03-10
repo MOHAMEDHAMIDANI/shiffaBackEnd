@@ -6,10 +6,9 @@ import { ClinicMedicationStockEntity } from './entity/clinic_medication_stock.en
 import { ClinicMedicationStockRepository } from './clinic_medication_stock.repository';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([ClinicMedicationStockEntity]),
-  ],
+  imports: [TypeOrmModule.forFeature([ClinicMedicationStockEntity])],
   controllers: [ClinicMedicationStockController],
   providers: [ClinicMedicationStockService, ClinicMedicationStockRepository],
+  exports: [ClinicMedicationStockService, ClinicMedicationStockRepository],
 })
 export class ClinicMedicationStockModule {}

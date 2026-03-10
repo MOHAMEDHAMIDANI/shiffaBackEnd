@@ -1,4 +1,5 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
@@ -13,6 +14,7 @@ import {
 } from 'typeorm';
 import { RecurringPatternEntity } from './recurring-pattern.entity';
 import { AppointmentEntity } from './appointment.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 @Entity('recurring_appointment')
 export class RecurringAppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -39,6 +41,13 @@ export class RecurringAppointmentEntity {
   @Column({ name: 'clinic_id' })
   clinicId: string;
 
+  @ManyToOne(() => ClinicBranchEntity)
+  @JoinColumn({ name: 'clinic_branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'clinic_branch_id', nullable: true })
+  branchId: string;
+
   @ManyToOne(() => RecurringPatternEntity)
   @JoinColumn({ name: 'pattern_id' })
   pattern: RecurringPatternEntity;
@@ -58,7 +67,7 @@ export class RecurringAppointmentEntity {
   @Column({ type: 'varchar', length: 50 })
   appointmentType: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   notes: string;
 
   @Column({ type: 'date' })

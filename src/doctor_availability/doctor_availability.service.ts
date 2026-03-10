@@ -40,7 +40,6 @@ export class DoctorAvailabilityService {
     dto: CreateDoctorAvailabilityDto,
   ): Promise<DoctorAvailabilityEntity> {
     await this.doctorRepository.findOne(dto.doctorId);
-
     const start = this.normalizeHour(dto.startTime);
     const end = this.normalizeHour(dto.endTime);
     const breakStart = this.normalizeHour(dto.breakStartTime);
@@ -61,6 +60,18 @@ export class DoctorAvailabilityService {
 
   async findAll(): Promise<DoctorAvailabilityEntity[]> {
     return this.doctorAvailabilityRepository.findAll();
+  }
+
+  async findByDoctorId(doctorId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findSchedulesForDoctor(doctorId);
+  }
+
+  async findByClinicId(clinicId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findByClinicId(clinicId);
+  }
+
+  async findByBranchId(branchId: string): Promise<DoctorAvailabilityEntity[]> {
+    return this.doctorAvailabilityRepository.findByBranchId(branchId);
   }
 
   async findOne(id: string): Promise<DoctorAvailabilityEntity> {

@@ -13,7 +13,22 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-
+export interface AppointmentPreferences {
+  enabled: boolean;
+  onlineBookingEnabled: boolean;
+  defaultSlotDuration: number;       // minutes
+  maxDailyAppointments: number;
+  maxPatientsPerSlot: number;
+  bufferTimeBetweenSlots: number;    // minutes
+  advanceBookingDays: number;        // how far ahead patients can book
+  cancellationWindowHours: number;   // how late they can cancel
+  reminderEnabled: boolean;
+}
+export interface BranchService {
+  title: string;
+  description: string;
+  highlights: [string?, string?, string?]; // max 3
+}
 @Entity('clinic_branch')
 export class ClinicBranchEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -58,6 +73,19 @@ export class ClinicBranchEntity {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   email: string;
+  // Branch-level branding (overrides clinic-level if set)
+  @Column({ type: 'text', nullable: true })
+  logoImageUrl: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  bannerImageUrl: string | null;
+  
+  @Column({ type: 'jsonb', nullable: true })
+  services: BranchService[] | null;
+
+  // Appointment & Queue preferences
+  @Column({ type: 'jsonb', nullable: true })
+  appointmentPreferences: AppointmentPreferences | null;
 
   @Column({ type: 'double precision', default: 0 })
   rating: number;
@@ -89,15 +117,23 @@ export class ClinicBranchEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   acceptedInsurance: string[];
 
-  @Column({ type: 'boolean', default: true })
-  onlineBookingEnabled: boolean;
 
-  @Column({ type: 'int', default: 30 })
-  defaultSlotDuration: number;
+  @Column({ type: 'int', nullable: true })
+  maxDoctors: number | null;
 
-  @Column({ type: 'int', default: 100 })
-  maxDailyAppointments: number;
+  @Column({ type: 'json', nullable: true })
+  branchQueueSettings: {
+    holdBehavior?: 'KEEP_POSITION' | 'GO_TO_END' | 'NEW_TICKET';
+    useSharedQueue?: boolean;
+    dispatchMode?: 'MANUAL' | 'ROUND_ROBIN' | 'LEAST_BUSY';
+    autoCallNext?: boolean;
+    maxQueueSize?: number | null;
+    onlineJoinEnabled?: boolean;
+    displayConfig?: {
+      showDoctorName?: boolean;
+      showEstimatedWait?: boolean;
+      showQueueLength?: boolean;
+    };
+  };
 
-  @Column({ type: 'int', default: 1 })
-  maxPatientsPerSlot: number;
 }

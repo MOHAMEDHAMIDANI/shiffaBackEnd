@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
 import { ClinicMedicationStockService } from './clinic_medication_stock.service';
@@ -22,7 +23,16 @@ export class ClinicMedicationStockController {
   }
 
   @Get()
-  findAll() {
+  findAll(
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.service.findByBranchId(branchId);
+    }
+    if (clinicId) {
+      return this.service.findByClinicId(clinicId);
+    }
     return this.service.findAll();
   }
 

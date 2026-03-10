@@ -11,39 +11,62 @@ export class DoctorRepository {
   constructor(
     @InjectRepository(DoctorEntity)
     private readonly repository: Repository<DoctorEntity>,
-  ) { }
+  ) {}
   logger = new Logger(DoctorRepository.name);
-  async create(user : UserEntity ,dto: CreateDoctorDto): Promise<DoctorEntity> {
-    this.logger.log(`Creating doctor for user: ${user?.id} with name: ${user?.firstName} ${user?.lastName} and primaryBranchId: ${dto.primaryBranchId} and branchIds: ${dto.branchIds} and isVerified: ${dto.isVerified} `);
+  async create(user: UserEntity, dto: CreateDoctorDto): Promise<DoctorEntity> {
+    this.logger.log(
+      `Creating doctor for user: ${user?.id} with name: ${user?.firstName} ${user?.lastName} and primaryBranchId: ${dto.primaryBranchId} and branchIds: ${dto.branchIds} and isVerified: ${dto.isVerified} `,
+    );
     const entity = this.repository.create({
       id: uuidv4(),
       ...dto,
       user: user,
       userId: user?.id,
-    } as any);
+    });
 
-    const saved = await this.repository.save(entity as any);
+    const saved = await this.repository.save(entity);
     return saved as DoctorEntity;
   }
 
   async findAll(): Promise<DoctorEntity[]> {
     return this.repository.find({
       order: { createdAt: 'DESC' },
-      relations: ['primaryBranch', 'primaryBranch.clinic', 'user']
+      relations: ['primaryBranch', 'primaryBranch.clinic', 'user'],
     });
   }
-
   async findOne(id: string): Promise<DoctorEntity> {
     const found = await this.repository.findOne({
-      where: { id },
-      relations: ['primaryBranch', 'primaryBranch.clinic', 'user', 'branches', 'branches.clinic']
+      where: { id: id },
+      relations: [
+        'primaryBranch',
+        'primaryBranch.clinic',
+        'user',
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+      ],
+    });
+    if (!found) throw new NotFoundException('Doctor not found');
+    return found;
+  }
+  async findOneByUserId(id: string): Promise<DoctorEntity> {
+    const found = await this.repository.findOne({
+      where: { userId: id },
+      relations: [
+        'primaryBranch',
+        'primaryBranch.clinic',
+        'user',
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+      ],
     });
     if (!found) throw new NotFoundException('Doctor not found');
     return found;
   }
 
   async update(id: string, dto: UpdateDoctorDto): Promise<DoctorEntity> {
-    const existing = await this.findOne(id);
+    const existing = await this.findOneByUserId(id);
     Object.assign(existing, dto);
     return this.repository.save(existing);
   }
@@ -59,13 +82,13 @@ export class DoctorRepository {
 
     const doctors = await this.repository
       .createQueryBuilder('doctor')
-      .innerJoin('doctor.branches', 'branch')
+      .innerJoin('doctor.associations', 'association')
+      .innerJoin('association.branch', 'branch')
       .innerJoin('branch.clinic', 'clinic')
       .where('clinic.id IN (:...clinicIds)', { clinicIds })
-      .andWhere('doctor.isVerified = :isVerified', { isVerified: true })
+      .andWhere('association.isActive = :isActive', { isActive: true })
       .select(['doctor.id'])
       .getMany();
-
     return doctors.map((doctor) => doctor.id);
   }
 
@@ -75,9 +98,10 @@ export class DoctorRepository {
 
     const doctors = await this.repository
       .createQueryBuilder('doctor')
-      .innerJoin('doctor.branches', 'branch')
+      .innerJoin('doctor.associations', 'association')
+      .innerJoin('association.branch', 'branch')
       .where('branch.id IN (:...branchIds)', { branchIds })
-      .andWhere('doctor.isVerified = :isVerified', { isVerified: true })
+      .andWhere('association.isActive = :isActive', { isActive: true })
       .select(['doctor.id'])
       .getMany();
 
@@ -88,7 +112,47 @@ export class DoctorRepository {
   async findWithBranches(doctorId: string): Promise<DoctorEntity | null> {
     return this.repository.findOne({
       where: { id: doctorId },
-      relations: ['branches', 'branches.clinic', 'primaryBranch', 'primaryBranch.clinic']
+      relations: [
+        'user',
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+        'primaryBranch',
+        'primaryBranch.clinic',
+      ],
+    });
+  }
+
+  async findByUserId(userId: string): Promise<DoctorEntity | null> {
+    return this.repository.findOne({
+      where: { userId },
+      relations: [
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+        'primaryBranch',
+        'primaryBranch.clinic',
+        'user',
+      ],
+    });
+  }
+
+  /**
+   * Find all doctors with their clinic and branch associations.
+   * Used for search indexing — indexes all doctors, not just verified ones.
+   * The search query / frontend can filter by isVerified if needed.
+   */
+  async findAllActive(): Promise<DoctorEntity[]> {
+    return this.repository.find({
+      relations: [
+        'primaryBranch',
+        'primaryBranch.clinic',
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+        'user',
+      ],
+      order: { createdAt: 'DESC' },
     });
   }
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
@@ -9,37 +9,41 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { AuthGuard } from './auth.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
-    @Post('/hello')
-    async hello() {
-        return "Hello from AuthController"
-    }
+    // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
+    @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
     @Post('/signup')
-    async signup(@Body() signUpDto: signUpDto, @Res() response: Response) {
-        return await this.authService.register(signUpDto, response)
+    async signup(@Body() signUpDto: signUpDto, @Req() request: Request, @Res() response: Response) {
+        return await this.authService.register(signUpDto, request, response)
     }
 
+    // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
     @Post('/login')
-    async login(@Body() LoginUserDto: LoginUserDto, @Res() response: Response) {
-        return await this.authService.login(LoginUserDto, response)
+    async login(@Body() LoginUserDto: LoginUserDto, @Req() request: Request, @Res() response: Response) {
+        return await this.authService.login(LoginUserDto, request, response)
     }
 
+    // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
     @Post('/verifyOtp')
-    async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Res() response: Response) {
-        return await this.authService.verifyOtp(verifyOtpDto, response)
+    async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Req() request: Request, @Res() response: Response) {
+        return await this.authService.verifyOtp(verifyOtpDto, request, response)
     }
 
+    @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
     @Post('/regenerateOtp')
-    async regenerateOtp(@Body() sendOtpDto: SendOtpDto, @Res() response: Response) {
-        return await this.authService.regenerateOtp(sendOtpDto, response)
+    async regenerateOtp(@Body() sendOtpDto: SendOtpDto, @Req() request: Request, @Res() response: Response) {
+        return await this.authService.regenerateOtp(sendOtpDto, request, response)
     }
+
+    @UseGuards(AuthGuard)
     @Post('/logout')
-    async logout(@Res() response: Response) {
-        return await this.authService.logout(response)
+    async logout(@Req() request: Request, @Res() response: Response) {
+        return await this.authService.logout(request, response)
     }
 
     @Post('/refreshToken')
@@ -52,15 +56,16 @@ export class AuthController {
     async verifyToken() {
         return true;
     }
+    @UseGuards(AuthGuard)
     @Post('/getUserFromToken')
     async getUserFromToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.getUserFromToken(request.user.sub)
     }
-    // @UseGuards(AuthGuard, RolesGuard)
-    // @Roles(role_type.ADMIN)
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
     @Post('/createAdminUser')
-    async createAdminUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
-        return await this.authService.createAdminUser(signUpDto, response)
+    async createAdminUser(@Body() signUpDto: signUpDto, @Req() request: Request, @Res() response: Response) {
+        return await this.authService.createAdminUser(signUpDto, request, response)
     }
 
     @UseGuards(AuthGuard, RolesGuard)
@@ -68,5 +73,11 @@ export class AuthController {
     @Post('/createClinicOwnerUser')
     async createClinicOwnerUser(@Body() createClinicOwnerDto: CreateClinicOwnerDto, @Res() response: Response) {
         return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
+    }
+
+    @Get('/myProfile')
+    @UseGuards(AuthGuard)
+    async myProfile(@Req() req: Request) {
+        return await this.authService.getUserFromToken(req?.user.sub!)
     }
 }

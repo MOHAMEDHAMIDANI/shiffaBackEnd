@@ -23,7 +23,7 @@ export class UserEntity {
   @Column({ type: 'varchar', length: 100 })
   lastName: string;
 
-  @Column({ type: 'varchar', length: 20, unique: true })
+  @Column({ type: 'varchar', length: 20, unique: true, nullable: true })
   phoneNumber: string;
 
   @Column({ type: 'varchar', length: 255, unique: true, nullable: true })
@@ -35,7 +35,6 @@ export class UserEntity {
   @Index()
   @Column({ type: 'enum', enum: role_type, default: role_type.USER })
   role: role_type;
-
 
   @Column({ type: 'boolean', default: false })
   isPhoneVerified: boolean;
@@ -52,7 +51,7 @@ export class UserEntity {
   @Index()
   @Column({ type: 'timestamptz', nullable: true })
   lastLogin: Date;
-  
+
   @Column({ type: 'double precision', nullable: true })
   longitude: number;
 
@@ -68,6 +67,12 @@ export class UserEntity {
   @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  invitationToken: string;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  invitationExpiresAt: Date;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

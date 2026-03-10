@@ -12,8 +12,8 @@ export class CategoryRepository {
         private readonly categoryRepository: Repository<CategoryEntity>
     ) { }
     async create(dto: CreateCategoryDto): Promise<CategoryEntity> {
-        const entity = this.categoryRepository.create(dto as any);
-        return this.categoryRepository.save(entity as any);
+        const entity = this.categoryRepository.create(dto );
+        return this.categoryRepository.save(entity );
     }
 
     async findAll(): Promise<CategoryEntity[]> {

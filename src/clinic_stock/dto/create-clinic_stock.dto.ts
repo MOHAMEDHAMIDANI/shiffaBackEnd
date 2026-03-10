@@ -16,6 +16,10 @@ export class CreateClinicStockDto {
   @IsNotEmpty()
   clinicId: string;
 
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
