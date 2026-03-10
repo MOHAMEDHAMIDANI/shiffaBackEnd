@@ -220,6 +220,7 @@ export class AuthService {
 
   async login(loginDto: LoginUserDto, req: Request, res: Response) {
     const { firstName, lastName, phoneNumber } = loginDto;
+    console.log(`Login attempt for phone: ${phoneNumber}, name: ${firstName} ${lastName}`);
     const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
       firstName,
       lastName,

@@ -18,6 +18,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { SecurityAuditModule } from 'src/common/services/security-audit.module';
 import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
+import { PatientModule } from 'src/patient/patient.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
       PatientEntity,
       ClinicOwnerEntity,
       ClinicStaffEntity,
+      PatientClinicEntity,
     ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -41,6 +43,7 @@ import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
     OtpModule,
     ClinicOwnerModule,
     SecurityAuditModule,
+    PatientModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, patientRepository],
