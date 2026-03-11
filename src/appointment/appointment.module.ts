@@ -8,6 +8,7 @@ import { AppointmentService } from './appointment.service';
 import { AppointmentServiceEvents } from './appointment.service';
 import { EventPublisher } from 'src/events/event.publisher';
 import { RealtimeModule } from 'src/realtime/realtime.module';
+import { RealtimeBroker } from 'src/realtime/realtime.broker';
 import { RedisModule } from 'src/redis/redis.module';
 import { AppointmentsGateway } from './appointments.gateway';
 import { AppointmentEntity } from './entity/appointment.entity';
@@ -33,11 +34,12 @@ import { RecurringAppointmentScheduler } from './schedulers/recurring-appointmen
 import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 @Module({
   imports: [
     ConfigModule,
-    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity , RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
+    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
     ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
@@ -59,6 +61,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
     AppointmentServiceEvents,
     EventPublisher,
     AppointmentsGateway,
+    RealtimeBroker,
     RecurringAppointmentRepository,
     AppointmentDayRepository,
     AppointmentSlotRepository,

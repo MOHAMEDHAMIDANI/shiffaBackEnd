@@ -40,7 +40,7 @@ import { clinic_member_source } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class AppointmentServiceEvents {
-  constructor(private readonly events: EventPublisher) {}
+  constructor(private readonly events: EventPublisher) { }
 
   emitStatusChanged(payload: {
     appointmentId: string;
@@ -58,7 +58,7 @@ export class AppointmentServiceEvents {
     doctorId?: string;
     clinicId?: string;
   }) {
-    this.events.publishAppointment('appointmentCreated', payload);
+    this.events.publishAppointment('appointment:booked', payload);
   }
 
   emitUpdated(payload: {
@@ -88,9 +88,9 @@ export class AppointmentService {
     @InjectQueue('appointment-generation') private queue: Queue,
     private readonly dataSource: DataSource,
     private readonly eventEmitter: EventEmitter2,
-  ) {}
+  ) { }
   logger = new Logger(AppointmentService.name);
-  async userBookAppointment(
+async userBookAppointment(
     bookAppointmentDto: BookAppointmentDto,
     req: Request,
     res: Response,
@@ -102,10 +102,12 @@ export class AppointmentService {
         'and userId:',
         req.user?.sub,
       );
+
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
+
       const isStaffBooking = !!(
         bookAppointmentDto.bookForGuestName ||
         bookAppointmentDto.bookForGuestPhone
@@ -126,10 +128,16 @@ export class AppointmentService {
         throw new BadRequestException('Patient profile not found for user');
       }
 
-      // Perform the booking + appointment creation inside a DB transaction
+      // ── These will be populated after the transaction for post-tx work ──
+      let slotDate: Date;
+      let slotClinicId: string;
+      let slotBranchId: string;
+      let slotDoctorId: string;
+
       let appointment;
       try {
         appointment = await this.dataSource.transaction(async (manager) => {
+          // 1. Lock and fetch the slot
           const slot = await manager
             .createQueryBuilder(AppointmentSlotEntity, 'slot')
             .setLock('pessimistic_write')
@@ -142,7 +150,22 @@ export class AppointmentService {
             throw new Error('Slot is no longer available');
           }
 
-          // atomic update to book the slot within the transaction
+          // 2. Fetch the parent day to get the calendar date and branchId
+          //    AppointmentDayEntity.date is type 'date' — the actual calendar date
+          const day = await manager.findOne(AppointmentDayEntity, {
+            where: { id: slot.appointmentDayId },
+            select: ['id', 'date', 'branchId', 'clinicId', 'doctorId'],
+          });
+
+          if (!day) throw new Error('Appointment day not found for slot');
+
+          // 3. Stash for post-transaction use (cache invalidation, WS emit)
+          slotDate     = new Date(day.date); // pure calendar date e.g. 2026-03-11
+          slotClinicId = day.clinicId;
+          slotBranchId = day.branchId;
+          slotDoctorId = day.doctorId;
+
+          // 4. Atomic slot booking
           const result = await manager
             .createQueryBuilder()
             .update(AppointmentSlotEntity)
@@ -160,22 +183,20 @@ export class AppointmentService {
             throw new Error('Slot is no longer available');
           }
 
-          // create appointment record referencing the booked slot
+          // 5. Create appointment record
           const appointmentDto: any = {
-            slotId: slot.id,
-            clinicId: slot.clinicId,
-            doctorId: slot.doctorId,
+            slotId:          slot.id,
+            clinicId:        slot.clinicId,
+            doctorId:        slot.doctorId,
             appointmentType: bookAppointmentDto.appointmentType || 'ONLINE',
-            notes: bookAppointmentDto.reason || null,
-            bookingSource: isStaffBooking ? 'STAFF' : 'USER',
-            status: appointment_status.PENDING,
+            notes:           bookAppointmentDto.reason || null,
+            bookingSource:   isStaffBooking ? 'STAFF' : 'USER',
+            status:          appointment_status.PENDING,
           };
 
           if (isStaffBooking) {
-            appointmentDto.guestName =
-              bookAppointmentDto.bookForGuestName || null;
-            appointmentDto.guestPhone =
-              bookAppointmentDto.bookForGuestPhone || null;
+            appointmentDto.guestName  = bookAppointmentDto.bookForGuestName  || null;
+            appointmentDto.guestPhone = bookAppointmentDto.bookForGuestPhone || null;
           } else {
             appointmentDto.userId = user.id;
           }
@@ -183,6 +204,7 @@ export class AppointmentService {
           const created = await manager.save(
             manager.create(AppointmentEntity, appointmentDto),
           );
+
           return created;
         });
       } catch (txErr) {
@@ -192,24 +214,38 @@ export class AppointmentService {
         });
       }
 
-      // emit events
+      // ── Post-transaction: invalidate Redis calendar cache ──────────────
+      // Done outside the transaction — Redis is not part of the DB transaction
+      // slotDate is the calendar date (e.g. 2026-03-11), not a timestamp
+      try {
+        await this.calenderService.invalidateDayCache(
+          slotClinicId,
+          slotBranchId,
+          slotDoctorId,
+          slotDate,
+        );
+      } catch (cacheErr) {
+        // Non-fatal — log and continue
+        this.logger.warn('Failed to invalidate calendar cache:', cacheErr?.message);
+      }
+
+      // ── Emit domain events ─────────────────────────────────────────────
       this.events.emitCreated({
         appointmentId: appointment.id,
-        userId: appointment.userId || undefined,
-        doctorId: appointment.doctorId,
-        clinicId: appointment.clinicId,
+        userId:        appointment.userId || undefined,
+        doctorId:      appointment.doctorId,
+        clinicId:      appointment.clinicId,
       });
 
-      // Notification event
       this.eventEmitter.emit('appointment.created', {
-        eventName: 'appointment.created',
+        eventName:     'appointment.created',
         appointmentId: appointment.id,
-        patientId: appointment.userId || undefined,
-        doctorId: appointment.doctorId,
-        clinicId: appointment.clinicId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
-        context: {},
-        data: { appointmentId: appointment.id },
+        patientId:     appointment.userId || undefined,
+        doctorId:      appointment.doctorId,
+        clinicId:      appointment.clinicId,
+        channels:      [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        context:       {},
+        data:          { appointmentId: appointment.id },
       });
 
       return res.send({
@@ -217,7 +253,6 @@ export class AppointmentService {
         appointment,
       });
     } catch (err) {
-      // log and return generic error
       console.error('userBookAppointment error:', err);
       return res
         .status(500)
@@ -915,14 +950,21 @@ export class AppointmentService {
         .send({ message: 'Failed to get doctor stats', error: err?.message });
     }
   }
-
+    private formatDateLocal(date: Date): string {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
   async getAvailableSlots(
     clinicId: string,
     branchId: string,
     doctorId: string,
-    date: Date,
+    date: string,
     res: Response,
   ) {
+    console.log(date)
+    console.log(this.formatDateLocal(new Date(date)))
     try {
       const day = await this.appointmentDayRepository.findDayByDoctorAndDate(
         doctorId,
@@ -930,7 +972,6 @@ export class AppointmentService {
         branchId,
         date,
       );
-      console.log('Found appointment day:', day);
       if (!day) {
         // Create the day and slots if not exist
         const createdDay = await this.appointmentDayRepository.ensureDayWithSlots(

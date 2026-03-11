@@ -20,21 +20,82 @@ export class RealtimeSubscriber implements OnModuleInit {
     @Optional()
     @Inject(QueueGateway)
     private readonly queueGateway?: QueueGateway,
-  ) {}
+  ) { }
 
   async onModuleInit() {
+    // ── Appointment events ────────────────────────────────────────────────
+    // Each payload shape: { event: string, data: AppointmentEventPayload }
+    // The gateway wrappers resolve doctorId (profile) → doctorUserId before emitting.
     await this.broker.subscribe('appointments', (payload) => {
       const { event, data } = payload || {};
       if (!event || !data) return;
-      this.appointmentsGateway.emitAppointmentEvent(event, data);
+
+      switch (event) {
+        case 'appointment:booked':
+          this.appointmentsGateway.emitAppointmentBooked({
+            appointmentId: data.appointmentId as string,
+            patientUserId: (data.patientUserId as string) || '',
+            doctorId: data.doctorId as string,
+            clinicId: data.clinicId as string | undefined,
+            branchId: data.branchId as string | undefined,
+          });
+          break;
+
+        case 'appointment:cancelled':
+          this.appointmentsGateway.emitAppointmentCancelled({
+            appointmentId: data.appointmentId as string,
+            patientUserId: (data.patientUserId as string) || '',
+            doctorId: data.doctorId as string,
+          });
+          break;
+
+        case 'appointment:rescheduled':
+          this.appointmentsGateway.emitAppointmentRescheduled({
+            appointmentId: data.appointmentId as string,
+            patientUserId: (data.patientUserId as string) || '',
+            doctorId: data.doctorId as string,
+          });
+          break;
+
+        case 'appointment:completed':
+          this.appointmentsGateway.emitAppointmentCompleted({
+            appointmentId: data.appointmentId as string,
+            patientUserId: (data.patientUserId as string) || '',
+            doctorId: data.doctorId as string,
+          });
+          break;
+
+        case 'appointment:no_show':
+          this.appointmentsGateway.emitAppointmentNoShow({
+            appointmentId: data.appointmentId as string,
+            patientUserId: (data.patientUserId as string) || '',
+            doctorId: data.doctorId as string,
+          });
+          break;
+
+        default: {
+          // ── EventPublisher-originated events ─────────────────────────────
+          // AppointmentServiceEvents uses EventPublisher which publishes with
+          // field names { userId, doctorId } instead of { patientUserId, doctorUserId }.
+          // Map them so emitAppointmentEvent can route to the correct rooms.
+          const normalized = {
+            ...data,
+            patientUserId: data.patientUserId ?? (data.userId as string | undefined),
+            doctorUserId: data.doctorUserId ?? (data.doctorId as string | undefined),
+          };
+          this.appointmentsGateway.emitAppointmentEvent(event, normalized);
+        }
+      }
     });
 
+    // ── Notifications ─────────────────────────────────────────────────────
     await this.broker.subscribe('notifications', (payload) => {
       const { userId, notification } = payload || {};
       if (!userId) return;
       pushSseToUser(userId, { type: 'notification', notification });
     });
 
+    // ── Queue / clinic-queue events ───────────────────────────────────────
     await this.broker.subscribe('queue', (payload) => {
       const { event, data } = payload || {};
       if (!event || !data) return;

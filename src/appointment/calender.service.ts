@@ -103,6 +103,7 @@ export class CalenderService {
         res: Response,
     ) {
         try {
+            console.log(`Received request for month view: clinicId=${clinicId}, branchId=${branchId}, doctorId=${doctorId}, year=${year}, month=${month}`);
             const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`;
             this.logger.log(`Fetching month view for ${year}-${month}`);
 
@@ -110,8 +111,10 @@ export class CalenderService {
             let monthData: CalendarMonth;
 
             if (cachedData) {
+                console.log('Month view cache hit');
                 monthData = JSON.parse(cachedData);
             } else {
+                console.log('Month view cache miss, generating data...');
                 monthData = await this.generateMonthView(clinicId, branchId, doctorId, year, month);
                 await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900);
             }
@@ -161,7 +164,7 @@ export class CalenderService {
             clinicId,
             branchId,
         );
-
+        console.log(`Existing days in range: ${existingDays.length}` , existingDays);
         // Only generate missing days, not the entire month
         // This prevents unnecessary generation when most days already exist
         const existingDatesSet = new Set(
@@ -457,7 +460,7 @@ export class CalenderService {
         const appointmentDay = await this.appointmentDayRepository.ensureDayWithSlots(
             doctorId,
             clinicId,
-            normalizedDate,
+            this.formatDateLocal(normalizedDate),
             branchId
         );
 
@@ -599,13 +602,12 @@ export class CalenderService {
         let currentDate = new Date(startDate);
 
         while (currentDate <= endDate) {
-            const dateKey = currentDate.toISOString().split('T')[0];
 
             const appointmentDay = await this.appointmentDayRepository.findDayByDoctorAndDate(
                 doctorId,
                 clinicId,
                 branchId,
-                new Date(currentDate),
+                this.formatDateLocal(startDate),
             );
 
             let availableCount = 0;
@@ -620,7 +622,7 @@ export class CalenderService {
             }
 
             days.push({
-                date: dateKey,
+                date: this.formatDateLocal(currentDate),
                 dayOfWeek: currentDate.getDay(),
                 totalSlots: totalCount,
                 availableSlots: availableCount,

@@ -44,7 +44,7 @@ export class AppointmentDayRepository {
      * IDEMPOTENT: Safe to call multiple times for the same date
      * For past dates: Only fetches existing, never creates
      */
-    async ensureDayWithSlots(doctorId: string, clinicId: string, date: Date, branchId?: string): Promise<AppointmentDayEntity | null> {
+    async ensureDayWithSlots(doctorId: string, clinicId: string, date: string, branchId?: string): Promise<AppointmentDayEntity | null> {
         // Normalize date to avoid timezone issues - use local timezone, NOT UTC
         const normalizedDate = new Date(date);
         normalizedDate.setHours(0, 0, 0, 0);
@@ -658,15 +658,12 @@ export class AppointmentDayRepository {
 
     // ==================== APPOINTMENT DAY QUERY METHODS ====================
 
-    async findDayByDoctorAndDate(doctorId: string, clinicId: string, branchId: string, date: Date): Promise<AppointmentDayEntity | null> {
+    async findDayByDoctorAndDate(doctorId: string, clinicId: string, branchId: string, date: string): Promise<AppointmentDayEntity | null> {
         // Fetch appointment day by doctor, clinic, branch and exact date match
         // Use raw query to cast date to ensure exact match (avoids timezone issues with Between operator)
         const targetDate = new Date(date);
-        targetDate.setHours(0, 0, 0, 0);
-
-        // Convert to ISO date string (YYYY-MM-DD) for exact comparison
         const isoDate = targetDate.toISOString().split('T')[0];
-        console.log(`Finding day for doctor=${doctorId} clinic=${clinicId} branch=${branchId} date=${isoDate}`);
+        console.log(`Finding day for doctor=${doctorId} clinic=${clinicId} branch=${branchId} Isoooooooooodate=${isoDate}`);
         return this.appointmentDayRepository
             .createQueryBuilder('day')
             .leftJoinAndSelect('day.slots', 'slot')
