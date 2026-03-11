@@ -191,7 +191,6 @@ export class DoctorService {
     const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
       .filter((a) => a.isActive && a.branch)
       .map((a) => this.mapAssociation(a));
-    console.log('Mapped branches for public profile:', doctor.associations);
     const primaryCity =
       doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
 

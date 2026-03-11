@@ -43,10 +43,10 @@ export class AppointmentEntity {
   userId: string;
 
   // For guest/walk-in bookings (no user account)
-  @Column({ type: 'varchar', length: 255, transformer: getEncryptionTransformer(), nullable: true })
+  @Column({ type: 'varchar', transformer: getEncryptionTransformer(), nullable: true })
   guestName: string;
 
-  @Column({ type: 'varchar', length: 50, transformer: getEncryptionTransformer(), nullable: true })
+  @Column({ type: 'varchar', transformer: getEncryptionTransformer(), nullable: true })
   guestPhone: string;
 
   @ManyToOne(() => ClinicEntity)
@@ -81,7 +81,7 @@ export class AppointmentEntity {
   @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   symptoms: string;
 
-  @Column({ type: 'varchar', length: 50 })
+  @Column({ type: 'varchar', nullable: true })
   appointmentType: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })

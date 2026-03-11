@@ -118,6 +118,7 @@ export class AppointmentController {
     @Body() dto: GuestBookAppointmentDto,
     @Res() res: Response,
   ) {
+    console.log('Received guest booking request:', dto);
     return this.appointmentService.guestBookAppointment(dto, res);
   }
 
@@ -320,6 +321,7 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
+    console.log('Received request for available slots:', { clinicId, branchId, doctorId, date });
     return this.appointmentService.getAvailableSlots(
       clinicId,
       branchId,

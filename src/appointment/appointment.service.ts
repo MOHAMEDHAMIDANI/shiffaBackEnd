@@ -930,13 +930,20 @@ export class AppointmentService {
         branchId,
         date,
       );
+      console.log('Found appointment day:', day);
       if (!day) {
-        return await this.appointmentDayRepository.ensureDayWithSlots(
+        // Create the day and slots if not exist
+        const createdDay = await this.appointmentDayRepository.ensureDayWithSlots(
           doctorId,
           clinicId,
           date,
           branchId,
         );
+        if (!createdDay) {
+          return res.status(500).send({ message: 'Failed to create appointment day' });
+        }
+        const slots = await this.appointmentSlotRepository.findSlotsByDay(createdDay.id);
+        return res.send({ slots, date });
       }
 
       const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
