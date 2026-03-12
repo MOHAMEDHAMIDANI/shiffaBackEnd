@@ -130,9 +130,11 @@ export class MedicalDocumentRepository {
     }
 
     async archiveDocument(documentId: string): Promise<MedicalDocumentEntity> {
-        await this.medicalDocumentRepository.update(documentId, {
+        const document = await this.medicalDocumentRepository.update(documentId, {
             expiresAt: new Date(),
+            isArchived: true,
         });
+        console.log(`Document ${documentId} archived with result:`, document);
         return this.findDocumentById(documentId);
     }
 

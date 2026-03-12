@@ -440,7 +440,6 @@ export class MedicalDocumentService {
   ): Promise<MedicalDocumentEntity> {
     const document = await this.getDocumentById(documentId);
 
-    // Authorization: only uploader or admin can archive
     if (document.uploaderId !== userId && document.userId !== userId) {
       throw new ForbiddenException('You do not have permission to archive this document');
     }
