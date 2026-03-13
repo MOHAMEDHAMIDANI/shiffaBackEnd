@@ -133,4 +133,7 @@ export class MedicalDocumentEntity {
 
   @Column({ type: 'jsonb', nullable: true , transformer : getEncryptionTransformer()})
   encryptionMetadata: string;
+
+  @Column({ type: 'boolean', default: false })
+  isArchived: boolean;
 }

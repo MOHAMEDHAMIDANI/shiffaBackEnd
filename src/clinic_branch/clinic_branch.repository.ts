@@ -133,7 +133,7 @@ export class ClinicBranchRepository {
       return [];
     }
 
-    return this.clinicBranchRepository.find({ where: { id: In(branchIds) } });
+    return this.clinicBranchRepository.find({ where: { id: In(branchIds) } , relations: ['clinic']});
   }
 
   async findById(branchId: string): Promise<ClinicBranchEntity | null> {
@@ -185,5 +185,8 @@ export class ClinicBranchRepository {
         'doctor.associations.branch.clinic',
       ],
     });
+  }
+  async save (branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
+    return this.clinicBranchRepository.save(branch);
   }
 }

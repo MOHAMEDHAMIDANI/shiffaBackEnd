@@ -10,6 +10,7 @@ import {
   Unique,
 } from 'typeorm';
 import { PatientEntity } from './patient.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 /**
  * Junction table: tracks which clinics have access to a patient.
@@ -17,7 +18,7 @@ import { PatientEntity } from './patient.entity';
  * see documents/records that belong to them (or that the patient shared).
  */
 @Entity('patient_clinic')
-@Unique(['patientId', 'clinicId'])
+@Unique(['patientId', 'branchId'])
 export class PatientClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -30,13 +31,13 @@ export class PatientClinicEntity {
   @Index()
   patientId: string;
 
-  @ManyToOne(() => ClinicEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'branch_id' })
   @Index()
-  clinicId: string;
+  branchId: string;
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;

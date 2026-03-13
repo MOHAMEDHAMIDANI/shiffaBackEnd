@@ -11,6 +11,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Module({
   imports: [
@@ -26,7 +27,7 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
     forwardRef(() => ClinicStaffModule),
   ],
   controllers: [ClinicController],
-  providers: [ClinicService, ClinicRepository],
+  providers: [ClinicService, ClinicRepository , SupabaseService],
   exports: [ClinicRepository],
 })
 export class ClinicModule {}

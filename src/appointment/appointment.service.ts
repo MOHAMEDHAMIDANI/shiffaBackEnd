@@ -449,61 +449,47 @@ async userBookAppointment(
     }
   }
 
-  async getUserAppointments(
-    page: number,
-    limit: number,
-    status: string,
-    req: Request,
-    res: Response,
-  ) {
-    try {
-      const user = await this.userRepository.findOneById(req.user.sub);
-      if (!user) {
-        return res.status(404).send({ message: 'User not found' });
-      }
+async getUserAppointments(
+  page: number,
+  limit: number,
+  status: string,
+  branchId: string | undefined,
+  req: Request,
+  res: Response,
+) {
+  try {
+    const user = await this.userRepository.findOneById(req.user.sub);
+    if (!user) return res.status(404).send({ message: 'User not found' });
 
-      const skip = (page - 1) * limit;
-      let appointments;
+    const skip = (page - 1) * limit;
+    let appointments;
 
-      if (status) {
-        appointments =
-          await this.appointmentRepository.findAppointmentsByUserWithStatus(
-            user.id,
-            status as appointment_status,
-            skip,
-            limit,
-          );
-      } else {
-        appointments =
-          await this.appointmentRepository.findAppointmentsByUserPaginated(
-            user.id,
-            skip,
-            limit,
-          );
-      }
-
-      const total = await this.appointmentRepository.countUserAppointments(
+    if (branchId) {
+      // Use a dedicated repository method that joins slots → days to filter by branch
+      appointments = await this.appointmentRepository.findAppointmentsByUserAndBranch(
         user.id,
+        branchId,
+        skip,
+        limit,
         status as appointment_status,
       );
-
-      return res.send({
-        appointments,
-        pagination: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit),
-        },
-      });
-    } catch (err) {
-      console.error('getUserAppointments error:', err);
-      return res.status(500).send({
-        message: 'Failed to get user appointments',
-        error: err?.message,
-      });
+    } else {
+      // existing logic (without branch filter)
+      appointments = status
+        ? await this.appointmentRepository.findAppointmentsByUserWithStatus(user.id, status as appointment_status, skip, limit)
+        : await this.appointmentRepository.findAppointmentsByUserPaginated(user.id, skip, limit);
     }
+
+    const total = branchId
+      ? await this.appointmentRepository.countUserAppointmentsByBranch(user.id, branchId, status as appointment_status)
+      : await this.appointmentRepository.countUserAppointments(user.id, status as appointment_status);
+
+    return res.send({ appointments, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
+  } catch (err) {
+    console.error('getUserAppointments error:', err);
+    return res.status(500).send({ message: 'Failed to get user appointments', error: err?.message });
   }
+}
 
   async getUpcomingAppointments(limit: number, req: Request, res: Response) {
     try {

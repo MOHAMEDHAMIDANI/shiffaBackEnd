@@ -42,7 +42,7 @@ export class patientRepository {
   async findPatientById(patientId: string): Promise<PatientEntity | null> {
     return this.patientRepository.findOne({
       where: { id: patientId },
-      relations: ['user', 'clinic'],
+      relations: ['user', 'branch'],
     });
   }
 
@@ -52,7 +52,7 @@ export class patientRepository {
   async findPatientByUserId(userId: string): Promise<PatientEntity | null> {
     return this.patientRepository.findOne({
       where: { userId, isArchived: false },
-      relations: ['user', 'clinic'],
+      relations: ['user', 'branch'],
     });
   }
 
@@ -63,7 +63,7 @@ export class patientRepository {
     return this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
-      .leftJoinAndSelect('patient.clinic', 'clinic')
+      .leftJoinAndSelect('patient.branch', 'branch')
       .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
       .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
@@ -82,7 +82,7 @@ export class patientRepository {
     const qb = this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
-      .leftJoinAndSelect('patient.clinic', 'clinic')
+      .leftJoinAndSelect('patient.branch', 'branch')
       .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
       .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
@@ -161,18 +161,18 @@ export class patientRepository {
    * Check if a clinic has access to a patient (via legacy clinicId OR junction table)
    */
   async doesClinicHavePatient(
-    clinicId: string,
+    branchId: string,
     patientId: string,
   ): Promise<boolean> {
     // Check legacy clinicId first
     const legacyCount = await this.patientRepository.count({
-      where: { id: patientId, clinicId, isArchived: false },
+      where: { id: patientId, branchId, isArchived: false },
     });
     if (legacyCount > 0) return true;
 
     // Check junction table
     const junctionCount = await this.patientClinicRepository.count({
-      where: { patientId, clinicId, isActive: true },
+      where: { patientId, branchId, isActive: true },
     });
     return junctionCount > 0;
   }
@@ -188,7 +188,7 @@ export class patientRepository {
     return this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
-      .leftJoinAndSelect('patient.clinic', 'clinic')
+      .leftJoinAndSelect('patient.branch', 'branch')
       .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
       .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
@@ -205,10 +205,11 @@ export class patientRepository {
   /**
    * Add a clinic association for a patient
    */
-  async addClinicAssociation(patientId: string, clinicId: string): Promise<PatientClinicEntity> {
+  async addClinicAssociation(patientId: string, branchId: string): Promise<PatientClinicEntity> {
+    console.log(branchId)
     // Check if association already exists
     const existing = await this.patientClinicRepository.findOne({
-      where: { patientId, clinicId },
+      where: { patientId, branchId },
     });
     if (existing) {
       // Re-activate if it was deactivated
@@ -218,7 +219,7 @@ export class patientRepository {
       }
       return existing;
     }
-    const association = this.patientClinicRepository.create({ patientId, clinicId });
+    const association = this.patientClinicRepository.create({ patientId, branchId });
     return this.patientClinicRepository.save(association);
   }
 
@@ -228,9 +229,9 @@ export class patientRepository {
   async getClinicIdsForPatient(patientId: string): Promise<string[]> {
     const associations = await this.patientClinicRepository.find({
       where: { patientId, isActive: true },
-      select: ['clinicId'],
+      select: ['branchId'],
     });
-    return associations.map((a) => a.clinicId);
+    return associations.map((a) => a.branchId);
   }
 
   /**
