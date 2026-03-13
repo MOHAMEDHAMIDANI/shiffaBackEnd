@@ -58,10 +58,11 @@ export class AppointmentController {
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 20,
     @Query('status') status?: string,
+    @Query('branchId') branchId?: string,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.appointmentService.getUserAppointments(page, limit, status, req, res);
+    return this.appointmentService.getUserAppointments(page, limit, status, branchId, req, res);
   }
 
   @Get('upcoming')

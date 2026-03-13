@@ -10,6 +10,8 @@ import {
   UseGuards,
   Res,
   Req,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
 import { ClinicService } from './clinic.service';
 import { CreateClinicDto } from './dto/create-clinic.dto';
@@ -23,12 +25,16 @@ import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branc
 import { Request, Response } from 'express';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicEntity } from './entity/clinic.entity';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER)
 export class ClinicController {
-  constructor(private readonly clinicService: ClinicService) {}
+  constructor(private readonly clinicService: ClinicService , 
+    private readonly supabaseService: SupabaseService
+  ) {}
 
   @Post('createClinicWithFirstBranch')
   createClinicWithFirstBranch(
@@ -112,4 +118,30 @@ export class ClinicController {
   ) {
     return this.clinicService.deleteClinic(id, req, res);
   }
+
+  @Post('upload-logo/:type/:id')
+@UseInterceptors(FileInterceptor('file'))
+@Roles(role_type.CLINIC_OWNER)
+async uploadLogo(
+  @Param('type') type: string,
+  @Param('id', ParseUUIDPipe) id: string,
+  @UploadedFile() file: Express.Multer.File,
+  @Req() req: Request,
+) {
+  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'logo');
+}
+
+@Post('upload-banner/:type/:id')
+@UseInterceptors(FileInterceptor('file'))
+@Roles(role_type.CLINIC_OWNER)
+async uploadBanner(
+  @Param('type') type: string,
+  @Param('id', ParseUUIDPipe) id: string,
+  @UploadedFile() file: Express.Multer.File,
+  @Req() req: Request,
+) {
+  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'banner');
+}
 }

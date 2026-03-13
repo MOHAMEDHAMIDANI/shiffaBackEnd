@@ -24,10 +24,14 @@ export interface AppointmentPreferences {
   cancellationWindowHours: number;   // how late they can cancel
   reminderEnabled: boolean;
 }
+export interface ClinicFAQ {
+  question: string;
+  answer: string;
+}
 export interface BranchService {
   title: string;
   description: string;
-  highlights: [string?, string?, string?]; // max 3
+  highlights: [string?, string?, string?];
 }
 @Entity('clinic_branch')
 export class ClinicBranchEntity {
@@ -73,17 +77,19 @@ export class ClinicBranchEntity {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   email: string;
-  // Branch-level branding (overrides clinic-level if set)
+
   @Column({ type: 'text', nullable: true })
   logoImageUrl: string | null;
 
   @Column({ type: 'text', nullable: true })
   bannerImageUrl: string | null;
-  
+
+  @Column({ type: 'jsonb', nullable: true })
+  faqs: ClinicFAQ[];
+
   @Column({ type: 'jsonb', nullable: true })
   services: BranchService[] | null;
 
-  // Appointment & Queue preferences
   @Column({ type: 'jsonb', nullable: true })
   appointmentPreferences: AppointmentPreferences | null;
 

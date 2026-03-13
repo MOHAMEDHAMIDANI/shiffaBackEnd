@@ -21,7 +21,7 @@ import { MedicalRecordEntity } from './entity/medical_record.entity';
 @Controller('medical-records')
 @UseGuards(AuthGuard)
 export class MedicalRecordController {
-  constructor(private readonly recordService: MedicalRecordService) {}
+  constructor(private readonly recordService: MedicalRecordService) { }
 
   @Post()
   async createRecord(
@@ -171,4 +171,5 @@ export class MedicalRecordController {
     const count = await this.recordService.getRecordCountByType(userId, recordType);
     return { count };
   }
+
 }

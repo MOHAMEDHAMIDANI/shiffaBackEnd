@@ -186,4 +186,7 @@ export class ClinicBranchRepository {
       ],
     });
   }
+  async save (branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
+    return this.clinicBranchRepository.save(branch);
+  }
 }

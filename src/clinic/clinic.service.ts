@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
@@ -32,7 +32,7 @@ export class ClinicService {
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly doctorBranchRepo: Repository<DoctorBranchAssociationEntity>,
     private readonly eventEmitter: EventEmitter2,
-  ) {}
+  ) { }
 
   private readonly logger = new Logger(ClinicService.name);
 
@@ -365,4 +365,56 @@ export class ClinicService {
 
     return response.send({ message: 'Clinic deleted successfully' });
   }
+
+  async uploadImage(
+    type: string,
+    id: string,
+    file: string,
+    UserId: string,
+    imageType: 'logo' | 'banner',
+  ): Promise<{ url: string }> {
+    // Validate file
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+    const owner = await this.clinicOwnerRepository.findOneById(UserId);
+    if (!owner) {
+      throw new NotFoundException('Clinic owner not found');
+    }
+    if (type === 'clinic') {
+      const clinic = await this.clinicRepository.findOneById(id, owner.id);
+      if (!clinic) {
+        throw new NotFoundException('Clinic not found');
+      }
+      // Verify ownership
+      if (clinic.ownerId !== owner.id) {
+        throw new ForbiddenException('You do not own this clinic');
+      }
+      if (imageType === 'logo') {
+        clinic.logoImageUrl = file;
+      } else {
+        clinic.bannerImageUrl = file;
+      }
+      await this.clinicRepository.save(clinic);
+    } else if (type === 'branch') {
+      const branch = await this.clinicBranchRepository.findById(id);
+      if (!branch) {
+        throw new NotFoundException('Branch not found');
+      }
+      if (branch.clinic.ownerId !== owner.id) {
+        throw new ForbiddenException('You do not own the clinic of this branch');
+      }
+      if (imageType === 'logo') {
+        branch.logoImageUrl = file;
+      } else {
+        branch.bannerImageUrl = file;
+      }
+      await this.clinicBranchRepository.save(branch);
+    } else {
+      throw new BadRequestException('Invalid type. Must be "clinic" or "branch"');
+    }
+
+    return { url: file };
+  }
+
 }
