@@ -18,6 +18,7 @@ import {
   UpdateDateColumn,
   Index,
 } from 'typeorm';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Entity('patient')
 export class PatientEntity {
@@ -31,17 +32,17 @@ export class PatientEntity {
   @Column({ name: 'user_id', nullable: true, unique: true })
   userId: string;
 
-  @ManyToOne(() => ClinicEntity, { nullable: true })
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  @Column({ name: 'clinic_id', nullable: true })
+  @Column({ name: 'branch_id', nullable: true })
   @Index()
-  clinicId: string;
+  branchId: string;
 
-  /** All clinics this patient is associated with */
+  /** All branches this patient is associated with */
   @OneToMany(() => PatientClinicEntity, (pc) => pc.patient)
-  clinicAssociations: PatientClinicEntity[];
+  branchAssociations: PatientClinicEntity[];
 
   @Column({
     type: 'text',

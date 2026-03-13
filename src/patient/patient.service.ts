@@ -170,7 +170,7 @@ export class PatientService {
 
     // Validate clinic patient exists
     const clinicPatient = await this.getPatientById(patientId);
-    if (!clinicPatient.clinicId) {
+    if (!clinicPatient.branchId) {
       throw new BadRequestException(
         'Only clinic-created patient records can be linked to users',
       );
@@ -218,8 +218,8 @@ export class PatientService {
 
       // Add clinic association via junction table (multi-clinic support)
       // The existing patient now belongs to this clinic too
-      if (clinicPatient.clinicId) {
-        await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.clinicId);
+      if (clinicPatient.branchId) {
+        await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.branchId);
       }
 
       // Also preserve any existing clinic associations from the clinic patient
@@ -251,8 +251,8 @@ export class PatientService {
     });
 
     // Add clinic association via junction table
-    if (clinicPatient.clinicId) {
-      await this.patientRepository.addClinicAssociation(patientId, clinicPatient.clinicId);
+    if (clinicPatient.branchId) {
+      await this.patientRepository.addClinicAssociation(patientId, clinicPatient.branchId);
     }
 
     // Migrate documents and records from patientId to the new userId
@@ -282,7 +282,7 @@ export class PatientService {
     const clinicPatient = await this.getPatientById(clinicPatientId);
     const existingPatient = await this.patientRepository.findPatientByUserId(userId);
 
-    if (!clinicPatient.clinicId) {
+    if (!clinicPatient.branchId) {
       throw new BadRequestException(
         'Source patient must be a clinic-created record',
       );
@@ -317,8 +317,8 @@ export class PatientService {
     );
 
     // Add clinic association via junction table (multi-clinic support)
-    if (clinicPatient.clinicId) {
-      await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.clinicId);
+    if (clinicPatient.branchId) {
+      await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.branchId);
     }
 
     // Preserve any other clinic associations from the clinic patient
@@ -479,8 +479,8 @@ export class PatientService {
     await this.userRepository.update(newUser.id, { role: role_type.PATIENT });
 
     // Add clinic association via junction table
-    if (patient.clinicId) {
-      await this.patientRepository.addClinicAssociation(patientId, patient.clinicId);
+    if (patient.branchId) {
+      await this.patientRepository.addClinicAssociation(patientId, patient.branchId);
     }
 
     // 5 – Migrate documents & records

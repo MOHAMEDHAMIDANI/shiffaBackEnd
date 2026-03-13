@@ -16,6 +16,7 @@ import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_docum
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
 import { MedicalRecordEntity } from 'src/medical_record/entity/medical_record.entity';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { MedicalRecordRepository } from 'src/medical_record/medical_record.repos
     ConfigModule,
     forwardRef(() => UserModule),
     ClinicModule,
+    ClinicBranchModule,
   ],
   controllers: [PatientController, PatientClinicController],
   providers: [PatientService, patientRepository, MedicalDocumentRepository, MedicalRecordRepository, PatientClinicRepository],
