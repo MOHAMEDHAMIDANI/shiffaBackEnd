@@ -243,6 +243,22 @@ export class AuthService {
       );
     }
 
+    // Check if user is active (especially for invited staff)
+    if (!user.isActive && user.invitationToken) {
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGIN_FAILED,
+        userId: user.id,
+        email: user.email,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { reason: 'Account not activated (pending invitation)' },
+        timestamp: new Date(),
+      });
+      throw new BadRequestException(
+        "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
+      );
+    }
+
     // Check if account is locked
     if (await this.isAccountLocked(user.email)) {
       this.logSecurityEvent({

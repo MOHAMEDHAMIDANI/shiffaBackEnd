@@ -8,6 +8,7 @@ import {
   IsEmail,
   ValidateIf,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   staff_role_type,
@@ -92,11 +93,28 @@ export class CreateClinicStaffDto {
 
   @ApiPropertyOptional({ description: 'Base salary' })
   @IsOptional()
+  @Transform(({ value }) => {
+    if (value === '' || value === undefined) return undefined;
+    if (value === null) return null;
+    const parsed = Number(value);
+    return Number.isNaN(parsed) ? value : parsed;
+  })
   @IsNumber()
   baseSalary?: number;
 
   @ApiPropertyOptional({ description: 'Hourly rate' })
   @IsOptional()
+  @Transform(({ value }) => {
+    if (value === '' || value === undefined) return undefined;
+    if (value === null) return null;
+    const parsed = Number(value);
+    return Number.isNaN(parsed) ? value : parsed;
+  })
   @IsNumber()
   hourlyRate?: number;
+
+  @ApiPropertyOptional({ description: 'Internal staff notes' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }

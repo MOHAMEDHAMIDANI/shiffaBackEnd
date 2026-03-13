@@ -63,6 +63,13 @@ export class ClinicStaffController {
     return this.staffService.claimInvitation(dto);
   }
 
+  @Public()
+  @Get('invitation/:token')
+  @ApiOperation({ summary: 'Get details of a staff invitation' })
+  async getInvitationDetails(@Param('token') token: string) {
+    return this.staffService.getInvitationDetails(token);
+  }
+
   @Get('coverage/check')
   @ApiOperation({ summary: 'Check staff coverage for a specific time' })
   @ApiBearerAuth()
@@ -151,6 +158,17 @@ export class ClinicStaffController {
     const adminId = (req as any).user.sub;
     await this.staffService.deleteRole(id, adminId);
     return { success: true, message: 'Role deleted successfully' };
+  }
+
+  @Get('me/clinic/:clinicId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @ApiOperation({ summary: "Get the current user's staff record for a specific clinic" })
+  async getMyStaffRecord(
+    @Param('clinicId') clinicId: string,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.findMyStaffRecord(userId, clinicId);
   }
 
   // ==================== Staff Endpoints ====================

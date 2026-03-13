@@ -252,6 +252,10 @@ export class ClinicStaffService {
     }
   }
 
+  private shouldUserBeActiveForStaffStatus(status: staff_status): boolean {
+    return status === staff_status.ACTIVE;
+  }
+
   async updateStaff(
     id: string,
     dto: UpdateClinicStaffDto,
@@ -283,6 +287,7 @@ export class ClinicStaffService {
       branchId: staff.branchId,
       customRoleId: staff.customRoleId,
       status: staff.status,
+      userIsActive: staff.user?.isActive,
     };
 
     // Validate branch if changing
@@ -298,6 +303,22 @@ export class ClinicStaffService {
       const role = await this.roleRepository.findById(dto.customRoleId);
       if (!role || role.clinicId !== staff.clinicId) {
         throw new BadRequestException('Invalid custom role for this clinic');
+      }
+    }
+
+    if (dto.status !== undefined) {
+      const shouldBeActive = this.shouldUserBeActiveForStaffStatus(dto.status);
+      const shouldClearInvitation =
+        shouldBeActive &&
+        !!(staff.user?.invitationToken || staff.user?.invitationExpiresAt);
+
+      if (staff.user?.isActive !== shouldBeActive || shouldClearInvitation) {
+        await this.userRepository.update(staff.userId, {
+          isActive: shouldBeActive,
+          ...(shouldBeActive
+            ? { invitationToken: null, invitationExpiresAt: null }
+            : {}),
+        });
       }
     }
 
@@ -422,6 +443,17 @@ export class ClinicStaffService {
     await this.scheduleRepository.delete(scheduleId);
   }
 
+  async findMyStaffRecord(userId: string, clinicId: string): Promise<any> {
+    const staff = await this.staffRepository.findOne({
+      where: { userId, clinicId },
+      relations: ['user', 'customRole'],
+    });
+    if (!staff) {
+      throw new NotFoundException('Staff record not found for this clinic');
+    }
+    return staff;
+  }
+
   // ==================== Staff Leave Methods ====================
 
   async applyForLeave(dto: CreateStaffLeaveDto): Promise<any> {
@@ -454,6 +486,16 @@ export class ClinicStaffService {
       approvedById,
     });
 
+    // If leave is current (start <= today <= end), set staff status to ON_LEAVE
+    const today = new Date();
+    const start = new Date(leave.startDate);
+    const end = new Date(leave.endDate);
+    if (start <= today && today <= end) {
+      await this.staffRepository.update(leave.staffId, {
+        status: staff_status.ON_LEAVE,
+      });
+    }
+
     // Audit Log (Leave Approved)
     await this.logAudit(
       leave.staff.clinicId,
@@ -465,6 +507,32 @@ export class ClinicStaffService {
     );
 
     return result;
+  }
+
+  /**
+   * Call this method (e.g. from a scheduled job) to revert staff status to ACTIVE
+   * if their ON_LEAVE period has ended and there are no other current approved leaves.
+   */
+  async revertStaffStatusIfLeaveEnded(staffId: string): Promise<void> {
+    const staff = await this.staffRepository.findOne({
+      where: { id: staffId },
+    });
+    if (!staff) return;
+    if (staff.status !== staff_status.ON_LEAVE) return;
+    // Find all approved leaves for this staff
+    const leaves = await this.leaveRepository.findByStaffId(staffId);
+    const today = new Date();
+    const hasCurrentLeave = leaves.some(
+      (lv) =>
+        lv.status === leave_request_status.APPROVED &&
+        new Date(lv.startDate) <= today &&
+        today <= new Date(lv.endDate),
+    );
+    if (!hasCurrentLeave) {
+      await this.staffRepository.update(staffId, {
+        status: staff_status.ACTIVE,
+      });
+    }
   }
 
   async rejectLeave(
@@ -498,7 +566,10 @@ export class ClinicStaffService {
   }
 
   async removeStaff(id: string, adminId: string): Promise<any> {
-    const staff = await this.staffRepository.findOne({ where: { id } });
+    const staff = await this.staffRepository.findOne({
+      where: { id },
+      relations: ['user'],
+    });
     if (!staff) throw new NotFoundException('Staff not found');
 
     // Multi-tenant: verify admin belongs to same clinic
@@ -507,6 +578,10 @@ export class ClinicStaffService {
     // Prevent self-deactivation
     if (staff.userId === adminId) {
       throw new BadRequestException('You cannot deactivate your own account');
+    }
+
+    if (staff.user?.isActive) {
+      await this.userRepository.update(staff.userId, { isActive: false });
     }
 
     const result = await this.staffRepository.update(id, {
@@ -582,6 +657,24 @@ export class ClinicStaffService {
     return safeUser;
   }
 
+  async getInvitationDetails(token: string): Promise<any> {
+    const user = await this.userRepository.findByInvitationToken(token);
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    if (user.invitationExpiresAt && user.invitationExpiresAt < new Date()) {
+      throw new BadRequestException('Invitation token has expired');
+    }
+
+    return {
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phoneNumber: user.phoneNumber,
+      email: user.email,
+    };
+  }
+
   async activateStaff(staffId: string, adminId: string): Promise<any> {
     const staff = await this.staffRepository.findOne({
       where: { id: staffId },
@@ -593,18 +686,23 @@ export class ClinicStaffService {
     await this.verifyClinicAccess(adminId, staff.clinicId);
 
     const user = staff.user;
-    if (user.isActive) {
+    const needsUserActivation = !user.isActive;
+    const needsStaffActivation = staff.status !== staff_status.ACTIVE;
+
+    if (!needsUserActivation && !needsStaffActivation) {
       throw new BadRequestException('This staff member is already active');
     }
 
-    // Manual activation — clear invitation token and activate
-    user.isActive = true;
-    user.invitationToken = null;
-    user.invitationExpiresAt = null;
-    await this.userRepository.save(user);
+    if (needsUserActivation) {
+      // Manual activation — clear invitation token and activate account
+      user.isActive = true;
+      user.invitationToken = null;
+      user.invitationExpiresAt = null;
+      await this.userRepository.save(user);
+    }
 
-    // Also ensure staff status is ACTIVE
-    if (staff.status !== staff_status.ACTIVE) {
+    // Ensure staff status is ACTIVE as well
+    if (needsStaffActivation) {
       await this.staffRepository.update(staffId, {
         status: staff_status.ACTIVE,
       });
