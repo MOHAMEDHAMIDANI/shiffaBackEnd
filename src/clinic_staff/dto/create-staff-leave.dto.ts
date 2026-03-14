@@ -23,4 +23,9 @@ export class CreateStaffLeaveDto {
   @IsOptional()
   @IsString()
   reason?: string;
+
+  @ApiPropertyOptional({ description: 'The UUID of the branch' })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 }

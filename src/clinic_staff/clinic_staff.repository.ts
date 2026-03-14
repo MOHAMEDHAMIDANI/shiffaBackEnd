@@ -27,6 +27,10 @@ export class ClinicStaffRepository {
     return this.repo.find(options);
   }
 
+  async findAll(): Promise<ClinicStaffEntity[]> {
+    return this.repo.find();
+  }
+
   async update(
     id: string,
     data: Partial<ClinicStaffEntity>,

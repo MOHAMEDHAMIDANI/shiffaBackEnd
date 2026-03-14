@@ -11,6 +11,7 @@ import {
 import { ClinicStaffEntity } from './clinic_staff.entity';
 import { leave_type, leave_request_status } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Entity('staff_leave')
 @Index(['staffId', 'status'])
@@ -25,6 +26,13 @@ export class StaffLeaveEntity {
   @Index()
   @Column({ name: 'staff_id' })
   staffId: string;
+
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
 
   @Column({ type: 'timestamptz' })
   startDate: Date;

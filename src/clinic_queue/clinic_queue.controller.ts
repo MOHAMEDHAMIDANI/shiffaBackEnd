@@ -432,7 +432,7 @@ export class ClinicQueueController {
 
   @Get('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)
   @ApiOperation({ summary: 'Get auto-schedule for doctor+branch' })
   getSchedule(
     @Param('branchId') branchId: string,

@@ -14,6 +14,7 @@ import {
 } from 'typeorm';
 import { DoctorLeaveBranchEntity } from './doctor_leave_branch.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Entity('doctor_leave_request')
 export class DoctorLeaveRequestEntity {
@@ -33,6 +34,13 @@ export class DoctorLeaveRequestEntity {
 
   @Column({ name: 'clinic_id', nullable: true })
   clinicId: string;
+
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
 
   @Column({ type: 'date' })
   startDate: Date;
