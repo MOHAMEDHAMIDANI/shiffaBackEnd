@@ -69,7 +69,7 @@ export class DoctorLeaveController {
    * Get leave requests for clinics owned by the current owner
    */
   @Get('owner')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   findForOwner(
     @Req() req: Request,
     @Query('status', new ParseEnumPipe(leave_request_status, { optional: true }))
@@ -108,7 +108,7 @@ export class DoctorLeaveController {
    * 💰 Credits will be deducted upon approval
    */
   @Patch(':id/approve')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   approve(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -121,7 +121,7 @@ export class DoctorLeaveController {
    * ⚠️ Only PENDING requests can be rejected
    */
   @Patch(':id/reject')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   reject(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -195,7 +195,7 @@ export class DoctorLeaveController {
    * Convenient bulk operation for "cancel all and approve"
    */
   @Post(':id/conflicts/cancel-all')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   cancelAllConflicts(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CancelAllConflictsDto,
@@ -212,7 +212,7 @@ export class DoctorLeaveController {
    * Get credit balance for a doctor at a specific branch
    */
   @Get('credits/:doctorId/:branchId')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   getCreditBalance(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
@@ -224,7 +224,7 @@ export class DoctorLeaveController {
    * Get credit transaction history
    */
   @Get('credits/:doctorId/:branchId/history')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   getCreditHistory(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
@@ -244,7 +244,7 @@ export class DoctorLeaveController {
    * Add credits to a doctor (accrual, adjustment)
    */
   @Post('credits/:doctorId/:branchId/add')
-  @Roles(role_type.CLINIC_OWNER)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   addCredits(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,

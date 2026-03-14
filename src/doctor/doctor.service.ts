@@ -8,6 +8,7 @@ import {
 import { DoctorEntity } from './entity/doctor.entity';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
+import { ClaimInvitationDto } from './dto/claim-invitation.dto';
 import { DoctorRepository } from './doctor.repository';
 import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
@@ -22,6 +23,8 @@ import {
 } from './dto/public-doctor.dto';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
+import { OtpService } from 'src/otp/otp.service';
+import { nanoid } from 'nanoid';
 import { RatingRepository } from 'src/rating/rating.repository';
 
 @Injectable()
@@ -34,6 +37,7 @@ export class DoctorService {
     private readonly userRepository: UserRepository,
     private readonly eventEmitter: EventEmitter2,
     private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
+    private readonly otpService: OtpService,
     private readonly ratingRepository: RatingRepository,
   ) { }
   logger = new Logger(DoctorService.name);
@@ -52,6 +56,12 @@ export class DoctorService {
       ownerContext,
     );
     const { firstName, lastName, email, phoneNumber } = CreateDoctorDto.user;
+    
+    // Generate invitation token
+    const invitationToken = nanoid(32);
+    const invitationExpiresAt = new Date();
+    invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7); // 7 days
+
     const createdUser = await this.userRepository.create({
       firstName: firstName,
       lastName: lastName,
@@ -59,11 +69,27 @@ export class DoctorService {
       role: role_type.DOCTOR,
       phoneNumber: phoneNumber,
       otp: null,
+      isActive: false,
+      invitationToken,
+      invitationExpiresAt,
     });
     this.logger.log(`Created user for doctor with ID: ${createdUser.id} `);
     if (!createdUser) {
       throw new BadRequestException('Failed to create user for doctor');
     }
+
+    // Send invitation email (non-blocking)
+    if (email) {
+      const doctorName = `${firstName ?? ''} ${lastName ?? ''}`.trim() || 'Docteur';
+      this.otpService
+        .sendInvitationEmail(email, doctorName, invitationToken)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to send invitation email to ${email}: ${err.message}`,
+          ),
+        );
+    }
+
     const doctorPayload = {
       ...rest,
       primaryBranchId,
@@ -116,11 +142,17 @@ export class DoctorService {
   }
 
   async findOne(id: string): Promise<DoctorEntity> {
-    const found = await this.userRepository.findOneById(id);
-    if (!found) {
+    // Try finding by doctor ID directly first
+    try {
+      return await this.DoctorRepository.findOne(id);
+    } catch (err) {
+      // If not found by doctor ID, try searching by user ID
+      const user = await this.userRepository.findOneById(id);
+      if (user) {
+        return this.DoctorRepository.findOneByUserId(user.id);
+      }
       throw new NotFoundException('Doctor not found');
     }
-    return this.DoctorRepository.findOneByUserId(found.id);
   }
 
   async update(
@@ -426,6 +458,125 @@ export class DoctorService {
     }
 
     return requestedPrimary;
+  }
+
+  // ==================== Onboarding / Invitation ====================
+
+  async claimInvitation(dto: ClaimInvitationDto): Promise<any> {
+    const user = await this.userRepository.findByInvitationToken(dto.token);
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    if (user.invitationExpiresAt && user.invitationExpiresAt < new Date()) {
+      throw new BadRequestException('Invitation token has expired');
+    }
+
+    if (dto.firstName) user.firstName = dto.firstName;
+    if (dto.lastName) user.lastName = dto.lastName;
+    if (dto.phoneNumber) user.phoneNumber = dto.phoneNumber;
+    if (dto.email) user.email = dto.email;
+
+    if (!user.phoneNumber) {
+      throw new BadRequestException(
+        'Phone number is required to activate your account. Please provide your phone number.',
+      );
+    }
+    if (!user.email) {
+      throw new BadRequestException(
+        'Email is required to activate your account. Please provide your email address.',
+      );
+    }
+
+    user.isActive = true;
+    user.invitationToken = null;
+    user.invitationExpiresAt = null;
+
+    const savedUser = await this.userRepository.save(user);
+
+    const { otp, invitationToken, invitationExpiresAt, ...safeUser } =
+      savedUser as any;
+    return safeUser;
+  }
+
+  async getInvitationDetails(token: string): Promise<any> {
+    const user = await this.userRepository.findByInvitationToken(token);
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    if (user.invitationExpiresAt && user.invitationExpiresAt < new Date()) {
+      throw new BadRequestException('Invitation token has expired');
+    }
+
+    return {
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phoneNumber: user.phoneNumber,
+      email: user.email,
+    };
+  }
+
+  async activateDoctor(doctorId: string, adminId: string): Promise<any> {
+    const doctor = await this.findOne(doctorId);
+    const ownerContext = await this.resolveOwnerContext(adminId);
+    
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
+
+    const user = doctor.user;
+    if (user.isActive) {
+      throw new BadRequestException('This doctor is already active');
+    }
+
+    user.isActive = true;
+    user.invitationToken = null;
+    user.invitationExpiresAt = null;
+    await this.userRepository.save(user);
+
+    return { message: 'Doctor activated successfully' };
+  }
+
+  async resendInvitation(doctorId: string, adminId: string): Promise<any> {
+    const doctor = await this.findOne(doctorId);
+    const ownerContext = await this.resolveOwnerContext(adminId);
+    
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
+
+    const user = doctor.user;
+    if (user.isActive) {
+      throw new BadRequestException(
+        'This doctor is already active — no invitation needed',
+      );
+    }
+
+    const invitationToken = nanoid(32);
+    const invitationExpiresAt = new Date();
+    invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7);
+
+    user.invitationToken = invitationToken;
+    user.invitationExpiresAt = invitationExpiresAt;
+    await this.userRepository.save(user);
+
+    if (user.email) {
+      const doctorName =
+        `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || 'Docteur';
+      this.otpService
+        .sendInvitationEmail(user.email, doctorName, invitationToken)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to resend invitation email to ${user.email}: ${err.message}`,
+          ),
+        );
+    }
+
+    return {
+      invitationToken,
+      name: `${user.firstName} ${user.lastName}`,
+    };
   }
   async rateDoctor(
     doctorId: string,

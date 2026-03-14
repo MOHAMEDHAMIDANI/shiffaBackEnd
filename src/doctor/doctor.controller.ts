@@ -21,11 +21,13 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { Request } from 'express';
 import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
+import { Public } from 'src/common/decorators/public.decorator';
+import { ClaimInvitationDto } from './dto/claim-invitation.dto';
 import { RatingRepository } from 'src/rating/rating.repository';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(role_type.CLINIC_OWNER)
+@Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
 export class DoctorController {
   constructor(
     private readonly service: DoctorService,
@@ -60,6 +62,30 @@ export class DoctorController {
     const userId = req.user?.sub;
     return this.service.findOne(userId);
   }
+  @Public()
+  @Post('claim-invitation')
+  claimInvitation(@Body() dto: ClaimInvitationDto) {
+    return this.service.claimInvitation(dto);
+  }
+
+  @Public()
+  @Get('invitation/:token')
+  getInvitationDetails(@Param('token') token: string) {
+    return this.service.getInvitationDetails(token);
+  }
+
+  @Patch(':id/activate')
+  activate(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+    const ownerId = req.user?.sub;
+    return this.service.activateDoctor(id, ownerId);
+  }
+
+  @Post(':id/resend-invitation')
+  resendInvitation(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+    const ownerId = req.user?.sub;
+    return this.service.resendInvitation(id, ownerId);
+  }
+
   @Get(':id')
   @Roles(...ALL_CLINIC_ROLES)
   findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {

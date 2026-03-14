@@ -45,6 +45,7 @@ import { PrescriptionTemplateModule } from './prescription_template/prescription
 import { ClinicMemberModule } from './clinic_member/clinic_member.module';
 import { ClinicStaffModule } from './clinic_staff/clinic_staff.module';
 import { NotificationModule } from './notification/notification.module';
+import { CommonModule } from './common/common.module';
 import { HealthModule } from './health/health.module';
 import { configValidationSchema } from './config/config.validation';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware';
@@ -56,6 +57,7 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
 import { RatingModule } from './rating/rating.module';
 @Module({
   imports: [
+    CommonModule,
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
     ClinicApplicationModule,

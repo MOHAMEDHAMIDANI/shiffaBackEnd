@@ -19,6 +19,7 @@ import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { OtpModule } from 'src/otp/otp.module';
 import { JwtModule } from '@nestjs/jwt';
+import { StaffLeaveScheduler } from './staff_leave.scheduler';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { JwtModule } from '@nestjs/jwt';
     StaffLeaveRepository,
     ClinicRoleRepository,
     ClinicStaffAuditLogRepository,
+    StaffLeaveScheduler,
   ],
   exports: [
     ClinicStaffService,

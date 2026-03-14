@@ -24,7 +24,8 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
     "seed:staff": "ts-node -r tsconfig-paths/register scripts/seed-clinic-staff-test.ts",
-    "seed:medications": "ts-node -r tsconfig-paths/register scripts/seed-algerian-medications.ts"
+    "seed:medications": "ts-node -r tsconfig-paths/register scripts/seed-algerian-medications.ts",
+    "db:cleanup": "ts-node -r tsconfig-paths/register scripts/cleanup-orphaned-patients.ts"
   },
   "dependencies": {
     "@elastic/elasticsearch": "^8.19.1",
