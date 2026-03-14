@@ -4,6 +4,7 @@ import {
 } from 'class-validator';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { clinic_type } from 'src/common/enum/all.enum';
+import { IsArray } from 'class-validator';
 
 export class CreateClinicDto {
   @IsString()
@@ -42,6 +43,30 @@ export class CreateClinicDto {
   @IsOptional()
   @IsBoolean()
   documentUploadEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  biography?: string;
+
+  @IsOptional()
+  @IsArray()
+  faqs?: any[];
+
+  @IsOptional()
+  @IsArray()
+  services?: any[];
+
+  @IsOptional()
+  @IsString()
+  openingDate?: string;
+
+  @IsOptional()
+  @IsString()
+  licenseNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 
   @IsNotEmpty()
   firstBranch: CreateBranchDto;

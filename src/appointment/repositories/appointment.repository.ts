@@ -171,7 +171,7 @@ export class AppointmentRepository {
     async findAppointmentsByUserWithStatus(userId: string, status: appointment_status, skip: number, limit: number): Promise<AppointmentEntity[]> {
         return this.appointmentRepository.find({
             where: { userId, status },
-            relations: ['slot', 'doctor', 'clinic'],
+            relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user', 'clinic'],
             skip,
             take: limit,
             order: { createdAt: 'DESC' },
@@ -181,7 +181,7 @@ export class AppointmentRepository {
     async findAppointmentsByUserPaginated(userId: string, skip: number, limit: number): Promise<AppointmentEntity[]> {
         return this.appointmentRepository.find({
             where: { userId },
-            relations: ['slot', 'doctor', 'clinic'],
+            relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user', 'clinic'],
             skip,
             take: limit,
             order: { createdAt: 'DESC' },
@@ -316,6 +316,9 @@ export class AppointmentRepository {
         const query = this.createQueryBuilder('apt')
             .leftJoinAndSelect('apt.slot', 'slot')
             .leftJoinAndSelect('slot.appointmentDay', 'day')
+            .leftJoinAndSelect('apt.doctor', 'doctor')
+            .leftJoinAndSelect('doctor.user', 'docUser')
+            .leftJoinAndSelect('apt.clinic', 'clinic')
             .where('apt.userId = :userId', { userId })
             .andWhere('day.branchId = :branchId', { branchId });
 

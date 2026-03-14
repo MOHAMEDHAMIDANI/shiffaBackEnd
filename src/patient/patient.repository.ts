@@ -83,14 +83,15 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branchId = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
-      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
       .orderBy('patient.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 
     const [data, total] = await qb.getManyAndCount();
+    console.log(`Fetched ${data.length} patients for clinic ${clinicId} (page ${page}/${Math.ceil(total / limit)})`);
     return { data, total };
   }
 

@@ -8,10 +8,14 @@ import {
 } from './dto/public-branch.dto';
 import { ClinicBranchEntity } from './entity/clinic_branch.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { RatingRepository } from '../rating/rating.repository';
 
 @Injectable()
 export class ClinicBranchService {
-    constructor(private readonly repo: ClinicBranchRepository) { }
+    constructor(
+        private readonly repo: ClinicBranchRepository,
+        private readonly ratingRepository: RatingRepository,
+    ) { }
 
     /**
      * Public branch portfolio — no auth required.
@@ -26,6 +30,8 @@ export class ClinicBranchService {
             this.repo.findSiblingBranches(branch.clinicId, branchId),
             this.repo.findActiveDoctorsByBranchId(branchId),
         ]);
+
+        const reviews = await this.ratingRepository.findByBranch(branchId);
 
         return {
             id: branch.id,
@@ -48,8 +54,19 @@ export class ClinicBranchService {
             appointmentPreferences: branch.appointmentPreferences ?? null,
             acceptedInsurance: branch.acceptedInsurance ?? [],
             clinic: this.mapClinic(branch),
+            faqs: branch.faqs ?? [],
+            avgTime : branch.appointmentDuration ?? null,
             siblingBranches: siblings.map(this.mapSiblingBranch),
-            doctors: associations.map(this.mapDoctor),
+            doctors: associations.map((a: any) => this.mapDoctor(a)),
+            reviews: reviews.map((r: any) => ({
+                rating: r.rating,
+                comment: r.comment,
+                createdAt: r.createdAt,
+                user: {
+                    name: r.user ? r.user.name ?? `${r.user.firstName} ${r.user.lastName}` : '',
+                    profileImageUrl: r.user?.profileImageUrl ?? '',
+                },
+            })),
         };
     }
 
@@ -107,5 +124,8 @@ export class ClinicBranchService {
                 ? Number(assoc.consultationFee)
                 : null,
         };
+    }
+    async rateBranch(branchId: string , userId: string, rating: number, comment?: string) {
+        return this.repo.rateBranch(branchId, userId, rating, comment);
     }
 }

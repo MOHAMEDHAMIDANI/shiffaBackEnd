@@ -87,6 +87,7 @@ export class PrescriptionRepository {
       .leftJoinAndSelect('prescription.items', 'items')
       .leftJoinAndSelect('prescription.user', 'user')
       .leftJoinAndSelect('prescription.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'docUser')
       .leftJoinAndSelect('prescription.clinic', 'clinic');
 
     Object.entries(baseWhere).forEach(([key, value]) => {

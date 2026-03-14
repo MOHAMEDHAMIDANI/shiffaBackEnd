@@ -949,7 +949,6 @@ async getUserAppointments(
     date: string,
     res: Response,
   ) {
-    console.log(date)
     console.log(this.formatDateLocal(new Date(date)))
     try {
       const day = await this.appointmentDayRepository.findDayByDoctorAndDate(

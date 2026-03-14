@@ -56,6 +56,14 @@ export class MedicalRecordService {
     // Validate data structure based on record type
     this.validateRecordData(createDto.recordType, createDto.data);
 
+    // If userId is missing but patientId is provided, attempt to find userId from patient
+    if (!createDto.userId && createDto.patientId) {
+      const patient = await this.recordRepository.findPatientById(createDto.patientId);
+      if (patient?.userId) {
+        createDto.userId = patient.userId;
+      }
+    }
+
     const record = await this.recordRepository.createRecord({
       ...createDto,
       createdAt: new Date(),
@@ -86,14 +94,15 @@ export class MedicalRecordService {
 
   async getPatientRecords(
     patientId: string,
+    userId?: string,
     page: number = 1,
     limit: number = 10,
     clinicId?: string,
   ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
-    if (!patientId) {
-      throw new BadRequestException('Patient ID is required');
+    if (!patientId && !userId) {
+      throw new BadRequestException('Patient ID or User ID is required');
     }
-    return this.recordRepository.findRecordsByPatientOrUser(patientId, undefined, page, limit, clinicId);
+    return this.recordRepository.findRecordsByPatientOrUser(patientId, userId, page, limit, clinicId);
   }
 
   async getRecordsByType(

@@ -16,6 +16,7 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { SearchIndexerService } from './search.indexer.service';
 import { SearchIndexerListener } from './search.indexer.listener';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+import { RatingModule } from '../rating/rating.module';
 
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
@@ -31,6 +32,7 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
       DoctorBranchAssociationEntity,
     ]),
     DoctorBranchAssociationModule,
+    RatingModule,
   ],
   controllers: [SearchController],
   providers: [

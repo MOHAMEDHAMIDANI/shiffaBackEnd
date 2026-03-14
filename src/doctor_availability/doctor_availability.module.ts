@@ -12,6 +12,7 @@ import { AppointmentModule } from 'src/appointment/appointment.module';
 import { DoctorModule } from 'src/doctor/doctor.module';
 import { DoctorLeaveRepository } from 'src/doctor_leave/doctor_leave.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+import { RatingModule } from '../rating/rating.module';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
@@ -28,6 +29,7 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
     forwardRef(() => AppointmentModule),
     forwardRef(() => DoctorModule),
     DoctorBranchAssociationModule,
+    forwardRef(() => RatingModule),
   ],
   controllers: [DoctorAvailabilityController],
   providers: [

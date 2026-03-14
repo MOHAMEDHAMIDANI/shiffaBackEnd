@@ -28,24 +28,24 @@ export class AppointmentSlotEntity {
   @JoinColumn({ name: 'appointment_day_id' })
   appointmentDay: AppointmentDayEntity;
 
-  @Column({ name: 'appointment_day_id' })
+  @Column({ name: 'appointment_day_id', type: 'uuid', nullable: true })
   appointmentDayId: string;
 
   @ManyToOne(() => ClinicEntity)
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', type: 'uuid', nullable: true })
   clinicId: string;
 
-  @Column({ name: 'branch_id' })
+  @Column({ name: 'branch_id', type: 'uuid', nullable: true })
   branchId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
-  @Column({ name: 'doctor_id' })
+  @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
 
   @Column({ type: 'time' }) // Stores only time (HH:MM:SS)
@@ -65,7 +65,7 @@ export class AppointmentSlotEntity {
   @JoinColumn({ name: 'patient_id' })
   user: PatientEntity;
 
-  @Column({ name: 'user_id', nullable: true })
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })

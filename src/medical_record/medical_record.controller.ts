@@ -11,23 +11,54 @@ import {
   ParseIntPipe,
   DefaultValuePipe,
   UseGuards,
+  Req,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { AuthGuard } from '../auth/auth.guard';
 import { MedicalRecordService } from './medical_record.service';
 import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
 import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
 import { MedicalRecordEntity } from './entity/medical_record.entity';
+import { PatientService } from '../patient/patient.service';
 
 @Controller('medical-records')
 @UseGuards(AuthGuard)
 export class MedicalRecordController {
-  constructor(private readonly recordService: MedicalRecordService) { }
+  constructor(
+    private readonly recordService: MedicalRecordService,
+    private readonly patientService: PatientService,
+  ) { }
 
   @Post()
   async createRecord(
     @Body() createDto: CreateMedicalRecordDto,
   ): Promise<MedicalRecordEntity> {
     return this.recordService.createRecord(createDto);
+  }
+
+  @Get('my-records')
+  async getMyRecords(
+    @Req() req: Request,
+    @Query('branchId') branchId?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    const userId = req.user?.sub;
+    if (!userId) {
+      throw new BadRequestException('User ID not found in token');
+    }
+
+    const patient = await this.patientService.getPatientByUserId(userId);
+    if (!patient) {
+        return { data: [], total: 0 };
+    }
+
+    // Attempt to get patient profile if available, otherwise just query by userId
+    // Note: To match EXACTLY what store does, we just need the backend to return records
+    // where either the `userId` matches, OR the `patientId` matches.
+    // Let's rely on the service to lookup the user.
+    // Pass both patient profile ID and user ID to ensure all records (shared or own) are found
+    return this.recordService.getPatientRecords(patient.id, userId, page, limit, branchId);
   }
 
   @Get(':id')
@@ -60,7 +91,7 @@ export class MedicalRecordController {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.recordService.getPatientRecords(patientId, page, limit, clinicId);
+    return this.recordService.getPatientRecords(patientId, undefined, page, limit, clinicId);
   }
 
   @Get('user/:userId/timeline')

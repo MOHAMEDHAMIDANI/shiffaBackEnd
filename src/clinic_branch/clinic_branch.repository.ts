@@ -7,10 +7,12 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { v4 as uuidv4 } from 'uuid';
 import { UpdateClinicBranchDto } from './dto/update-clinic_branch.dto';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { RatingRepository } from 'src/rating/rating.repository';
 
 @Injectable()
 export class ClinicBranchRepository {
   constructor(
+    private readonly ratingRepository: RatingRepository,
     @InjectRepository(ClinicBranchEntity)
     private readonly clinicBranchRepository: Repository<ClinicBranchEntity>,
     @InjectRepository(DoctorBranchAssociationEntity)
@@ -99,6 +101,11 @@ export class ClinicBranchRepository {
       phoneNumber,
       wilaya,
       onlineBookingEnabled,
+      services,
+      faqs,
+      appointmentPreferences,
+      rating,
+      ratingCount,
     } = updateBranchDto;
 
     const safeOpening = this.normalizeTime(openingTime);
@@ -119,6 +126,11 @@ export class ClinicBranchRepository {
       phoneNumber,
       wilaya,
       onlineBookingEnabled,
+      services,
+      faqs,
+      appointmentPreferences,
+      rating: rating ?? existingBranch.rating,
+      ratingCount: ratingCount ?? existingBranch.ratingCount,
     });
     return this.clinicBranchRepository.save(existingBranch);
   }
@@ -133,7 +145,7 @@ export class ClinicBranchRepository {
       return [];
     }
 
-    return this.clinicBranchRepository.find({ where: { id: In(branchIds) } , relations: ['clinic']});
+    return this.clinicBranchRepository.find({ where: { id: In(branchIds) }, relations: ['clinic'] });
   }
 
   async findById(branchId: string): Promise<ClinicBranchEntity | null> {
@@ -186,7 +198,22 @@ export class ClinicBranchRepository {
       ],
     });
   }
-  async save (branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
+  async save(branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
     return this.clinicBranchRepository.save(branch);
+  }
+  async rateBranch(branchId: string, userId: string, rating: number, comment?: string) {
+    const branch = await this.clinicBranchRepository.findOne({ where: { id: branchId } });
+    if (!branch) throw new Error('Branch not found');
+    const existingRating = await this.ratingRepository.findOne({ where: { branch: { id: branchId }, user: { id: userId } } });
+    if (existingRating) {
+      existingRating.rating = rating;
+      return await this.ratingRepository.save(existingRating);
+    }
+    // You must fetch the full user entity, not just id
+    const userRepo = this.clinicBranchRepository.manager.getRepository('User');
+    const user = await userRepo.findOne({ where: { id: userId } });
+    if (!user) throw new Error('User not found');
+    const newRating = await this.ratingRepository.create({ branch: branch, userId: user.id, rating, comment });
+    return await this.ratingRepository.save(newRating);
   }
 }

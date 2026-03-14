@@ -1,4 +1,5 @@
-import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import { PatientDoctorModule } from './patient/patient-doctor.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from './redis/redis.module';
@@ -36,7 +37,6 @@ import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
 import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
 import { EncryptionService } from './encryption/encryption.service';
@@ -52,6 +52,8 @@ import { CsrfController } from './common/middleware/csrf.middleware';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
+import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
+import { RatingModule } from './rating/rating.module';
 @Module({
   imports: [
     DoctorBranchAssociationModule,
@@ -63,7 +65,8 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
     ClinicStaffModule,
     NotificationModule,
     HealthModule,
-
+    RatingModule,
+    PatientDoctorModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     RedisModule,
@@ -114,7 +117,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
     SearchModule,
     AuthModule,
     UserModule,
-    ClinicModule,
+    forwardRef(() => ClinicModule),
     DoctorModule,
     AppointmentModule,
     MedicalDocumentModule,

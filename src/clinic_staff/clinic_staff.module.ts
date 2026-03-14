@@ -31,7 +31,7 @@ import { JwtModule } from '@nestjs/jwt';
     ]),
     forwardRef(() => UserModule),
     forwardRef(() => ClinicModule),
-    ClinicBranchModule,
+    forwardRef(() => ClinicBranchModule),
     ChatSystemModule,
     forwardRef(() => ClinicOwnerModule),
     OtpModule,

@@ -10,7 +10,9 @@ import {
   ManyToOne,
   JoinColumn,
   Index,
+  OneToMany,
 } from 'typeorm';
+import { DocumentRecordLinkEntity } from 'src/document_record_link/entity/document_record_link.entity';
 
 @Entity('medical_record')
 export class MedicalRecordEntity {
@@ -58,4 +60,6 @@ export class MedicalRecordEntity {
 
   @Column({ type: 'timestamptz', default: () => 'NOW()' })
   lastUpdated: Date;
+  @OneToMany(() => DocumentRecordLinkEntity, (link) => link.record)
+  documentLinks: DocumentRecordLinkEntity[];
 }

@@ -30,7 +30,7 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
     JwtModule.register({}),
     ConfigModule,
     forwardRef(() => UserModule),
-    ClinicModule,
+    forwardRef(() => ClinicModule),
     ClinicBranchModule,
   ],
   controllers: [PatientController, PatientClinicController],

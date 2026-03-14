@@ -48,8 +48,8 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     forwardRef(() => UserModule),
     JwtModule,
     forwardRef(() => DoctorModule),
-    ClinicBranchModule,
-    PatientModule,
+    forwardRef(() => ClinicBranchModule),
+    forwardRef(() => PatientModule),
     ClinicMemberModule
   ],
   controllers: [AppointmentController],

@@ -118,7 +118,6 @@ export class CalenderService {
                 monthData = await this.generateMonthView(clinicId, branchId, doctorId, year, month);
                 await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900);
             }
-
             return res.status(200).json({
                 success: true,
                 data: monthData,
@@ -154,64 +153,20 @@ export class CalenderService {
         const startDate = gridStart;
         const endDate = gridEnd;
 
-        this.logger.debug(`Generating month view from ${startDate.toISOString()} to ${endDate.toISOString()}`);
+        this.logger.debug(`Generating/Ensuring month view from ${startDate.toISOString()} to ${endDate.toISOString()}`);
 
-        // Check if we need to generate days (only generate if missing)
-        const existingDays = await this.appointmentDayRepository.findDaysByDoctor(
+        // Ensure days and slots exist for the entire grid range
+        // The repository is idempotent and will skip existing days, but ensure slots exist
+        await this.appointmentDayRepository.generateDaysForDateRange(
             doctorId,
+            clinicId,
             startDate,
             endDate,
-            clinicId,
-            branchId,
+            undefined,
+            undefined,
+            undefined,
+            branchId
         );
-        console.log(`Existing days in range: ${existingDays.length}` , existingDays);
-        // Only generate missing days, not the entire month
-        // This prevents unnecessary generation when most days already exist
-        const existingDatesSet = new Set(
-            existingDays.map(d => {
-                const dDate = new Date(d.date);
-                dDate.setHours(0, 0, 0, 0);
-                return dDate.toISOString().split('T')[0];
-            })
-        );
-        
-        // Get today's date for comparison
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        
-        // Check if we need to generate any days (only future dates)
-        const missingDays: Date[] = [];
-        const current = new Date(startDate);
-        while (current <= endDate) {
-            const dateKey = this.formatDateLocal(current);
-            const currentDateNormalized = new Date(current);
-            currentDateNormalized.setHours(0, 0, 0, 0);
-            
-            // Only add missing days that are today or in the future
-            if (!existingDatesSet.has(dateKey) && currentDateNormalized >= today) {
-                missingDays.push(new Date(current));
-            }
-            current.setDate(current.getDate() + 1);
-        }
-        
-        if (missingDays.length > 0) {
-            this.logger.debug(`Generating ${missingDays.length} missing days for month (future dates only)...`);
-            // Generate only missing days
-            const minDate = new Date(Math.min(...missingDays.map(d => d.getTime())));
-            const maxDate = new Date(Math.max(...missingDays.map(d => d.getTime())));
-            await this.appointmentDayRepository.generateDaysForDateRange(
-                doctorId,
-                clinicId,
-                minDate,
-                maxDate,
-                undefined,
-                undefined,
-                undefined,
-                branchId
-            );
-        } else {
-            this.logger.debug(`All days exist for month, skipping generation`);
-        }
 
         // Now fetch all days with their slots
         const appointmentDays = await this.appointmentDayRepository.findDaysByDoctor(
