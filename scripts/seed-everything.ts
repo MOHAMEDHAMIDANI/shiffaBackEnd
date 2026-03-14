@@ -1028,24 +1028,25 @@ async function seed() {
   // ═══════════════════════════════════════════════
   console.log('🔗 Linking Patients to Clinics...');
 
-  const makePatientClinic = async (patientId: string, clinicId: string) => {
+  const makePatientClinic = async (patientId: string, branchId: string) => {
     let pc = await patientClinicRepo.findOne({
-      where: { patientId, clinicId },
+      where: { patientId, branchId },
     });
-    if (!pc)
+    if (!pc) {
       pc = await patientClinicRepo.save(
-        patientClinicRepo.create({ patientId, clinicId, isActive: true }),
+        patientClinicRepo.create({ patientId, branchId, isActive: true }),
       );
+    }
     return pc;
   };
 
-  await makePatientClinic(patient1.id, clinic1.id);
-  await makePatientClinic(patient2.id, clinic1.id);
-  await makePatientClinic(patient3.id, clinic2.id);
-  await makePatientClinic(patient4.id, clinic1.id);
-  await makePatientClinic(patient5.id, clinic2.id);
-  await makePatientClinic(patient6.id, clinic3.id);
-  await makePatientClinic(patient2.id, clinic3.id); // Amel visits both clinic1 and clinic3
+  await makePatientClinic(patient1.id, branch1a.id);
+  await makePatientClinic(patient2.id, branch1a.id);
+  await makePatientClinic(patient3.id, branch2a.id);
+  await makePatientClinic(patient4.id, branch1a.id);
+  await makePatientClinic(patient5.id, branch2a.id);
+  await makePatientClinic(patient6.id, branch3a.id);
+  await makePatientClinic(patient2.id, branch3a.id); // Amel visits both branch1a and branch3a
 
   console.log('   ✅ Patient-clinic links ready');
 

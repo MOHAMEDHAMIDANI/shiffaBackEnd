@@ -181,7 +181,15 @@ export class DoctorLeaveService {
       );
     }
 
-    const uniqueBranchIds = [...new Set(dto.clinicBranchIds)];
+    // Support single branchId or multiple clinicBranchIds
+    const uniqueBranchIds = dto.branchId 
+      ? [dto.branchId] 
+      : [...new Set(dto.clinicBranchIds || [])];
+
+    if (!uniqueBranchIds.length) {
+      throw new BadRequestException('At least one branch must be selected for leave');
+    }
+
     uniqueBranchIds.forEach((branchId) => {
       if (!branchAssociationMap.has(branchId)) {
         throw new ForbiddenException(
@@ -269,6 +277,7 @@ export class DoctorLeaveService {
     const created = await this.repository.create({
       doctorId: dto.doctorId,
       clinicId,
+      branchId: dto.branchId ?? uniqueBranchIds[0], // Direct branch association
       startDate,
       endDate,
       reason: dto.reason ?? null,

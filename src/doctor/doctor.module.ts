@@ -14,6 +14,7 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
 import { UserModule } from 'src/user/user.module';
 import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
 import { DoctorAvailabilityModule } from 'src/doctor_availability/doctor_availability.module';
+import { OtpModule } from 'src/otp/otp.module';
 
 @Module({
   imports: [
@@ -22,7 +23,8 @@ import { DoctorAvailabilityModule } from 'src/doctor_availability/doctor_availab
     ClinicOwnerModule,
     DoctorBranchAssociationModule,
     UserModule,
-    forwardRef(() => DoctorAvailabilityModule)
+    forwardRef(() => DoctorAvailabilityModule),
+    OtpModule
   ],
   controllers: [DoctorController, PublicDoctorController],
   providers: [

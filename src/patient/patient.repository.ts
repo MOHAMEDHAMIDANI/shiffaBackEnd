@@ -64,9 +64,9 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
-      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
       .orderBy('patient.createdAt', 'DESC')
       .getMany();
   }
@@ -83,9 +83,9 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
-      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
       .orderBy('patient.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
@@ -189,9 +189,9 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.clinic_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id = :clinicId AND pc.isActive = true', { clinicId })
       .where('patient.isArchived = false')
-      .andWhere('(patient.clinicId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
       .andWhere(
         '(LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm))',
         { searchTerm: `%${searchTerm}%` },

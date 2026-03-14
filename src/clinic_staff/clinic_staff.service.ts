@@ -460,6 +460,7 @@ export class ClinicStaffService {
     const staff = await this.findOne(dto.staffId);
     return this.leaveRepository.create({
       ...dto,
+      branchId: dto.branchId || staff.branchId, // Default to staff's primary branch if not specified
       staff: staff,
       status: leave_request_status.PENDING,
     });
