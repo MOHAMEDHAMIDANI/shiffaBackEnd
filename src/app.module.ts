@@ -55,6 +55,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { RatingModule } from './rating/rating.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 @Module({
   imports: [
     CommonModule,
@@ -146,6 +147,7 @@ import { RatingModule } from './rating/rating.module';
     DoctorClinicModule,
     OtpModule,
     RealtimeModule,
+    AnalyticsModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

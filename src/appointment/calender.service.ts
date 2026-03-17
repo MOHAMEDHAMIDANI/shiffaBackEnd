@@ -11,6 +11,7 @@ import { AppointmentDayRepository } from './repositories/appointmentDay.reposito
 import { AppointmentRepository } from './repositories/appointment.repository';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
 import Redis from 'ioredis';
+import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 interface CalendarSlot {
     id: string;
@@ -25,6 +26,7 @@ interface CalendarSlot {
         appointmentType: string;
         notes?: string;
         status: appointment_status;
+        hasPrescription: boolean;
     };
 }
 
@@ -89,6 +91,7 @@ export class CalenderService {
         @Inject(REDIS_CLIENTS.CACHE) private redis: Redis,
         private readonly appointmentDayRepository: AppointmentDayRepository,
         private readonly appointmentRepository: AppointmentRepository,
+        private readonly clinicBranchRepository: ClinicBranchRepository,
     ) { }
     logger = new Logger(CalenderService.name);
 
@@ -104,6 +107,23 @@ export class CalenderService {
     ) {
         try {
             console.log(`Received request for month view: clinicId=${clinicId}, branchId=${branchId}, doctorId=${doctorId}, year=${year}, month=${month}`);
+            
+            // VALIDATION: Check if clinic and branch exist
+            const branch = await this.clinicBranchRepository.findById(branchId);
+            if (!branch) {
+                return res.status(404).json({
+                    success: false,
+                    message: `Branch with ID ${branchId} not found.`,
+                });
+            }
+
+            if (branch.clinicId !== clinicId) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Branch ${branchId} does not belong to clinic ${clinicId}.`,
+                });
+            }
+
             const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`;
             this.logger.log(`Fetching month view for ${year}-${month}`);
 
@@ -278,6 +298,22 @@ export class CalenderService {
 
     async getWeekView(clinicId: string, branchId: string, doctorId: string, startDate: Date, res: Response) {
         try {
+            // VALIDATION: Check if clinic and branch exist
+            const branch = await this.clinicBranchRepository.findById(branchId);
+            if (!branch) {
+                return res.status(404).json({
+                    success: false,
+                    message: `Branch with ID ${branchId} not found.`,
+                });
+            }
+
+            if (branch.clinicId !== clinicId) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Branch ${branchId} does not belong to clinic ${clinicId}.`,
+                });
+            }
+
             // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
             // When frontend sends "2026-02-01", we need to treat it as local date, not UTC
             const dateStr = startDate.toISOString ? startDate.toISOString().split('T')[0] : String(startDate);
@@ -368,6 +404,22 @@ export class CalenderService {
 
     async getDayView(clinicId: string, branchId: string, doctorId: string, date: Date, res: Response) {
         try {
+            // VALIDATION: Check if clinic and branch exist
+            const branch = await this.clinicBranchRepository.findById(branchId);
+            if (!branch) {
+                return res.status(404).json({
+                    success: false,
+                    message: `Branch with ID ${branchId} not found.`,
+                });
+            }
+
+            if (branch.clinicId !== clinicId) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Branch ${branchId} does not belong to clinic ${clinicId}.`,
+                });
+            }
+
             // CRITICAL FIX: Parse date in local timezone to avoid UTC offset issues
             const dateStr = date.toISOString ? date.toISOString().split('T')[0] : String(date);
             const [year, month, day] = dateStr.split('-').map(Number);
@@ -442,14 +494,23 @@ export class CalenderService {
         const slots = await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id);
 
         const slotIds = slots.map((s) => s.id);
-        const appointments =
+        const apResult =
             slotIds.length > 0
                 ? await this.appointmentRepository
                     .createQueryBuilder('apt')
                     .where('apt.slotId IN (:...slotIds)', { slotIds })
                     .leftJoinAndSelect('apt.user', 'user')
-                    .getMany()
-                : [];
+                    .leftJoin('prescription', 'rx', 'rx.appointment_id = apt.id')
+                    .addSelect(['rx.id'])
+                    .getRawAndEntities()
+                : { entities: [], raw: [] };
+
+        const appointments = apResult.entities;
+        const rawResults = apResult.raw;
+        const prescriptionMap = new Map();
+        rawResults.forEach((r: any) => {
+            if (r.rx_id) prescriptionMap.set(r.apt_id, true);
+        });
 
         const appointmentsBySlot = new Map(appointments.map((apt) => [apt.slotId, apt]));
 
@@ -470,6 +531,7 @@ export class CalenderService {
                         appointmentType: appointment.appointmentType,
                         notes: appointment.notes,
                         status: appointment.status,
+                        hasPrescription: prescriptionMap.has(appointment.id),
                     }
                     : undefined,
             };
@@ -508,6 +570,22 @@ export class CalenderService {
         res: Response,
     ) {
         try {
+            // VALIDATION: Check if clinic and branch exist
+            const branch = await this.clinicBranchRepository.findById(branchId);
+            if (!branch) {
+                return res.status(404).json({
+                    success: false,
+                    message: `Branch with ID ${branchId} not found.`,
+                });
+            }
+
+            if (branch.clinicId !== clinicId) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Branch ${branchId} does not belong to clinic ${clinicId}.`,
+                });
+            }
+
             const cacheKey = `calendar:grid:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
 
             const cachedData = await this.redis.get(cacheKey);
@@ -562,7 +640,7 @@ export class CalenderService {
                 doctorId,
                 clinicId,
                 branchId,
-                this.formatDateLocal(startDate),
+                this.formatDateLocal(currentDate),
             );
 
             let availableCount = 0;

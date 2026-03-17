@@ -146,6 +146,36 @@ export class AppointmentController {
     return this.appointmentService.markComplete(id, req, res);
   }
 
+  @Patch('doctor-cancel/:id')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async doctorCancelAppointment(
+    @Param('id') id: string,
+    @Body() body: { reason?: string },
+    @Req() req?: Request,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.doctorCancelAppointment(id, body.reason, req, res);
+  }
+
+  @Patch('doctor-reschedule/:id')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async doctorRescheduleAppointment(
+    @Param('id') id: string,
+    @Body() body: { newSlotId: string; reason?: string },
+    @Req() req?: Request,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.doctorRescheduleAppointment(
+      id,
+      body.newSlotId,
+      body.reason,
+      req,
+      res,
+    );
+  }
+
   // ==========================================
   // RECURRING APPOINTMENTS
   // ==========================================

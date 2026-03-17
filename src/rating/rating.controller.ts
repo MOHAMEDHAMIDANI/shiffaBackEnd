@@ -17,6 +17,7 @@ import { RatingRepository } from './rating.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 class RateDto {
     @IsInt()
@@ -35,6 +36,7 @@ export class RatingController {
         private readonly ratingRepo: RatingRepository,
         private readonly doctorRepo: DoctorRepository,
         private readonly branchRepo: ClinicBranchRepository,
+        private readonly eventEmitter: EventEmitter2,
     ) { }
 
     // ─── GET my existing rating for a target ─────────────────────────────────
@@ -127,8 +129,12 @@ export class RatingController {
             doctor.ratingCount = count;
             console.log(doctor)
             await this.doctorRepo.save(doctor);
+            // Reindex doctor via event
+            this.eventEmitter.emit('doctor.updated', { doctorId: targetId });
         } else {
             await this.branchRepo.updateBranch(targetId, { rating: avg, ratingCount: count });
+            // Reindex branch via event
+            this.eventEmitter.emit('branch.updated', { branchId: targetId });
         }
 
         return {

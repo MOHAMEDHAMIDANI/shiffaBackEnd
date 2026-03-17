@@ -62,6 +62,7 @@ export class DoctorController {
     const userId = req.user?.sub;
     return this.service.findOne(userId);
   }
+  
   @Public()
   @Post('claim-invitation')
   claimInvitation(@Body() dto: ClaimInvitationDto) {

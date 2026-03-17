@@ -164,11 +164,30 @@ export class AppointmentsGateway
     client.emit('pong', data ?? { ok: true });
   }
 
+  @SubscribeMessage('join-clinic')
+  handleJoinClinic(
+    @MessageBody() data: { clinicId: string },
+    @ConnectedSocket() client: Socket,
+  ): void {
+    if (data.clinicId) {
+      client.join(`clinic:${data.clinicId}`);
+      this.logger.log(`[${client.id}] Joined clinic room: clinic:${data.clinicId}`);
+    }
+  }
+
+  @SubscribeMessage('join-doctor')
+  handleJoinDoctor(
+    @MessageBody() data: { doctorId: string },
+    @ConnectedSocket() client: Socket,
+  ): void {
+    if (data.doctorId) {
+      client.join(`doctor:${data.doctorId}`);
+      this.logger.log(`[${client.id}] Joined doctor room: doctor:${data.doctorId}`);
+    }
+  }
+
   // ════════════════════════════════════════════
   // Core emit
-  // All rooms are user:<userId> — no doctor: or clinic: rooms.
-  // patientUserId  → notifies the patient
-  // doctorUserId   → notifies the doctor (their userId, not doctorProfileId)
   // ════════════════════════════════════════════
 
   async emitAppointmentEvent(
@@ -182,19 +201,29 @@ export class AppointmentsGateway
 
     let emitted = false;
 
+    // 1. Direct user routing
     if (payload.patientUserId) {
       this.server.to(`user:${payload.patientUserId}`).emit(event, payload);
       emitted = true;
     }
-
     if (payload.doctorUserId) {
       this.server.to(`user:${payload.doctorUserId}`).emit(event, payload);
       emitted = true;
     }
 
+    // 2. Room-based routing (for clinics/staff)
+    if (payload.clinicId) {
+      this.server.to(`clinic:${payload.clinicId}`).emit(event, payload);
+      emitted = true;
+    }
+    if (payload.doctorId) {
+      this.server.to(`doctor:${payload.doctorId}`).emit(event, payload);
+      emitted = true;
+    }
+
     if (!emitted) {
       this.logger.warn(
-        `[Gateway] No target for event "${event}" — payload had no patientUserId or doctorUserId`,
+        `[Gateway] No target for event "${event}" — payload missing IDs`,
       );
     }
   }

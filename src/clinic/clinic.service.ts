@@ -10,6 +10,8 @@ import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository'
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
+import { v4 as uuidv4 } from 'uuid';
 import {
   ClinicNotFoundException,
   clinicOwnerReachedLImitException,
@@ -20,6 +22,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { role_type } from 'src/common/enum/all.enum';
+import { DataSource } from 'typeorm';
+import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
 
 @Injectable()
@@ -32,6 +36,8 @@ export class ClinicService {
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly doctorBranchRepo: Repository<DoctorBranchAssociationEntity>,
     private readonly eventEmitter: EventEmitter2,
+    private readonly dataSource: DataSource,
+    private readonly searchIndexer: SearchIndexerService,
   ) { }
 
   private readonly logger = new Logger(ClinicService.name);
@@ -43,45 +49,83 @@ export class ClinicService {
     this.logger.log(
       `Creating clinic with first branch for the user with ID: ${request.user.sub}`,
     );
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
-    );
-    if (!clinic_owner) {
-      throw new ClinicOwnerNotFoundException();
-    }
-    if (clinic_owner.clinics.length >= clinic_owner.maxClinics) {
-      throw new clinicOwnerReachedLImitException(
-        'Clinic owner has reached the maximum number of clinics allowed',
-      );
-    }
-    const clinic = await this.clinicRepository.createClinic(
-      createClinicDto,
-      clinic_owner,
-    );
-    const branch =
-      await this.clinicBranchRepository.createBranchAndAttachToAClinic(
-        createClinicDto.firstBranch,
-        clinic,
-        createClinicDto.firstBranch.isMainBranch,
-      );
-    clinic_owner.clinics.push(clinic);
-    clinic.branches = [branch];
-    await this.clinicOwnerRepository['clinicOwnerRepository'].save(
-      clinic_owner,
-    );
-    const savedClinic = await this.clinicRepository.save(clinic);
 
-    // Emit events for chat creation
+    const result = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(
+        request.user.sub,
+      );
+      if (!clinic_owner) {
+        throw new ClinicOwnerNotFoundException();
+      }
+      if (clinic_owner.clinics.length >= clinic_owner.maxClinics) {
+        throw new clinicOwnerReachedLImitException(
+          'Clinic owner has reached the maximum number of clinics allowed',
+        );
+      }
+
+      // We use the repositories but we should ideally use manager for transaction
+      // However, if the repositories use the default connection, it might not be transactional
+      // Let's assume for now we use manager to save entities directly if repositories aren't transaction-aware
+      const clinic = manager.create(ClinicEntity, {
+        id: uuidv4(),
+        owner: clinic_owner,
+        ownerId: clinic_owner.id,
+        ...createClinicDto,
+      });
+      const savedClinic = await manager.save(ClinicEntity, clinic);
+
+      // Branch creation logic (simplified version of Repository.createBranchAndAttachToAClinic)
+      const { firstBranch } = createClinicDto;
+      const branch = manager.create(ClinicBranchEntity, {
+        id: uuidv4(),
+        clinicId: savedClinic.id,
+        clinic: savedClinic,
+        address: firstBranch.address,
+        acceptedInsurance: firstBranch.acceptedInsurance,
+        appointmentDuration: firstBranch.appointmentDuration,
+        commune: firstBranch.commune,
+        email: firstBranch.email,
+        isActive: firstBranch.isActive,
+        latitude: firstBranch.latitude,
+        longitude: firstBranch.longitude,
+        phoneNumber: firstBranch.phoneNumber,
+        wilaya: firstBranch.wilaya,
+        isMainBranch: firstBranch.isMainBranch,
+        openingTime: firstBranch.openingTime || '08:00',
+        openDays: firstBranch.openDays,
+        closingTime: firstBranch.closingTime || '17:00',
+      });
+      const savedBranch = await manager.save(ClinicBranchEntity, branch);
+
+      clinic_owner.clinics.push(savedClinic);
+      await manager.save(ClinicOwnerEntity, clinic_owner);
+
+      return { savedClinic, savedBranch };
+    });
+
+    const { savedClinic, savedBranch } = result;
+
+    // Post-transaction work
     this.eventEmitter.emit('clinic.created', {
       clinicId: savedClinic.id,
       clinicOwnerId: request.user.sub,
     });
 
     this.eventEmitter.emit('branch.created', {
-      branchId: branch.id,
+      branchId: savedBranch.id,
       clinicId: savedClinic.id,
       clinicOwnerId: request.user.sub,
     });
+
+    // Explicit reindexing
+    try {
+      await Promise.all([
+        this.searchIndexer.reindexClinicById(savedClinic.id),
+        this.searchIndexer.reindexBranchById(savedBranch.id, savedClinic.id),
+      ]);
+    } catch (err) {
+      this.logger.error(`Failed to reindex clinic/branch after creation: ${err.message}`);
+    }
 
     return savedClinic;
   }
@@ -92,42 +136,50 @@ export class ClinicService {
     updateBranchDto: UpdateClinicBranchDto,
     request: Request,
   ): Promise<ClinicBranchEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
-    );
-    if (!clinic_owner) {
-      throw new ClinicOwnerNotFoundException();
-    }
-    const clinic = await this.clinicRepository.findOneById(
-      clinicId,
-      clinic_owner.id,
-    );
-    if (!clinic) {
-      throw new ClinicNotFoundException();
-    }
-    const updatedBranch = await this.clinicBranchRepository.updateBranch(
-      branchId,
-      updateBranchDto,
-    );
-    clinic.branches = clinic.branches.map((branch) => {
-      if (branch.id === branchId) {
-        return { ...branch, ...updatedBranch };
+    const updatedBranch = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(
+        request.user.sub,
+      );
+      if (!clinic_owner) {
+        throw new ClinicOwnerNotFoundException();
       }
-      return branch;
-    });
-    clinic_owner.clinics = clinic_owner.clinics.map((clinicItem) => {
-      if (clinicItem.id === clinicId) {
-        return clinic;
+      const clinic = await this.clinicRepository.findOneById(
+        clinicId,
+        clinic_owner.id,
+      );
+      if (!clinic) {
+        throw new ClinicNotFoundException();
       }
-      return clinicItem;
+
+      const branch = await manager.findOne(ClinicBranchEntity, { where: { id: branchId } });
+      if (!branch) {
+        throw new Error('Branch not found');
+      }
+
+      // Update branch fields
+      Object.assign(branch, updateBranchDto);
+      const savedBranch = await manager.save(ClinicBranchEntity, branch);
+
+      // We might need to update the clinic/owner if they have cached branch data
+      // But usually, it's enough to save the branch itself.
+      // Re-saving clinic just to be sure if there's logic tied to it
+      await manager.save(ClinicEntity, clinic);
+
+      return savedBranch;
     });
-    await this.clinicRepository.save(clinic);
 
     this.eventEmitter.emit('branch.updated', {
       branchId,
       clinicId,
       clinicOwnerId: request.user.sub,
     });
+
+    // Post-commit reindexing
+    try {
+      await this.searchIndexer.reindexBranchById(branchId, clinicId);
+    } catch (err) {
+      this.logger.error(`Failed to reindex branch after update: ${err.message}`);
+    }
 
     return updatedBranch;
   }
@@ -136,36 +188,56 @@ export class ClinicService {
     createBranchDto: CreateBranchDto,
     request: Request,
   ): Promise<ClinicBranchEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
-    );
-    if (!clinic_owner) {
-      throw new error('Clinic owner not found from createBranch');
-    }
+    const branch = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(
+        request.user.sub,
+      );
+      if (!clinic_owner) {
+        throw new error('Clinic owner not found from createBranch');
+      }
 
-    const clinic = await this.clinicRepository.findOneById(
-      clinicId,
-      clinic_owner.id,
-    );
-    if (!clinic) {
-      throw new ClinicNotFoundException('Clinic not found');
-    }
-    if (
-      clinic_owner.clinics.find((c) => c.id === clinicId).branches.length >=
-      clinic.maxBranches
-    ) {
-      throw new clinicOwnerReachedLImitException(
-        'Clinic owner has reached the maximum number of branches allowed for this clinic',
+      const clinic = await this.clinicRepository.findOneById(
+        clinicId,
+        clinic_owner.id,
       );
-    }
-    const branch =
-      await this.clinicBranchRepository.createBranchAndAttachToAClinic(
-        createBranchDto,
+      if (!clinic) {
+        throw new ClinicNotFoundException('Clinic not found');
+      }
+      if (
+        clinic_owner.clinics.find((c) => c.id === clinicId).branches.length >=
+        clinic.maxBranches
+      ) {
+        throw new clinicOwnerReachedLImitException(
+          'Clinic owner has reached the maximum number of branches allowed for this clinic',
+        );
+      }
+
+      const newBranch = manager.create(ClinicBranchEntity, {
+        id: uuidv4(),
+        clinicId,
         clinic,
-        createBranchDto.isMainBranch,
-      );
-    clinic.branches.push(branch);
-    await this.clinicRepository.save(clinic);
+        address: createBranchDto.address,
+        acceptedInsurance: createBranchDto.acceptedInsurance,
+        appointmentDuration: createBranchDto.appointmentDuration,
+        commune: createBranchDto.commune,
+        email: createBranchDto.email,
+        isActive: createBranchDto.isActive,
+        latitude: createBranchDto.latitude,
+        longitude: createBranchDto.longitude,
+        phoneNumber: createBranchDto.phoneNumber,
+        wilaya: createBranchDto.wilaya,
+        isMainBranch: createBranchDto.isMainBranch,
+        openingTime: createBranchDto.openingTime || '08:00',
+        openDays: createBranchDto.openDays,
+        closingTime: createBranchDto.closingTime || '17:00',
+      });
+      const savedBranch = await manager.save(ClinicBranchEntity, newBranch);
+
+      clinic.branches.push(savedBranch);
+      await manager.save(ClinicEntity, clinic);
+
+      return savedBranch;
+    });
 
     // Emit event for branch creation chat
     this.eventEmitter.emit('branch.created', {
@@ -173,6 +245,13 @@ export class ClinicService {
       clinicId,
       clinicOwnerId: request.user.sub,
     });
+
+    // Post-commit reindexing
+    try {
+      await this.searchIndexer.reindexBranchById(branch.id, clinicId);
+    } catch (err) {
+      this.logger.error(`Failed to reindex branch after creation: ${err.message}`);
+    }
 
     return branch;
   }
@@ -182,33 +261,46 @@ export class ClinicService {
     request: Request,
     response: Response,
   ): Promise<Response> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
-    );
-    if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
-    }
-    const clinic = await this.clinicRepository.findOneById(
-      clinicId,
-      clinic_owner.id,
-    );
-    if (!clinic) {
-      throw new Error('Clinic not found');
-    }
-    const effected = await this.clinicBranchRepository.removeBranch(branchId);
-    if (!effected) {
-      throw new Error('Branch could not be deleted');
-    }
-    clinic.branches = clinic.branches.filter(
-      (branch) => branch.id !== branchId,
-    );
-    await this.clinicRepository.save(clinic);
+    await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(
+        request.user.sub,
+      );
+      if (!clinic_owner) {
+        throw new Error('Clinic owner not found');
+      }
+      const clinic = await this.clinicRepository.findOneById(
+        clinicId,
+        clinic_owner.id,
+      );
+      if (!clinic) {
+        throw new Error('Clinic not found');
+      }
+
+      const branch = await manager.findOne(ClinicBranchEntity, { where: { id: branchId } });
+      if (!branch) {
+        throw new Error('Branch not found');
+      }
+
+      await manager.delete(ClinicBranchEntity, branchId);
+
+      clinic.branches = clinic.branches.filter(
+        (branch) => branch.id !== branchId,
+      );
+      await manager.save(ClinicEntity, clinic);
+    });
 
     this.eventEmitter.emit('branch.deleted', {
       branchId,
       clinicId,
       clinicOwnerId: request.user.sub,
     });
+
+    // Post-commit removal from index
+    try {
+      await this.searchIndexer.removeBranchById(branchId, clinicId);
+    } catch (err) {
+      this.logger.error(`Failed to remove branch from index: ${err.message}`);
+    }
 
     return response.send({ message: 'Branch deleted successfully' });
   }
@@ -319,19 +411,31 @@ export class ClinicService {
     userId: string,
     dto: UpdateClinicDto,
   ): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
-    if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
-    }
-    const updated = await this.clinicRepository.update(
-      clinicId,
-      clinic_owner.id,
-      dto,
-    );
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
+      if (!clinic_owner) {
+        throw new Error('Clinic owner not found');
+      }
+      const clinic = await manager.findOne(ClinicEntity, { where: { id: clinicId, ownerId: clinic_owner.id }, relations: ['branches'] });
+      if (!clinic) {
+        throw new Error('Clinic not found');
+      }
+      Object.assign(clinic, dto);
+      return await manager.save(ClinicEntity, clinic);
+    });
+
     this.eventEmitter.emit('clinic.updated', {
       clinicId: updated.id,
       clinicOwnerId: userId,
     });
+
+    // Post-commit reindexing
+    try {
+      await this.searchIndexer.reindexClinicById(updated.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex clinic after update: ${err.message}`);
+    }
+
     return updated;
   }
 
@@ -340,28 +444,35 @@ export class ClinicService {
     request: Request,
     response: Response,
   ): Promise<Response> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
-    );
-    const ownerHasClinic =
-      this.clinicRepository.checkIfClinicOwnerHasSpecificClinic(
-        id,
-        clinic_owner.id,
+    const branchIds = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(
+        request.user.sub,
       );
-    if (!ownerHasClinic) {
-      throw new Error('You do not own this clinic');
-    }
+      const clinic = await manager.findOne(ClinicEntity, { where: { id, ownerId: clinic_owner.id }, relations: ['branches'] });
+      if (!clinic) {
+        throw new Error('You do not own this clinic or it does not exist');
+      }
 
-    const clinic = await this.clinicRepository.findOneById(id, clinic_owner.id);
-    const branchIds = clinic?.branches?.map((branch) => branch.id) ?? [];
+      const ids = clinic.branches?.map((branch) => branch.id) ?? [];
 
-    await this.clinicRepository.delete(id);
+      // TypeORM delete does not trigger subscribers/listeners but we are doing reindexing manually
+      await manager.delete(ClinicEntity, id);
+
+      return ids;
+    });
 
     this.eventEmitter.emit('clinic.deleted', {
       clinicId: id,
       clinicOwnerId: request.user.sub,
       branchIds,
     });
+
+    // Post-commit removal from index
+    try {
+      await this.searchIndexer.removeClinicById(id, branchIds);
+    } catch (err) {
+      this.logger.error(`Failed to remove clinic from index: ${err.message}`);
+    }
 
     return response.send({ message: 'Clinic deleted successfully' });
   }
@@ -396,6 +507,13 @@ export class ClinicService {
         clinic.bannerImageUrl = file;
       }
       await this.clinicRepository.save(clinic);
+      
+      // Explicit reindexing
+      try {
+        await this.searchIndexer.reindexClinicById(clinic.id);
+      } catch (err) {
+        this.logger.error(`Failed to reindex clinic after image upload: ${err.message}`);
+      }
     } else if (type === 'branch') {
       const branch = await this.clinicBranchRepository.findById(id);
       if (!branch) {
@@ -410,6 +528,13 @@ export class ClinicService {
         branch.bannerImageUrl = file;
       }
       await this.clinicBranchRepository.save(branch);
+
+      // Explicit reindexing
+      try {
+        await this.searchIndexer.reindexBranchById(branch.id, branch.clinicId);
+      } catch (err) {
+        this.logger.error(`Failed to reindex branch after image upload: ${err.message}`);
+      }
     } else {
       throw new BadRequestException('Invalid type. Must be "clinic" or "branch"');
     }
