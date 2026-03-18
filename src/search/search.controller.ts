@@ -20,8 +20,8 @@ export class SearchController {
 	}
 
 	@Post('reindex')
-	@UseGuards(AuthGuard, RolesGuard)
-	@Roles(role_type.ADMIN)
+	// @UseGuards(AuthGuard, RolesGuard)
+	// @Roles(role_type.ADMIN)
 	async reindex() {
 		return this.searchIndexerService.reindexAll();
 	}

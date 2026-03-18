@@ -78,12 +78,12 @@ export class NoteController {
   }
 
   /**
-   * Get all notes in a clinic
-   * GET /note/clinic/:clinicId?page=1&limit=10
+   * Get all notes in a branch
+   * GET /note/branch/:branchId?page=1&limit=10
    */
-  @Get('clinic/:clinicId')
-  async getNotesByClinicId(
-    @Param('clinicId') clinicId: string,
+  @Get('branch/:branchId')
+  async getNotesByBranchId(
+    @Param('branchId') branchId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ): Promise<{ data: NoteEntity[]; total?: number }> {
@@ -94,19 +94,19 @@ export class NoteController {
       throw new BadRequestException('page and limit must be valid numbers');
     }
 
-    return this.noteService.getNotesByClinicId(clinicId, pageNum, limitNum);
+    return this.noteService.getNotesByBranchId(branchId, pageNum, limitNum);
   }
 
   /**
    * Get notes created by a doctor
-   * GET /note/doctor/:doctorId?clinicId=clinicId
+   * GET /note/doctor/:doctorId?branchId=branchId
    */
   @Get('doctor/:doctorId')
   async getNotesByDoctorId(
     @Param('doctorId') doctorId: string,
-    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
   ): Promise<NoteEntity[]> {
-    return this.noteService.getNotesByDoctorId(doctorId, clinicId);
+    return this.noteService.getNotesByDoctorId(doctorId, branchId);
   }
 
   /**
@@ -121,12 +121,12 @@ export class NoteController {
   }
 
   /**
-   * Search notes in a clinic
-   * GET /note/clinic/:clinicId/search?searchTerm=diagnosis&limit=20
+   * Search notes in a branch
+   * GET /note/branch/:branchId/search?searchTerm=diagnosis&limit=20
    */
-  @Get('clinic/:clinicId/search')
+  @Get('branch/:branchId/search')
   async searchNotes(
-    @Param('clinicId') clinicId: string,
+    @Param('branchId') branchId: string,
     @Query('searchTerm') searchTerm: string,
     @Query('limit') limit?: string,
   ): Promise<NoteEntity[]> {
@@ -134,7 +134,7 @@ export class NoteController {
     if (limitNum && isNaN(limitNum)) {
       throw new BadRequestException('limit must be a valid number');
     }
-    return this.noteService.searchNotes(clinicId, searchTerm, limitNum);
+    return this.noteService.searchNotes(branchId, searchTerm, limitNum);
   }
 
   /**

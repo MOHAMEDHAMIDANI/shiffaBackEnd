@@ -20,14 +20,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status: number;
     let message: string | object;
     let error: string;
+    let validationErrors: { field: string; errors: string[] }[] | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const exceptionResponse = exception.getResponse();
-      message =
-        typeof exceptionResponse === 'object'
-          ? (exceptionResponse as any).message || exceptionResponse
-          : exceptionResponse;
+
+      if (typeof exceptionResponse === 'object') {
+        const res = exceptionResponse as any;
+        message = res.message || exceptionResponse;
+        // Capture the nested errors array produced by ValidationPipe's exceptionFactory
+        validationErrors = Array.isArray(res.errors) ? res.errors : undefined;
+      } else {
+        message = exceptionResponse;
+      }
+
       error = exception.name;
     } else if (
       exception instanceof Error &&
@@ -44,7 +51,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = 'Internal server error';
       error = exception.name;
 
-      // Log full stack for unexpected errors
       this.logger.error(
         `Unhandled exception: ${exception.message}`,
         exception.stack,
@@ -66,22 +72,31 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       error,
       message,
+      ...(validationErrors ? { errors: validationErrors } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,
     };
 
-    // Log non-500 errors at warn level, but suppress expected 401s from session checks
-    // These are part of normal auth flow when cookies aren't immediately available
-    const isExpected401 = 
-      status === 401 && 
-      (request.url === '/auth/myProfile' || request.url?.includes('/auth/myProfile'));
-    
-    if (status < 500 && status >= 400 && !isExpected401) {
-      this.logger.warn(
-        `${request.method} ${request.url} ${status} - ${JSON.stringify(message)}`,
-      );
+    // Suppress expected 401s from session checks (normal auth flow)
+    const isExpected401 =
+      status === 401 &&
+      request.url?.includes('/auth/myProfile');
+
+    if (status >= 400 && status < 500 && !isExpected401) {
+      if (validationErrors?.length) {
+        // Print each field + its constraint messages on its own line
+        const detail = validationErrors
+          .map((e) => `  • ${e.field}: ${e.errors.join(', ')}`)
+          .join('\n');
+        this.logger.warn(
+          `${request.method} ${request.url} ${status} - "${message}"\n${detail}`,
+        );
+      } else {
+        this.logger.warn(
+          `${request.method} ${request.url} ${status} - ${JSON.stringify(message)}`,
+        );
+      }
     } else if (isExpected401) {
-      // Log expected 401s at debug level instead of warn
       this.logger.debug(
         `${request.method} ${request.url} ${status} - ${JSON.stringify(message)} (expected during session check)`,
       );

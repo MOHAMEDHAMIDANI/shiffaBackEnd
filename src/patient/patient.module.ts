@@ -17,12 +17,14 @@ import { MedicalDocumentRepository } from 'src/medical_document/medical_document
 import { MedicalRecordEntity } from 'src/medical_record/entity/medical_record.entity';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
+import { PatientDoctorEntity } from './entity/patient-doctor.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       PatientEntity,
       PatientClinicEntity,
+      PatientDoctorEntity,
       MedicalDocumentEntity,
       MedicalRecordEntity,
       ClinicEntity

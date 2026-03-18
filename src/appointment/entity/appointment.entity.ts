@@ -22,16 +22,20 @@ import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.
 @Index(['userId', 'status'])
 @Index(['clinicId', 'createdAt'])
 @Index(['doctorId', 'createdAt'])
+@Index(['slotId'], {
+  unique: true,
+  where: '"status" != \'CANCELLED\' AND "status" != \'NO_SHOW\'',
+})
 @Entity('appointment')
 export class AppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => AppointmentSlotEntity)
+  @ManyToOne(() => AppointmentSlotEntity)
   @JoinColumn({ name: 'slot_id' })
   slot: AppointmentSlotEntity;
 
-  @Column({ name: 'slot_id', type: 'uuid', unique: true, nullable: true })
+  @Column({ name: 'slot_id', type: 'uuid', nullable: true })
   slotId: string;
 
   @ManyToOne(() => UserEntity, { nullable: true })

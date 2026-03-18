@@ -101,6 +101,7 @@ export class PatientController {
     @Param('clinicId') clinicId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('doctorId') doctorId?: string,
   ): Promise<{ data: PatientEntity[]; total?: number }> {
     const pageNum = page ? parseInt(page, 10) : undefined;
     const limitNum = limit ? parseInt(limit, 10) : undefined;
@@ -109,7 +110,7 @@ export class PatientController {
       throw new BadRequestException('page and limit must be valid numbers');
     }
 
-    return this.patientService.getClinicPatients(clinicId, pageNum, limitNum);
+    return this.patientService.getClinicPatients(clinicId, pageNum, limitNum, doctorId);
   }
 
   /**
@@ -209,11 +210,44 @@ export class PatientController {
     @Param('clinicId') clinicId: string,
     @Query('searchTerm') searchTerm: string,
     @Query('limit') limit?: string,
+    @Query('doctorId') doctorId?: string,
   ): Promise<PatientEntity[]> {
     const limitNum = limit ? parseInt(limit, 10) : undefined;
     if (limitNum && isNaN(limitNum)) {
       throw new BadRequestException('limit must be a valid number');
     }
-    return this.patientService.searchClinicPatients(clinicId, searchTerm, limitNum);
+    return this.patientService.searchClinicPatients(clinicId, searchTerm, limitNum, doctorId);
+  }
+
+  /**
+   * Link a patient to a doctor + branch (cross-clinic/cross-branch connection).
+   * Creates both a patient_clinic and patient_doctor association.
+   * Safe to call multiple times (idempotent).
+   * Used when a patient books an appointment or starts a chat with a doctor
+   * outside their currently registered branch.
+   * POST /patient/:patientId/link-with-doctor
+   */
+  @Post(':patientId/link-with-doctor')
+  async linkPatientWithDoctor(
+    @Param('patientId') patientId: string,
+    @Body() body: { doctorId: string; branchId: string; relationship?: string },
+  ) {
+    return this.patientService.linkPatientWithDoctor(
+      patientId,
+      body.doctorId,
+      body.branchId,
+      body.relationship,
+    );
+  }
+
+  /**
+   * Get all patients associated with a specific doctor (Global View)
+   * GET /patient/doctor/:doctorId
+   */
+  @Get('doctor/:doctorId')
+  async getDoctorPatients(
+    @Param('doctorId') doctorId: string,
+  ): Promise<PatientEntity[]> {
+    return this.patientService.getDoctorPatients(doctorId);
   }
 }

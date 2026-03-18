@@ -1,5 +1,5 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
-import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { security_level, uploader_type } from 'src/common/enum/all.enum';
 import {
   getEncryptionTransformer,
@@ -37,14 +37,14 @@ export class MedicalDocumentEntity {
   @Index()
   patientId: string;
 
-  @ManyToOne(() => ClinicEntity, { nullable: true })
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  /** The clinic that created/uploaded this document (nullable for legacy data) */
-  @Column({ name: 'clinic_id', nullable: true })
+  /** The branch that created/uploaded this document (nullable for legacy data) */
+  @Column({ name: 'branch_id', nullable: true })
   @Index()
-  clinicId: string;
+  branchId: string;
 
   @Column({ type: 'uuid' })
   uploaderId: string;

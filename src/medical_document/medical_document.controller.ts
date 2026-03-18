@@ -55,7 +55,7 @@ export class MedicalDocumentController {
     @UploadedFile() file: Express.Multer.File,
     @Body('userId') userId: string,
     @Body('patientId') patientId: string,
-    @Body('clinicId') clinicId: string,
+    @Body('branchId') branchId: string,
     @Body('uploaderId') uploaderId: string,
     @Body('uploaderType') uploaderType: string,
     @Body('documentType') documentType: string,
@@ -80,7 +80,7 @@ export class MedicalDocumentController {
     return this.documentService.uploadFileLocally(file, {
       userId: userId || undefined,
       patientId: patientId || undefined,
-      clinicId: clinicId || undefined,
+      branchId: branchId || undefined,
       uploaderId,
       uploaderType,
       documentType,
@@ -173,14 +173,14 @@ export class MedicalDocumentController {
   @Get('patient/:patientId')
   async getPatientDocuments(
     @Param('patientId') patientId: string,
-    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.documentService.getPatientDocuments(patientId, page, limit, clinicId);
+    return this.documentService.getPatientDocuments(patientId, page, limit, branchId);
   }
 
   @Get('user/:userId/search')

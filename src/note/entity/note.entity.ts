@@ -1,5 +1,5 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
-import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { document_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
@@ -55,13 +55,13 @@ export class NoteEntity {
   @Column({ name: 'user_id' })
   userId: string;
 
-  @ManyToOne(() => ClinicEntity)
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity)
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'branch_id' })
   @Index()
-  clinicId: string;
+  branchId: string;
 
   @ManyToOne(() => DoctorEntity, { nullable: true })
   @JoinColumn({ name: 'doctor_id' })

@@ -313,7 +313,7 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    console.log(year , month)
+    console.log(year, month)
     return this.calendarService.getMonthView(clinicId, branchId, doctorId, year, month, res);
   }
 
@@ -383,4 +383,45 @@ export class AppointmentController {
       res,
     );
   }
+    @Patch('slots/:id/toggle-block')
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+    async toggleSlotBlock(
+      @Param('id') id: string,
+      @Body() body: { isBlocked: boolean; reason?: string },
+      @Res() res: Response,
+    ) {
+      const success = await this.appointmentService.toggleSlotBlock(
+        id,
+        body.isBlocked,
+        body.reason,
+      );
+      if (success) {
+        return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
+      }
+      return res
+        .status(HttpStatus.BAD_REQUEST)
+        .send({ message: 'Failed to update slot status' });
+    }
 }
+  // @Patch('slots/:id/toggle-block')
+  // @UseGuards(AuthGuard, RolesGuard)
+  // @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  // async toggleSlotBlock(
+  //   @Param('id') id: string,
+  //   @Body() body: { isBlocked: boolean; reason?: string },
+  //   @Res() res: Response,
+  // ) {
+  //   const success = await this.appointmentService.toggleSlotBlock(
+  //     id,
+  //     body.isBlocked,
+  //     body.reason,
+  //   );
+  //   if (success) {
+  //     return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
+  //   }
+  //   return res
+  //     .status(HttpStatus.BAD_REQUEST)
+  //     .send({ message: 'Failed to update slot status' });
+  // }
+// }

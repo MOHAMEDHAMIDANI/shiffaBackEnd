@@ -63,7 +63,7 @@ export class MedicalDocumentService {
     metadata: {
       userId?: string;
       patientId?: string;
-      clinicId?: string;
+      branchId?: string;
       uploaderId: string;
       uploaderType: string;
       documentType: string;
@@ -151,7 +151,7 @@ export class MedicalDocumentService {
     const document = await this.documentRepository.createDocument({
       userId: metadata.userId || null,
       patientId: metadata.patientId || null,
-      clinicId: metadata.clinicId || null,
+      branchId: metadata.branchId || null,
       uploaderId: metadata.uploaderId,
       uploaderType: metadata.uploaderType as uploader_type,
       documentType: metadata.documentType,
@@ -365,12 +365,12 @@ export class MedicalDocumentService {
     patientId: string,
     page: number = 1,
     limit: number = 10,
-    clinicId?: string,
+    branchId?: string,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
     if (!patientId) {
       throw new BadRequestException('Patient ID is required');
     }
-    return this.documentRepository.findDocumentsByPatientOrUser(patientId, undefined, page, limit, clinicId);
+    return this.documentRepository.findDocumentsByPatientOrUser(patientId, undefined, page, limit, branchId);
   }
 
   async searchDocuments(

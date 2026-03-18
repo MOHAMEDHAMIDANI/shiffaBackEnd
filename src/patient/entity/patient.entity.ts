@@ -19,6 +19,7 @@ import {
   Index,
 } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { PatientDoctorEntity } from './patient-doctor.entity';
 
 @Entity('patient')
 export class PatientEntity {
@@ -42,7 +43,11 @@ export class PatientEntity {
 
   /** All branches this patient is associated with */
   @OneToMany(() => PatientClinicEntity, (pc) => pc.patient)
-  branchAssociations: PatientClinicEntity[];
+  patientClinics: PatientClinicEntity[];
+
+  /** All doctors this patient is associated with */
+  @OneToMany(() => PatientDoctorEntity, (pd) => pd.patient)
+  patientDoctors: PatientDoctorEntity[];
 
   @Column({
     type: 'text',

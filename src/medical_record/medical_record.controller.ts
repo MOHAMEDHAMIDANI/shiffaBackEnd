@@ -84,14 +84,14 @@ export class MedicalRecordController {
   @Get('patient/:patientId')
   async getPatientRecords(
     @Param('patientId') patientId: string,
-    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.recordService.getPatientRecords(patientId, undefined, page, limit, clinicId);
+    return this.recordService.getPatientRecords(patientId, undefined, page, limit, branchId);
   }
 
   @Get('user/:userId/timeline')
@@ -172,25 +172,27 @@ export class MedicalRecordController {
 
   @Patch(':id')
   async updateRecord(
+    @Req() req: Request,
     @Param('id') recordId: string,
     @Body() updateDto: UpdateMedicalRecordDto,
-    @Query('createdBy') createdBy: string,
   ): Promise<MedicalRecordEntity> {
-    if (!createdBy) {
-      throw new BadRequestException('Creator ID is required');
+    const userId = req.user?.sub;
+    if (!userId) {
+      throw new BadRequestException('User ID not found in token');
     }
-    return this.recordService.updateRecord(recordId, updateDto, createdBy);
+    return this.recordService.updateRecord(recordId, updateDto, userId);
   }
 
   @Delete(':id')
   async deleteRecord(
+    @Req() req: Request,
     @Param('id') recordId: string,
-    @Query('createdBy') createdBy: string,
   ): Promise<{ message: string }> {
-    if (!createdBy) {
-      throw new BadRequestException('Creator ID is required');
+    const userId = req.user?.sub;
+    if (!userId) {
+      throw new BadRequestException('User ID not found in token');
     }
-    await this.recordService.deleteRecord(recordId, createdBy);
+    await this.recordService.deleteRecord(recordId, userId);
     return { message: 'Record deleted successfully' };
   }
 

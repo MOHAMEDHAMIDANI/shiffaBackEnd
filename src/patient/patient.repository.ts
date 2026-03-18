@@ -1,6 +1,7 @@
 import { Repository } from 'typeorm';
 import { PatientEntity } from './entity/patient.entity';
 import { PatientClinicEntity } from './entity/patient-clinic.entity';
+import { PatientDoctorEntity } from './entity/patient-doctor.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Injectable, Logger } from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
@@ -16,6 +17,8 @@ export class patientRepository {
     private readonly patientRepository: Repository<PatientEntity>,
     @InjectRepository(PatientClinicEntity)
     private readonly patientClinicRepository: Repository<PatientClinicEntity>,
+    @InjectRepository(PatientDoctorEntity)
+    private readonly patientDoctorRepository: Repository<PatientDoctorEntity>,
   ) {}
 
   /**
@@ -59,40 +62,71 @@ export class patientRepository {
   /**
    * Find all clinic patients (junction table OR legacy clinicId, excluding archived)
    */
-  async findPatientsByClinicId(clinicId: string): Promise<PatientEntity[]> {
+  async findPatientsByClinicId(clinicId: string, branchIds?: string[]): Promise<PatientEntity[]> {
+    const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
+    
     return this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
       .where('patient.isArchived = false')
-      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids })
       .orderBy('patient.createdAt', 'DESC')
       .getMany();
   }
 
   /**
    * Find all patients for a clinic with pagination (junction table OR legacy clinicId)
+   * Supports optional filtering by doctorId
    */
   async findPatientsByClinicIdPaginated(
     clinicId: string,
     page: number = 1,
     limit: number = 10,
+    doctorId?: string,
+    branchIds?: string[],
   ): Promise<{ data: PatientEntity[]; total: number }> {
+    const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
+
     const qb = this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branchId = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
+      .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
+      .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
       .where('patient.isArchived = false')
-      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
-      .orderBy('patient.createdAt', 'DESC')
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids });
+
+    if (doctorId) {
+      qb.andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId });
+    }
+
+    qb.orderBy('patient.createdAt', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
 
     const [data, total] = await qb.getManyAndCount();
-    console.log(`Fetched ${data.length} patients for clinic ${clinicId} (page ${page}/${Math.ceil(total / limit)})`);
     return { data, total };
+  }
+
+  /**
+   * Find all patients associated with a specific doctor across all branches
+   */
+  async findPatientsByDoctorId(doctorId: string): Promise<PatientEntity[]> {
+    return this.patientRepository
+      .createQueryBuilder('patient')
+      .leftJoinAndSelect('patient.user', 'user')
+      .leftJoinAndSelect('patient.branch', 'branch')
+      .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
+      .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
+      .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
+      .where('patient.isArchived = false')
+      .andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId })
+      .orderBy('patient.createdAt', 'DESC')
+      .getMany();
   }
 
   /**
@@ -180,25 +214,53 @@ export class patientRepository {
 
   /**
    * Search patients by criteria (using junction table + legacy clinicId)
+   * Supports optional filtering by doctorId
    */
   async searchPatients(
     clinicId: string,
     searchTerm: string,
     limit: number = 20,
+    doctorId?: string,
+    branchIds?: string[],
   ): Promise<PatientEntity[]> {
-    return this.patientRepository
+    const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
+
+    const qb = this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id = :clinicId AND pc.isActive = true', { clinicId })
+      .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
       .where('patient.isArchived = false')
-      .andWhere('(patient.branchId = :clinicId OR pc.id IS NOT NULL)', { clinicId })
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids })
       .andWhere(
-        '(LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm))',
+        '(LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm) OR LOWER(patient.firstName) LIKE LOWER(:searchTerm) OR LOWER(patient.lastName) LIKE LOWER(:searchTerm))',
         { searchTerm: `%${searchTerm}%` },
-      )
-      .take(limit)
-      .getMany();
+      );
+
+    if (doctorId) {
+      qb.andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId });
+    }
+
+    return qb.take(limit).getMany();
+  }
+
+  /**
+   * Add a doctor association for a patient
+   */
+  async addDoctorAssociation(patientId: string, doctorId: string, branchId?: string): Promise<PatientDoctorEntity> {
+    const existing = await this.patientDoctorRepository.findOne({
+      where: { patientId, doctorId, branchId },
+    });
+    if (existing) {
+      if (!existing.isActive) {
+        existing.isActive = true;
+        return this.patientDoctorRepository.save(existing);
+      }
+      return existing;
+    }
+    const association = this.patientDoctorRepository.create({ patientId, doctorId, branchId });
+    return this.patientDoctorRepository.save(association);
   }
 
   // ─── Multi-clinic junction table methods ───────────────────────────

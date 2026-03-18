@@ -496,14 +496,14 @@ export class CalenderService {
         const slotIds = slots.map((s) => s.id);
         const apResult =
             slotIds.length > 0
-                ? await this.appointmentRepository
-                    .createQueryBuilder('apt')
-                    .where('apt.slotId IN (:...slotIds)', { slotIds })
-                    .leftJoinAndSelect('apt.user', 'user')
-                    .leftJoin('prescription', 'rx', 'rx.appointment_id = apt.id')
-                    .addSelect(['rx.id'])
-                    .getRawAndEntities()
-                : { entities: [], raw: [] };
+                    ? await this.appointmentRepository
+                        .createQueryBuilder('apt')
+                        .where('apt.slotId IN (:...slotIds)', { slotIds })
+                        .leftJoinAndSelect('apt.user', 'user')
+                        .leftJoin('prescription', 'rx', 'rx.appointment_id = apt.id')
+                        .addSelect(['rx.id', 'apt.guestName', 'apt.guestPhone', 'apt.bookingSource', 'user.phoneNumber'])
+                        .getRawAndEntities()
+                    : { entities: [], raw: [] };
 
         const appointments = apResult.entities;
         const rawResults = apResult.raw;
@@ -532,6 +532,10 @@ export class CalenderService {
                         notes: appointment.notes,
                         status: appointment.status,
                         hasPrescription: prescriptionMap.has(appointment.id),
+                            guestName: appointment.guestName,
+                            guestPhone: appointment.guestPhone,
+                            bookingSource: appointment.bookingSource,
+                            phoneNumber: appointment.user?.phoneNumber || null,
                     }
                     : undefined,
             };

@@ -1,4 +1,4 @@
-import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
@@ -34,14 +34,14 @@ export class MedicalRecordEntity {
   @Index()
   patientId: string;
 
-  @ManyToOne(() => ClinicEntity, { nullable: true })
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  /** The clinic that created this record (nullable for legacy data) */
-  @Column({ name: 'clinic_id', nullable: true })
+  /** The branch that created this record (nullable for legacy data) */
+  @Column({ name: 'branch_id', nullable: true })
   @Index()
-  clinicId: string;
+  branchId: string;
 
   @Column({ type: 'varchar', length: 100 })
   recordType: string;

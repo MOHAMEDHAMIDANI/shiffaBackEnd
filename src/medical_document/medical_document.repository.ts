@@ -57,16 +57,16 @@ export class MedicalDocumentRepository {
         userId?: string,
         page: number = 1,
         limit: number = 10,
-        clinicId?: string,
+        branchId?: string,
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
         const whereConditions: any[] = [{ patientId }];
         if (userId) whereConditions.push({ userId });
 
-        // If clinicId is provided, add clinic filter to each condition
-        if (clinicId) {
-            const clinicFiltered: any[] = whereConditions.map(c => ({ ...c, clinicId }));
+        // If branchId is provided, add branch filter to each condition
+        if (branchId) {
+            const branchFiltered: any[] = whereConditions.map(c => ({ ...c, branchId }));
             const [data, total] = await this.medicalDocumentRepository.findAndCount({
-                where: clinicFiltered,
+                where: branchFiltered,
                 relations: ['user', 'patient', 'appointment', 'verifiedBy'],
                 order: { createdAt: 'DESC' },
                 skip: (page - 1) * limit,
@@ -93,20 +93,20 @@ export class MedicalDocumentRepository {
         return result.affected || 0;
     }
 
-    async findDocumentsByClinic(
-        clinicId: string,
+    async findDocumentsByBranch(
+        branchId: string,
         page: number = 1,
         limit: number = 10,
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
-        // Use direct clinicId column (preferred) with fallback to appointment join for legacy data
+        // Use direct branchId column (preferred) with fallback to appointment join for legacy data
         const query = this.medicalDocumentRepository
             .createQueryBuilder('doc')
             .leftJoinAndSelect('doc.user', 'user')
             .leftJoinAndSelect('doc.patient', 'patient')
             .leftJoinAndSelect('doc.appointment', 'appointment')
             .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
-            .where('doc.clinic_id = :clinicId', { clinicId })
-            .orWhere('appointment.clinic_id = :clinicId', { clinicId })
+            .where('doc.branch_id = :branchId', { branchId })
+            .orWhere('appointment.branch_id = :branchId', { branchId })
             .orderBy('doc.createdAt', 'DESC')
             .skip((page - 1) * limit)
             .take(limit);

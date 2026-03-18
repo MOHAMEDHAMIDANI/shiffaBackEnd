@@ -25,6 +25,7 @@ import { StaffScheduleEntity } from '../src/clinic_staff/entity/staff_schedule.e
 import { StaffLeaveEntity } from '../src/clinic_staff/entity/staff_leave.entity';
 import { ClinicMemberEntity } from '../src/clinic_member/entity/clinic_member.entity';
 import { PatientClinicEntity } from '../src/patient/entity/patient-clinic.entity';
+import { PatientDoctorEntity, PatientDoctorRelationship } from '../src/patient/entity/patient-doctor.entity';
 import { AppointmentDayEntity } from '../src/appointment/entity/appointment-day.entity';
 import { AppointmentSlotEntity } from '../src/appointment/entity/appointment_slot.entity';
 import { AppointmentEntity } from '../src/appointment/entity/appointment.entity';
@@ -174,6 +175,7 @@ async function seed() {
   const joinReqRepo = ds.getRepository(ClinicJoinRequestEntity);
   const recurPatternRepo = ds.getRepository(RecurringPatternEntity);
   const recurApptRepo = ds.getRepository(RecurringAppointmentEntity);
+  const patientDoctorRepo = ds.getRepository(PatientDoctorEntity);
 
   console.log('\n🌱 ═══════════════════════════════════════════');
   console.log('   SHIFFA — FULL DATABASE SEED');
@@ -195,6 +197,8 @@ async function seed() {
     'message',
     'conversation_participant',
     'conversation',
+    'patient_doctor',
+    'patient_clinic',
     'clinic_medication_stock',
     'clinic_stock',
     'category',
@@ -233,6 +237,7 @@ async function seed() {
     'clinic_branch',
     'clinic_owner',
     'clinic',
+    'patient_doctor',
     '"user"',
   ];
 
@@ -405,6 +410,20 @@ async function seed() {
     phoneNumber: '213553333006',
     role: role_type.PATIENT,
   });
+  const patUser7 = await makeUser({
+    firstName: 'Zineb',
+    lastName: 'Brahimi',
+    email: 'zineb@patient.dz',
+    phoneNumber: '213553333007',
+    role: role_type.PATIENT,
+  });
+  const patUser8 = await makeUser({
+    firstName: 'Omar',
+    lastName: 'Kader',
+    email: 'omar@patient.dz',
+    phoneNumber: '213553333008',
+    role: role_type.PATIENT,
+  });
 
   // Admin user
   const adminUser = await makeUser({
@@ -508,12 +527,13 @@ async function seed() {
   // 4. BRANCHES
   // ═══════════════════════════════════════════════
   console.log('🏗️  Creating Branches...');
-
-  const makeBranch = async (data: any) => {
+  const makeBranch = async (data: any, label: string) => {
+    console.log(`   - Creating branch: ${label}...`);
     let b = await branchRepo.findOne({
       where: { phoneNumber: data.phoneNumber },
     });
     if (!b) b = (await branchRepo.save(branchRepo.create(data))) as any;
+    console.log(`   - Branch ${label} ready`);
     return b!;
   };
 
@@ -542,7 +562,7 @@ async function seed() {
     ],
     appointmentDuration: '30 minutes',
     branchQueueSettings: { maxTicketsPerSession: 50, autoCloseTime: '17:00' },
-  });
+  }, 'Branch 1a');
 
   const branch1b = await makeBranch({
     clinicId: clinic1.id,
@@ -562,7 +582,7 @@ async function seed() {
     acceptedInsurance: ['CNAS'],
     maxDoctors: 5,
     appointmentDuration: '30 minutes',
-  });
+  }, 'Branch 1b');
 
   // Clinic 2 branches (Orthopedic Oran)
   const branch2a = await makeBranch({
@@ -587,7 +607,7 @@ async function seed() {
       { name: 'Radiographie', price: 2000, duration: 20 },
     ],
     appointmentDuration: '30 minutes',
-  });
+  }, 'Branch 2a');
 
   const branch2b = await makeBranch({
     clinicId: clinic2.id,
@@ -607,7 +627,7 @@ async function seed() {
     acceptedInsurance: ['CNAS'],
     maxDoctors: 4,
     appointmentDuration: '20 minutes',
-  });
+  }, 'Branch 2b');
 
   // Clinic 3 branch (General Blida)
   const branch3a = await makeBranch({
@@ -628,7 +648,7 @@ async function seed() {
     acceptedInsurance: ['CNAS', 'CASNOS'],
     maxDoctors: 3,
     appointmentDuration: '20 minutes',
-  });
+  }, 'Branch 3a');
 
   console.log('   ✅ 5 branches ready');
 
@@ -759,6 +779,25 @@ async function seed() {
     consultationFee: 3000,
     leaveCredits: 10,
     appointmentDuration: 30,
+  });
+
+  // Doctor1 (Sarah) also works at Clinic 2 Branch 2a (Oran) part-time
+  await makeDoctorClinic({
+    doctorId: doctor1.id,
+    clinicId: clinic2.id,
+    clinicBranchId: branch2a.id,
+    consultationFee: 4000,
+    isActive: true,
+    startDate: dateStr(lastMonth),
+  });
+  await makeBranchAssoc({
+    doctorId: doctor1.id,
+    branchId: branch2a.id,
+    associationType: 'PART_TIME',
+    employmentType: 'CONTRACTOR',
+    isActive: true,
+    consultationFee: 4000,
+    appointmentDuration: 45,
   });
 
   // Doctor2 (Ortho) → Clinic2 branch2a
@@ -1020,6 +1059,37 @@ async function seed() {
     address: '5 Rue de la Liberté, Blida',
     documentConsent: true,
   });
+  const patient7 = await makePatient(patUser7.id, {
+    firstName: 'Zineb',
+    lastName: 'Brahimi',
+    dateOfBirth: new Date('1988-12-12'),
+    gender: gender_type.FEMALE,
+    bloodType: blood_type.B_POSITIVE,
+    height: 165,
+    weight: 58,
+    address: 'Tipaza Centre',
+    documentConsent: true,
+  });
+  const patient8 = await makePatient(patUser8.id, {
+    firstName: 'Omar',
+    lastName: 'Kader',
+    dateOfBirth: new Date('1975-05-15'),
+    gender: gender_type.MALE,
+    bloodType: blood_type.O_POSITIVE,
+    height: 180,
+    weight: 85,
+    address: 'Blida Nord',
+    documentConsent: true,
+  });
+  const patient9 = await makePatient(null, {
+    firstName: 'Karim',
+    lastName: 'Ben',
+    dateOfBirth: new Date('1990-01-01'),
+    gender: gender_type.MALE,
+    bloodType: blood_type.A_POSITIVE,
+    address: 'Alger Centre (Sans Clinique)',
+    documentConsent: true,
+  });
 
   console.log('   ✅ 6 patients ready');
 
@@ -1040,15 +1110,67 @@ async function seed() {
     return pc;
   };
 
+  const makePatientDoctor = async (patientId: string, doctorId: string, branchId?: string) => {
+    let pd = await patientDoctorRepo.findOne({
+      where: { patientId, doctorId, branchId: branchId || null },
+    });
+    if (!pd) {
+      pd = await patientDoctorRepo.save(
+        patientDoctorRepo.create({
+          patientId,
+          doctorId,
+          branchId,
+          relationship: PatientDoctorRelationship.PRIMARY,
+          isActive: true
+        }),
+      );
+    }
+    return pd;
+  };
+
   await makePatientClinic(patient1.id, branch1a.id);
+  await makePatientClinic(patient1.id, branch1b.id);
+  await makePatientClinic(patient1.id, branch2a.id); // Patient 1 visits clinic 1 and 2
   await makePatientClinic(patient2.id, branch1a.id);
+  await makePatientClinic(patient2.id, branch2a.id); // Patient 2 visits clinic 2 too
+  await makePatientClinic(patient2.id, branch3a.id); // Patient 2 visits all 3 clinics
   await makePatientClinic(patient3.id, branch2a.id);
+  await makePatientClinic(patient3.id, branch1a.id); // Patient 3 visits clinic 1 and 2
   await makePatientClinic(patient4.id, branch1a.id);
+  await makePatientClinic(patient4.id, branch3a.id); // Patient 4 visits clinic 1 and 3
   await makePatientClinic(patient5.id, branch2a.id);
+  await makePatientClinic(patient5.id, branch1b.id); // Patient 5 visits clinic 1 and 2
   await makePatientClinic(patient6.id, branch3a.id);
-  await makePatientClinic(patient2.id, branch3a.id); // Amel visits both branch1a and branch3a
+  await makePatientClinic(patient6.id, branch2b.id); // Patient 6 visits clinic 3 and 2
 
   console.log('   ✅ Patient-clinic links ready');
+
+  console.log('🔗 Linking Patients to Doctors...');
+  await makePatientDoctor(patient1.id, doctor1.id, branch1a.id);
+  await makePatientDoctor(patient1.id, doctor2.id, branch2a.id);
+  await makePatientDoctor(patient2.id, doctor1.id, branch1a.id);
+  await makePatientDoctor(patient2.id, doctor2.id, branch2a.id);
+  await makePatientDoctor(patient2.id, doctor3.id, branch3a.id);
+  await makePatientDoctor(patient3.id, doctor2.id, branch2a.id);
+  await makePatientDoctor(patient6.id, doctor3.id, branch3a.id);
+  
+  // Cross-clinic link: Patient 5 (Oran) visited Doctor 1 (Algiers) in Oran
+  await makePatientDoctor(patient5.id, doctor1.id, branch2a.id);
+  // Also link Patient 3 to Doctor 1 globally
+  await makePatientDoctor(patient3.id, doctor1.id);
+
+  // --- NEW HORS CLINIQUE TEST CASES ---
+  // Patient 7 (Account, No Clinic) -> Linked to doctor 1 at branch 1a
+  await makePatientDoctor(patient7.id, doctor1.id, branch1a.id);
+  
+  // Patient 8 (Account, Clinic 3) -> Linked to doctor 1 at branch 1a
+  await makePatientClinic(patient8.id, branch3a.id); 
+  await makePatientDoctor(patient8.id, doctor1.id, branch1a.id);
+
+  // Patient 9 (No Account, No Clinic) -> Linked to doctor 1 at branch 1a
+  await makePatientDoctor(patient9.id, doctor1.id, branch1a.id);
+
+  console.log('   ✅ Patient-doctor links ready');
 
   // ═══════════════════════════════════════════════
   // 10. CLINIC MEMBERS
@@ -2667,7 +2789,7 @@ async function seed() {
   const doc1 = await makeDoc({
     userId: patUser1.id,
     patientId: patient1.id,
-    clinicId: clinic1.id,
+    branchId: branch1a.id,
     uploaderId: docUser1.id,
     uploaderType: uploader_type.DOCTOR,
     documentType: 'ECG',
@@ -2688,7 +2810,7 @@ async function seed() {
   const doc2 = await makeDoc({
     userId: patUser3.id,
     patientId: patient3.id,
-    clinicId: clinic2.id,
+    branchId: branch2a.id,
     uploaderId: docUser2.id,
     uploaderType: uploader_type.DOCTOR,
     documentType: 'Radiographie',
@@ -2709,7 +2831,7 @@ async function seed() {
   const doc3 = await makeDoc({
     userId: patUser2.id,
     patientId: patient2.id,
-    clinicId: clinic3.id,
+    branchId: branch3a.id,
     uploaderId: docUser3.id,
     uploaderType: uploader_type.DOCTOR,
     documentType: 'Bilan sanguin',
@@ -2744,14 +2866,14 @@ async function seed() {
   const rec1 = await makeRecord({
     userId: patUser1.id,
     patientId: patient1.id,
-    clinicId: clinic1.id,
-    recordType: 'Consultation',
+    branchId: branch1a.id,
+    recordType: 'consultation',
     data: {
       chiefComplaint: 'Contrôle routine HTA',
-      vitalSigns: { bp: '130/85', hr: 72, temp: 36.6, spo2: 98 },
-      examination: 'Examen cardiovasculaire normal',
-      diagnosis: 'HTA contrôlée',
-      plan: 'Poursuite traitement actuel',
+      diagnosis: 'Hypertension artérielle (HTA)',
+      treatment: 'Amlodipine 5mg 1x/jour',
+      notes: 'Patient stable, tension artérielle 130/85.',
+      followUp: 'Contrôle dans 3 mois',
     },
     createdBy: docUser1.id,
     createdByType: 'DOCTOR',
@@ -2759,14 +2881,14 @@ async function seed() {
   const rec2 = await makeRecord({
     userId: patUser3.id,
     patientId: patient3.id,
-    clinicId: clinic2.id,
-    recordType: 'Consultation',
+    branchId: branch2a.id,
+    recordType: 'consultation',
     data: {
       chiefComplaint: 'Douleurs genoux bilatérales',
-      vitalSigns: { bp: '125/80', hr: 78, temp: 36.8 },
-      examination: 'Gonflement léger genou droit, mobilité réduite',
-      diagnosis: 'Gonarthrose bilatérale',
-      plan: 'AINS 15j + kinésithérapie',
+      diagnosis: 'Gonarthrose bilatérale débutante',
+      treatment: 'Paracétamol 1g si besoin, Kinésithérapie 10 séances',
+      notes: 'Douleur à la marche, pas de signe inflammatoire majeur.',
+      followUp: 'Revoir après les séances de kiné',
     },
     createdBy: docUser2.id,
     createdByType: 'DOCTOR',
@@ -2774,16 +2896,99 @@ async function seed() {
   const rec3 = await makeRecord({
     userId: patUser2.id,
     patientId: patient2.id,
-    clinicId: clinic3.id,
-    recordType: 'Bilan biologique',
+    branchId: branch3a.id,
+    recordType: 'lab_result',
     data: {
-      HbA1c: '7.2%',
-      glycemieAJeun: '1.35 g/L',
-      cholesterolTotal: '2.10 g/L',
-      triglycerides: '1.45 g/L',
-      creatinine: '8 mg/L',
+      testName: 'Glycémie à jeun',
+      value: '1.35',
+      unit: 'g/dL',
+      referenceRange: '0.70 - 1.10',
+      labName: 'BioAl Lab',
+      status: 'abnormal',
     },
     createdBy: docUser3.id,
+    createdByType: 'DOCTOR',
+  });
+  const rec4 = await makeRecord({
+    userId: patUser2.id,
+    patientId: patient2.id,
+    branchId: branch1b.id,
+    recordType: 'vital_signs',
+    data: {
+      systolic: 120,
+      diastolic: 80,
+      blood_pressure: '120/80 mmHg',
+      heart_rate: '72 bpm',
+      pulse: 72,
+      temperature: 36.6,
+      o2Saturation: '98%',
+      weight: '58 kg',
+      height: '162 cm',
+      notes: 'Constant vitals, patient feels good.'
+    },
+    createdBy: docUser1.id,
+    createdByType: 'DOCTOR',
+  });
+  
+  // Rich record for Bilal (Patient 5) with Doctor 1 (Sarah)
+  await makeRecord({
+    userId: patUser5.id,
+    patientId: patient5.id,
+    branchId: branch2a.id,
+    recordType: 'consultation',
+    data: {
+      visit_reason: 'Palpitations occasionnelles',
+      diagnosis: 'Tachycardie sinusale bénigne',
+      exam_details: 'Auscultation normale. ECG de repos normal.',
+      medications: ['Magnésium B6 1 comprimé x2/jour'],
+      lifestyle_advice: 'Réduire la consommation de caféine. Améliorer la qualité du sommeil.',
+      next_checkup: 'Dans 6 mois ou si symptômes persistent.'
+    },
+    createdBy: docUser1.id,
+    createdByType: 'DOCTOR',
+  });
+  const rec5 = await makeRecord({
+    userId: patUser3.id,
+    patientId: patient3.id,
+    branchId: branch2b.id,
+    recordType: 'imaging',
+    data: {
+      modality: 'xray',
+      bodyPart: 'Genou bilatéral',
+      finding: 'Pincement interligne articulaire, ostéophytes.',
+      radiologist: 'Dr. Radiologue Center',
+      conclusion: 'Signes de gonarthrose.',
+    },
+    createdBy: docUser2.id,
+    createdByType: 'DOCTOR',
+  });
+  const rec6 = await makeRecord({
+    userId: patUser1.id,
+    patientId: patient1.id,
+    branchId: branch1a.id,
+    recordType: 'allergy',
+    data: {
+      allergen: 'Pénicilline',
+      reaction: 'skin',
+      severity: 'moderate',
+      notes: 'Urticaire généralisé après injection.'
+    },
+    createdBy: docUser1.id,
+    createdByType: 'DOCTOR',
+  });
+  const rec7 = await makeRecord({
+    userId: patUser4.id,
+    patientId: patient4.id,
+    branchId: branch1a.id,
+    recordType: 'vaccination',
+    data: {
+      vaccineName: 'Pfizer COVID-19',
+      doseNumber: '2ème dose',
+      batchNumber: 'PZ-12345',
+      site: 'left_arm',
+      nextDoseDate: '2026-12-01'
+    },
+    createdBy: docUser1.id,
     createdByType: 'DOCTOR',
   });
 
@@ -2831,7 +3036,7 @@ async function seed() {
     patientId: patient1.id,
     appointmentId: appt4.id,
     userId: docUser1.id,
-    clinicId: clinic1.id,
+    branchId: branch1a.id,
     doctorId: doctor1.id,
     isAfterVisitNote: true,
     summary: 'HTA contrôlée, poursuite traitement',
@@ -2848,7 +3053,7 @@ async function seed() {
     noteType: 'CONSULTATION',
     patientId: patient3.id,
     userId: docUser2.id,
-    clinicId: clinic2.id,
+    branchId: branch2a.id,
     doctorId: doctor2.id,
     summary: 'Gonarthrose bilatérale - traitement conservateur',
     followUpInstructions: 'Kiné 3 séances/semaine. Contrôle dans 15 jours.',
@@ -2862,7 +3067,7 @@ async function seed() {
     noteType: 'INTERNAL',
     patientId: patient2.id,
     userId: docUser3.id,
-    clinicId: clinic3.id,
+    branchId: branch3a.id,
     doctorId: doctor3.id,
     status: document_status.DRAFT,
     isVisibleToPatient: false,
@@ -2985,6 +3190,20 @@ async function seed() {
     createdBy: ownerUser1.id,
     participantCount: 3,
   });
+  
+  // Cross-clinic chat (Sarah in Algiers with Bilal in Oran)
+  const convo4 = await makeConvo({
+    type: ConversationType.PATIENT_DOCTOR,
+    clinicId: clinic2.id, // Patient is in Oran
+    patientId: patUser5.id,
+    doctorId: doctor1.id,
+    name: 'Bilal Hadj - Dr. Khelifi',
+    isGroup: false,
+    createdBy: docUser1.id,
+    lastMessageAt: new Date(),
+    messageCount: 1,
+    participantCount: 2,
+  });
 
   // Add participants
   const makeParticipant = async (data: any) => {
@@ -3048,6 +3267,22 @@ async function seed() {
     isActive: true,
   });
 
+  // Convo4 participants (Cross-clinic)
+  await makeParticipant({
+    conversationId: convo4.id,
+    participantId: patUser5.id,
+    participantType: ParticipantType.PATIENT,
+    role: ParticipantRole.MEMBER,
+    isActive: true,
+  });
+  await makeParticipant({
+    conversationId: convo4.id,
+    participantId: docUser1.id,
+    participantType: ParticipantType.DOCTOR,
+    role: ParticipantRole.MEMBER,
+    isActive: true,
+  });
+
   // Messages
   const makeMsg = async (data: any) => {
     const existing = await messageRepo.count({
@@ -3094,6 +3329,14 @@ async function seed() {
     senderType: ParticipantType.DOCTOR,
     content:
       "Bonjour Yassine, le Bisoprolol peut être pris indifféremment avant ou pendant le repas, de préférence le matin. L'important est de le prendre à heure fixe.",
+    messageType: MessageType.TEXT,
+  });
+
+  await makeMsg({
+    conversationId: convo4.id,
+    senderId: docUser1.id,
+    senderType: ParticipantType.DOCTOR,
+    content: "Bonjour Bilal, j'ai bien reçu vos résultats d'ECG. Tout semble normal, nous en discuterons lors de notre prochaine consultation.",
     messageType: MessageType.TEXT,
   });
 
