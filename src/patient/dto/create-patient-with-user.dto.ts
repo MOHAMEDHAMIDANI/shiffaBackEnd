@@ -35,7 +35,7 @@ export class CreateUserInfoDto {
   @IsAlgerianPhoneNumber()
   phoneNumber: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsEmail()
   email: string;
 }
@@ -114,4 +114,8 @@ export class CreatePatientWithUserDto {
   @IsBoolean()
   @IsOptional()
   documentConsent?: boolean;
+
+  @IsUUID()
+  @IsOptional()
+  doctorId?: string;
 }

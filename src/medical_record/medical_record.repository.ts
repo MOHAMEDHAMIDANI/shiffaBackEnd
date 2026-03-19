@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder, Between } from 'typeorm';
 import { MedicalRecordEntity } from './entity/medical_record.entity';
+import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
+import { PatientEntity } from '../patient/entity/patient.entity';
 
 @Injectable()
 export class MedicalRecordRepository {
@@ -9,6 +11,14 @@ export class MedicalRecordRepository {
         @InjectRepository(MedicalRecordEntity)
         private readonly medicalRecordRepository: Repository<MedicalRecordEntity>,
     ) { }
+
+    async findPatientById(id: string): Promise<PatientEntity | null> {
+        return this.medicalRecordRepository.manager.findOne(PatientEntity, { where: { id } });
+    }
+
+    async findPatientByUserId(userId: string): Promise<PatientEntity | null> {
+        return this.medicalRecordRepository.manager.findOne(PatientEntity, { where: { userId } });
+    }
 
     async createRecord(record: Partial<MedicalRecordEntity>): Promise<MedicalRecordEntity> {
         return this.medicalRecordRepository.save(record);
@@ -28,7 +38,7 @@ export class MedicalRecordRepository {
     ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
         const [data, total] = await this.medicalRecordRepository.findAndCount({
             where: { userId },
-            relations: ['user', 'patient'],
+            relations: ['user', 'patient', 'documentLinks', 'documentLinks.document'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -43,7 +53,7 @@ export class MedicalRecordRepository {
     ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
         const [data, total] = await this.medicalRecordRepository.findAndCount({
             where: { patientId },
-            relations: ['user', 'patient'],
+            relations: ['user', 'patient', 'documentLinks', 'documentLinks.document'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -56,17 +66,17 @@ export class MedicalRecordRepository {
         userId?: string,
         page: number = 1,
         limit: number = 10,
-        clinicId?: string,
+        branchId?: string,
     ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
         const whereConditions: any[] = [{ patientId }];
         if (userId) whereConditions.push({ userId });
 
-        // If clinicId is provided, add clinic filter to each condition
-        if (clinicId) {
-            const clinicFiltered: any[] = whereConditions.map(c => ({ ...c, clinicId }));
+        // If branchId is provided, add branch filter to each condition
+        if (branchId) {
+            const branchFiltered: any[] = whereConditions.map(c => ({ ...c, branchId }));
             const [data, total] = await this.medicalRecordRepository.findAndCount({
-                where: clinicFiltered,
-                relations: ['user', 'patient'],
+                where: branchFiltered,
+                relations: ['user', 'patient', 'documentLinks', 'documentLinks.document'],
                 order: { createdAt: 'DESC' },
                 skip: (page - 1) * limit,
                 take: limit,
@@ -76,7 +86,7 @@ export class MedicalRecordRepository {
 
         const [data, total] = await this.medicalRecordRepository.findAndCount({
             where: whereConditions,
-            relations: ['user', 'patient'],
+            relations: ['user', 'patient', 'documentLinks', 'documentLinks.document'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -163,9 +173,17 @@ export class MedicalRecordRepository {
         page: number = 1,
         limit: number = 20,
     ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+        // Fetch patient to see if we should also include records by patientId
+        const patient = await this.findPatientByUserId(userId);
+        
+        const whereConditions: any[] = [{ userId }];
+        if (patient) {
+            whereConditions.push({ patientId: patient.id });
+        }
+
         const [data, total] = await this.medicalRecordRepository.findAndCount({
-            where: { userId },
-            relations: ['user'],
+            where: whereConditions,
+            relations: ['user', 'patient', 'documentLinks', 'documentLinks.document'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,

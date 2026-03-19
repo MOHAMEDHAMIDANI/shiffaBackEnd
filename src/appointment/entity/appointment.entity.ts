@@ -22,16 +22,20 @@ import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.
 @Index(['userId', 'status'])
 @Index(['clinicId', 'createdAt'])
 @Index(['doctorId', 'createdAt'])
+@Index(['slotId'], {
+  unique: true,
+  where: '"status" != \'CANCELLED\' AND "status" != \'NO_SHOW\'',
+})
 @Entity('appointment')
 export class AppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => AppointmentSlotEntity)
+  @ManyToOne(() => AppointmentSlotEntity)
   @JoinColumn({ name: 'slot_id' })
   slot: AppointmentSlotEntity;
 
-  @Column({ name: 'slot_id', unique: true })
+  @Column({ name: 'slot_id', type: 'uuid', nullable: true })
   slotId: string;
 
   @ManyToOne(() => UserEntity, { nullable: true })
@@ -39,7 +43,7 @@ export class AppointmentEntity {
   user: UserEntity;
 
   @Index()
-  @Column({ name: 'user_id', nullable: true })
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string;
 
   // For guest/walk-in bookings (no user account)
@@ -54,7 +58,7 @@ export class AppointmentEntity {
   clinic: ClinicEntity;
 
   @Index()
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', type: 'uuid', nullable: true })
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -62,7 +66,7 @@ export class AppointmentEntity {
   doctor: DoctorEntity;
 
   @Index()
-  @Column({ name: 'doctor_id' })
+  @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
 
   @Column({
@@ -125,7 +129,7 @@ export class AppointmentEntity {
   @JoinColumn({ name: 'recurring_appointment_id' })
   recurringAppointment: RecurringAppointmentEntity;
 
-  @Column({ name: 'recurring_appointment_id', nullable: true })
+  @Column({ name: 'recurring_appointment_id', type: 'uuid', nullable: true })
   recurringAppointmentId: string;
 
   @Column({ type: 'int', nullable: true })

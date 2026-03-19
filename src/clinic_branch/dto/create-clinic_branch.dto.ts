@@ -15,6 +15,7 @@ import {
   IsAlgerianPhoneNumber,
   NormalizeAlgerianPhone,
 } from 'src/common/validators/is-algerian-phone-number.validator';
+import { ValidateIf } from 'class-validator';
 
 export class CreateBranchDto {
   @IsString()
@@ -41,11 +42,13 @@ export class CreateBranchDto {
   longitude: number;
 
   @IsOptional()
+  @ValidateIf((e) => e.phoneNumber !== '')
   @NormalizeAlgerianPhone()
   @IsAlgerianPhoneNumber()
   phoneNumber?: string;
 
   @IsOptional()
+  @ValidateIf((e) => e.email !== '')
   @IsEmail()
   @MaxLength(255)
   email?: string;
@@ -83,4 +86,15 @@ export class CreateBranchDto {
   @IsArray()
   @IsString({ each: true })
   acceptedInsurance?: string[];
+
+  @IsOptional()
+  @IsArray()
+  services?: any[];
+
+  @IsOptional()
+  @IsArray()
+  faqs?: any[];
+
+  @IsOptional()
+  appointmentPreferences?: any;
 }

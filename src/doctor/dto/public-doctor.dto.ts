@@ -1,7 +1,9 @@
 import { DoctorAvailabilityEntity } from "src/doctor_availability/entity/doctor_availability.entity";
+import { Rating } from "src/rating/rating.entity";
 
 export class PublicDoctorBranchDto {
     id: string;
+    clinicId: string | null;
     address: string;
     wilaya: string | null;
     commune: string | null;
@@ -18,6 +20,7 @@ export class PublicDoctorBranchDto {
 }
 
 export class PublicDoctorProfileDto {
+    userId: string;
     id: string;
     fullName: string;
     specialization: string;
@@ -35,4 +38,13 @@ export class PublicDoctorProfileDto {
     primaryBranchCity: string | null;
     branches: PublicDoctorBranchDto[];
     availability:DoctorAvailabilityEntity[] | null;
+        reviews: Array<{
+            rating: number;
+            comment?: string;
+            createdAt: Date;
+            user: {
+                name: string;
+                profileImageUrl: string | null;
+            };
+        }> | null;
 }

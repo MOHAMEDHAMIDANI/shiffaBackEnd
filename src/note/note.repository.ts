@@ -26,7 +26,7 @@ export class NoteRepository {
   async findNoteById(noteId: string): Promise<NoteEntity | null> {
     return this.noteRepository.findOne({
       where: { id: noteId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
     });
   }
 
@@ -36,7 +36,7 @@ export class NoteRepository {
   async findNotesByPatientId(patientId: string): Promise<NoteEntity[]> {
     return this.noteRepository.find({
       where: { patientId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -51,7 +51,7 @@ export class NoteRepository {
   ): Promise<{ data: NoteEntity[]; total: number }> {
     const [data, total] = await this.noteRepository.findAndCount({
       where: { patientId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -63,10 +63,10 @@ export class NoteRepository {
   /**
    * Find all notes in a clinic
    */
-  async findNotesByClinicId(clinicId: string): Promise<NoteEntity[]> {
+  async findNotesByBranchId(branchId: string): Promise<NoteEntity[]> {
     return this.noteRepository.find({
-      where: { clinicId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      where: { branchId },
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -74,14 +74,14 @@ export class NoteRepository {
   /**
    * Find notes by clinic with pagination
    */
-  async findNotesByClinicIdPaginated(
-    clinicId: string,
+  async findNotesByBranchIdPaginated(
+    branchId: string,
     page: number = 1,
     limit: number = 10,
   ): Promise<{ data: NoteEntity[]; total: number }> {
     const [data, total] = await this.noteRepository.findAndCount({
-      where: { clinicId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      where: { branchId },
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -95,18 +95,18 @@ export class NoteRepository {
    */
   async findNotesByDoctorId(
     doctorId: string,
-    clinicId?: string,
+    branchId?: string,
   ): Promise<NoteEntity[]> {
     const query = this.noteRepository
       .createQueryBuilder('note')
       .leftJoinAndSelect('note.patient', 'patient')
       .leftJoinAndSelect('note.user', 'user')
-      .leftJoinAndSelect('note.clinic', 'clinic')
+      .leftJoinAndSelect('note.branch', 'branch')
       .leftJoinAndSelect('note.doctor', 'doctor')
       .where('note.doctorId = :doctorId', { doctorId });
 
-    if (clinicId) {
-      query.andWhere('note.clinicId = :clinicId', { clinicId });
+    if (branchId) {
+      query.andWhere('note.branchId = :branchId', { branchId });
     }
 
     return query.orderBy('note.createdAt', 'DESC').getMany();
@@ -118,7 +118,7 @@ export class NoteRepository {
   async findNotesVisibleToPatient(patientId: string): Promise<NoteEntity[]> {
     return this.noteRepository.find({
       where: { patientId, isVisibleToPatient: true },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -144,9 +144,9 @@ export class NoteRepository {
   /**
    * Check if note belongs to clinic
    */
-  async doesClinicOwnNote(clinicId: string, noteId: string): Promise<boolean> {
+  async doesBranchOwnNote(branchId: string, noteId: string): Promise<boolean> {
     const count = await this.noteRepository.count({
-      where: { id: noteId, clinicId },
+      where: { id: noteId, branchId },
     });
     return count > 0;
   }
@@ -185,7 +185,7 @@ export class NoteRepository {
    * Search notes by title or content
    */
   async searchNotes(
-    clinicId: string,
+    branchId: string,
     searchTerm: string,
     limit: number = 20,
   ): Promise<NoteEntity[]> {
@@ -193,9 +193,9 @@ export class NoteRepository {
       .createQueryBuilder('note')
       .leftJoinAndSelect('note.patient', 'patient')
       .leftJoinAndSelect('note.user', 'user')
-      .leftJoinAndSelect('note.clinic', 'clinic')
+      .leftJoinAndSelect('note.branch', 'branch')
       .leftJoinAndSelect('note.doctor', 'doctor')
-      .where('note.clinicId = :clinicId', { clinicId })
+      .where('note.branchId = :branchId', { branchId })
       .andWhere(
         'LOWER(note.title) LIKE LOWER(:searchTerm) OR LOWER(note.content) LIKE LOWER(:searchTerm)',
         { searchTerm: `%${searchTerm}%` },
@@ -211,7 +211,7 @@ export class NoteRepository {
   async findNotesByAppointmentId(appointmentId: string): Promise<NoteEntity[]> {
     return this.noteRepository.find({
       where: { appointmentId },
-      relations: ['patient', 'user', 'clinic', 'doctor', 'appointment'],
+      relations: ['patient', 'user', 'branch', 'doctor', 'appointment'],
       order: { createdAt: 'DESC' },
     });
   }

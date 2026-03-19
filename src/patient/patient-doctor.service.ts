@@ -7,6 +7,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { CreatePatientDoctorDto, UpdatePatientDoctorDto } from './dto/patient-doctor.dto';
 import { patientRepository } from './patient.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
+import { UserRepository } from 'src/user/user.repository';
 
 
 @Injectable()
@@ -15,7 +16,8 @@ export class PatientDoctorService {
     @InjectRepository(PatientDoctorEntity)
     private patientDoctorRepo: Repository<PatientDoctorEntity>,
     private readonly patientRepository : patientRepository,
-    private readonly doctorRepository : DoctorRepository
+    private readonly doctorRepository : DoctorRepository,
+    private readonly userrepository : UserRepository
   ) {}
 
   async create(dto: CreatePatientDoctorDto): Promise<PatientDoctorEntity> {
@@ -48,15 +50,17 @@ export class PatientDoctorService {
   }
 
   async findAllForPatient(patientId: string): Promise<PatientDoctorEntity[]> {
+    const patient = await this.userrepository.findOneById(patientId);
     return this.patientDoctorRepo.find({
-      where: { patientId },
+      where: { patientId : patient.id },
       relations: ['doctor'],
     });
   }
 
   async findAllForDoctor(doctorId: string): Promise<PatientDoctorEntity[]> {
+    const doctor = await this.userrepository.findOneById(doctorId);
     return this.patientDoctorRepo.find({
-      where: { doctorId },
+      where: { doctorId : doctor.id },
       relations: ['patient'],
     });
   }

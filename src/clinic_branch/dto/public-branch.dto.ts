@@ -1,4 +1,4 @@
-import { AppointmentPreferences, BranchService } from '../entity/clinic_branch.entity';
+import { AppointmentPreferences, BranchService, ClinicFAQ } from '../entity/clinic_branch.entity';
 
 export class PublicBranchDoctorDto {
   id: string;
@@ -68,4 +68,7 @@ export class PublicBranchProfileDto {
   clinic: PublicBranchClinicDto;
   siblingBranches: PublicSiblingBranchDto[];
   doctors: PublicBranchDoctorDto[];
+  reviews?: any[];
+  faqs?: ClinicFAQ[];
+  avgTime: string | null;
 }

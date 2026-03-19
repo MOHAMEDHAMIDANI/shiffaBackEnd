@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -22,12 +23,16 @@ import { Request } from 'express';
 import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
+import { RatingRepository } from 'src/rating/rating.repository';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
 export class DoctorController {
-  constructor(private readonly service: DoctorService) {}
+  constructor(
+    private readonly service: DoctorService,
+    private readonly ratingRepository: RatingRepository,
+  ) { }
 
   @Post()
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
@@ -57,6 +62,7 @@ export class DoctorController {
     const userId = req.user?.sub;
     return this.service.findOne(userId);
   }
+  
   @Public()
   @Post('claim-invitation')
   claimInvitation(@Body() dto: ClaimInvitationDto) {
@@ -108,6 +114,17 @@ export class DoctorController {
   @Delete(':id')
   remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.remove(id);
+  }
+
+  @Put(':id/rate')
+  @Roles(role_type.PATIENT)
+  async rateDoctor(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body('rating') rating: number,
+    @Req() req: Request,
+  ) {
+    const userId = req.user?.sub;
+    return this.service.rateDoctor(id, userId, rating);
   }
 }
 

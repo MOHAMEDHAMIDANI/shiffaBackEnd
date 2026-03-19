@@ -28,9 +28,18 @@ export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleConnection(client: Socket) {
     try {
-      const token =
+      let token =
         client.handshake.auth?.token ||
         client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      if (!token && client.handshake.headers.cookie) {
+        // Simple cookie parser for common formats
+        const cookieToken = client.handshake.headers.cookie
+          .split('; ')
+          .find((row) => row.startsWith('access_token='))
+          ?.split('=')[1];
+        if (cookieToken) token = cookieToken;
+      }
 
       if (!token) {
         this.logger.warn(`Queue client ${client.id} connected without token`);

@@ -18,6 +18,10 @@ import { ChatGateway } from './chat.gateway';
 import { ChatEventsListener } from './chat-events.listener';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { PatientClinicEntity } from 'src/patient/entity/patient-clinic.entity';
+import { PatientDoctorEntity } from 'src/patient/entity/patient-doctor.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 @Module({
   imports: [
@@ -32,6 +36,10 @@ import { UserEntity } from 'src/user/entity/user.entity';
       TypingIndicatorEntity,
       ClinicBranchEntity,
       UserEntity,
+      PatientEntity,
+      PatientClinicEntity,
+      PatientDoctorEntity,
+      DoctorEntity,
     ]),
   ],
   controllers: [

@@ -11,7 +11,7 @@ export class CreateMedicalRecordDto {
 
   @IsUUID()
   @IsOptional()
-  clinicId?: string;
+  branchId?: string;
 
   @IsString()
   @IsNotEmpty()

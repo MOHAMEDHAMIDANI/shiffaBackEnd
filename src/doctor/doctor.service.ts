@@ -25,6 +25,7 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
 import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
 import { OtpService } from 'src/otp/otp.service';
 import { nanoid } from 'nanoid';
+import { RatingRepository } from 'src/rating/rating.repository';
 
 @Injectable()
 export class DoctorService {
@@ -37,7 +38,8 @@ export class DoctorService {
     private readonly eventEmitter: EventEmitter2,
     private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
     private readonly otpService: OtpService,
-  ) {}
+    private readonly ratingRepository: RatingRepository,
+  ) { }
   logger = new Logger(DoctorService.name);
   async create(
     CreateDoctorDto: CreateDoctorDto,
@@ -226,7 +228,10 @@ export class DoctorService {
     const primaryCity =
       doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
 
+    // Fetch reviews
+    const reviews = await this.ratingRepository.findByDoctor(doctor.id);
     return {
+      userId: u.id,
       id: doctor.id,
       fullName,
       specialization: doctor.specialization,
@@ -244,6 +249,15 @@ export class DoctorService {
       primaryBranchCity: primaryCity,
       branches,
       availability: null, // Placeholder until we integrate availability data
+      reviews: reviews.map(r => ({
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt,
+        user: {
+          name: r.user ? r.user.name : '',
+          profileImageUrl: r.user?.profileImageUrl ?? '',
+        },
+      })),
     };
   }
 
@@ -254,6 +268,7 @@ export class DoctorService {
     const c = b?.clinic;
     return {
       id: b.id,
+      clinicId : c?.id ?? null,
       address: b.address,
       wilaya: b.wilaya ?? null,
       commune: b.commune ?? null,
@@ -563,8 +578,36 @@ export class DoctorService {
       name: `${user.firstName} ${user.lastName}`,
     };
   }
-}
+  async rateDoctor(
+    doctorId: string,
+    userId: string,
+    rating: number,
+  ): Promise<DoctorEntity> {
+    const doctor = await this.DoctorRepository.findOne(doctorId);
+    if (!doctor) throw new NotFoundException('Doctor not found');
 
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) throw new NotFoundException('User not found');
+
+    // Check if user already rated this doctor
+    const existingRating = await this.ratingRepository.findOne({ where: { doctor: { id: doctorId }, user: { id: userId } } });
+    if (existingRating) {
+      existingRating.rating = rating;
+      await this.ratingRepository.save(existingRating);
+    } else {
+      await this.ratingRepository.save({ doctor, user, rating });
+      doctor.ratingCount += 1;
+    }
+
+    // Recalculate average rating
+    const allRatings = await this.ratingRepository.findByDoctor(doctorId);
+    doctor.rating = allRatings.length > 0
+      ? allRatings.reduce((sum, r) => sum + r.rating, 0) / allRatings.length
+      : 0;
+    await this.DoctorRepository.save(doctor);
+    return doctor;
+  }
+}
 interface OwnerContext {
   owner: ClinicOwnerEntity;
   clinicIds: Set<string>;

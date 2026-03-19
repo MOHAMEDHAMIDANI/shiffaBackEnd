@@ -12,7 +12,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AppointmentModule } from 'src/appointment/appointment.module';
 import { DoctorLeaveBranchRepository } from './doctor_leave_branch.repository';
 import { DoctorLeaveBranchEntity } from './entity/doctor_leave_branch.entity';
-import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+import { DoctorBranchAssociationModule } from '../doctor-branch-association/doctor-branch-association.module';
 // 🆕 NEW entities and repositories
 import { LeaveCreditTransactionEntity } from './entity/leave_credit_transaction.entity';
 import { LeaveAppointmentConflictEntity } from './entity/leave_appointment_conflict.entity';

@@ -89,4 +89,8 @@ export class CreateClinicPatientDto {
   @IsBoolean()
   @IsOptional()
   documentConsent?: boolean;
+
+  @IsUUID()
+  @IsOptional()
+  doctorId?: string;
 }

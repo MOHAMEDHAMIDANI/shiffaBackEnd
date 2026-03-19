@@ -26,17 +26,17 @@ export class AppointmentDayEntity {
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', type: 'uuid', nullable: true })
   clinicId: string;
 
-  @Column({ name: 'branch_id' })
+  @Column({ name: 'branch_id', type: 'uuid', nullable: true })
   branchId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
-  @Column({ name: 'doctor_id' })
+  @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
 
   @Column({ type: 'date' })

@@ -777,8 +777,30 @@ export class ClinicQueueService {
     return this.getTicketOrFail(ticketId);
   }
 
-  async getMyTickets(userId: string): Promise<QueueTicketEntity[]> {
-    return this.queueRepo.getActiveTicketByUser(userId);
+  async getMyTickets(userId: string): Promise<any[]> {
+    const tickets = await this.queueRepo.getActiveTicketByUser(userId);
+    
+    // For each ticket, get the progression (other active tickets in the same session)
+    const ticketsWithProgression = await Promise.all(tickets.map(async (ticket) => {
+      const progression = await this.queueRepo.getActiveTickets(ticket.queueSessionId, [
+        queue_ticket_status.WAITING,
+        queue_ticket_status.CALLED,
+        queue_ticket_status.IN_PROGRESS,
+        queue_ticket_status.ON_HOLD
+      ]);
+      return {
+        ...ticket,
+        progression: progression.map(t => ({
+          id: t.id,
+          ticketDisplay: t.ticketDisplay,
+          status: t.status,
+          positionInQueue: t.positionInQueue,
+          patientName: t.id === ticket.id ? t.patientName : '***' // Privacy for others
+        }))
+      };
+    }));
+    
+    return ticketsWithProgression;
   }
 
   async getMyTicketsByPatient(patientId: string): Promise<QueueTicketEntity[]> {

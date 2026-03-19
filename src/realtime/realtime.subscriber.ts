@@ -46,6 +46,8 @@ export class RealtimeSubscriber implements OnModuleInit {
             appointmentId: data.appointmentId as string,
             patientUserId: (data.patientUserId as string) || '',
             doctorId: data.doctorId as string,
+            clinicId: data.clinicId as string | undefined,
+            branchId: data.branchId as string | undefined,
           });
           break;
 
@@ -54,6 +56,8 @@ export class RealtimeSubscriber implements OnModuleInit {
             appointmentId: data.appointmentId as string,
             patientUserId: (data.patientUserId as string) || '',
             doctorId: data.doctorId as string,
+            clinicId: data.clinicId as string | undefined,
+            branchId: data.branchId as string | undefined,
           });
           break;
 
@@ -62,6 +66,8 @@ export class RealtimeSubscriber implements OnModuleInit {
             appointmentId: data.appointmentId as string,
             patientUserId: (data.patientUserId as string) || '',
             doctorId: data.doctorId as string,
+            clinicId: data.clinicId as string | undefined,
+            branchId: data.branchId as string | undefined,
           });
           break;
 
@@ -70,6 +76,8 @@ export class RealtimeSubscriber implements OnModuleInit {
             appointmentId: data.appointmentId as string,
             patientUserId: (data.patientUserId as string) || '',
             doctorId: data.doctorId as string,
+            clinicId: data.clinicId as string | undefined,
+            branchId: data.branchId as string | undefined,
           });
           break;
 

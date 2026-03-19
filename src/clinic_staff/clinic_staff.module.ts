@@ -32,7 +32,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
     ]),
     forwardRef(() => UserModule),
     forwardRef(() => ClinicModule),
-    ClinicBranchModule,
+    forwardRef(() => ClinicBranchModule),
     ChatSystemModule,
     forwardRef(() => ClinicOwnerModule),
     OtpModule,

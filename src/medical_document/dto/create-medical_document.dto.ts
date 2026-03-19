@@ -8,7 +8,7 @@ export class CreateMedicalDocumentDto {
 
     @IsUUID()
     @IsOptional()
-    clinicId?: string;
+    branchId?: string;
 
     @IsUUID()
     @IsNotEmpty()

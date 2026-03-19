@@ -29,8 +29,8 @@ export class NoteService {
     if (!createNoteDto.patientId) {
       throw new BadRequestException('patientId is required');
     }
-    if (!createNoteDto.clinicId) {
-      throw new BadRequestException('clinicId is required');
+    if (!createNoteDto.branchId) {
+      throw new BadRequestException('branchId is required');
     }
 
     const note = await this.noteRepository.createNote(createNoteDto);
@@ -41,7 +41,7 @@ export class NoteService {
       );
       if (patient?.userId) {
         await this.clinicMemberService.ensureMember({
-          clinicId: createNoteDto.clinicId,
+          clinicId: createNoteDto.branchId, // Note: clinicMemberService might still use clinicId or we should update it too
           userId: patient.userId,
           sourceType: clinic_member_source.NOTE,
           sourceId: note.id,
@@ -122,20 +122,20 @@ export class NoteService {
   /**
    * Get all notes in a clinic
    */
-  async getNotesByClinicId(
-    clinicId: string,
+  async getNotesByBranchId(
+    branchId: string,
     page?: number,
     limit?: number,
   ): Promise<{ data: NoteEntity[]; total?: number }> {
     if (page && limit) {
-      return this.noteRepository.findNotesByClinicIdPaginated(
-        clinicId,
+      return this.noteRepository.findNotesByBranchIdPaginated(
+        branchId,
         page,
         limit,
       );
     }
 
-    const data = await this.noteRepository.findNotesByClinicId(clinicId);
+    const data = await this.noteRepository.findNotesByBranchId(branchId);
     return { data };
   }
 
@@ -144,9 +144,9 @@ export class NoteService {
    */
   async getNotesByDoctorId(
     doctorId: string,
-    clinicId?: string,
+    branchId?: string,
   ): Promise<NoteEntity[]> {
-    return this.noteRepository.findNotesByDoctorId(doctorId, clinicId);
+    return this.noteRepository.findNotesByDoctorId(doctorId, branchId);
   }
 
   /**
@@ -178,8 +178,8 @@ export class NoteService {
     if (updateNoteDto.patientId && updateNoteDto.patientId !== note.patientId) {
       throw new BadRequestException('Cannot change the associated patient');
     }
-    if (updateNoteDto.clinicId && updateNoteDto.clinicId !== note.clinicId) {
-      throw new BadRequestException('Cannot change the associated clinic');
+    if (updateNoteDto.branchId && updateNoteDto.branchId !== note.branchId) {
+      throw new BadRequestException('Cannot change the associated branch');
     }
 
     return this.noteRepository.updateNote(noteId, updateNoteDto);
@@ -253,15 +253,15 @@ export class NoteService {
   /**
    * Check if clinic owns the note
    */
-  async doesClinicOwnNote(clinicId: string, noteId: string): Promise<boolean> {
-    return this.noteRepository.doesClinicOwnNote(clinicId, noteId);
+  async doesBranchOwnNote(branchId: string, noteId: string): Promise<boolean> {
+    return this.noteRepository.doesBranchOwnNote(branchId, noteId);
   }
 
   /**
    * Search notes in a clinic
    */
   async searchNotes(
-    clinicId: string,
+    branchId: string,
     searchTerm: string,
     limit?: number,
   ): Promise<NoteEntity[]> {
@@ -270,7 +270,7 @@ export class NoteService {
     }
 
     return this.noteRepository.searchNotes(
-      clinicId,
+      branchId,
       searchTerm,
       limit || 20,
     );

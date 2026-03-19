@@ -44,7 +44,7 @@ export class CreateNoteDto {
 
   @IsUUID()
   @IsNotEmpty()
-  clinicId: string;
+  branchId: string;
 
   @IsUUID()
   @IsOptional()

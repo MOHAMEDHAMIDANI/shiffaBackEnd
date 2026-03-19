@@ -447,10 +447,11 @@ export class AppointmentDayRepository {
                             where: { appointmentDayId: day.id }
                         });
                         
-                        if (slotCount === 0) {
-                            await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
-                            this.logger.debug(`Generated slots for existing day ${day.id} that was missing slots`);
-                        }
+                            if (slotCount === 0) {
+                                this.logger.log(`Day ${day.id} (date: ${day.date}) exists but has 0 slots. Triggering generation...`);
+                                await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
+                                this.logger.debug(`Generated slots for existing day ${day.id} that was missing slots`);
+                            }
                     } catch (slotErr) {
                         this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
                         // Don't throw - continue with other days

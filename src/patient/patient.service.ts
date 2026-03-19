@@ -10,6 +10,7 @@ import { UserRepository } from 'src/user/user.repository';
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
 import { role_type } from 'src/common/enum/all.enum';
+import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 @Injectable()
 export class PatientService {
@@ -21,6 +22,7 @@ export class PatientService {
     private readonly userRepository: UserRepository,
     private readonly documentRepository: MedicalDocumentRepository,
     private readonly recordRepository: MedicalRecordRepository,
+    private readonly clinicBranchRepository: ClinicBranchRepository,
   ) {}
 
   /**
@@ -62,8 +64,20 @@ export class PatientService {
 
     const patient = await this.patientRepository.createClinicPatient(createClinicPatientDto);
 
+    // Resolve a valid Branch ID for the junction table (avoid FK 500 errors)
+    const branchId = await this.resolveToBranchId(createClinicPatientDto.clinicId);
+
     // Add junction table entry for multi-clinic support
-    await this.patientRepository.addClinicAssociation(patient.id, createClinicPatientDto.clinicId);
+    await this.patientRepository.addClinicAssociation(patient.id, branchId);
+
+    // Add doctor association if provided
+    if (createClinicPatientDto.doctorId) {
+      await this.patientRepository.addDoctorAssociation(
+        patient.id,
+        createClinicPatientDto.doctorId,
+        branchId,
+      );
+    }
 
     return patient;
   }
@@ -97,16 +111,21 @@ export class PatientService {
     clinicId: string,
     page?: number,
     limit?: number,
+    doctorId?: string,
   ): Promise<{ data: PatientEntity[]; total?: number }> {
+    const branchIds = await this.getClinicBranchIds(clinicId);
+
     if (page && limit) {
       return this.patientRepository.findPatientsByClinicIdPaginated(
         clinicId,
         page,
         limit,
+        doctorId,
+        branchIds
       );
     }
 
-    const data = await this.patientRepository.findPatientsByClinicId(clinicId);
+    const data = await this.patientRepository.findPatientsByClinicId(clinicId, branchIds);
     return { data };
   }
 
@@ -366,6 +385,7 @@ export class PatientService {
     clinicId: string,
     searchTerm: string,
     limit?: number,
+    doctorId?: string,
   ): Promise<PatientEntity[]> {
     if (!searchTerm || searchTerm.trim().length === 0) {
       throw new BadRequestException('Search term is required');
@@ -375,6 +395,7 @@ export class PatientService {
       clinicId,
       searchTerm,
       limit || 20,
+      doctorId,
     );
   }
 
@@ -432,9 +453,21 @@ export class PatientService {
       documentConsent: dto.documentConsent,
     });
 
+    // Resolve a valid Branch ID for the junction table
+    const branchId = await this.resolveToBranchId(dto.clinicId);
+
     // Add junction table entry for multi-clinic support
-    if (dto.clinicId) {
-      await this.patientRepository.addClinicAssociation(patient.id, dto.clinicId);
+    if (branchId) {
+      await this.patientRepository.addClinicAssociation(patient.id, branchId);
+    }
+
+    // Add doctor association if provided
+    if (dto.doctorId) {
+      await this.patientRepository.addDoctorAssociation(
+        patient.id,
+        dto.doctorId,
+        branchId,
+      );
     }
 
     return { user: newUser, patient };
@@ -600,5 +633,84 @@ export class PatientService {
       phoneNumber: user.phoneNumber,
       email: user.email,
     };
+  }
+
+  /**
+   * Cross-clinic/cross-branch patient-doctor link.
+   * Creates:
+   *   1. patient_clinic entry → patient can be seen in that branch
+   *   2. patient_doctor entry → doctor sees the patient in their list
+   *
+   * Idempotent – safe to call on every appointment booking or chat initiation.
+   */
+  async linkPatientWithDoctor(
+    patientId: string,
+    doctorId: string,
+    branchId: string,
+    relationship?: string,
+  ): Promise<{ clinicLink: any; doctorLink: any }> {
+    const patient = await this.patientRepository.findPatientById(patientId);
+    if (!patient) {
+      throw new NotFoundException(`Patient ${patientId} not found`);
+    }
+
+    // 1. Link patient to the branch (clinic association)
+    const clinicLink = await this.patientRepository.addClinicAssociation(patientId, branchId);
+
+    // 2. Link patient to the doctor
+    const doctorLink = await this.patientRepository.addDoctorAssociation(patientId, doctorId, branchId);
+
+    this.logger.log(
+      `Cross-clinic link created: patient ${patientId} ↔ doctor ${doctorId} at branch ${branchId}`,
+    );
+
+    return { clinicLink, doctorLink };
+  }
+
+  /**
+   * Get all patients associated with a specific doctor (Global View)
+   */
+  async getDoctorPatients(doctorId: string): Promise<PatientEntity[]> {
+    return this.patientRepository.findPatientsByDoctorId(doctorId);
+  }
+
+  /**
+   * Helper: Resolves an ID (Clinic or Branch) to a valid Branch ID.
+   * If it's a Clinic ID, returns the first (main) branch.
+   */
+  private async resolveToBranchId(id: string): Promise<string> {
+    if (!id) return id;
+    
+    // Check if it's already a branch
+    const branch = await this.clinicBranchRepository.findById(id);
+    if (branch) return id;
+
+    // If not, treat as Clinic ID and find its branches
+    const clinicBranches = await this.clinicBranchRepository.findAllWithClinic();
+    const branchForClinic = clinicBranches.find(b => b.clinicId === id);
+    
+    if (branchForClinic) return branchForClinic.id;
+    
+    return id; // Fallback to original
+  }
+
+  /**
+   * Helper: Resolves an ID to all active branch IDs for that clinic.
+   * Returns [id] if it's already a branch.
+   */
+  private async getClinicBranchIds(id: string): Promise<string[]> {
+    if (!id) return [];
+
+    // Check if it's a branch
+    const branch = await this.clinicBranchRepository.findById(id);
+    if (branch) return [id];
+
+    // If not, find all branches for this clinicId
+    const clinicBranches = await this.clinicBranchRepository.findAllWithClinic();
+    const branchIds = clinicBranches
+      .filter(b => b.clinicId === id && b.isActive)
+      .map(b => b.id);
+
+    return branchIds.length > 0 ? branchIds : [id];
   }
 }

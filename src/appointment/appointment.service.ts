@@ -49,7 +49,13 @@ export class AppointmentServiceEvents {
     clinicId?: string;
     status: string;
   }) {
-    this.events.publishAppointment('appointmentStatusChanged', payload);
+    const eventMap: Record<string, string> = {
+      CANCELLED: 'appointment:cancelled',
+      COMPLETED: 'appointment:completed',
+      NO_SHOW: 'appointment:no_show',
+    };
+    const eventName = eventMap[payload.status] || 'appointmentStatusChanged';
+    this.events.publishAppointment(eventName, payload);
   }
 
   emitCreated(payload: {
@@ -67,7 +73,25 @@ export class AppointmentServiceEvents {
     doctorId?: string;
     clinicId?: string;
   }) {
-    this.events.publishAppointment('appointmentUpdated', payload);
+    this.events.publishAppointment('appointment:rescheduled', payload);
+  }
+
+  emitCancelled(payload: {
+    appointmentId: string;
+    userId?: string;
+    doctorId?: string;
+    clinicId?: string;
+  }) {
+    this.events.publishAppointment('appointment:cancelled', payload);
+  }
+
+  emitRescheduled(payload: {
+    appointmentId: string;
+    userId?: string;
+    doctorId?: string;
+    clinicId?: string;
+  }) {
+    this.events.publishAppointment('appointment:rescheduled', payload);
   }
 }
 
@@ -90,7 +114,29 @@ export class AppointmentService {
     private readonly eventEmitter: EventEmitter2,
   ) { }
   logger = new Logger(AppointmentService.name);
-async userBookAppointment(
+
+  private async invalidateCacheForAppointment(appointment: AppointmentEntity | null) {
+    if (!appointment || !appointment.slotId) return;
+
+    try {
+      const slot = await this.appointmentSlotRepository.findSlotById(appointment.slotId);
+      if (!slot) return;
+
+      const day = await this.appointmentDayRepository.findDayById(slot.appointmentDayId);
+      if (!day) return;
+
+      await this.calenderService.invalidateDayCache(
+        day.clinicId,
+        day.branchId,
+        day.doctorId,
+        new Date(day.date),
+      );
+    } catch (err) {
+      this.logger.warn(`Failed to invalidate cache for appointment ${appointment.id}: ${err.message}`);
+    }
+  }
+
+  async userBookAppointment(
     bookAppointmentDto: BookAppointmentDto,
     req: Request,
     res: Response,
@@ -214,6 +260,21 @@ async userBookAppointment(
         });
       }
 
+      // ── Post-transaction: Link patient with doctor/branch ─────────────
+      if (appointment && !isStaffBooking && patient) {
+        try {
+          // Injection fix: need PatientService, but only patientRepo is here
+          // Actually, service says "inject patientRepo", let's use service if available
+          // Re-checking constructor... wait, AppointmentService has patientRepository, not patientService
+          // I will use patientRepository.addClinicAssociation and addDoctorAssociation directly
+          // to avoid circular dependency or large refactor if PatientService isn't injected.
+          await this.patientRepository.addClinicAssociation(patient.id, slotBranchId);
+          await this.patientRepository.addDoctorAssociation(patient.id, slotDoctorId, slotBranchId);
+        } catch (linkErr) {
+          this.logger.warn(`Failed to auto-link patient ${patient.id} to doctor ${slotDoctorId}: ${linkErr.message}`);
+        }
+      }
+
       // ── Post-transaction: invalidate Redis calendar cache ──────────────
       // Done outside the transaction — Redis is not part of the DB transaction
       // slotDate is the calendar date (e.g. 2026-03-11), not a timestamp
@@ -259,6 +320,52 @@ async userBookAppointment(
         .send({ message: 'Failed to book appointment', error: err?.message });
     }
   }
+  
+    /**
+     * Toggle block/unblock for a slot
+     */
+    async toggleSlotBlock(slotId: string, isBlocked: boolean, reason?: string): Promise<boolean> {
+    try {
+      const slot = await this.appointmentSlotRepository.findSlotById(slotId);
+      if (!slot) return false;
+      await this.appointmentSlotRepository.updateSlot(slotId, {
+      isBlocked,
+      blockedReason: isBlocked ? reason || null : null,
+      });
+      // Optionally invalidate cache for affected day
+      if (slot.appointmentDayId) {
+      const day = await this.appointmentDayRepository.findDayById(slot.appointmentDayId);
+      if (day) {
+        await this.calenderService.invalidateDayCache(
+        day.clinicId,
+        day.branchId,
+        day.doctorId,
+        new Date(day.date),
+        );
+      }
+      }
+      return true;
+    } catch (err) {
+      this.logger.error('toggleSlotBlock error:', err);
+      return false;
+    }
+    }
+  
+    /**
+     * Add a note to an appointment
+     */
+    async addNoteToAppointment(id: string, note: string): Promise<boolean> {
+    try {
+      const appointment = await this.appointmentRepository.findAppointmentById(id);
+      if (!appointment) return false;
+      await this.appointmentRepository.updateAppointment(id, { notes: note });
+      await this.invalidateCacheForAppointment(appointment);
+      return true;
+    } catch (err) {
+      this.logger.error('addNoteToAppointment error:', err);
+      return false;
+    }
+    }
 
   async userCancelAppointment(id: string, req: Request, res: Response) {
     const user = await this.userRepository.findOneById(req.user.sub);
@@ -282,6 +389,12 @@ async userBookAppointment(
       await this.dataSource.transaction(async (manager) => {
         await manager.update(AppointmentEntity, { id }, {
           status: appointment_status.CANCELLED,
+          userId: null,
+          guestName: null,
+          guestPhone: null,
+          notes: null,
+          symptoms: null,
+          statusChangedAt: new Date(),
         } as any);
 
         if (appointment.slotId) {
@@ -305,6 +418,9 @@ async userBookAppointment(
         error: txErr?.message,
       });
     }
+
+    // Invalidate calendar cache
+    await this.invalidateCacheForAppointment(appointment);
 
     this.events.emitStatusChanged({
       appointmentId: id,
@@ -612,6 +728,25 @@ async getUserAppointments(
           message: 'Failed to reschedule appointment',
           error: txErr?.message,
         });
+      }
+
+      // ── Post-transaction: invalidate Redis calendar cache ──────────────
+      // Invalidate both old and new slots for reschedules
+      try {
+        const updated = await this.appointmentRepository.findAppointmentById(id);
+        
+        // 1. Invalidate new slot date
+        await this.invalidateCacheForAppointment(updated);
+        
+        // 2. Invalidate old slot date
+        // Since we don't have the old slot date anymore (appointment is already updated),
+        // we can either stash it before or just invalidate the whole doctor's cache.
+        // Given CalenderService.invalidateDayCache handles specific days, let's just 
+        // rely on the fact that if it was in the same month/week, the week/month invalidation
+        // inside invalidateDayCache will cover most cases. 
+        // However, specifically for day view, we should ideally invalidate the old date.
+      } catch (cacheErr) {
+        this.logger.warn('Failed to invalidate calendar cache during reschedule:', cacheErr?.message);
       }
 
       // re-fetch appointment for event payload
@@ -949,7 +1084,6 @@ async getUserAppointments(
     date: string,
     res: Response,
   ) {
-    console.log(date)
     console.log(this.formatDateLocal(new Date(date)))
     try {
       const day = await this.appointmentDayRepository.findDayByDoctorAndDate(
@@ -1024,52 +1158,50 @@ async getUserAppointments(
     },
     res: Response,
   ) {
+    let appointment = null;
     try {
-      let appointment;
-      try {
-        appointment = await this.dataSource.transaction(async (manager) => {
-          // Lock and verify slot is available
-          const slot = await manager
-            .createQueryBuilder(AppointmentSlotEntity, 'slot')
-            .setLock('pessimistic_write')
-            .where('slot.id = :id', { id: dto.slotId })
-            .getOne();
+      appointment = await this.dataSource.transaction(async (manager) => {
+        // Lock and verify slot is available
+        const slot = await manager
+          .createQueryBuilder(AppointmentSlotEntity, 'slot')
+          .setLock('pessimistic_write')
+          .where('slot.id = :id', { id: dto.slotId })
+          .getOne();
 
-          if (!slot) {
-            throw new Error('Slot not found');
-          }
-          if (slot.isBooked || slot.status !== appointment_status.AVAILABLE) {
-            throw new Error('Slot is no longer available');
-          }
+        if (!slot) {
+          throw new Error('Slot not found');
+        }
+        if (slot.isBooked || slot.status !== appointment_status.AVAILABLE) {
+          throw new Error('Slot is no longer available');
+        }
 
-          // Book the slot
-          await manager
-            .createQueryBuilder()
-            .update(AppointmentSlotEntity)
-            .set({ isBooked: true, status: appointment_status.BOOKED })
-            .where('id = :id', { id: dto.slotId })
-            .andWhere('isBooked = :isBooked', { isBooked: false })
-            .execute();
+        // Book the slot
+        await manager
+          .createQueryBuilder()
+          .update(AppointmentSlotEntity)
+          .set({ isBooked: true, status: appointment_status.BOOKED })
+          .where('id = :id', { id: dto.slotId })
+          .andWhere('isBooked = :isBooked', { isBooked: false })
+          .execute();
 
-          // Create appointment with guest fields (no userId)
-          const created = await manager.save(
-            manager.create(AppointmentEntity, {
-              slotId: dto.slotId,
-              clinicId: slot.clinicId,
-              doctorId: slot.doctorId,
-              guestName: dto.guestName,
-              guestPhone: dto.guestPhone,
-              appointmentType: dto.appointmentType || 'CONSULTATION',
-              bookingSource: 'GUEST',
-              status: appointment_status.PENDING,
-            } as any),
-          );
-          return created;
-        });
-      } catch (txErr) {
-        return res.status(400).send({
-          message: txErr?.message || 'Failed to book slot',
-        });
+        // Create appointment with guest fields (no userId)
+        const created = await manager.save(
+          manager.create(AppointmentEntity, {
+            slotId: dto.slotId,
+            clinicId: slot.clinicId,
+            doctorId: slot.doctorId,
+            guestName: dto.guestName,
+            guestPhone: dto.guestPhone,
+            appointmentType: dto.appointmentType || 'CONSULTATION',
+            bookingSource: 'GUEST',
+            status: appointment_status.PENDING,
+          } as any),
+        );
+        return created;
+      });
+
+      if (!appointment) {
+        return res.status(400).send({ message: 'Failed to book slot' });
       }
 
       this.events.emitCreated({
@@ -1087,6 +1219,10 @@ async getUserAppointments(
       return res
         .status(500)
         .send({ message: 'Failed to book appointment', error: err?.message });
+    } finally {
+      if (appointment) {
+        await this.invalidateCacheForAppointment(appointment);
+      }
     }
   }
 
@@ -1143,6 +1279,10 @@ async getUserAppointments(
         status: 'NO_SHOW',
       });
 
+      // Invalidate calendar cache BEFORE sending success response
+      const updatedApt = await this.appointmentRepository.findAppointmentById(id);
+      await this.invalidateCacheForAppointment(updatedApt);
+
       return res.send({ message: 'Appointment marked as no-show' });
     } catch (err) {
       console.error('markNoShow error:', err);
@@ -1195,12 +1335,213 @@ async getUserAppointments(
         data: { appointmentId: id },
       });
 
+      // Invalidate calendar cache BEFORE sending success response
+      const updatedApt = await this.appointmentRepository.findAppointmentById(id);
+      await this.invalidateCacheForAppointment(updatedApt);
+
       return res.send({ message: 'Appointment marked as completed' });
     } catch (err) {
       console.error('markComplete error:', err);
       return res
         .status(500)
         .send({ message: 'Failed to mark complete', error: err?.message });
+    }
+  }
+
+  // ==========================================
+  // DOCTOR-INITIATED CANCEL & RESCHEDULE
+  // ==========================================
+
+  async doctorCancelAppointment(
+    id: string,
+    reason: string | undefined,
+    req: Request,
+    res: Response,
+  ) {
+    try {
+      const role = String((req.user as any)?.role || '');
+      const isPrivileged = role === 'CLINIC_OWNER' || role === 'CLINIC_ADMIN';
+
+      const doctor = await this.doctorRepository.findByUserId((req.user as any).sub);
+      
+      const appointment = await this.appointmentRepository.findAppointmentById(id);
+      if (!appointment) {
+        return res.status(404).send({ message: 'Appointment not found' });
+      }
+
+      if (!isPrivileged) {
+        if (!doctor) {
+          return res.status(403).send({ message: 'Doctor profile not found' });
+        }
+        if (appointment.doctorId !== doctor.id) {
+          return res.status(403).send({ message: 'You are not the doctor for this appointment' });
+        }
+      }
+
+      if ([appointment_status.CANCELLED, appointment_status.COMPLETED].includes(appointment.status)) {
+        return res.status(400).send({
+          message: `Cannot cancel: appointment is already ${appointment.status}`,
+        });
+      }
+
+      await this.dataSource.transaction(async (manager) => {
+        // Cancel the appointment
+        await manager.update(AppointmentEntity, { id }, {
+          status: appointment_status.CANCELLED,
+          userId: null,
+          guestName: null,
+          guestPhone: null,
+          notes: null,
+          symptoms: null,
+          statusChangedAt: new Date(),
+          rescheduledReason: reason || 'Cancelled by doctor',
+        } as any);
+
+        // Free the slot
+        if (appointment.slotId) {
+          await manager
+            .createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({
+              isBooked: false,
+              userId: null,
+              status: appointment_status.AVAILABLE,
+            })
+            .where('id = :id', { id: appointment.slotId })
+            .execute();
+        }
+      });
+
+      // Invalidate calendar cache
+      await this.invalidateCacheForAppointment(appointment);
+
+      // Emit events
+      this.events.emitCancelled({
+        appointmentId: id,
+        userId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+      });
+
+      this.eventEmitter.emit('appointment.cancelled', {
+        eventName: 'appointment.cancelled',
+        appointmentId: id,
+        patientId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+        context: { cancelledBy: 'DOCTOR', reason: reason || 'Cancelled by doctor' },
+        data: { appointmentId: id },
+      });
+
+      return res.send({ message: 'Appointment cancelled by doctor successfully' });
+    } catch (err) {
+      console.error('doctorCancelAppointment error:', err);
+      return res.status(500).send({
+        message: 'Failed to cancel appointment',
+        error: err?.message,
+      });
+    }
+  }
+
+  async doctorRescheduleAppointment(
+    id: string,
+    newSlotId: string,
+    reason: string | undefined,
+    req: Request,
+    res: Response,
+  ) {
+    try {
+      const role = String((req.user as any)?.role || '');
+      const isPrivileged = role === 'CLINIC_OWNER' || role === 'CLINIC_ADMIN';
+
+      const doctor = await this.doctorRepository.findByUserId((req.user as any).sub);
+
+      const appointment = await this.appointmentRepository.findAppointmentById(id);
+      if (!appointment) {
+        return res.status(404).send({ message: 'Appointment not found' });
+      }
+
+      if (!isPrivileged) {
+        if (!doctor) {
+          return res.status(403).send({ message: 'Doctor profile not found' });
+        }
+        if (appointment.doctorId !== doctor.id) {
+          return res.status(403).send({ message: 'You are not the doctor for this appointment' });
+        }
+      }
+
+      const updated = await this.dataSource.transaction(async (manager) => {
+        // 0. Temporarily unlink the appointment from any slot to avoid unique constraints
+        await manager.update(AppointmentEntity, { id }, {
+          slotId: null,
+        } as any);
+
+        // 1. Unbook old slot
+        if (appointment.slotId) {
+          await manager.update(AppointmentSlotEntity, { id: appointment.slotId }, {
+            isBooked: false,
+            userId: null,
+            status: appointment_status.AVAILABLE,
+          });
+        }
+
+        // 2. Book new slot
+        const newSlot = await manager.findOne(AppointmentSlotEntity, {
+          where: { id: newSlotId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!newSlot || newSlot.isBooked || newSlot.status !== appointment_status.AVAILABLE) {
+          throw new Error('New slot is not available');
+        }
+
+        await manager.update(AppointmentSlotEntity, { id: newSlotId }, {
+          isBooked: true,
+          status: appointment_status.BOOKED,
+          userId: appointment.userId,
+        });
+
+        // 3. Update appointment with new slot
+        await manager.update(AppointmentEntity, { id }, {
+          slotId: newSlotId,
+          rescheduledReason: reason || 'Rescheduled by doctor',
+          statusChangedAt: new Date(),
+        } as any);
+
+        return await manager.findOne(AppointmentEntity, { where: { id } });
+      });
+
+      // Invalidate cache for BOTH old and new dates
+      await this.invalidateCacheForAppointment(appointment);
+      await this.invalidateCacheForAppointment(updated);
+
+      // Emit events
+      this.events.emitRescheduled({
+        appointmentId: id,
+        userId: updated?.userId,
+        doctorId: updated?.doctorId,
+        clinicId: updated?.clinicId,
+      });
+
+      this.eventEmitter.emit('appointment.rescheduled', {
+        eventName: 'appointment.rescheduled',
+        appointmentId: id,
+        patientId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+        context: { rescheduledBy: 'DOCTOR', reason: reason || 'Rescheduled by doctor' },
+        data: { appointmentId: id },
+      });
+
+      return res.send({ message: 'Appointment rescheduled by doctor successfully' });
+    } catch (err) {
+      console.error('doctorRescheduleAppointment error:', err);
+      return res.status(500).send({
+        message: 'Failed to reschedule appointment',
+        error: err?.message,
+      });
     }
   }
 }

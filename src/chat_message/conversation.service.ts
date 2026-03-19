@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,6 +17,9 @@ import { ConversationParticipantEntity } from './entity/conversation_participant
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { In } from 'typeorm';
+import { PatientClinicEntity } from 'src/patient/entity/patient-clinic.entity';
+import { PatientDoctorEntity } from 'src/patient/entity/patient-doctor.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 export interface ResolvedParticipant {
   id: string;
@@ -39,6 +43,8 @@ export interface ConversationWithMetadata extends ConversationEntity {
 
 @Injectable()
 export class ConversationService {
+  private readonly logger = new Logger(ConversationService.name);
+
   constructor(
     @InjectRepository(ConversationEntity)
     private readonly conversationRepo: Repository<ConversationEntity>,
@@ -48,6 +54,12 @@ export class ConversationService {
     private readonly branchRepo: Repository<ClinicBranchEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    @InjectRepository(PatientClinicEntity)
+    private readonly patientClinicRepo: Repository<PatientClinicEntity>,
+    @InjectRepository(PatientDoctorEntity)
+    private readonly patientDoctorRepo: Repository<PatientDoctorEntity>,
+    @InjectRepository(DoctorEntity)
+    private readonly doctorRepo: Repository<DoctorEntity>,
   ) {}
 
   /**
@@ -64,7 +76,7 @@ export class ConversationService {
       select: ['id', 'firstName', 'lastName'],
     });
     const userMap = new Map(users.map((u) => [u.id, u]));
-
+    console.log('Resolving participant names for IDs:', userIds);
     return participants.map((p) => {
       const user = userMap.get(p.participantId);
       return {
@@ -185,6 +197,7 @@ export class ConversationService {
     doctorId: string,
     createdBy: string,
   ): Promise<ConversationEntity> {
+    console.log(`Ensuring patient-doctor conversation for patient ${patientId} and doctor ${doctorId}`);
     let conversation = await this.conversationRepo.findOne({
       where: {
         type: ConversationType.PATIENT_DOCTOR,
@@ -211,6 +224,47 @@ export class ConversationService {
     });
 
     conversation = await this.conversationRepo.save(conversation);
+
+    // ── Link patient with doctor/branch ─────────────
+    try {
+      // Find doctor's primary branch for linking context if not a group chat
+      const doctor = await this.doctorRepo.findOne({
+        where: { id: doctorId },
+        select: ['primaryBranchId'],
+      });
+
+      if (doctor?.primaryBranchId) {
+        // Link to branch
+        const pcExisting = await this.patientClinicRepo.findOne({
+          where: { patientId, branchId: doctor.primaryBranchId },
+        });
+        if (!pcExisting) {
+          await this.patientClinicRepo.save(
+            this.patientClinicRepo.create({
+              patientId,
+              branchId: doctor.primaryBranchId,
+            }),
+          );
+        }
+
+        // Link to doctor
+        const pdExisting = await this.patientDoctorRepo.findOne({
+          where: { patientId, doctorId, branchId: doctor.primaryBranchId },
+        });
+        if (!pdExisting) {
+          await this.patientDoctorRepo.save(
+            this.patientDoctorRepo.create({
+              patientId,
+              doctorId,
+              branchId: doctor.primaryBranchId,
+            }),
+          );
+        }
+        this.logger.log(`Auto-linked patient ${patientId} ↔ doctor ${doctorId} at branch ${doctor.primaryBranchId}`);
+      }
+    } catch (linkErr) {
+      this.logger.warn(`Failed to auto-link chat participants: ${linkErr.message}`);
+    }
 
     await this.addParticipant({
       conversationId: conversation.id,

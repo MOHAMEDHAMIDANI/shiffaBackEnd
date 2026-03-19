@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { Client } from '@elastic/elasticsearch';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -10,12 +10,12 @@ import { SearchRepository } from './search.repository';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { ClinicRepository } from 'src/clinic/clinic.repository';
-import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
-import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { SearchIndexerService } from './search.indexer.service';
 import { SearchIndexerListener } from './search.indexer.listener';
 import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
+import { ClinicModule } from 'src/clinic/clinic.module';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
+import { DoctorModule } from 'src/doctor/doctor.module';
 
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
@@ -31,14 +31,14 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
       DoctorBranchAssociationEntity,
     ]),
     DoctorBranchAssociationModule,
+    forwardRef(() => ClinicModule),
+    forwardRef(() => ClinicBranchModule),
+    forwardRef(() => DoctorModule),
   ],
   controllers: [SearchController],
   providers: [
     SearchService,
     SearchRepository,
-    ClinicRepository,
-    ClinicBranchRepository,
-    DoctorRepository,
     SearchIndexerService,
     SearchIndexerListener,
     {

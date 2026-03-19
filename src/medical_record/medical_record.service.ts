@@ -11,16 +11,16 @@ import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
 
 // Allowed record types
 export enum RecordType {
-  VITAL_SIGNS = 'VITAL_SIGNS',
-  LAB_RESULT = 'LAB_RESULT',
-  DIAGNOSIS = 'DIAGNOSIS',
-  MEDICATION = 'MEDICATION',
-  ALLERGY = 'ALLERGY',
-  IMMUNIZATION = 'IMMUNIZATION',
-  PROCEDURE = 'PROCEDURE',
-  NOTE = 'NOTE',
-  IMAGING = 'IMAGING',
-  OTHER = 'OTHER',
+  CONSULTATION = 'consultation',
+  LAB_RESULT = 'lab_result',
+  IMAGING = 'imaging',
+  PRESCRIPTION = 'prescription',
+  SURGERY = 'surgery',
+  DIAGNOSIS = 'diagnosis',
+  VITAL_SIGNS = 'vital_signs',
+  VACCINATION = 'vaccination',
+  ALLERGY = 'allergy',
+  OTHER = 'other',
 }
 
 @Injectable()
@@ -56,6 +56,14 @@ export class MedicalRecordService {
     // Validate data structure based on record type
     this.validateRecordData(createDto.recordType, createDto.data);
 
+    // If userId is missing but patientId is provided, attempt to find userId from patient
+    if (!createDto.userId && createDto.patientId) {
+      const patient = await this.recordRepository.findPatientById(createDto.patientId);
+      if (patient?.userId) {
+        createDto.userId = patient.userId;
+      }
+    }
+
     const record = await this.recordRepository.createRecord({
       ...createDto,
       createdAt: new Date(),
@@ -86,14 +94,15 @@ export class MedicalRecordService {
 
   async getPatientRecords(
     patientId: string,
+    userId?: string,
     page: number = 1,
     limit: number = 10,
-    clinicId?: string,
+    branchId?: string,
   ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
-    if (!patientId) {
-      throw new BadRequestException('Patient ID is required');
+    if (!patientId && !userId) {
+      throw new BadRequestException('Patient ID or User ID is required');
     }
-    return this.recordRepository.findRecordsByPatientOrUser(patientId, undefined, page, limit, clinicId);
+    return this.recordRepository.findRecordsByPatientOrUser(patientId, userId, page, limit, branchId);
   }
 
   async getRecordsByType(
@@ -269,13 +278,15 @@ export class MedicalRecordService {
 
   private validateRecordData(recordType: string, data: any): void {
     const requiredFields: { [key: string]: string[] } = {
-      [RecordType.VITAL_SIGNS]: ['bloodPressure', 'heartRate'],
-      [RecordType.LAB_RESULT]: ['testName', 'results'],
-      [RecordType.DIAGNOSIS]: ['condition'],
-      [RecordType.MEDICATION]: ['name', 'dosage'],
-      [RecordType.ALLERGY]: ['allergen', 'severity'],
-      [RecordType.IMMUNIZATION]: ['vaccineName', 'date'],
-      [RecordType.PROCEDURE]: ['procedureName', 'date'],
+      [RecordType.CONSULTATION]: ['chiefComplaint', 'diagnosis'],
+      [RecordType.LAB_RESULT]: ['testName'],
+      [RecordType.VITAL_SIGNS]: ['systolic', 'diastolic'],
+      [RecordType.PRESCRIPTION]: ['medication'],
+      [RecordType.DIAGNOSIS]: ['primaryDiagnosis'],
+      [RecordType.ALLERGY]: ['allergen'],
+      [RecordType.SURGERY]: ['procedure'],
+      [RecordType.IMAGING]: ['modality'],
+      [RecordType.VACCINATION]: ['vaccineName'],
     };
 
     if (requiredFields[recordType]) {
