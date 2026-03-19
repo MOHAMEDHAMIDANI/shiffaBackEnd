@@ -7,7 +7,10 @@ import { MedicationCatalogEntity } from './entity/medication_catalog.entity';
 import { MedicationCatalogRepository } from './medication_catalog.repository';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([MedicationCatalogEntity]), JwtModule.register({})],
+  imports: [
+    TypeOrmModule.forFeature([MedicationCatalogEntity], 'medicationDB'),
+    JwtModule.register({}),
+  ],
   controllers: [MedicationCatalogController],
   providers: [MedicationCatalogService, MedicationCatalogRepository],
   exports: [MedicationCatalogService],
