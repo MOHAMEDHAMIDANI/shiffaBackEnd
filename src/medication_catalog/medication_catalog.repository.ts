@@ -8,7 +8,7 @@ import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto'
 @Injectable()
 export class MedicationCatalogRepository {
   constructor(
-    @InjectRepository(MedicationCatalogEntity)
+    @InjectRepository(MedicationCatalogEntity, 'medicationDB')
     private readonly repository: Repository<MedicationCatalogEntity>,
   ) {}
 

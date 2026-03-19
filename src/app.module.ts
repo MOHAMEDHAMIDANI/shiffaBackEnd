@@ -112,7 +112,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
         password: config.get('GLOBAL_DB_PASSWORD'),
         database: config.get('GLOBAL_DB_NAME'),
         autoLoadEntities: true,
-        synchronize: false,
+        synchronize: true, // TEMP: enable to auto-create tables
         retryAttempts: 10,
         retryDelay: 3000,
       }),

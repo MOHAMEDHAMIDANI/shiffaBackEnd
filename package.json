@@ -63,6 +63,7 @@
     "compression": "^1.8.1",
     "cookie-parser": "^1.4.7",
     "csrf-csrf": "^4.0.3",
+    "csv-parser": "^3.2.0",
     "date-fns": "^4.1.0",
     "dayjs": "^1.11.19",
     "express-rate-limit": "^8.0.1",
@@ -86,7 +87,8 @@
     "twilio": "^5.12.1",
     "typeorm": "^0.3.25",
     "typeorm-extension": "^3.7.1",
-    "uuid": "^11.1.0"
+    "uuid": "^11.1.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@faker-js/faker": "^9.9.0",

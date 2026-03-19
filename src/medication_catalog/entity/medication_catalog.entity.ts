@@ -97,6 +97,13 @@ export class MedicationCatalogEntity {
   defaultUnit: string;
 
   @Index()
+  @Column({ type: 'boolean', default: false })
+  ald: boolean;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  ald_reason: string;
+
+  @Index()
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
