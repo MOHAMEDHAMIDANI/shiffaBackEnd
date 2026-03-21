@@ -350,15 +350,6 @@ export class PrescriptionPdfService {
     const items = prescription.items || [];
     const left = this.MARGIN;
 
-    // ALD label
-    if ((prescription as any).isALD) {
-      doc
-        .fontSize(9)
-        .font('Helvetica-BoldOblique')
-        .text('Affection Longue Durée (ALD)', left, doc.y);
-      doc.moveDown(0.3);
-    }
-
     const sortedItems = [...items].sort(
       (a, b) => (a.sequenceNumber || 0) - (b.sequenceNumber || 0),
     );
@@ -435,6 +426,20 @@ export class PrescriptionPdfService {
         countY,
       );
 
+    // ── Legal Disclaimer ──
+    doc.moveDown(0.5);
+    doc
+      .fontSize(7)
+      .font('Helvetica-Oblique')
+      .fillColor('#666666')
+      .text(
+        'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
+        left,
+        doc.y,
+        { width: contentWidth, align: 'left' },
+      );
+    doc.fillColor('#000000');
+
     // Renewal info
     doc.moveDown(0.3);
     doc.fontSize(8).font('Helvetica');
@@ -479,9 +484,17 @@ export class PrescriptionPdfService {
   // ─── Helpers ────────────────────────────────────────────────
 
   private formatMedicationLabel(item: any): string {
-    const parts = [item.medicationName?.toUpperCase()];
-    if (item.dosage) parts[0] += ` ${item.dosage}`;
-    return parts.join(' ');
+    const brand = item.medicationName?.toUpperCase() || '';
+    const dci = item.dci ? `(${item.dci})` : '';
+    const form = item.medicationForm || '';
+    const dosage = item.dosage || '';
+
+    const parts = [brand];
+    if (dci) parts.push(dci);
+    if (form) parts.push(form);
+    if (dosage) parts.push(dosage);
+
+    return parts.filter(Boolean).join(' ');
   }
 
   private buildDetailsLine(item: any): string {

@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
@@ -25,19 +26,53 @@ export class MedicationCatalogController {
     return this.service.create(dto);
   }
 
+  @Post('private')
+  createPrivate(
+    @Req() req: any,
+    @Body() dto: any,
+    @Query('clinicId') clinicId: string,
+  ) {
+    return this.service.createPrivate(clinicId, req.user?.sub, dto);
+  }
+
+  @Get('private/all')
+  findAllPrivate(@Query('clinicId') clinicId: string) {
+    return this.service.findAllPrivate(clinicId);
+  }
+
+  @Patch('private/:id')
+  updatePrivate(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: any,
+    @Query('clinicId') clinicId: string,
+  ) {
+    return this.service.updatePrivate(id, clinicId, dto);
+  }
+
+  @Delete('private/:id')
+  removePrivate(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query('clinicId') clinicId: string,
+  ) {
+    return this.service.removePrivate(id, clinicId);
+  }
+
   @Get()
   findAll() {
     return this.service.findAll();
   }
 
   @Get('search')
-  search(@Query('q') query: string, @Query('limit') limit?: number) {
-    return this.service.search(query || '', limit ? Number(limit) : undefined);
-  }
-
-  @Get('therapeutic-class/:className')
-  findByTherapeuticClass(@Param('className') className: string) {
-    return this.service.findByTherapeuticClass(className);
+  search(
+    @Query('q') query: string,
+    @Query('limit') limit?: number,
+    @Query('clinicId') clinicId?: string,
+  ) {
+    return this.service.search(
+      query || '',
+      limit ? Number(limit) : undefined,
+      clinicId,
+    );
   }
 
   @Get(':id')

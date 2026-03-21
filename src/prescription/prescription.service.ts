@@ -105,40 +105,24 @@ export class PrescriptionService {
           item.medicationId,
         );
 
-        // ── Psychotropic constraint (Decree 19-379: max 90 days) ──
-        if (med.isPsychotropic && item.durationDays > 90) {
-          throw new BadRequestException(
-            `Le médicament psychotrope "${med.name}" ne peut pas être prescrit pour plus de 90 jours ` +
-              `(Décret 19-379). Durée demandée: ${item.durationDays} jours.`,
-          );
-        }
+    for (const item of items) {
+      if (!item.medicationId) continue;
 
-        // ── Age guard ──
-        if (
-          med.minAge != null &&
-          med.minAge > 0 &&
-          patientAge !== null &&
-          patientAge < med.minAge
-        ) {
-          warnings.push({
-            type: 'MIN_AGE',
-            message: `Patient age (${patientAge}) is below minimum age (${med.minAge}) for "${med.name}"`,
-            messageFr: `L'âge du patient (${patientAge} ans) est inférieur à l'âge minimum (${med.minAge} ans) pour "${med.name}"`,
-            medication: med.name,
-            severity: 'CRITICAL',
-          });
-        }
+      try {
+        const med = await this.medicationCatalogService.findOne(
+          item.medicationId,
+        );
 
-        // ── Pregnancy contraindication flag ──
-        if (med.isContraindicatedPregnancy) {
-          warnings.push({
-            type: 'PREGNANCY_RISK',
-            message: `"${med.name}" is contraindicated during pregnancy`,
-            messageFr: `"${med.name}" est contre-indiqué pendant la grossesse`,
-            medication: med.name,
-            severity: 'WARNING',
-          });
-        }
+        // Validation logic for nomenclature-based medications goes here
+        // Currently, we've removed psychotropic/age/pregnancy fields and ALD logic
+        
+      } catch (e) {
+        if (e instanceof BadRequestException) throw e;
+        // Medication not found in catalog — skip guard
+      }
+    }
+
+    return warnings;
       } catch (e) {
         if (e instanceof BadRequestException) throw e;
         // Medication not found in catalog — skip guard
@@ -539,52 +523,17 @@ export class PrescriptionService {
           dto.medicationId,
         );
 
-        if (med.isPsychotropic) {
-          warnings.push(
-            `⚠ "${med.name}" est un médicament psychotrope — prescription limitée`,
-          );
-        }
-
-        // Check patient age
-        if (med.minAge != null && med.minAge > 0) {
-          try {
-            const patient = await this.patientRepo.findPatientByUserId(
-              prescription.userId,
-            );
-            if (patient?.dateOfBirth) {
-              const dob = new Date(patient.dateOfBirth);
-              const now = new Date();
-              let age = now.getFullYear() - dob.getFullYear();
-              const m = now.getMonth() - dob.getMonth();
-              if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
-              if (age < med.minAge) {
-                warnings.push(
-                  `⚠ Patient âgé de ${age} ans — âge minimum requis: ${med.minAge} ans pour "${med.name}"`,
-                );
-              }
-            }
-          } catch {
-            // Patient lookup failed — skip
-          }
-        }
-
-        if (med.isContraindicatedPregnancy) {
-          warnings.push(
-            `⚠ "${med.name}" est contre-indiqué pendant la grossesse`,
-          );
-        }
-
         // Check patient allergies
         if (prescription.allergies) {
           const allergyLower = prescription.allergies.toLowerCase();
-          const medNameLower = med.name.toLowerCase();
-          const genericLower = (med.genericName || '').toLowerCase();
+          const medNameLower = (med.nom_de_marque || '').toLowerCase();
+          const genericLower = (med.dci || '').toLowerCase();
           if (
-            allergyLower.includes(medNameLower) ||
-            allergyLower.includes(genericLower)
+            (medNameLower && allergyLower.includes(medNameLower)) ||
+            (genericLower && allergyLower.includes(genericLower))
           ) {
             warnings.push(
-              `⚠ Allergie détectée: le patient a une allergie signalée à "${med.name}"`,
+              `⚠ Allergie détectée: le patient a une allergie signalée à "${med.nom_de_marque}"`,
             );
           }
         }
@@ -943,23 +892,8 @@ export class PrescriptionService {
   ): Promise<Buffer> {
     const prescription = await this.prescriptionRepository.findOne(id);
 
-    // Resolve psychotropic flag for PDF header
-    let hasPsychotropic = false;
-    for (const item of prescription.items || []) {
-      if (item.medicationId) {
-        try {
-          const med = await this.medicationCatalogService.findOne(
-            item.medicationId,
-          );
-          if (med.isPsychotropic) {
-            hasPsychotropic = true;
-            break;
-          }
-        } catch {
-          // not found — skip
-        }
-      }
-    }
+    // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
+    const hasPsychotropic = false;
 
     const clinic = clinicInfo ?? {
       name: prescription.clinic?.name ?? 'Cabinet Médical',
