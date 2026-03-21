@@ -51,6 +51,20 @@ export class PrescriptionItemEntity {
     nullable: true,
     transformer: getEncryptionTransformer(),
   })
+  medicationForm: string;
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  dci: string;
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   dosage: string;
 
   @Column({

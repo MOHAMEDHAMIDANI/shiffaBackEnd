@@ -291,159 +291,63 @@ async function seed() {
 
   const medications = [
     {
-      name: 'DOLIPRANE COMP. 1G',
-      nameAr: 'دوليبران أقراص 1غ',
-      genericName: 'Paracetamol',
-      dciName: 'Paracétamol',
-      dciNameAr: 'باراسيتامول',
-      dosageForms: ['COMP'],
-      primaryDosageForm: dosage_form.COMP,
-      strengths: ['1G', '500MG'],
-      primaryStrength: '1G',
-      manufacturer: 'Sanofi Algérie',
-      therapeuticClass: 'ANALGESIQUES_ANTIPYRETIQUES',
-      atcCode: 'N02BE01',
-      nomenclatureCode: 'ALG-PAR-001',
-      ppaPrice: 178.46,
-      isReimbursable: true,
-      reimbursementRate: 80,
-      isLocallyManufactured: false,
-      isPsychotropic: false,
-      minAge: null,
-      isContraindicatedPregnancy: false,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Cp 3 fois par jour',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'DOLIPRANE COMP. 1G',
+      dci: 'Paracétamol',
+      forme: 'COMP',
+      dosage: '1G',
+      conditionnement: 'BOITE DE 8',
+      laboratoire: 'Sanofi Algérie',
+      status: 'ACTIVE',
       isActive: true,
     },
     {
-      name: 'AUGMENTIN COMP. 1G',
-      nameAr: 'أوغمنتين أقراص',
-      genericName: 'Amoxicillin/Clavulanic acid',
-      dciName: 'Amoxicilline/Acide clavulanique',
-      dciNameAr: 'أموكسيسيلين/حمض كلافولانيك',
-      dosageForms: ['COMP'],
-      primaryDosageForm: dosage_form.COMP,
-      strengths: ['1G', '500MG'],
-      primaryStrength: '1G',
-      manufacturer: 'GSK Algérie',
-      therapeuticClass: 'ANTIBIOTIQUES',
-      atcCode: 'J01CR02',
-      nomenclatureCode: 'ALG-AUG-001',
-      ppaPrice: 590.0,
-      isReimbursable: true,
-      reimbursementRate: 80,
-      isLocallyManufactured: false,
-      isPsychotropic: false,
-      minAge: null,
-      isContraindicatedPregnancy: false,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Cp 2 fois par jour',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'AUGMENTIN COMP. 1G',
+      dci: 'Amoxicilline/Acide clavulanique',
+      forme: 'COMP',
+      dosage: '1G',
+      conditionnement: 'BOITE DE 14',
+      laboratoire: 'GSK Algérie',
+      status: 'ACTIVE',
       isActive: true,
     },
     {
-      name: 'AMLODIPINE COMP. 5MG',
-      nameAr: 'أملوديبين أقراص',
-      genericName: 'Amlodipine',
-      dciName: 'Amlodipine',
-      dciNameAr: 'أملوديبين',
-      dosageForms: ['COMP'],
-      primaryDosageForm: dosage_form.COMP,
-      strengths: ['5MG', '10MG'],
-      primaryStrength: '5MG',
-      manufacturer: 'Pfizer Algérie',
-      therapeuticClass: 'ANTIHYPERTENSEURS',
-      atcCode: 'C08CA01',
-      nomenclatureCode: 'ALG-AML-001',
-      ppaPrice: 420.0,
-      isReimbursable: true,
-      reimbursementRate: 100,
-      isLocallyManufactured: false,
-      isPsychotropic: false,
-      minAge: null,
-      isContraindicatedPregnancy: true,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Cp par jour',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'AMLODIPINE COMP. 5MG',
+      dci: 'Amlodipine',
+      forme: 'COMP',
+      dosage: '5MG',
+      conditionnement: 'BOITE DE 30',
+      laboratoire: 'Pfizer Algérie',
+      status: 'ACTIVE',
       isActive: true,
     },
     {
-      name: 'METFORMINE COMP. 850MG',
-      nameAr: 'ميتفورمين أقراص',
-      genericName: 'Metformin',
-      dciName: 'Metformine',
-      dciNameAr: 'ميتفورمين',
-      dosageForms: ['COMP'],
-      primaryDosageForm: dosage_form.COMP,
-      strengths: ['850MG', '500MG', '1G'],
-      primaryStrength: '850MG',
-      manufacturer: 'SAIDAL',
-      therapeuticClass: 'ANTIDIABETIQUES',
-      atcCode: 'A10BA02',
-      nomenclatureCode: 'ALG-MET-001',
-      ppaPrice: 220.0,
-      isReimbursable: true,
-      reimbursementRate: 100,
-      isLocallyManufactured: true,
-      isPsychotropic: false,
-      minAge: 10,
-      isContraindicatedPregnancy: false,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Cp 2 fois par jour pendant les repas',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'METFORMINE COMP. 850MG',
+      dci: 'Metformine',
+      forme: 'COMP',
+      dosage: '850MG',
+      conditionnement: 'BOITE DE 30',
+      laboratoire: 'SAIDAL',
+      status: 'ACTIVE',
       isActive: true,
     },
     {
-      name: 'LYRICA GEL. 75MG',
-      nameAr: 'ليريكا كبسولات',
-      genericName: 'Pregabalin',
-      dciName: 'Prégabaline',
-      dciNameAr: 'بريغابالين',
-      dosageForms: ['GELULE'],
-      primaryDosageForm: dosage_form.GELULE,
-      strengths: ['75MG', '150MG', '300MG'],
-      primaryStrength: '75MG',
-      manufacturer: 'Pfizer Algérie',
-      therapeuticClass: 'ANTIEPILEPTIQUES_PSYCHOTROPES',
-      atcCode: 'N03AX16',
-      nomenclatureCode: 'ALG-PRE-001',
-      ppaPrice: 850.0,
-      isReimbursable: true,
-      reimbursementRate: 80,
-      isLocallyManufactured: false,
-      isPsychotropic: true,
-      minAge: 18,
-      isContraindicatedPregnancy: true,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Gel 2 fois par jour',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'LYRICA GEL. 75MG',
+      dci: 'Prégabaline',
+      forme: 'GELULE',
+      dosage: '75MG',
+      conditionnement: 'BOITE DE 56',
+      laboratoire: 'Pfizer Algérie',
+      status: 'ACTIVE',
       isActive: true,
     },
     {
-      name: 'XANAX COMP. 0.25MG',
-      nameAr: 'زاناكس أقراص',
-      genericName: 'Alprazolam',
-      dciName: 'Alprazolam',
-      dciNameAr: 'ألبرازولام',
-      dosageForms: ['COMP'],
-      primaryDosageForm: dosage_form.COMP,
-      strengths: ['0.25MG', '0.5MG', '1MG'],
-      primaryStrength: '0.25MG',
-      manufacturer: 'Pfizer Algérie',
-      therapeuticClass: 'ANXIOLYTIQUES_PSYCHOTROPES',
-      atcCode: 'N05BA12',
-      nomenclatureCode: 'ALG-ALP-001',
-      ppaPrice: 420.0,
-      isReimbursable: true,
-      reimbursementRate: 80,
-      isLocallyManufactured: false,
-      isPsychotropic: true,
-      minAge: 18,
-      isContraindicatedPregnancy: true,
-      defaultRoute: 'Orale',
-      defaultPosology: '01 Cp par jour le soir',
-      defaultUnit: 'BOITES',
+      nom_de_marque: 'XANAX COMP. 0.25MG',
+      dci: 'Alprazolam',
+      forme: 'COMP',
+      dosage: '0.25MG',
+      conditionnement: 'BOITE DE 30',
+      laboratoire: 'Pfizer Algérie',
+      status: 'ACTIVE',
       isActive: true,
     },
   ];
@@ -451,38 +355,18 @@ async function seed() {
   const savedMeds: Record<string, MedicationCatalogEntity> = {};
 
   for (const med of medications) {
-    let existing = await medRepo.findOne({ where: { name: med.name } });
+    let existing = await medRepo.findOne({
+      where: { nom_de_marque: med.nom_de_marque },
+    });
     if (!existing) {
       existing = (await medRepo.save(
         medRepo.create(med as any),
       )) as any as MedicationCatalogEntity;
-      console.log(`✅ Medication: ${med.name}`);
+      console.log(`✅ Medication: ${med.nom_de_marque}`);
     } else {
-      // Update safety fields if they are missing
-      let updated = false;
-      if (med.isPsychotropic && !existing.isPsychotropic) {
-        existing.isPsychotropic = true;
-        updated = true;
-      }
-      if (med.minAge !== null && existing.minAge === null) {
-        existing.minAge = med.minAge;
-        updated = true;
-      }
-      if (
-        med.isContraindicatedPregnancy &&
-        !existing.isContraindicatedPregnancy
-      ) {
-        existing.isContraindicatedPregnancy = true;
-        updated = true;
-      }
-      if (updated) {
-        await medRepo.save(existing);
-        console.log(`🔄 Updated safety fields: ${med.name}`);
-      } else {
-        console.log(`⏭  Medication exists: ${med.name}`);
-      }
+      console.log(`⏭  Medication exists: ${med.nom_de_marque}`);
     }
-    savedMeds[med.name] = existing;
+    savedMeds[med.nom_de_marque] = existing;
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -498,16 +382,16 @@ async function seed() {
         stockRepo.create({
           clinicId: clinic.id,
           medicationId: med.id,
-          dosage: med.primaryStrength,
+          dosage: med.dosage,
           quantity: 50,
-          unit: med.defaultUnit || 'BOITES',
+          unit: 'BOITES',
           expiryDate: new Date('2027-12-31'),
           threshold: 5,
           status: stock_status.IN_STOCK,
           batchNumber: `LOT-${Date.now().toString(36).toUpperCase()}`,
           purchaseDate: new Date(),
-          supplier: med.manufacturer,
-          unitCost: Number(med.ppaPrice) * 0.7,
+          supplier: med.laboratoire,
+          unitCost: 100.0, // Placeholder
         }),
       );
       console.log(`✅ Stock: ${medName} (50 units)`);
@@ -599,7 +483,7 @@ async function seed() {
         numberOfRenewals: 4,
         validityPeriodDays: 90,
         isGlobal: true,
-        isALD: true,
+        isALD: false,
         isActive: true,
       } as any),
     )) as any as PrescriptionTemplateEntity;
@@ -710,44 +594,44 @@ async function seed() {
   console.log('══════════════════════════════════════════════════\n');
 
   // 1) Create simple prescription
-  const createBody = JSON.stringify({
-    userId: patientUser.id,
-    doctorId: doctor.id,
-    clinicId: clinic.id,
-    prescriptionDate: new Date().toISOString().split('T')[0],
-    prescriptionType: 'SIMPLE',
-    diagnosis: 'Angine aiguë',
-    notes: 'Contrôle dans 7 jours',
-    allergies: 'Pénicilline',
-    isRenewable: false,
-    validityPeriodDays: 30,
-    items: [
-      {
-        medicationId: savedMeds['DOLIPRANE COMP. 1G'].id,
-        medicationName: 'DOLIPRANE COMP. 1G',
-        dosageForm: 'COMP',
-        dosage: '1G',
-        frequency: '01 Cp 3 fois par jour',
-        route: 'Orale',
-        quantity: 1,
-        unit: 'BOITES',
-        durationDays: 7,
-        sequenceNumber: 1,
-      },
-      {
-        medicationId: savedMeds['AUGMENTIN COMP. 1G'].id,
-        medicationName: 'AUGMENTIN COMP. 1G',
-        dosageForm: 'COMP',
-        dosage: '1G',
-        frequency: '01 Cp 2 fois par jour',
-        route: 'Orale',
-        quantity: 1,
-        unit: 'BOITES',
-        durationDays: 7,
-        sequenceNumber: 2,
-      },
-    ],
-  });
+    const createBody = JSON.stringify({
+      userId: patientUser.id,
+      doctorId: doctor.id,
+      clinicId: clinic.id,
+      prescriptionDate: new Date().toISOString().split('T')[0],
+      prescriptionType: 'SIMPLE',
+      diagnosis: 'Angine aiguë',
+      notes: 'Contrôle dans 7 jours',
+      allergies: "Pénicilline",
+      isRenewable: false,
+      validityPeriodDays: 30,
+      items: [
+        {
+          medicationId: savedMeds['DOLIPRANE COMP. 1G'].id,
+          medicationName: 'DOLIPRANE COMP. 1G',
+          dosageForm: 'COMP',
+          dosage: '1G',
+          frequency: '01 Cp 3 fois par jour',
+          route: 'Orale',
+          quantity: 1,
+          unit: 'BOITES',
+          durationDays: 7,
+          sequenceNumber: 1,
+        },
+        {
+          medicationId: savedMeds['AUGMENTIN COMP. 1G'].id,
+          medicationName: 'AUGMENTIN COMP. 1G',
+          dosageForm: 'COMP',
+          dosage: '1G',
+          frequency: '01 Cp 2 fois par jour',
+          route: 'Orale',
+          quantity: 1,
+          unit: 'BOITES',
+          durationDays: 7,
+          sequenceNumber: 2,
+        },
+      ],
+    });
 
   console.log('─── 1. CREATE PRESCRIPTION ───────────────────────');
   console.log(`curl -X POST ${baseUrl}/prescription \\`);

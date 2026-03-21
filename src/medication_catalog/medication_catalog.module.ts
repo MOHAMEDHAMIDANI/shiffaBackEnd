@@ -4,11 +4,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { MedicationCatalogController } from './medication_catalog.controller';
 import { MedicationCatalogService } from './medication_catalog.service';
 import { MedicationCatalogEntity } from './entity/medication_catalog.entity';
+import { ClinicMedicationEntity } from './entity/clinic_medication.entity';
 import { MedicationCatalogRepository } from './medication_catalog.repository';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([MedicationCatalogEntity], 'medicationDB'),
+    TypeOrmModule.forFeature(
+      [MedicationCatalogEntity, ClinicMedicationEntity],
+      'medicationDB',
+    ),
     JwtModule.register({}),
   ],
   controllers: [MedicationCatalogController],

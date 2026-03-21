@@ -42,6 +42,16 @@ export class CreatePrescriptionItemDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
+  medicationForm?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  dci?: string;
+
+  @IsString()
+  @IsOptional()
   @MaxLength(100)
   frequency?: string;
 
