@@ -175,6 +175,7 @@ export class SearchIndexerService {
       id: clinic.id,
       doc: this.buildClinicDoc(clinic),
       doc_as_upsert: true,
+      refresh: true,
     });
 
     await this.reindexDoctorsByClinicId(clinicId);
@@ -191,6 +192,7 @@ export class SearchIndexerService {
       id: doctor.id,
       doc: this.buildDoctorDoc(doctor),
       doc_as_upsert: true,
+      refresh: true,
     });
 
     return { indexed: 1 };
@@ -209,6 +211,7 @@ export class SearchIndexerService {
         id: branch.id,
         doc: this.buildBranchDoc(branch),
         doc_as_upsert: true,
+        refresh: true,
       });
     }
 
@@ -240,6 +243,7 @@ export class SearchIndexerService {
   }
 
   async removeBranchById(branchId: string, clinicId?: string) {
+    await this.safeDelete(this.branchIndex, branchId);
     await this.removeBranchIds([branchId]);
     if (clinicId) {
       await this.reindexClinicById(clinicId);
@@ -274,12 +278,15 @@ export class SearchIndexerService {
 
   private async removeBranchIds(branchIds: string[]) {
     if (!branchIds.length) return;
-    await this.geoRedis.zrem(this.geoBranchKey, ...branchIds);
+    await Promise.all([
+      this.geoRedis.zrem(this.geoBranchKey, ...branchIds),
+      ...branchIds.map((id) => this.safeDelete(this.branchIndex, id)),
+    ]);
   }
 
   private async safeDelete(index: string, id: string) {
     try {
-      await this.elastic.delete({ index, id });
+      await this.elastic.delete({ index, id, refresh: true });
     } catch (error: any) {
       if (error?.meta?.statusCode !== 404) {
         throw error;

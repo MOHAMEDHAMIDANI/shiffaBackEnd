@@ -131,6 +131,10 @@ export class CreatePrescriptionDto {
   @IsOptional()
   isALD?: boolean;
 
+  @IsUUID()
+  @IsOptional()
+  createdById?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreatePrescriptionItemDto)

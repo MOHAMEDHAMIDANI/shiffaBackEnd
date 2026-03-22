@@ -403,6 +403,23 @@ export class AppointmentController {
         .status(HttpStatus.BAD_REQUEST)
         .send({ message: 'Failed to update slot status' });
     }
+
+    @Patch(':id/notes')
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+    async updateNotes(
+      @Param('id') id: string,
+      @Body() body: { notes: string },
+      @Res() res: Response,
+    ) {
+      const success = await this.appointmentService.addNoteToAppointment(id, body.notes);
+      if (success) {
+        return res.status(HttpStatus.OK).send({ message: 'Notes updated successfully' });
+      }
+      return res
+        .status(HttpStatus.BAD_REQUEST)
+        .send({ message: 'Failed to update notes' });
+    }
 }
   // @Patch('slots/:id/toggle-block')
   // @UseGuards(AuthGuard, RolesGuard)

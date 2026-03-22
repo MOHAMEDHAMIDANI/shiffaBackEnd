@@ -156,9 +156,10 @@ export class PrescriptionService {
       }
     }
 
-    const prescription = await this.prescriptionRepository.create(
-      prescriptionData as any,
-    );
+    const prescription = await this.prescriptionRepository.create({
+      ...prescriptionData,
+      createdById: audit?.performedBy ?? dto.doctorId,
+    } as any);
 
     if (items && items.length > 0) {
       await this.prescriptionItemService.createItems(prescription.id, items);
@@ -375,6 +376,7 @@ export class PrescriptionService {
       prescriptionNumber: this.generatePrescriptionNumber(),
       prescriptionDate: new Date(),
       status: prescription_status.DRAFT,
+      createdById: audit?.performedBy ?? session.doctorId,
     } as Partial<PrescriptionEntity>);
 
     await this.prescriptionHistoryService.logAction(
@@ -422,6 +424,7 @@ export class PrescriptionService {
       prescriptionNumber: this.generatePrescriptionNumber(),
       prescriptionDate: new Date(),
       status: prescription_status.DRAFT,
+      createdById: audit?.performedBy ?? appointment.doctorId,
     } as Partial<PrescriptionEntity>);
 
     await this.prescriptionHistoryService.logAction(

@@ -155,6 +155,13 @@ export class PrescriptionEntity {
   @Column({ type: 'boolean', default: false })
   isALD: boolean;
 
+  @ManyToOne(() => UserEntity)
+  @JoinColumn({ name: 'created_by_id' })
+  createdBy: UserEntity;
+
+  @Column({ name: 'created_by_id', type: 'uuid', nullable: true })
+  createdById: string;
+
   @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
   items: PrescriptionItemEntity[];
 
