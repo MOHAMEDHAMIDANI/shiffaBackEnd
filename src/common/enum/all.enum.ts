@@ -281,6 +281,17 @@ export enum dosage_form {
   POUDRE = 'POUDRE',
   INHALATEUR = 'INHALATEUR',
 }
+export enum quantity_unit {
+  BOITE = 'boite',
+  FLACON = 'flacon',
+  AMPOULE = 'ampoule',
+  SACHET = 'sachet',
+  TUBE = 'tube',
+  COMPRIME = 'comprime',
+  GELULE = 'gelule',
+  SUPPOSITOIRE = 'suppositoire',
+  UNITE = 'unite',
+}
 export enum blood_type {
   A_POSITIVE = 'A+',
   A_NEGATIVE = 'A-',

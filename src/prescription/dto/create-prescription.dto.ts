@@ -127,10 +127,6 @@ export class CreatePrescriptionDto {
   @IsOptional()
   templateId?: string;
 
-  @IsBoolean()
-  @IsOptional()
-  isALD?: boolean;
-
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreatePrescriptionItemDto)

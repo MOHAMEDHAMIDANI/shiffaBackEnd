@@ -109,9 +109,9 @@ services:
       - xpack.security.enabled=false
       - xpack.security.enrollment.enabled=false
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
-    # Do not expose port 9200 in production — only accessible within Docker network
-    # ports:
-    #   - '9200:9200'
+    # Expose port 9200 temporarily for local development
+    ports:
+      - '9200:9200'
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     networks:

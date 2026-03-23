@@ -64,6 +64,11 @@ export class JoinQueueDto {
   @IsAlgerianPhoneNumber()
   patientPhone?: string;
 
+  @ApiPropertyOptional({ description: 'Walk-in patient birth date' })
+  @IsString()
+  @IsOptional()
+  patientBirthDate?: string;
+
   @ApiProperty({
     description: 'How the patient joined',
     enum: queue_entry_type,

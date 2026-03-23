@@ -162,10 +162,6 @@ export class CreatePrescriptionTemplateDto {
   @IsOptional()
   isGlobal?: boolean;
 
-  @IsBoolean()
-  @IsOptional()
-  isALD?: boolean;
-
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CreateTemplateItemDto)

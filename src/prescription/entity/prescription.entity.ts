@@ -152,9 +152,6 @@ export class PrescriptionEntity {
   @Column({ type: 'uuid', nullable: true, name: 'template_id' })
   templateId: string;
 
-  @Column({ type: 'boolean', default: false })
-  isALD: boolean;
-
   @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
   items: PrescriptionItemEntity[];
 
