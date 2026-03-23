@@ -105,24 +105,23 @@ export class PrescriptionService {
           item.medicationId,
         );
 
-    for (const item of items) {
-      if (!item.medicationId) continue;
+        for (const item of items) {
+          if (!item.medicationId) continue;
 
-      try {
-        const med = await this.medicationCatalogService.findOne(
-          item.medicationId,
-        );
+          try {
+            const med = await this.medicationCatalogService.findOne(
+              item.medicationId,
+            );
 
-        // Validation logic for nomenclature-based medications goes here
-        // Currently, we've removed psychotropic/age/pregnancy fields and ALD logic
-        
-      } catch (e) {
-        if (e instanceof BadRequestException) throw e;
-        // Medication not found in catalog — skip guard
-      }
-    }
+            // Validation logic for nomenclature-based medications goes here
+            // Currently, psychotropic/age/pregnancy checks are not enforced from catalog fields
+          } catch (e) {
+            if (e instanceof BadRequestException) throw e;
+            // Medication not found in catalog — skip guard
+          }
+        }
 
-    return warnings;
+        return warnings;
       } catch (e) {
         if (e instanceof BadRequestException) throw e;
         // Medication not found in catalog — skip guard
@@ -254,7 +253,6 @@ export class PrescriptionService {
       isRenewable: template.isRenewable,
       numberOfRenewals: template.numberOfRenewals,
       validityPeriodDays: template.validityPeriodDays,
-      isALD: (template as any).isALD ?? false,
       templateId,
       items: template.items?.map((item) => ({
         medicationId: item.medicationId,
@@ -278,7 +276,7 @@ export class PrescriptionService {
     return this.createPrescription(dto, audit);
   }
 
-  // ─── Quick Clone (ALD / chronic renewal) ──────────────────
+  // ─── Quick Clone (chronic renewal) ────────────────────────
 
   async clonePrescription(
     id: string,
@@ -299,7 +297,6 @@ export class PrescriptionService {
       isRenewable: source.isRenewable,
       numberOfRenewals: source.numberOfRenewals,
       validityPeriodDays: source.validityPeriodDays,
-      isALD: source.isALD,
       templateId: source.templateId,
       items: source.items?.map((item) => ({
         medicationId: item.medicationId,
@@ -890,6 +887,7 @@ export class PrescriptionService {
       specialty?: string;
       address?: string;
       phone?: string;
+      logoImageUrl?: string;
     },
     doctorInfo?: { fullName: string; specialty: string },
   ): Promise<Buffer> {
@@ -898,11 +896,19 @@ export class PrescriptionService {
     // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
     const hasPsychotropic = false;
 
+    const branch =
+      prescription.queueTicket?.queueSession?.branch ||
+      prescription.doctor?.primaryBranch;
     const clinic = clinicInfo ?? {
       name: prescription.clinic?.name ?? 'Cabinet Médical',
       specialty: '',
-      address: '',
+      address:
+        (prescription.clinic as any)?.city ||
+        (prescription.clinic as any)?.address ||
+        '',
       phone: '',
+      logoImageUrl:
+        branch?.logoImageUrl || prescription.clinic?.logoImageUrl || undefined,
     };
 
     const doctor = doctorInfo ?? {
@@ -910,6 +916,11 @@ export class PrescriptionService {
         ? `${prescription.doctor.user.lastName} ${prescription.doctor.user.firstName}`
         : 'Dr.',
       specialty: prescription.doctor?.specialization ?? '',
+      cnomNumber:
+        (prescription.doctor as any)?.registrationNumber ||
+        (prescription.doctor as any)?.cnom ||
+        (prescription.doctor as any)?.orderNumber ||
+        '',
     };
 
     return this.pdfService.generatePdf(

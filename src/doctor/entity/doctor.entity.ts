@@ -91,6 +91,9 @@ export class DoctorEntity {
   @Column({ name: 'primary_branch_id', nullable: true })
   primaryBranchId: string;
 
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  ordreNumber: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

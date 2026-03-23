@@ -103,5 +103,9 @@ export class CreateDoctorDto {
   @IsString()
   @IsOptional()
   profileImageUrl?: string;
-}
 
+  @IsString()
+  @IsOptional()
+  @MaxLength(50)
+  ordreNumber?: string;
+}

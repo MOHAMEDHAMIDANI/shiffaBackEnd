@@ -20,7 +20,18 @@ export class PrescriptionRepository {
   async findOne(id: string): Promise<PrescriptionEntity> {
     const found = await this.repository.findOne({
       where: { id },
-      relations: ['items', 'user', 'doctor', 'clinic', 'createdBy'],
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
     });
     if (!found) throw new NotFoundException('Prescription not found');
     return found;
@@ -52,7 +63,18 @@ export class PrescriptionRepository {
   ): Promise<PrescriptionEntity | null> {
     return this.repository.findOne({
       where: { appointmentId },
-      relations: ['items', 'user', 'doctor', 'clinic', 'createdBy'],
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
     });
   }
 
@@ -61,7 +83,18 @@ export class PrescriptionRepository {
   ): Promise<PrescriptionEntity | null> {
     return this.repository.findOne({
       where: { queueTicketId },
-      relations: ['items', 'user', 'doctor', 'clinic', 'createdBy'],
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
     });
   }
 
@@ -89,7 +122,8 @@ export class PrescriptionRepository {
       .leftJoinAndSelect('prescription.doctor', 'doctor')
       .leftJoinAndSelect('doctor.user', 'docUser')
       .leftJoinAndSelect('prescription.clinic', 'clinic')
-      .leftJoinAndSelect('prescription.createdBy', 'createdBy');
+      .leftJoinAndSelect('prescription.queueTicket', 'queueTicket')
+      .leftJoinAndSelect('prescription.appointment', 'appointment');
 
     Object.entries(baseWhere).forEach(([key, value]) => {
       qb.andWhere(`prescription.${key} = :${key}`, { [key]: value });

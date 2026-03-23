@@ -100,6 +100,9 @@ export class QueueTicketEntity {
   })
   patientPhone: string;
 
+  @Column({ type: 'date', nullable: true })
+  patientBirthDate: Date;
+
   @Column({ type: 'timestamptz' })
   joinedAt: Date;
 
