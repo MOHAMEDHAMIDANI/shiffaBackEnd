@@ -1256,19 +1256,8 @@ async getUserAppointments(
           statusChangedAt: new Date(),
         } as any);
 
-        // Free the slot
-        if (appointment.slotId) {
-          await manager
-            .createQueryBuilder()
-            .update(AppointmentSlotEntity)
-            .set({
-              isBooked: false,
-              userId: null,
-              status: appointment_status.AVAILABLE,
-            })
-            .where('id = :id', { id: appointment.slotId })
-            .execute();
-        }
+        // DO NOT free the slot for No-Show appointments 
+        // as the time has already passed or is occupied
       });
 
       this.events.emitStatusChanged({

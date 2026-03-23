@@ -526,7 +526,9 @@ export class CalenderService {
                 appointment: appointment
                     ? {
                         id: appointment.id,
-                        patientName: `${appointment.user?.firstName || ''} ${appointment.user?.lastName || ''}`.trim() || 'Unknown',
+                        patientName: appointment.user
+                            ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
+                            : appointment.guestName || 'Unknown',
                         patientId: appointment.userId,
                         appointmentType: appointment.appointmentType,
                         notes: appointment.notes,

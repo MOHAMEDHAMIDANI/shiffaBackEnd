@@ -26,6 +26,7 @@ import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_ava
 import { OtpService } from 'src/otp/otp.service';
 import { nanoid } from 'nanoid';
 import { RatingRepository } from 'src/rating/rating.repository';
+import { SearchIndexerService } from 'src/search/search.indexer.service';
 
 @Injectable()
 export class DoctorService {
@@ -39,6 +40,7 @@ export class DoctorService {
     private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
     private readonly otpService: OtpService,
     private readonly ratingRepository: RatingRepository,
+    private readonly searchIndexer: SearchIndexerService,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(
@@ -110,6 +112,13 @@ export class DoctorService {
       doctorId: doctor.id,
       ownerId,
     });
+
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(doctor.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${doctor.id} after creation: ${err.message}`);
+    }
 
     return doctor;
   }
@@ -194,19 +203,42 @@ export class DoctorService {
       ownerId,
     });
 
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(doctor.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${doctor.id} after update: ${err.message}`);
+    }
+
     return doctor;
   }
 
   async remove(id: string): Promise<void> {
     await this.DoctorRepository.remove(id);
     this.eventEmitter.emit('doctor.deleted', { doctorId: id });
+
+    // Auto-remove from index
+    try {
+      await this.searchIndexer.removeDoctorById(id);
+    } catch (err) {
+      this.logger.error(`Failed to remove doctor ${id} from index: ${err.message}`);
+    }
   }
 
   async updateRaw(
     id: string,
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
-    return this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+    const updated = await this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+    
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${id} after raw update: ${err.message}`);
+    }
+
+    return updated;
   }
 
   /**
@@ -248,7 +280,7 @@ export class DoctorService {
       profileImageUrl: doctor.user.profileImageUrl ?? null,
       primaryBranchCity: primaryCity,
       branches,
-      availability: null, // Placeholder until we integrate availability data
+      availability: await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id),
       reviews: reviews.map(r => ({
         rating: r.rating,
         comment: r.comment,
