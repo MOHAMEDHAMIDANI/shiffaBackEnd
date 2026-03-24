@@ -21,8 +21,8 @@ import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-pres
 
 export class CreatePrescriptionDto {
   @IsUUID()
-  @IsNotEmpty()
-  userId: string;
+  @IsOptional()
+  userId?: string;
 
   @IsUUID()
   @IsNotEmpty()

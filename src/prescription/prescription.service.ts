@@ -76,34 +76,28 @@ export class PrescriptionService {
    */
   private async runLegalGuards(
     items: any[],
-    patientId: string,
+    patientId?: string,
   ): Promise<SafetyWarning[]> {
     const warnings: SafetyWarning[] = [];
 
-    // Resolve patient age
+    // Resolve patient age if patientId exists
     let patientAge: number | null = null;
-    try {
-      const patient = await this.patientRepo.findPatientByUserId(patientId);
-      if (patient?.dateOfBirth) {
-        const dob = new Date(patient.dateOfBirth);
-        const now = new Date();
-        patientAge = now.getFullYear() - dob.getFullYear();
-        const m = now.getMonth() - dob.getMonth();
-        if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) {
-          patientAge--;
-        }
-      }
-    } catch {
-      this.logger.warn(`Could not resolve patient age for user ${patientId}`);
-    }
-
-    for (const item of items) {
-      if (!item.medicationId) continue;
-
+    if (patientId) {
       try {
-        const med = await this.medicationCatalogService.findOne(
-          item.medicationId,
-        );
+        const patient = await this.patientRepo.findPatientByUserId(patientId);
+        if (patient?.dateOfBirth) {
+          const dob = new Date(patient.dateOfBirth);
+          const now = new Date();
+          patientAge = now.getFullYear() - dob.getFullYear();
+          const m = now.getMonth() - dob.getMonth();
+          if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) {
+            patientAge--;
+          }
+        }
+      } catch {
+        this.logger.warn(`Could not resolve patient age for user ${patientId}`);
+      }
+    }
 
     for (const item of items) {
       if (!item.medicationId) continue;
@@ -116,13 +110,6 @@ export class PrescriptionService {
         // Validation logic for nomenclature-based medications goes here
         // Currently, we've removed psychotropic/age/pregnancy fields and ALD logic
         
-      } catch (e) {
-        if (e instanceof BadRequestException) throw e;
-        // Medication not found in catalog — skip guard
-      }
-    }
-
-    return warnings;
       } catch (e) {
         if (e instanceof BadRequestException) throw e;
         // Medication not found in catalog — skip guard
@@ -166,12 +153,14 @@ export class PrescriptionService {
     }
 
     try {
-      await this.clinicMemberService.ensureMember({
-        clinicId: prescription.clinicId,
-        userId: prescription.userId ?? dto.userId,
-        sourceType: clinic_member_source.PRESCRIPTION,
-        sourceId: prescription.id,
-      });
+      if (prescription.userId || dto.userId) {
+        await this.clinicMemberService.ensureMember({
+          clinicId: prescription.clinicId,
+          userId: prescription.userId ?? dto.userId,
+          sourceType: clinic_member_source.PRESCRIPTION,
+          sourceId: prescription.id,
+        });
+      }
     } catch (error) {
       this.logger.warn(
         `Failed to create clinic member record from prescription: ${error?.message || error}`,
@@ -360,13 +349,7 @@ export class PrescriptionService {
       ticket.queueSessionId,
     );
 
-    // Resolve the patient's user ID — prefer ticket.userId, fall back to patient record
     const patientUserId = ticket.userId ?? ticket.patient?.userId;
-    if (!patientUserId) {
-      throw new BadRequestException(
-        'Cannot determine patient user ID for prescription',
-      );
-    }
 
     const prescription = await this.prescriptionRepository.create({
       userId: patientUserId,
