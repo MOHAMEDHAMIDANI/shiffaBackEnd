@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as PDFDocument from 'pdfkit';
@@ -28,6 +28,29 @@ export interface DoctorInfo {
   phone?: string;
 }
 
+// ─── Layout constants ───────────────────────────────────────────────────────
+const PAGE_W = 419.53; // A5 width  in points
+const PAGE_H = 595.28; // A5 height in points
+const MARGIN = 32; // Increased margin for more padding
+const CONTENT_W = PAGE_W - MARGIN * 2;
+
+// ─── Key helper: true only for non-empty, non-whitespace strings ────────────
+// FIX 1 & 2: this replaces .filter(Boolean) which passes empty strings ""
+const hasValue = (v: string | null | undefined): v is string =>
+  typeof v === 'string' && v.trim().length > 0;
+
+// ─── Colour palette ─────────────────────────────────────────────────────────
+const C = {
+  accent: '#0A6B52',
+  accentLight: '#E6F4F0',
+  accentMid: '#9FD9C9',
+  textDark: '#0F1923',
+  textMuted: '#6B7280',
+  textLight: '#9CA3AF',
+  divider: '#E5E7EB',
+  stampBorder: '#CBD5E1',
+};
+
 @Injectable()
 export class PrescriptionPdfService {
   private readonly logger = new Logger(PrescriptionPdfService.name);
@@ -41,574 +64,639 @@ export class PrescriptionPdfService {
     private readonly patientRepository: Repository<PatientEntity>,
   ) {}
 
-  private readonly ACCENT = '#0F6E56';
-  private readonly TEXT_DARK = '#111827';
-  private readonly TEXT_MUTED = '#6B7280';
-  private readonly LIGHT_BG = '#F3F4F6';
-
-  private sanitizeForPdf(text: string): string {
+  // ── Sanitise non-latin chars for PDFKit built-in fonts ──────────────────
+  private san(text: string | null | undefined): string {
     if (!text) return '';
-    return text.replace(/[^\x00-\x7F\u00C0-\u024F]/g, '?');
+    return String(text).replace(/[^\x00-\x7F\u00C0-\u024F]/g, '?');
   }
 
-  // A5 format: 148 x 210 mm
-  private readonly PAGE_WIDTH = 419.53;
-  private readonly PAGE_HEIGHT = 595.28;
-  private readonly MARGIN = 40;
+  // ── Measure text height without moving the cursor ───────────────────────
+  private textH(
+    doc: PDFKit.PDFDocument,
+    text: string,
+    width: number,
+    fontSize: number,
+    font = 'Helvetica',
+  ): number {
+    doc.font(font).fontSize(fontSize);
+    return doc.heightOfString(text, { width });
+  }
 
+  // ── Ensure vertical space; add page if needed ───────────────────────────
+  private ensureSpace(doc: PDFKit.PDFDocument, needed: number): void {
+    // Prevent adding a new page; just stop drawing if overflow
+    if (doc.y + needed > PAGE_H - MARGIN) {
+      doc.y = PAGE_H - MARGIN; // Move to bottom, but do not add a page
+    }
+  }
+
+  // ── Age from DOB ─────────────────────────────────────────────────────────
+  private calcAge(dob: Date): number {
+    const now = new Date();
+    let years = now.getFullYear() - dob.getFullYear();
+    const m = now.getMonth() - dob.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) years--;
+    return years;
+  }
+
+  // ── Format date dd/MM/yyyy ───────────────────────────────────────────────
+  private fmtDate(d: Date | string | null | undefined): string {
+    if (!d) return '—';
+    try {
+      return format(new Date(d as string), 'dd/MM/yyyy');
+    } catch {
+      return '—';
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  PUBLIC API
+  // ═════════════════════════════════════════════════════════════════════════
   async generatePdf(
     prescription: PrescriptionEntity,
     clinicInfo: ClinicInfo,
     doctorInfo: DoctorInfo,
     isPsychotropic = false,
   ): Promise<Buffer> {
+    if (prescription.status !== 'FINALIZED') {
+      throw new BadRequestException(
+        'Seules les ordonnances finalisées peuvent être imprimées.',
+      );
+    }
+
     return new Promise(async (resolve, reject) => {
       try {
         const doc = new PDFDocument({
-          size: [this.PAGE_WIDTH, this.PAGE_HEIGHT],
-          margins: {
-            top: this.MARGIN,
-            bottom: this.MARGIN,
-            left: this.MARGIN,
-            right: this.MARGIN,
-          },
+          size: [PAGE_W, PAGE_H],
+          margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
+          autoFirstPage: true,
         });
 
         const buffers: Uint8Array[] = [];
-        doc.on('data', (chunk: Uint8Array) => buffers.push(chunk));
+        doc.on('data', (c: Uint8Array) => buffers.push(c));
         doc.on('end', () => resolve(Buffer.concat(buffers)));
         doc.on('error', reject);
 
-        const contentWidth = this.PAGE_WIDTH - this.MARGIN * 2;
-
+        // ── Resolve patient data ───────────────────────────────────────
         const patientUser = prescription.user;
         const patient = prescription.userId
           ? await this.patientRepository.findOne({
               where: { userId: prescription.userId },
             })
           : null;
-
         const ticket = prescription.queueTicket;
         const appointment = prescription.appointment;
 
         let age: number | null = null;
         if (patient?.dateOfBirth) {
-          const { years } = this.calculateAge(new Date(patient.dateOfBirth));
-          age = years;
+          age = this.calcAge(new Date(patient.dateOfBirth));
         } else if (ticket?.patientBirthDate) {
-          const { years } = this.calculateAge(
-            new Date(ticket.patientBirthDate),
-          );
-          age = years;
+          age = this.calcAge(new Date(ticket.patientBirthDate));
         }
 
         let patientName = '_________________';
-
-        if (ticket?.patientName) {
-          patientName = this.sanitizeForPdf(
-            ticket.patientName.trim().toUpperCase(),
-          );
-        } else if (appointment?.guestName) {
-          patientName = this.sanitizeForPdf(
-            appointment.guestName.trim().toUpperCase(),
-          );
+        if (hasValue(ticket?.patientName)) {
+          patientName = this.san(ticket!.patientName.trim());
+        } else if (hasValue(appointment?.guestName)) {
+          patientName = this.san(appointment!.guestName.trim());
         } else if (patient && (patient.lastName || patient.firstName)) {
-          patientName = this.sanitizeForPdf(
-            `${patient.lastName || ''} ${patient.firstName || ''}`
-              .trim()
-              .toUpperCase(),
+          patientName = this.san(
+            `${patient.lastName ?? ''} ${patient.firstName ?? ''}`.trim(),
           );
         } else if (patientUser && patientUser.id !== prescription.doctorId) {
-          patientName = this.sanitizeForPdf(
-            `${patientUser.lastName || ''} ${patientUser.firstName || ''}`
-              .trim()
-              .toUpperCase(),
+          patientName = this.san(
+            `${patientUser.lastName ?? ''} ${patientUser.firstName ?? ''}`.trim(),
           );
         }
 
-        await this.drawHeader(doc, clinicInfo, contentWidth);
-        this.drawDoctorBar(doc, doctorInfo, contentWidth, prescription);
-        this.drawPatientRow(
-          doc,
-          patientName,
-          prescription,
-          patient,
-          age,
-          contentWidth,
-        );
+        // FIX 5: stable sort — when sequenceNumbers tie, fall back to createdAt
+        let sortedItems = [...(prescription.items ?? [])].sort((a, b) => {
+          const diff = (a.sequenceNumber ?? 0) - (b.sequenceNumber ?? 0);
+          if (diff !== 0) return diff;
+          return (
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          );
+        });
+        // Limit to 5 items max
+        sortedItems = sortedItems.slice(0, 5);
 
-        if (prescription.diagnosis) {
-          this.drawDiagnosis(doc, prescription.diagnosis, contentWidth);
+        const prescDate = prescription.createdAt ?? prescription.updatedAt;
+
+        // ── Draw ──────────────────────────────────────────────────────
+        await this.drawHeader(doc, clinicInfo, doctorInfo, prescription);
+        this.drawPatientBar(doc, patientName, age, prescDate);
+
+        if (hasValue(prescription.diagnosis)) {
+          this.drawSection(doc, 'DIAGNOSTIC');
+          this.drawBodyText(
+            doc,
+            prescription.diagnosis,
+            'Helvetica-Oblique',
+            10,
+          );
         }
 
-        this.drawMedications(doc, prescription, contentWidth);
+        this.drawSection(doc, 'MÉDICAMENTS');
+        this.drawMedications(doc, sortedItems);
 
-        if (prescription.notes) {
-          this.drawNotes(doc, prescription.notes, contentWidth);
+        if (hasValue(prescription.notes)) {
+          this.drawSection(doc, 'NOTES & OBSERVATIONS');
+          this.drawBodyText(doc, prescription.notes, 'Helvetica', 10);
         }
 
-        this.drawSignatureBlock(
-          doc,
-          clinicInfo,
-          doctorInfo,
-          contentWidth,
-          prescription,
-        );
-        this.drawFooter(doc, prescription, contentWidth);
+        // Always render signature block and footer at the bottom of a single page
+        // Reserve less space for signature block + footer (e.g., 90pt)
+        const reservedBottom = 105;
+        // Never add a new page; if content overflows, stop before reservedBottom
+        if (doc.y > PAGE_H - MARGIN - reservedBottom) {
+          // Truncate content if needed
+          doc.y = PAGE_H - MARGIN - reservedBottom;
+        }
+        // Always move to bottom for signature/footer
+        doc.y = PAGE_H - MARGIN - reservedBottom;
+        this.drawSignatureBlock(doc, clinicInfo, doctorInfo, prescription);
+        this.drawFooter(doc, prescription);
 
         doc.end();
-      } catch (error) {
-        this.logger.error(`PDF generation failed: ${error.message}`);
-        reject(error);
+      } catch (err) {
+        this.logger.error(`PDF generation failed: ${(err as Error).message}`);
+        reject(err);
       }
     });
   }
 
+  // ═════════════════════════════════════════════════════════════════════════
+  //  HEADER
+  //  FIX 1: hasValue() guards — empty string "" no longer renders a blank line
+  //  FIX 2: No. Ordre pill — uses hasValue(); also falls back to
+  //         prescription.doctor.ordreNumber when cnomNumber is ""
+  // ═════════════════════════════════════════════════════════════════════════
   private async drawHeader(
     doc: PDFKit.PDFDocument,
-    clinicInfo: ClinicInfo,
-    contentWidth: number,
-  ) {
+    ci: ClinicInfo,
+    di: DoctorInfo,
+    prescription: PrescriptionEntity,
+  ): Promise<void> {
     const startY = doc.y;
-    const left = this.MARGIN;
-    const rightMost = this.MARGIN + contentWidth;
+    // Adjust logo size for better fit (proportional to A5 header)
+    const logoW = 60;
+    const logoH = 42; // maintain aspect ratio for 209x148
+    const logoX = MARGIN + CONTENT_W - logoW;
+    const logoY = startY + 2; // center logo vertically in header area
+    const textW = CONTENT_W - logoW - 12;
 
-    let logoDrawn = false;
-    const logoSize = 40;
-    if (clinicInfo.logoImageUrl) {
-      try {
-        const res = await fetch(clinicInfo.logoImageUrl);
-        if (res.ok) {
-          const buffer = Buffer.from(await res.arrayBuffer());
-          doc.image(buffer, rightMost - logoSize, startY, {
-            width: logoSize,
-            height: logoSize,
-            fit: [logoSize, logoSize],
-            align: 'center',
-            valign: 'center',
-          });
-          logoDrawn = true;
-        }
-      } catch (e) {
-        this.logger.warn('Failed to fetch clinic logo ' + e.message);
-      }
-    }
+    // Clinic name
+    doc
+      .fillColor(C.textDark)
+      .fontSize(13)
+      .font('Helvetica-Bold')
+      .text(this.san(ci.name || 'CABINET MÉDICAL'), MARGIN, startY, {
+        width: textW,
+      });
 
-    // Medical Rx symbol (℞) as fallback if no logo
-    if (!logoDrawn) {
-      doc
-        .fillColor(this.ACCENT)
-        .fontSize(24)
-        .font('Helvetica-Bold')
-        .text('℞', rightMost - logoSize, startY, {
-          width: logoSize,
-          align: 'center',
-        });
-    }
+    // Prefer branch address/phone if available, else clinic
+    const branch =
+      prescription.queueTicket?.queueSession?.branch ??
+      prescription.doctor?.primaryBranch;
+
+    const address = branch?.address ?? ci.address ?? '';
+    const phone = branch?.phoneNumber ?? ci.phone ?? '';
+
+    // Always render address/phone line (even if empty)
+    const contactLine = [
+      address ? this.san(address) : '_________________',
+      phone ? `Tél : ${this.san(phone)}` : 'Tél : ____________',
+    ].join('  ·  ');
 
     doc
-      .fillColor(this.TEXT_DARK)
-      .fontSize(14)
+      .fillColor(C.textMuted)
+      .fontSize(8)
+      .font('Helvetica')
+      .text(contactLine, MARGIN, doc.y + 1, { width: textW });
+
+    // Doctor name · specialty
+    doc
+      .fillColor(C.textDark)
+      .fontSize(11)
       .font('Helvetica-Bold')
       .text(
-        this.sanitizeForPdf(clinicInfo.name || 'CABINET MÉDICAL'),
-        left,
-        startY,
+        `Dr. ${this.san(di.fullName)}  ·  ${this.san(di.specialty || 'Médecin')}`,
+        MARGIN,
+        doc.y + 2,
+        { width: textW },
       );
 
-    doc.moveDown(0.2);
-    doc.fillColor(this.TEXT_MUTED).fontSize(9).font('Helvetica');
-    if (clinicInfo.address) doc.text(this.sanitizeForPdf(clinicInfo.address));
-    if (clinicInfo.phone)
-      doc.text(`Tél: ${this.sanitizeForPdf(clinicInfo.phone)}`);
+    // No. Ordre pill:
+    //   1. prefer cnomNumber from DoctorInfo
+    //   2. fall back to prescription.doctor.ordreNumber
+    //   3. hide entirely when both are empty / blank
+    const ordreValue = hasValue(di.cnomNumber)
+      ? di.cnomNumber
+      : hasValue(prescription.doctor?.ordreNumber)
+        ? prescription.doctor!.ordreNumber
+        : null;
 
-    doc.y = Math.max(doc.y, startY + logoSize) + 15;
-  }
-
-  private drawDoctorBar(
-    doc: PDFKit.PDFDocument,
-    doctorInfo: DoctorInfo,
-    contentWidth: number,
-    prescription: PrescriptionEntity,
-  ) {
-    const startY = doc.y;
-    const barHeight = 24;
-    doc.rect(this.MARGIN, startY, contentWidth, barHeight).fill(this.LIGHT_BG);
-
-    doc.fillColor(this.TEXT_DARK).fontSize(8).font('Helvetica');
-
-    const colWidth = contentWidth / 4;
-
-    // Only show No. Ordre if present and non-empty
-    let ordreNumber = prescription.doctor?.ordreNumber;
-    let ordreText =
-      ordreNumber && ordreNumber.trim() ? `No. Ordre: ${ordreNumber}` : '';
-
-    const parts = [
-      { text: `Dr. ${doctorInfo.fullName}`, font: 'Helvetica-Bold' },
-      { text: doctorInfo.specialty || 'Médecin', font: 'Helvetica' },
-      { text: ordreText, font: 'Helvetica' },
-      { text: doctorInfo.phone || '', font: 'Helvetica' },
-    ];
-
-    let col = 0;
-    parts.forEach((part, index) => {
-      if (part.text) {
-        doc
-          .font(part.font)
-          .text(
-            this.sanitizeForPdf(part.text),
-            this.MARGIN + colWidth * col + 2,
-            startY + 7,
-            { width: colWidth - 4, align: 'center', lineBreak: false },
-          );
-        if (col < parts.length - 1) {
-          doc
-            .moveTo(this.MARGIN + colWidth * (col + 1), startY + 4)
-            .lineTo(this.MARGIN + colWidth * (col + 1), startY + barHeight - 4)
-            .lineWidth(0.5)
-            .stroke('#D1D5DB');
-        }
-        col++;
-      }
-    });
-
-    doc.y = startY + barHeight + 15;
-  }
-
-  private drawPatientRow(
-    doc: PDFKit.PDFDocument,
-    patientName: string,
-    prescription: PrescriptionEntity,
-    patient: PatientEntity | null,
-    age: number | null,
-    contentWidth: number,
-  ) {
-    // Format: Patient: [full name] · [age] ans
-    const patientDisplay =
-      age !== null ? `${patientName} · ${age} ans` : patientName;
-
-    doc.fillColor(this.TEXT_DARK).fontSize(10).font('Helvetica');
-    doc.text(`Patient: `, this.MARGIN, doc.y, { continued: true });
-    doc.font('Helvetica-Bold').text(this.sanitizeForPdf(patientDisplay));
-
-    doc.y = doc.y + 10;
-  }
-
-  private drawSectionHeader(
-    doc: PDFKit.PDFDocument,
-    title: string,
-    contentWidth: number,
-  ) {
-    doc
-      .fillColor(this.ACCENT)
-      .fontSize(10)
-      .font('Helvetica-Bold')
-      .text(title.toUpperCase(), this.MARGIN, doc.y);
-    doc.moveDown(0.2);
-    doc
-      .moveTo(this.MARGIN, doc.y)
-      .lineTo(this.MARGIN + contentWidth, doc.y)
-      .lineWidth(0.5)
-      .stroke(this.ACCENT);
-    doc.moveDown(0.5);
-  }
-
-  private drawDiagnosis(
-    doc: PDFKit.PDFDocument,
-    diagnosis: string,
-    contentWidth: number,
-  ) {
-    this.drawSectionHeader(doc, 'DIAGNOSTIC', contentWidth);
-    doc
-      .fillColor(this.TEXT_DARK)
-      .fontSize(9)
-      .font('Helvetica-Oblique')
-      .text(this.sanitizeForPdf(diagnosis), this.MARGIN, doc.y, {
-        width: contentWidth,
-      });
-    doc.moveDown(1.5);
-  }
-
-  private drawNotes(
-    doc: PDFKit.PDFDocument,
-    notes: string,
-    contentWidth: number,
-  ) {
-    doc.moveDown(0.5);
-    this.drawSectionHeader(doc, 'NOTES & OBSERVATIONS', contentWidth);
-    doc
-      .fillColor(this.TEXT_DARK)
-      .fontSize(9)
-      .font('Helvetica')
-      .text(this.sanitizeForPdf(notes), this.MARGIN, doc.y, {
-        width: contentWidth,
-      });
-    doc.moveDown(1);
-  }
-
-  private drawMedications(
-    doc: PDFKit.PDFDocument,
-    prescription: PrescriptionEntity,
-    contentWidth: number,
-  ) {
-    this.drawSectionHeader(doc, 'MÉDICAMENTS', contentWidth);
-
-    const items = prescription.items || [];
-    const sortedItems = [...items].sort(
-      (a, b) => (a.sequenceNumber || 0) - (b.sequenceNumber || 0),
-    );
-
-    sortedItems.forEach((item, idx) => {
-      const currentY = doc.y;
-
+    if (ordreValue) {
+      const pillTxt = `No. Ordre : ${this.san(ordreValue)}`;
+      doc.fontSize(8).font('Helvetica');
+      const pillW = doc.widthOfString(pillTxt) + 16;
+      const pillH = 14;
+      const pillY = doc.y + 4;
       doc
-        .circle(this.MARGIN + 6, currentY + 6, 6)
-        .lineWidth(1)
-        .stroke(this.ACCENT);
+        .roundedRect(MARGIN, pillY, pillW, pillH, 7)
+        .fillAndStroke('#F0FAF7', '#9FD9C9');
       doc
-        .fillColor(this.ACCENT)
-        .fontSize(8)
-        .font('Helvetica-Bold')
-        .text((idx + 1).toString(), this.MARGIN, currentY + 3, {
-          width: 12,
-          align: 'center',
-        });
-
-      // Medication name: DCI bold, brand in parentheses
-      const dciStr = item.dci ? item.dci.toUpperCase() : 'MÉDICAMENT';
-      const brandStr = item.medicationName
-        ? `(${item.medicationName.toUpperCase()})`
-        : '';
-      const dosageStr = item.dosage || '';
-      const formStr = item.dosageForm || '';
-
-      doc.fillColor(this.TEXT_DARK).fontSize(10).font('Helvetica-Bold');
-      doc.text(this.sanitizeForPdf(dciStr), this.MARGIN + 20, currentY, {
-        continued: true,
-      });
-      doc
-        .font('Helvetica')
-        .text(this.sanitizeForPdf(` ${brandStr}`), { continued: true });
-      doc.fontSize(9).text(this.sanitizeForPdf(` ${dosageStr} ${formStr}`));
-
-      const detailsY = doc.y;
-      const details = this.sanitizeForPdf(this.buildDetailsLine(item));
-      doc.moveDown(0.2);
-      doc
-        .fillColor(this.TEXT_MUTED)
+        .fillColor(C.accent)
         .fontSize(8)
         .font('Helvetica')
-        .text(details, this.MARGIN + 20, doc.y, { width: contentWidth - 110 });
-
-      doc.y = Math.max(doc.y, detailsY + 15) + 10;
-
-      if (idx < sortedItems.length - 1) {
-        doc
-          .moveTo(this.MARGIN + 20, doc.y)
-          .lineTo(this.MARGIN + contentWidth, doc.y)
-          .lineWidth(0.5)
-          .dash(2, { space: 2 })
-          .stroke('#E5E7EB')
-          .undash();
-        doc.moveDown(0.5);
-      }
-    });
-
-    doc.moveDown(1);
-  }
-
-  private drawSignatureBlock(
-    doc: PDFKit.PDFDocument,
-    clinicInfo: ClinicInfo,
-    doctorInfo: DoctorInfo,
-    contentWidth: number,
-    prescription: PrescriptionEntity,
-  ) {
-    if (doc.y > this.PAGE_HEIGHT - this.MARGIN - 150) {
-      doc.addPage();
-    } else {
-      doc.y = Math.max(doc.y, this.PAGE_HEIGHT - this.MARGIN - 150);
+        .text(pillTxt, MARGIN + 8, pillY + 3, { width: pillW - 16 });
+      doc.y = pillY + pillH;
     }
 
-    const startY = doc.y;
-    const boxWidth = 110;
-    const boxHeight = 80;
+    // Logo: rounded, centered vertically, proportional
+    if (hasValue(ci.logoImageUrl)) {
+      try {
+        const res = await fetch(ci.logoImageUrl!);
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          doc.save();
+          // Draw a rounded rectangle for the logo background
+          doc.roundedRect(logoX, logoY, logoW, logoH, 14).clip();
+          doc.image(buf, logoX, logoY, { width: logoW, height: logoH });
+          doc.restore();
+        }
+      } catch {
+        /* silent — logo is decorative */
+      }
+    }
 
-    // Stamp Zone: Two solid thin rectangles
-    doc.lineWidth(0.5).strokeColor('#9CA3AF');
-    // Cachet médecin
-    doc.rect(this.MARGIN, startY + 30, boxWidth, boxHeight).stroke();
+    doc.y = Math.max(doc.y, startY + logoH) + 10;
+
+    // Horizontal rule
     doc
-      .fillColor('#9CA3AF')
-      .fontSize(7)
-      .text('Cachet du médecin', this.MARGIN, startY + 35, {
-        width: boxWidth,
+      .moveTo(MARGIN, doc.y)
+      .lineTo(MARGIN + CONTENT_W, doc.y)
+      .lineWidth(1)
+      .strokeColor(C.accentMid)
+      .stroke();
+
+    doc.y += 8;
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  PATIENT BAR
+  //  FIX 3: measure ALL strings first, then draw left-to-right in a single
+  //         pass so PDFKit's cursor never causes right-side text to appear
+  //         before the left-side text in the output stream
+  // ═════════════════════════════════════════════════════════════════════════
+  private drawPatientBar(
+    doc: PDFKit.PDFDocument,
+    patientName: string,
+    age: number | null,
+    prescDate: Date | string | null | undefined,
+  ): void {
+    const barH = 26;
+    const barY = doc.y;
+
+    // Background + accent stripe — rect() does NOT move doc.y
+    doc.rect(MARGIN, barY, CONTENT_W, barH).fill(C.accentLight);
+    doc.rect(MARGIN, barY, 3, barH).fill(C.accent);
+
+    // Center vertically: calculate vertical center for text
+    const centerY = barY + barH / 2;
+
+    // ── Step 1: measure everything at correct font sizes ─────────────────
+    doc.fontSize(7.5).font('Helvetica-Bold');
+    const patLabelW = doc.widthOfString('PATIENT') + 5;
+
+    // ── Step 2: draw left (PATIENT label + name) centered vertically ─────
+    doc
+      .fillColor(C.accent)
+      .fontSize(9)
+      .font('Helvetica-Bold')
+      .text('Patient :', MARGIN + 10, centerY - 2, { lineBreak: false });
+
+    doc
+      .fillColor(C.textDark)
+      .fontSize(11)
+      .font('Helvetica-Bold')
+      .text(patientName.toUpperCase(), MARGIN + 10 + patLabelW, centerY - 3, {
+        lineBreak: false,
+      });
+
+    // ── Step 3: draw right (Age) right-aligned, centered vertically ─────
+    let ageStr = age !== null ? `Age : ${age} Ans` : '';
+    doc.fontSize(9).font('Helvetica-Bold');
+    const ageW = doc.widthOfString(ageStr);
+    const ageX = MARGIN + CONTENT_W - 8 - ageW;
+    if (ageStr) {
+      doc
+        .fillColor(C.accent)
+        .fontSize(9)
+        .font('Helvetica-Bold')
+        .text(ageStr, ageX, centerY - 4, { lineBreak: false });
+    }
+
+    // ── Advance cursor past the bar ───────────────────────────────────────
+    doc.y = barY + barH + 10;
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  SECTION HEADER
+  // ═════════════════════════════════════════════════════════════════════════
+  private drawSection(doc: PDFKit.PDFDocument, title: string): void {
+    this.ensureSpace(doc, 22);
+    const y = doc.y;
+    // rect() does NOT move doc.y
+    doc.rect(MARGIN, y + 1, 2, 10).fill(C.accent);
+    // text() DOES move doc.y — only add a small extra gap after
+    doc
+      .fillColor(C.accent)
+      .fontSize(8.5)
+      .font('Helvetica-Bold')
+      .text(title, MARGIN + 7, y + 2);
+    doc.y += 3;
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  BODY TEXT
+  // ═════════════════════════════════════════════════════════════════════════
+  private drawBodyText(
+    doc: PDFKit.PDFDocument,
+    text: string,
+    font: string,
+    size: number,
+  ): void {
+    const s = this.san(text);
+    this.ensureSpace(doc, this.textH(doc, s, CONTENT_W, size, font) + 12);
+    doc
+      .fillColor(C.textDark)
+      .fontSize(size)
+      .font(font)
+      .text(s, MARGIN, doc.y, { width: CONTENT_W });
+    doc.y += 10;
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  MEDICATIONS
+  // ═════════════════════════════════════════════════════════════════════════
+  private drawMedications(doc: PDFKit.PDFDocument, items: any[]): void {
+    items.forEach((item, idx) => {
+      const dciLine = this.san(
+        [
+          item.dci,
+          item.medicationName ? `(${item.medicationName})` : '',
+          item.dosage,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      const detailLine = this.san(this.buildDetails(item));
+      const itemH =
+        this.textH(doc, dciLine, CONTENT_W - 36, 11, 'Helvetica-Bold') +
+        this.textH(doc, detailLine, CONTENT_W - 36, 8.5, 'Helvetica') +
+        20;
+
+      this.ensureSpace(doc, itemH);
+
+      const itemY = doc.y;
+      const circleX = MARGIN + 9;
+      const textX = MARGIN + 26;
+      const textW = CONTENT_W - 28;
+
+      // Number circle
+      doc
+        .circle(circleX, itemY + 8, 8)
+        .lineWidth(1)
+        .strokeColor(C.accent)
+        .fillAndStroke(C.accentLight, C.accent);
+
+      doc
+        .fillColor(C.accent)
+        .fontSize(8)
+        .font('Helvetica-Bold')
+        .text(String(idx + 1), circleX - 4, itemY + 4, {
+          width: 8,
+          align: 'center',
+          lineBreak: false,
+        });
+
+      // DCI
+      doc
+        .fillColor(C.textDark)
+        .fontSize(11)
+        .font('Helvetica-Bold')
+        .text(this.san(item.dci || 'MÉDICAMENT'), textX, itemY, {
+          width: textW,
+          continued: !!(item.medicationName || item.dosage),
+        });
+
+      if (item.medicationName) {
+        doc
+          .font('Helvetica')
+          .fontSize(10)
+          .fillColor(C.textMuted)
+          .text(` (${this.san(item.medicationName)})`, {
+            continued: !!item.dosage,
+          });
+      }
+
+      if (item.dosage) {
+        doc
+          .font('Helvetica')
+          .fontSize(10)
+          .fillColor(C.textDark)
+          .text(`  ${this.san(item.dosage)}`);
+      } else if (item.medicationName) {
+        doc.text('');
+      }
+
+      // Detail line
+      doc.y += 2;
+      doc
+        .fillColor(C.textMuted)
+        .fontSize(8.5)
+        .font('Helvetica')
+        .text(detailLine, textX, doc.y, { width: textW });
+
+      doc.y += 8;
+
+      // Dashed separator between items
+      if (idx < items.length - 1) {
+        doc
+          .moveTo(textX, doc.y)
+          .lineTo(MARGIN + CONTENT_W, doc.y)
+          .lineWidth(0.5)
+          .dash(2, { space: 3 })
+          .strokeColor(C.divider)
+          .stroke()
+          .undash();
+        doc.y += 7;
+      }
+    });
+
+    doc.y += 10;
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  SIGNATURE BLOCK
+  //  FIX 4 (retained): capture lineY before any drawing — no back-calc
+  // ═════════════════════════════════════════════════════════════════════════
+  private drawSignatureBlock(
+    doc: PDFKit.PDFDocument,
+    ci: ClinicInfo,
+    di: DoctorInfo,
+    prescription: PrescriptionEntity,
+  ): void {
+    const STAMP_H = 58;
+    const STAMP_W = (CONTENT_W - 12) / 2;
+
+    this.ensureSpace(doc, STAMP_H + 40);
+
+    const branch =
+      prescription.queueTicket?.queueSession?.branch ??
+      prescription.doctor?.primaryBranch;
+
+    const city = this.san(
+      hasValue(branch?.commune)
+        ? branch!.commune
+        : hasValue(ci.address)
+          ? ci.address!
+          : '____________',
+    );
+
+    const doctorName = hasValue(di.fullName)
+      ? `Dr. ${this.san(di.fullName)}`
+      : '____________';
+
+    // ── Measure ALL strings before drawing ───────────────────────────────
+    doc.fontSize(8.5).font('Helvetica');
+    const faitLabelW = doc.widthOfString('Fait à : ');
+
+    // ── Capture Y once, before any drawing ───────────────────────────────
+    const lineY = doc.y;
+
+    // Left: label
+    doc
+      .fillColor(C.textMuted)
+      .fontSize(8.5)
+      .font('Helvetica')
+      .text('Fait à : ', MARGIN, lineY, { lineBreak: false });
+
+    // Left: city
+    doc
+      .fillColor(C.textDark)
+      .fontSize(8.5)
+      .font('Helvetica-Bold')
+      .text(city, MARGIN + faitLabelW, lineY, { lineBreak: false });
+
+    // Advance cursor past line manually
+    doc.y = lineY + 16;
+
+    // Stamp boxes
+    const boxY = doc.y;
+
+    doc
+      .roundedRect(MARGIN, boxY, STAMP_W, STAMP_H, 4)
+      .lineWidth(0.8)
+      .strokeColor(C.stampBorder)
+      .stroke();
+    doc
+      .fillColor(C.textLight)
+      .fontSize(7.5)
+      .font('Helvetica')
+      .text('Cachet du médecin', MARGIN, boxY + 8, {
+        width: STAMP_W,
         align: 'center',
       });
 
-    // Cachet pharmacien
+    const rightStampX = MARGIN + STAMP_W + 12;
     doc
-      .rect(
-        this.MARGIN + contentWidth - boxWidth,
-        startY + 30,
-        boxWidth,
-        boxHeight,
-      )
+      .roundedRect(rightStampX, boxY, STAMP_W, STAMP_H, 4)
+      .lineWidth(0.8)
+      .strokeColor(C.stampBorder)
       .stroke();
     doc
-      .fillColor('#9CA3AF')
-      .fontSize(7)
-      .text(
-        'Cachet du pharmacien',
-        this.MARGIN + contentWidth - boxWidth,
-        startY + 35,
-        { width: boxWidth, align: 'center' },
-      );
-
-    // Fait à: Populate from branch commune if available
-    let cityStr = '____________';
-    const branch =
-      prescription.queueTicket?.queueSession?.branch ||
-      prescription.doctor?.primaryBranch;
-    if (branch?.commune) {
-      cityStr = branch.commune;
-    } else if (clinicInfo.address) {
-      // Fallback: try to guess city from address if it's there? No, just use address as before if needed.
-      cityStr = clinicInfo.address;
-    }
-
-    doc
-      .fillColor(this.TEXT_DARK)
-      .fontSize(9)
+      .fillColor(C.textLight)
+      .fontSize(7.5)
       .font('Helvetica')
-      .text(`Fait à: `, this.MARGIN, startY, { continued: true });
-    doc.font('Helvetica-Bold').text(this.sanitizeForPdf(cityStr));
-    doc
-      .moveTo(this.MARGIN, startY + 12)
-      .lineTo(this.MARGIN + 120, startY + 12)
-      .lineWidth(0.5)
-      .stroke(this.TEXT_DARK);
-
-    // Le Médecin: [name] on same line
-    const doctorNameStr = doctorInfo.fullName
-      ? `Dr. ${doctorInfo.fullName}`
-      : '____________';
-    const ordreNum = prescription.doctor?.ordreNumber || '--';
-
-    doc
-      .font('Helvetica')
-      .text(`Le Médecin: `, this.MARGIN + contentWidth - 150, startY, {
-        continued: true,
+      .text('Cachet du pharmacien', rightStampX, boxY + 8, {
+        width: STAMP_W,
+        align: 'center',
       });
-    doc.font('Helvetica-Bold').text(this.sanitizeForPdf(doctorNameStr));
+
+    doc.y = boxY + STAMP_H + 10;
   }
 
+  // ═════════════════════════════════════════════════════════════════════════
+  //  FOOTER
+  // ═════════════════════════════════════════════════════════════════════════
   private drawFooter(
     doc: PDFKit.PDFDocument,
     prescription: PrescriptionEntity,
-    contentWidth: number,
-  ) {
-    const bottomY = this.PAGE_HEIGHT - this.MARGIN;
-
+  ): void {
+    // Draw a divider at the bottom
     doc
-      .fillColor(this.TEXT_MUTED)
-      .fontSize(7)
+      .moveTo(MARGIN, doc.y)
+      .lineTo(MARGIN + CONTENT_W, doc.y)
+      .lineWidth(0.4)
+      .strokeColor(C.divider)
+      .stroke();
+    doc.y += 5;
+
+    // Note (fixed at bottom left)
+    doc
+      .fillColor(C.textLight)
+      .fontSize(6.5)
       .font('Helvetica-Oblique')
       .text(
         'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
-        this.MARGIN,
-        bottomY - 30,
-        { width: contentWidth, align: 'center' },
+        MARGIN,
+        doc.y,
+        { width: CONTENT_W, align: 'left' },
       );
 
-    const statusText = prescription.status
-      ? prescription.status.toUpperCase()
-      : 'NOUVELLE';
+    doc.y += 10;
+    const rowY = doc.y;
 
-    // Only show prescription number, not No. Ordre
+    // RX number — LEFT (no continued)
     doc
-      .fillColor(this.TEXT_MUTED)
-      .fontSize(8)
+      .fillColor(C.textLight)
+      .fontSize(7.5)
       .font('Courier')
-      .text(
-        prescription.prescriptionNumber || 'RX-000000',
-        this.MARGIN,
-        bottomY - 10,
-      );
-
-    const now = format(new Date(), 'dd/MM/yyyy HH:mm');
-    doc
-      .font('Helvetica')
-      .text(`Impression: ${now}`, this.MARGIN, bottomY - 10, {
-        width: contentWidth,
-        align: 'center',
+      .text(prescription.prescriptionNumber || 'RX-000000', MARGIN, rowY, {
+        lineBreak: false,
       });
 
-    doc.font('Helvetica-Bold');
-    const badgeW = doc.widthOfString(` ${statusText} `) + 10;
-    const rightMost = this.MARGIN + contentWidth;
-    doc.lineWidth(1).strokeColor(this.ACCENT);
-    doc.rect(rightMost - badgeW, bottomY - 12, badgeW, 12).stroke();
-    doc
-      .fillColor(this.ACCENT)
-      .text(statusText, rightMost - badgeW, bottomY - 10, {
-        width: badgeW,
-        align: 'center',
-      });
+    // Timestamp — RIGHT (fixed at bottom right)
+    const stamp = `Impression : ${format(new Date(), 'dd/MM/yyyy HH:mm')}`;
+    doc.fontSize(7.5).font('Helvetica');
+    const stampW = doc.widthOfString(stamp);
+    doc.fillColor(C.textLight).text(stamp, MARGIN + CONTENT_W - stampW, rowY, {
+      lineBreak: false,
+    });
   }
 
-  private formatMedicationLabel(item: any): string {
-    const brand = item.medicationName?.toUpperCase() || '';
-    const dci = item.dci ? `(${item.dci})` : '';
-    const form = item.dosageForm || '';
-    const dosage = item.dosage || '';
-    return [brand, dci, form, dosage].filter(Boolean).join(' ').trim();
-  }
-
-  private buildDetailsLine(item: any): string {
-    const parts: string[] = [];
-
-    const clean = (val: any) => {
-      if (val == null) return '-';
-      const s = String(val).trim();
-      return s === '' ? '-' : s;
+  // ═════════════════════════════════════════════════════════════════════════
+  //  HELPERS
+  // ═════════════════════════════════════════════════════════════════════════
+  private buildDetails(item: any): string {
+    const clean = (v: any): string => {
+      if (v == null) return '—';
+      const s = String(v).trim();
+      return s === '' ? '—' : s;
     };
-
-    // Qté render fix: no duplicates, use quantityUnit
-    parts.push(`Qté: ${this.formatQuantity(item)}`);
-    parts.push(`Fréquence: ${clean(item.frequency)}`);
-
-    const duration = clean(item.durationDays);
-    parts.push(`Durée: ${duration !== '-' ? duration + 'j' : '-'}`);
-
-    parts.push(`Inst: ${clean(item.instructions)}`);
-    return parts.join(' | ');
-  }
-
-  private formatQuantity(item: any): string {
-    if (item.quantity == null) return '-';
-    // Unit enum usage
-    const unit = item.quantityUnit || item.unit || 'boite';
-    return `${Math.floor(item.quantity)} ${unit}`;
-  }
-
-  private formatDateFr(date: Date): string {
-    const day = String(date.getDate()).padStart(2, '0');
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const year = date.getFullYear();
-    return `${day}/${month}/${year}`;
-  }
-
-  private calculateAge(dob: Date): { years: number; months: number } {
-    const now = new Date();
-    let years = now.getFullYear() - dob.getFullYear();
-    let months = now.getMonth() - dob.getMonth();
-    if (months < 0 || (months === 0 && now.getDate() < dob.getDate())) {
-      years--;
-      months += 12;
-    }
-    return { years, months };
+    const qty =
+      item.quantity != null
+        ? `${Math.floor(item.quantity)} ${item.quantityUnit ?? 'boîte'}`
+        : '—';
+    const dur = item.durationDays != null ? `${item.durationDays} j` : '—';
+    return [
+      `Qté : ${qty}`,
+      `Fréquence : ${clean(item.frequency)}`,
+      `Durée : ${dur}`,
+      `Inst : ${clean(item.instructions)}`,
+    ].join('  |  ');
   }
 }

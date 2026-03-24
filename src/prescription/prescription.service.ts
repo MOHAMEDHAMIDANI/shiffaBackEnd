@@ -197,19 +197,6 @@ export class PrescriptionService {
       audit?.userAgent,
     );
 
-    // Emit stock deduction event — stock is deducted immediately on doctor finalization
-    if (items && items.length > 0) {
-      this.eventEmitter.emit('prescription.created', {
-        prescriptionId: prescription.id,
-        clinicId: prescription.clinicId,
-        items: items.map((item) => ({
-          medicationId: item.medicationId,
-          medicationName: item.medicationName,
-          quantity: item.quantity,
-        })),
-      });
-    }
-
     const full = await this.prescriptionRepository.findOne(prescription.id);
 
     // Emit notification event for patient
@@ -218,7 +205,7 @@ export class PrescriptionService {
       prescriptionId: prescription.id,
       patientId: dto.userId,
       doctorId: dto.doctorId,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+      channels: [NotificationChannel.IN_APP],
       context: {
         doctorName: '',
         medicationNames: items?.map((i) => i.medicationName) || [],
@@ -468,26 +455,13 @@ export class PrescriptionService {
       audit.userAgent,
     );
 
-    // Emit stock deduction on finalization (not on draft creation)
-    if (prescription.items && prescription.items.length > 0) {
-      this.eventEmitter.emit('prescription.created', {
-        prescriptionId: prescription.id,
-        clinicId: prescription.clinicId,
-        items: prescription.items.map((item) => ({
-          medicationId: item.medicationId,
-          medicationName: item.medicationName,
-          quantity: item.quantity,
-        })),
-      });
-    }
-
     // Emit notification for patient
     this.eventEmitter.emit('prescription.created.notification', {
       eventName: 'prescription.finalized',
       prescriptionId: prescription.id,
       patientId: prescription.userId,
       doctorId: prescription.doctorId,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+      channels: [NotificationChannel.IN_APP],
       context: {
         doctorName: '',
         medicationNames: prescription.items?.map((i) => i.medicationName) || [],

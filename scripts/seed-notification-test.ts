@@ -24,7 +24,6 @@ import { UserEntity } from '../src/user/entity/user.entity';
 import { NotificationEntity } from '../src/notification/entity/notification.entity';
 import { NotificationPreferenceEntity } from '../src/notification/entity/notification-preference.entity';
 import { NotificationQuietHoursEntity } from '../src/notification/entity/notification-quiet-hours.entity';
-import { UserDeviceEntity } from '../src/notification/entity/user-device.entity';
 
 import {
   role_type,
@@ -33,7 +32,6 @@ import {
   notification_priority,
   NotificationChannel,
   NotificationStatus,
-  DevicePlatform,
 } from '../src/common/enum/all.enum';
 
 async function seed() {
@@ -48,7 +46,6 @@ async function seed() {
   const notifRepo = ds.getRepository(NotificationEntity);
   const prefRepo = ds.getRepository(NotificationPreferenceEntity);
   const quietRepo = ds.getRepository(NotificationQuietHoursEntity);
-  const deviceRepo = ds.getRepository(UserDeviceEntity);
 
   // ═══════════════════════════════════════════════════════════
   //  1. FIND TEST USER
@@ -132,7 +129,6 @@ async function seed() {
           userId: user.id,
           category,
           inAppEnabled: true,
-          pushEnabled: true,
           emailEnabled: true,
           smsEnabled: true,
         }),
@@ -142,7 +138,6 @@ async function seed() {
       existing.emailEnabled = true;
       existing.inAppEnabled = true;
       existing.smsEnabled = true;
-      existing.pushEnabled = true;
       await prefRepo.save(existing);
       console.log(`  ♻️  Preference: ${category} (updated: all channels ON)`);
     }
@@ -170,28 +165,7 @@ async function seed() {
     console.log('♻️  Quiet hours: disabled for testing\n');
   }
 
-  // ═══════════════════════════════════════════════════════════
-  //  4. DEVICE TOKEN (fake, for push testing)
-  // ═══════════════════════════════════════════════════════════
-
-  const existingDevice = await deviceRepo.findOne({
-    where: { userId: user.id, deviceName: 'Test Device' },
-  });
-  if (!existingDevice) {
-    await deviceRepo.save(
-      deviceRepo.create({
-        userId: user.id,
-        deviceToken: 'test-fcm-token-for-development',
-        platform: DevicePlatform.ANDROID,
-        deviceName: 'Test Device',
-        isActive: true,
-        lastUsedAt: new Date(),
-      }),
-    );
-    console.log('✅ Device: Test Device (Android)\n');
-  } else {
-    console.log('♻️  Device: Test Device already exists\n');
-  }
+  // Section removed
 
   // ═══════════════════════════════════════════════════════════
   //  5. SAMPLE NOTIFICATIONS
@@ -377,7 +351,7 @@ async function seed() {
   console.log(`  -H "Content-Type: application/json" \\`);
   console.log(`  -H "Authorization: Bearer ${authToken}" \\`);
   console.log(
-    `  -d '{"title":"Full Test","message":"All channels!","channels":["IN_APP","EMAIL","SMS","PUSH"]}'`,
+    `  -d '{"title":"Full Test","message":"All channels!","channels":["IN_APP","EMAIL","SMS"]}'`,
   );
   console.log('');
 

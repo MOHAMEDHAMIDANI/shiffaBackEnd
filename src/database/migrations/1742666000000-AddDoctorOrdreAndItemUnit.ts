@@ -5,7 +5,7 @@ export class AddDoctorOrdreAndItemUnit1742666000000 implements MigrationInterfac
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // 1. Add ordreNumber to doctor table
-    await queryRunner.query(`ALTER TABLE "doctor" ADD "ordreNumber" character varying`);
+    await queryRunner.query(`ALTER TABLE "doctor" ADD COLUMN IF NOT EXISTS "ordreNumber" character varying`);
 
     // 2. Create quantity_unit enum type if it doesn't exist
     await queryRunner.query(`
@@ -15,7 +15,7 @@ export class AddDoctorOrdreAndItemUnit1742666000000 implements MigrationInterfac
     `);
 
     // 3. Add quantityUnit to prescription_item table
-    await queryRunner.query(`ALTER TABLE "prescription_item" ADD "quantityUnit" "quantity_unit" NOT NULL DEFAULT 'boite'`);
+    await queryRunner.query(`ALTER TABLE "prescription_item" ADD COLUMN IF NOT EXISTS "quantityUnit" "quantity_unit" NOT NULL DEFAULT 'boite'`);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

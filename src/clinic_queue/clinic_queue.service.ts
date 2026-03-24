@@ -18,12 +18,15 @@ import {
   queue_session_status,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
+
 import { EventPublisher } from 'src/events/event.publisher';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { InjectRepository } from '@nestjs/typeorm';
+import { forwardRef, Inject } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SmsService } from './sms.service';
+import { PrescriptionService } from 'src/prescription/prescription.service';
+import { InjectRepository } from '@nestjs/typeorm';
 
 @Injectable()
 export class ClinicQueueService {
@@ -36,6 +39,8 @@ export class ClinicQueueService {
     private readonly smsService: SmsService,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    @Inject(forwardRef(() => PrescriptionService))
+    private readonly prescriptionService: PrescriptionService,
   ) {}
 
   // ==================== Session Management ====================
@@ -259,7 +264,9 @@ export class ClinicQueueService {
       entryType: dto.entryType,
       patientName: dto.patientName,
       patientPhone: dto.patientPhone,
-      patientBirthDate: dto.patientBirthDate ? new Date(dto.patientBirthDate) : null,
+      patientBirthDate: dto.patientBirthDate
+        ? new Date(dto.patientBirthDate)
+        : null,
       joinedAt: new Date(),
       estimatedWaitMinutes: estimatedWait,
       notes: dto.notes,
@@ -370,7 +377,7 @@ export class ClinicQueueService {
     //     sessionId,
     //     branchId: session.branchId,
     //     patientId: nextTicket.userId,
-    //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+    //     channels: [NotificationChannel.IN_APP],
     //     context: { ticketNumber: nextTicket.ticketDisplay },
     //     data: { ticketId: nextTicket.id, sessionId },
     //   });
@@ -394,7 +401,7 @@ export class ClinicQueueService {
       //     ticketId: nextInLine.id,
       //     sessionId,
       //     patientId: nextInLine.userId,
-      //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+      //     channels: [NotificationChannel.IN_APP],
       //     context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
       //     data: { ticketId: nextInLine.id, sessionId },
       //   });
@@ -472,6 +479,25 @@ export class ClinicQueueService {
       serviceEndAt: now,
     });
 
+    // Auto-finalize draft prescription with items
+    const prescription =
+      await this.prescriptionService.getPrescriptionByTicket(ticketId);
+    if (
+      prescription &&
+      prescription.status === 'DRAFT' &&
+      prescription.items &&
+      prescription.items.length > 0
+    ) {
+      // Use the doctor as performedBy if available
+      const doctorId =
+        prescription.doctorId ||
+        (prescription.doctor && prescription.doctor.id) ||
+        'SYSTEM';
+      await this.prescriptionService.finalizePrescription(prescription.id, {
+        performedBy: doctorId,
+      });
+    }
+
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     const newTotalServed = session.totalServed + 1;
     const newAvg =
@@ -516,6 +542,24 @@ export class ClinicQueueService {
       status: queue_ticket_status.NO_SHOW,
     });
 
+    // Auto-finalize draft prescription with items
+    const prescription =
+      await this.prescriptionService.getPrescriptionByTicket(ticketId);
+    if (
+      prescription &&
+      prescription.status === 'DRAFT' &&
+      prescription.items &&
+      prescription.items.length > 0
+    ) {
+      const doctorId =
+        prescription.doctorId ||
+        (prescription.doctor && prescription.doctor.id) ||
+        'SYSTEM';
+      await this.prescriptionService.finalizePrescription(prescription.id, {
+        performedBy: doctorId,
+      });
+    }
+
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     await this.queueRepo.updateSession(ticket.queueSessionId, {
       totalNoShow: session.totalNoShow + 1,
@@ -544,6 +588,24 @@ export class ClinicQueueService {
     const updated = await this.queueRepo.updateTicket(ticketId, {
       status: queue_ticket_status.SKIPPED,
     });
+
+    // Auto-finalize draft prescription with items
+    const prescription =
+      await this.prescriptionService.getPrescriptionByTicket(ticketId);
+    if (
+      prescription &&
+      prescription.status === 'DRAFT' &&
+      prescription.items &&
+      prescription.items.length > 0
+    ) {
+      const doctorId =
+        prescription.doctorId ||
+        (prescription.doctor && prescription.doctor.id) ||
+        'SYSTEM';
+      await this.prescriptionService.finalizePrescription(prescription.id, {
+        performedBy: doctorId,
+      });
+    }
 
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     await this.queueRepo.updateSession(ticket.queueSessionId, {
@@ -706,7 +768,7 @@ export class ClinicQueueService {
     //     ticketId,
     //     sessionId: ticket.queueSessionId,
     //     patientId: ticket.userId,
-    //     channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+    //     channels: [NotificationChannel.IN_APP],
     //     context: { ticketNumber: ticket.ticketDisplay },
     //     data: { ticketId },
     //   });
@@ -782,27 +844,32 @@ export class ClinicQueueService {
 
   async getMyTickets(userId: string): Promise<any[]> {
     const tickets = await this.queueRepo.getActiveTicketByUser(userId);
-    
+
     // For each ticket, get the progression (other active tickets in the same session)
-    const ticketsWithProgression = await Promise.all(tickets.map(async (ticket) => {
-      const progression = await this.queueRepo.getActiveTickets(ticket.queueSessionId, [
-        queue_ticket_status.WAITING,
-        queue_ticket_status.CALLED,
-        queue_ticket_status.IN_PROGRESS,
-        queue_ticket_status.ON_HOLD
-      ]);
-      return {
-        ...ticket,
-        progression: progression.map(t => ({
-          id: t.id,
-          ticketDisplay: t.ticketDisplay,
-          status: t.status,
-          positionInQueue: t.positionInQueue,
-          patientName: t.id === ticket.id ? t.patientName : '***' // Privacy for others
-        }))
-      };
-    }));
-    
+    const ticketsWithProgression = await Promise.all(
+      tickets.map(async (ticket) => {
+        const progression = await this.queueRepo.getActiveTickets(
+          ticket.queueSessionId,
+          [
+            queue_ticket_status.WAITING,
+            queue_ticket_status.CALLED,
+            queue_ticket_status.IN_PROGRESS,
+            queue_ticket_status.ON_HOLD,
+          ],
+        );
+        return {
+          ...ticket,
+          progression: progression.map((t) => ({
+            id: t.id,
+            ticketDisplay: t.ticketDisplay,
+            status: t.status,
+            positionInQueue: t.positionInQueue,
+            patientName: t.id === ticket.id ? t.patientName : '***', // Privacy for others
+          })),
+        };
+      }),
+    );
+
     return ticketsWithProgression;
   }
 

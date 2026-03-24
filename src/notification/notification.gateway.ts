@@ -30,9 +30,19 @@ export class NotificationGateway
 
   async handleConnection(client: Socket) {
     try {
-      const token =
+      let token =
         client.handshake.auth?.token ||
         client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      // Fallback: try to get from cookies (important for httpOnly flows)
+      if (!token && client.handshake.headers.cookie) {
+        const cookies = client.handshake.headers.cookie.split(';').reduce((acc, c) => {
+          const [key, val] = c.trim().split('=');
+          acc[key] = val;
+          return acc;
+        }, {} as Record<string, string>);
+        token = cookies['access_token'];
+      }
 
       if (!token) {
         this.logger.warn(`Client ${client.id} connected without token`);

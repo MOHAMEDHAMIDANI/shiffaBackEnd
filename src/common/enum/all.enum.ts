@@ -406,7 +406,6 @@ export enum notification_category {
 
 export enum NotificationChannel {
   IN_APP = 'IN_APP',
-  PUSH = 'PUSH',
   EMAIL = 'EMAIL',
   SMS = 'SMS',
 }
@@ -419,11 +418,6 @@ export enum NotificationStatus {
   SKIPPED = 'SKIPPED',
 }
 
-export enum DevicePlatform {
-  IOS = 'IOS',
-  ANDROID = 'ANDROID',
-  WEB = 'WEB',
-}
 
 // ==================== Clinic Staff Enums ====================
 

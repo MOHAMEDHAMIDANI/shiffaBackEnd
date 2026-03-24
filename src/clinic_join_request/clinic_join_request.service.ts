@@ -122,7 +122,7 @@ export class ClinicJoinRequestService {
         clinicId: dto.clinicId,
         requestId: request.id,
         recipientIds: [user.id],
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        channels: [NotificationChannel.IN_APP],
         context: { clinicName: '' },
         data: { requestId: request.id, clinicId: dto.clinicId },
       });
@@ -321,7 +321,7 @@ export class ClinicJoinRequestService {
         clinicId: request.clinicId,
         requestId,
         recipientIds: [request.requestedById],
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        channels: [NotificationChannel.IN_APP],
         context: { clinicName: '' },
         data: { requestId, doctorId: doctor.id },
       });
@@ -339,7 +339,7 @@ export class ClinicJoinRequestService {
         clinicId: request.clinicId,
         requestId,
         recipientIds: [request.requestedById],
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        channels: [NotificationChannel.IN_APP],
         context: { clinicName: '', reason: dto.rejectionReason },
         data: { requestId },
       });

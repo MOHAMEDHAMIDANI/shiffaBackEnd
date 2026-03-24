@@ -214,32 +214,69 @@ export class QueueScheduler {
         String(algeriaDate.getDate()).padStart(2, '0');
 
       for (const sched of schedules) {
-        const shouldOpen =
-          currentTime === sched.morningOpenTime ||
-          currentTime === sched.afternoonOpenTime;
-        const shouldClose =
-          currentTime === sched.morningCloseTime ||
-          currentTime === sched.afternoonCloseTime;
+        const isMorningOpen = currentTime === sched.morningOpenTime;
+        const isMorningClose = currentTime === sched.morningCloseTime;
+        const isAfternoonOpen = currentTime === sched.afternoonOpenTime;
+        const isAfternoonClose = currentTime === sched.afternoonCloseTime;
 
-        if (!shouldOpen && !shouldClose) continue;
+        if (
+          !(
+            isMorningOpen ||
+            isMorningClose ||
+            isAfternoonOpen ||
+            isAfternoonClose
+          )
+        )
+          continue;
 
         try {
-          if (shouldOpen) {
-            // Try to open via the service (handles "already closed" gracefully)
+          if (isMorningOpen) {
+            // Open the session in the morning
             await this.queueService.openQueue(
               {
                 doctorId: sched.doctorId,
                 branchId: sched.branchId,
                 date: todayStr,
               },
-              null, // system-initiated, no user
+              null,
             );
             this.logger.log(
-              `Schedule auto-open: doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+              `Schedule auto-open (morning): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
             );
           }
 
-          if (shouldClose) {
+          if (isMorningClose) {
+            // Pause the session at the end of the morning
+            const session = await this.queueRepo.findSessionByDoctorBranchDate(
+              sched.doctorId,
+              sched.branchId,
+              todayStr,
+            );
+            if (session && session.status === queue_session_status.OPEN) {
+              await this.queueService.pauseQueue(session.id);
+              this.logger.log(
+                `Schedule auto-pause (morning close): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+              );
+            }
+          }
+
+          if (isAfternoonOpen) {
+            // Resume the session at the start of the afternoon
+            const session = await this.queueRepo.findSessionByDoctorBranchDate(
+              sched.doctorId,
+              sched.branchId,
+              todayStr,
+            );
+            if (session && session.status === queue_session_status.PAUSED) {
+              await this.queueService.resumeQueue(session.id);
+              this.logger.log(
+                `Schedule auto-resume (afternoon open): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+              );
+            }
+          }
+
+          if (isAfternoonClose) {
+            // Close the session at the end of the afternoon
             const session = await this.queueRepo.findSessionByDoctorBranchDate(
               sched.doctorId,
               sched.branchId,
@@ -252,7 +289,7 @@ export class QueueScheduler {
             ) {
               await this.queueService.closeQueue(session.id);
               this.logger.log(
-                `Schedule auto-close: doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
+                `Schedule auto-close (afternoon close): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
               );
             }
           }

@@ -10,9 +10,6 @@ export class UpdatePreferenceItemDto {
   @IsBoolean()
   inAppEnabled?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
-  pushEnabled?: boolean;
 
   @IsOptional()
   @IsBoolean()

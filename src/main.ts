@@ -19,10 +19,23 @@ async function bootstrap() {
       transform: true,
 
       exceptionFactory: (errors) => {
+        const getErrors = (err) => {
+          const messages = [];
+          if (err.constraints) {
+            messages.push(...Object.values(err.constraints));
+          }
+          if (err.children && err.children.length > 0) {
+            err.children.forEach((child) => {
+              messages.push(...getErrors(child));
+            });
+          }
+          return messages;
+        };
+
         const formattedErrors = errors.map((err) => {
           return {
             field: err.property,
-            errors: Object.values(err.constraints),
+            errors: getErrors(err),
           };
         });
 
