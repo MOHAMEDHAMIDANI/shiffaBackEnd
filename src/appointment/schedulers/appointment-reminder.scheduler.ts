@@ -142,10 +142,9 @@ export class AppointmentReminderScheduler {
         window === '1h'
           ? [
               NotificationChannel.IN_APP,
-              NotificationChannel.PUSH,
               NotificationChannel.SMS,
             ]
-          : [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+          : [NotificationChannel.IN_APP],
       context: {
         date: slotDateTime.toISOString().split('T')[0],
         time: slotDateTime.toTimeString().slice(0, 5),

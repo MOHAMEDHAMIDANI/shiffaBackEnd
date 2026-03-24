@@ -85,15 +85,6 @@ export class NotificationPreferenceService {
       channels.push(NotificationChannel.IN_APP);
     }
 
-    // Push: skip during quiet hours
-    if (
-      pref.pushEnabled &&
-      requestedChannels.includes(NotificationChannel.PUSH) &&
-      !isQuietTime
-    ) {
-      channels.push(NotificationChannel.PUSH);
-    }
-
     // Email: delivered regardless of quiet hours (async by nature)
     if (
       pref.emailEnabled &&

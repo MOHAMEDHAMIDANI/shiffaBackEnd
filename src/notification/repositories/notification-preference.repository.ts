@@ -42,8 +42,6 @@ export class NotificationPreferenceRepository {
       if (existing) {
         if (pref.inAppEnabled !== undefined)
           existing.inAppEnabled = pref.inAppEnabled;
-        if (pref.pushEnabled !== undefined)
-          existing.pushEnabled = pref.pushEnabled;
         if (pref.emailEnabled !== undefined)
           existing.emailEnabled = pref.emailEnabled;
         if (pref.smsEnabled !== undefined) existing.smsEnabled = pref.smsEnabled;
@@ -54,7 +52,6 @@ export class NotificationPreferenceRepository {
           userId,
           category: pref.category,
           inAppEnabled: pref.inAppEnabled ?? true,
-          pushEnabled: pref.pushEnabled ?? true,
           emailEnabled: pref.emailEnabled ?? true,
           smsEnabled: pref.smsEnabled ?? false,
         });
@@ -75,7 +72,6 @@ export class NotificationPreferenceRepository {
         userId,
         category,
         inAppEnabled: true,
-        pushEnabled: true,
         emailEnabled: true,
         smsEnabled: false,
       });

@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule } from '@nestjs/config';
@@ -20,6 +20,7 @@ import { PrescriptionTemplateModule } from 'src/prescription_template/prescripti
 import { MedicationCatalogModule } from 'src/medication_catalog/medication_catalog.module';
 import { PatientModule } from 'src/patient/patient.module';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
+import { forwardRef } from '@nestjs/common';
 import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
 
 @Module({
@@ -37,7 +38,7 @@ import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
     ClinicMedicationStockModule,
     PrescriptionTemplateModule,
     MedicationCatalogModule,
-    PatientModule,
+    forwardRef(() => PatientModule),
     ClinicMemberModule,
     forwardRef(() => ClinicQueueModule),
   ],

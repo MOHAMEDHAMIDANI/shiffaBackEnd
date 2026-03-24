@@ -8,7 +8,6 @@ export interface ChannelPayload {
   category: notification_category;
   data?: Record<string, any>;
   // Channel-specific fields
-  deviceTokens?: string[];
   email?: string;
   phoneNumber?: string;
   htmlBody?: string;

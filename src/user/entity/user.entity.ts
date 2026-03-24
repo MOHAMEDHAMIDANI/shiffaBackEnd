@@ -58,8 +58,6 @@ export class UserEntity {
   @Column({ type: 'double precision', nullable: true })
   latitude: number;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
-  deviceToken: string; // For push notifications
 
   @Column({ type: 'varchar', length: 10, default: 'ar' })
   preferredLanguage: string; // ar, fr, en

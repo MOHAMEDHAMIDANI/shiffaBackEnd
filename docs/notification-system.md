@@ -92,13 +92,17 @@ Only **ClinicJoinRequestService** calls `NotificationService.notify()`:
 3. **Single device token** — no multi-device support
 4. **No delivery pipeline** — notifications are fire-and-forget DB inserts
 5. **SSE endpoint unauthenticated** — userId from URL, no JWT
-6. **No batching/throttling/dedup** for high-frequency events
-7. **No `read-all` / `unread-count`** endpoints
-8. **No retry logic** for failed deliveries
-9. **No appointment reminders** — `reminderSent` field exists but no scheduler
-10. **NotificationModule not in AppModule** — most modules can't access it
-11. **Chat system empty** — service skeleton, no methods
-12. **No email notifications** — nodemailer only used for OTP
+6. **No notification preferences** — users can't opt in/out per category/channel
+7. **Single device token** — no multi-device support
+8. **No delivery pipeline** — notifications are fire-and-forget DB inserts
+9. **SSE endpoint unauthenticated** — userId from URL, no JWT
+10. **No batching/throttling/dedup** for high-frequency events
+11. **No `read-all` / `unread-count`** endpoints
+12. **No retry logic** for failed deliveries
+13. **No appointment reminders** — `reminderSent` field exists but no scheduler
+14. **NotificationModule not in AppModule** — most modules can't access it
+15. **Chat system empty** — service skeleton, no methods
+16. **No email notifications** — nodemailer only used for OTP
 
 ---
 
@@ -148,11 +152,6 @@ Only **ClinicJoinRequestService** calls `NotificationService.notify()`:
               ┌───────────┴───────────────────┐
               │  NotificationDeliveryProcessor │
               │  (3 retries, exponential backoff)│
-              └───┬───────┬───────┬───────┬───┘
-                  │       │       │       │
-                  ▼       ▼       ▼       ▼
-             ┌────────┐┌──────┐┌──────┐┌─────┐
-             │ In-App ││ Push ││Email ││ SMS │
              │        ││(FCM) ││      ││     │
              └───┬──┬─┘└──────┘└──────┘└─────┘
                  │  │                SendSMSGate
@@ -169,7 +168,6 @@ Only **ClinicJoinRequestService** calls `NotificationService.notify()`:
 | Channel    | Technology                                                           | Use Case                                                                       |
 | ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | **In-App** | DB persist + WebSocket (`/notifications` namespace) + SSE (fallback) | Always-on, primary channel                                                     |
-| **Push**   | Firebase Admin SDK (FCM) → iOS/Android/Web                           | Mobile alerts when app is backgrounded                                         |
 | **Email**  | Nodemailer (already installed)                                       | Critical notifications: prescription expiry, document sharing, security alerts |
 | **SMS**    | SendSMSGate HTTP REST API                                            | Critical & urgent: appointment reminders, ticket called, security alerts       |
 
@@ -189,7 +187,6 @@ Add to `src/common/enum/all.enum.ts`:
 ```typescript
 export enum NotificationChannel {
   IN_APP = 'IN_APP',
-  PUSH = 'PUSH',
   EMAIL = 'EMAIL',
   SMS = 'SMS',
 }
@@ -259,9 +256,6 @@ export class NotificationPreferenceEntity {
 
   @Column({ type: 'boolean', default: true })
   inAppEnabled: boolean;
-
-  @Column({ type: 'boolean', default: true })
-  pushEnabled: boolean;
 
   @Column({ type: 'boolean', default: true })
   emailEnabled: boolean;
@@ -425,15 +419,39 @@ export class SmsChannel implements INotificationChannel {
     private readonly configService: ConfigService,
   ) {}
 
+
+### Gaps Addressed (as of 2026)
+
+- **Push notifications**: Device registration and multi-device support planned (future)
+- **Notification preferences**: Users can opt in/out per category and channel
+- **Delivery pipeline**: All notifications go through NotificationOrchestrator and BullMQ delivery processor
+- **SSE endpoint**: Now secured with AuthGuard (JWT)
+- **Batching/throttling/dedup**: Implemented via groupKey and Redis
+- **`read-all` / `unread-count`** endpoints: Implemented
+- **Retry logic**: 3 attempts, exponential backoff
+- **Appointment reminders**: Automated reminders via scheduled jobs
+- **NotificationModule**: Now globally available
+- **Email notifications**: Nodemailer used for all critical alerts
   async send(payload: ChannelPayload): Promise<DeliveryResult> {
     const apiUrl = this.configService.get('SMS_API_URL');
     const apiKey = this.configService.get('SMS_API_KEY');
     const senderId = this.configService.get('SMS_SENDER_ID', 'Shiffa');
 
     const response = await this.httpService.axiosRef.post(apiUrl + '/send', {
+
+### Delivery Channels
+
+| Channel    | Technology                                                           | Use Case                                                                       |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **In-App** | DB persist + WebSocket (`/notifications` namespace) + SSE (fallback) | Always-on, primary channel                                                     |
+| **Email**  | Nodemailer + Handlebars templates                                    | Critical notifications: prescription expiry, document sharing, security alerts |
+| **SMS**    | SendSMSGate HTTP REST API                                            | Critical & urgent: appointment reminders, ticket called, security alerts       |
       api_key: apiKey,
-      sender: senderId,
-      to: payload.phoneNumber,
+
+### Real-Time Transport
+
+- **Primary**: Socket.io WebSocket on `/notifications` namespace (consistent with `/appointments` and `/queue`)
+- **Fallback**: SSE at `GET /notifications/sse` (secured with JWT)
       message: payload.message.substring(0, 160),
     });
 
@@ -456,6 +474,14 @@ export class NotificationOrchestrator {
   constructor(
     private readonly preferenceService: NotificationPreferenceService,
     private readonly quietHoursRepo: NotificationQuietHoursRepository,
+
+### 3.1 New Enums
+
+See `src/common/enum/all.enum.ts` for:
+
+- `NotificationChannel` (IN_APP, EMAIL, SMS)
+- `NotificationStatus` (PENDING, SENT, DELIVERED, FAILED, SKIPPED)
+- `DevicePlatform` (IOS, ANDROID, WEB)
     @InjectQueue('notification-delivery') private deliveryQueue: Queue,
     @Inject('REDIS_CACHE') private redisClient: Redis,
   ) {}
@@ -480,6 +506,13 @@ export class NotificationOrchestrator {
           '1',
           'EX',
           300,
+
+### 3.2 Entities
+
+- `NotificationEntity`: Now includes channel, status, retryCount, deliveredAt, failedReason, expiresAt, groupKey
+- `NotificationPreferenceEntity`: Per-user, per-category/channel preferences
+- `UserDeviceEntity`: Multi-device support (future)
+- `NotificationQuietHoursEntity`: Per-user quiet hours
           'NX',
         );
         if (!exists) continue; // duplicate within 5 min window
@@ -500,6 +533,12 @@ export class NotificationOrchestrator {
             backoff: { type: 'exponential', delay: 1000 },
             removeOnComplete: 100,
             removeOnFail: 50,
+
+### 3.3 Delivery Channel Services (Strategy Pattern)
+
+- `InAppChannel`: Persists to DB, pushes via WebSocket/SSE
+- `EmailChannel`: Nodemailer + Handlebars, rate-limited
+- `SmsChannel`: SendSMSGate HTTP API, rate-limited, 160 char truncation
           },
         );
       }
@@ -509,13 +548,17 @@ export class NotificationOrchestrator {
   private resolveChannels(
     prefs,
     requestedChannels,
+
+### 3.4 Notification Orchestrator
+
+Central service that receives events, loads user preferences, checks quiet hours, deduplicates, and enqueues jobs for delivery processor.
     isQuietTime,
   ): NotificationChannel[] {
-    const channels: NotificationChannel[] = [];
-    if (prefs.inAppEnabled && requestedChannels.includes('IN_APP'))
-      channels.push(NotificationChannel.IN_APP); // Always deliver even in quiet hours
-    if (prefs.pushEnabled && requestedChannels.includes('PUSH') && !isQuietTime)
-      channels.push(NotificationChannel.PUSH);
+
+### 3.5 BullMQ Delivery Processor
+
+- Registered on `notification-delivery` queue (Redis 6381)
+- Delegates to channel service, updates status, retries 3x with exponential backoff
     if (prefs.emailEnabled && requestedChannels.includes('EMAIL'))
       channels.push(NotificationChannel.EMAIL);
     if (prefs.smsEnabled && requestedChannels.includes('SMS') && !isQuietTime)
@@ -527,10 +570,16 @@ export class NotificationOrchestrator {
 
 ### 3.5 BullMQ Delivery Processor
 
+### 3.6 WebSocket Gateway
+
+`/notifications` namespace, emits to user on delivery, fallback to SSE
+
 `src/notification/processors/notification-delivery.processor.ts`
 
-- Registered on `notification-delivery` queue using `redis-queue` (port 6381, AOF persistence)
-- Processes jobs, delegates to appropriate channel service
+### 3.7 SSE Controller (Secured)
+
+Secured with AuthGuard, userId from JWT, fallback for clients without WebSocket
+
 - On success: update notification `status = DELIVERED`, `deliveredAt`
 - On final failure (all retries exhausted): `status = FAILED`, `failedReason`
 - Retry: 3 attempts, exponential backoff (1s → 5s → 30s)
@@ -547,13 +596,33 @@ export class NotificationGateway
   @WebSocketServer() server: Server;
 
   async handleConnection(client: Socket) {
-    // Extract JWT from handshake, validate, join user:{userId} room
-    const token =
-      client.handshake.auth?.token || client.handshake.headers?.authorization;
-    const payload = this.jwtService.verify(token);
-    client.join(`user:${payload.sub}`);
-  }
 
+### 3.8 Notification REST Controller
+
+| Method   | Endpoint                      | Description                                                        |
+| -------- | ----------------------------- | ------------------------------------------------------------------ |
+| `GET`    | `/notifications`              | List notifications (paginated, filterable by type/category/isRead) |
+| `GET`    | `/notifications/unread-count` | Unread count with per-category breakdown                           |
+| `PATCH`  | `/notifications/:id/read`     | Mark single as read                                                |
+| `PATCH`  | `/notifications/read-all`     | Mark all as read (optionally by category)                          |
+| `DELETE` | `/notifications/:id`          | Dismiss/soft-delete notification                                   |
+| `GET`    | `/notifications/preferences`  | Get user's notification preferences                                |
+| `PUT`    | `/notifications/preferences`  | Update preferences (bulk upsert)                                   |
+| `GET`    | `/notifications/quiet-hours`  | Get quiet hours config                                             |
+| `PUT`    | `/notifications/quiet-hours`  | Update quiet hours                                                 |
+| `POST`   | `/notifications/devices`      | Register device token (future)                                     |
+| `DELETE` | `/notifications/devices/:id`  | Unregister device (future)                                         |
+| `GET`    | `/notifications/devices`      | List registered devices                                            |
+    // Extract JWT from handshake, validate, join user:{userId} room
+
+### 3.9 Module Wiring
+
+- `NotificationModule` is now global and available to all modules
+- BullMQ queue registered for delivery
+- RealtimeModule imported for broker
+- NotificationGateway registered
+- NotificationOrchestrator exported
+- Orphaned NotificationEmitter deleted
   emitToUser(userId: string, event: string, data: any) {
     this.server.to(`user:${userId}`).emit(event, data);
   }

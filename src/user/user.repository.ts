@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { Repository, ILike } from 'typeorm';
 import { UserEntity } from './entity/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { v4 as uuidv4 } from 'uuid';
@@ -54,8 +54,8 @@ export class UserRepository {
   ): Promise<UserEntity | null> {
     return this.repository.findOne({
       where: {
-        firstName,
-        lastName,
+        firstName: ILike(firstName),
+        lastName: ILike(lastName),
         phoneNumber,
       },
     });

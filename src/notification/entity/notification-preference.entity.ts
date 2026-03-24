@@ -31,9 +31,6 @@ export class NotificationPreferenceEntity {
   inAppEnabled: boolean;
 
   @Column({ type: 'boolean', default: true })
-  pushEnabled: boolean;
-
-  @Column({ type: 'boolean', default: true })
   emailEnabled: boolean;
 
   @Column({ type: 'boolean', default: false })

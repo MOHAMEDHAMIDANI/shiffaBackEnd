@@ -53,19 +53,26 @@ export class OtpService {
       template_params: templateParams,
     };
 
-    const response = await fetch(
-      'https://api.emailjs.com/api/v1.0/email/send',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-    );
+    try {
+      const response = await fetch(
+        'https://api.emailjs.com/api/v1.0/email/send',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      this.logger.error(`EmailJS send failed: ${response.status} ${errorText}`);
-      throw new BadRequestException('Failed to send email');
+      if (!response.ok) {
+        const errorText = await response.text();
+        this.logger.error(`EmailJS send failed: ${response.status} ${errorText}`);
+        // Fallback for dev: don't crash the whole process
+        this.logger.warn('Email sending failed, but continuing for development convenience.');
+      }
+    } catch (error) {
+      this.logger.error('Network error while calling EmailJS:', error.message);
+      this.logger.warn('NOTE: Check your internet connection or EmailJS credentials.');
+      this.logger.warn('DEVELOPMENT FALLBACK: Read the OTP from the console log above.');
     }
   }
 

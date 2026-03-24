@@ -7,9 +7,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 // Entities
 import { NotificationEntity } from './entity/notification.entity';
 import { NotificationPreferenceEntity } from './entity/notification-preference.entity';
-import { UserDeviceEntity } from './entity/user-device.entity';
 import { NotificationQuietHoursEntity } from './entity/notification-quiet-hours.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
+import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 
 // Services
 import { NotificationService } from './services/notification.service';
@@ -19,13 +20,11 @@ import { NotificationTemplateService } from './services/notification-template.se
 
 // Channels
 import { InAppChannel } from './channels/in-app.channel';
-import { PushChannel } from './channels/push.channel';
 import { EmailChannel } from './channels/email.channel';
 import { SmsChannel } from './channels/sms.channel';
 
 // Repositories
 import { NotificationPreferenceRepository } from './repositories/notification-preference.repository';
-import { UserDeviceRepository } from './repositories/user-device.repository';
 
 // Processor
 import { NotificationDeliveryProcessor } from './processors/notification-delivery.processor';
@@ -34,6 +33,10 @@ import { NotificationDeliveryProcessor } from './processors/notification-deliver
 import { NotificationGateway } from './notification.gateway';
 import { NotificationSseController } from './notification.sse.controller';
 import { NotificationController } from './notification.controller';
+
+// Schedulers
+import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
+import { PrescriptionExpiryScheduler } from './schedulers/prescription-expiry.scheduler';
 
 // Listener
 import { NotificationListener } from './listeners/notification.listener';
@@ -44,9 +47,10 @@ import { NotificationListener } from './listeners/notification.listener';
     TypeOrmModule.forFeature([
       NotificationEntity,
       NotificationPreferenceEntity,
-      UserDeviceEntity,
       NotificationQuietHoursEntity,
       UserEntity,
+      AppointmentEntity,
+      PrescriptionEntity,
     ]),
     BullModule.registerQueue({
       name: 'notification-delivery',
@@ -68,19 +72,21 @@ import { NotificationListener } from './listeners/notification.listener';
 
     // Channels
     InAppChannel,
-    PushChannel,
     EmailChannel,
     SmsChannel,
 
     // Repositories
     NotificationPreferenceRepository,
-    UserDeviceRepository,
 
     // Processor
     NotificationDeliveryProcessor,
 
     // Gateway
     NotificationGateway,
+
+    // Schedulers
+    AppointmentReminderScheduler,
+    PrescriptionExpiryScheduler,
 
     // Listener
     NotificationListener,
@@ -90,7 +96,6 @@ import { NotificationListener } from './listeners/notification.listener';
     NotificationService,
     NotificationOrchestrator,
     NotificationPreferenceService,
-    UserDeviceRepository,
   ],
 })
 export class NotificationModule {}
