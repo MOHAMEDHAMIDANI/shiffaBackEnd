@@ -16,12 +16,14 @@ import { MessageService } from './message.service';
 import { TypingIndicatorService } from './typing_indicator.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatEventsListener } from './chat-events.listener';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { PatientClinicEntity } from 'src/patient/entity/patient-clinic.entity';
 import { PatientDoctorEntity } from 'src/patient/entity/patient-doctor.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 @Module({
   imports: [
@@ -34,12 +36,14 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
       MessageReadReceiptEntity,
       FileAttachmentEntity,
       TypingIndicatorEntity,
+      ClinicEntity,
       ClinicBranchEntity,
       UserEntity,
       PatientEntity,
       PatientClinicEntity,
       PatientDoctorEntity,
       DoctorEntity,
+      DoctorBranchAssociationEntity,
     ]),
   ],
   controllers: [

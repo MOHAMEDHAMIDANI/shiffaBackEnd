@@ -176,6 +176,7 @@ export class SearchIndexerService {
       doc: this.buildClinicDoc(clinic),
       doc_as_upsert: true,
       refresh: true,
+      retry_on_conflict: 3,
     });
 
     await this.reindexDoctorsByClinicId(clinicId);
@@ -193,6 +194,7 @@ export class SearchIndexerService {
       doc: this.buildDoctorDoc(doctor),
       doc_as_upsert: true,
       refresh: true,
+      retry_on_conflict: 3,
     });
 
     return { indexed: 1 };
@@ -212,6 +214,7 @@ export class SearchIndexerService {
         doc: this.buildBranchDoc(branch),
         doc_as_upsert: true,
         refresh: true,
+        retry_on_conflict: 3,
       });
     }
 

@@ -127,7 +127,7 @@ async uploadLogo(
   @Param('id', ParseUUIDPipe) id: string,
   @UploadedFile() file: Express.Multer.File,
   @Req() req: Request,
-) {
+) : Promise<{ publicUrl: string }> {
   const {publicUrl} = await this.supabaseService.uploadFile(file);
   return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'logo');
 }
@@ -140,7 +140,7 @@ async uploadBanner(
   @Param('id', ParseUUIDPipe) id: string,
   @UploadedFile() file: Express.Multer.File,
   @Req() req: Request,
-) {
+) : Promise<{ publicUrl: string }> {
   const {publicUrl} = await this.supabaseService.uploadFile(file);
   return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'banner');
 }

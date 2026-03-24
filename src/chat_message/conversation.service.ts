@@ -94,22 +94,21 @@ export class ConversationService {
     });
   }
 
-  async createClinicStaffChat(
-    clinicId: string,
-    createdBy: string,
-  ): Promise<ConversationEntity> {
-    const existing = await this.conversationRepo.findOne({
+  async createClinicStaffChat(dto: { clinicId: string; createdBy: string; name?: string }): Promise<ConversationEntity> {
+    const { clinicId, createdBy, name } = dto;
+    // Check if it already exists
+    let conversation = await this.conversationRepo.findOne({
       where: { type: ConversationType.CLINIC_STAFF, clinicId },
     });
 
-    if (existing) {
-      return existing;
+    if (conversation) {
+      return conversation;
     }
 
-    const conversation = this.conversationRepo.create({
+    conversation = this.conversationRepo.create({
       type: ConversationType.CLINIC_STAFF,
       clinicId,
-      name: 'Clinic Staff Chat',
+      name: name || 'Clinic Staff Chat',
       description: 'Official clinic staff communication',
       isGroup: true,
       isClinicStaffOnly: true,
@@ -139,22 +138,21 @@ export class ConversationService {
     return savedConversation;
   }
 
-  async createBranchStaffChat(
-    branchId: string,
-    createdBy: string,
-  ): Promise<ConversationEntity> {
-    const existing = await this.conversationRepo.findOne({
+  async createBranchStaffChat(dto: { branchId: string; createdBy: string; name?: string }): Promise<ConversationEntity> {
+    const { branchId, createdBy, name } = dto;
+    // Check if it already exists
+    let conversation = await this.conversationRepo.findOne({
       where: { type: ConversationType.BRANCH_STAFF, branchId },
     });
 
-    if (existing) {
-      return existing;
+    if (conversation) {
+      return conversation;
     }
 
-    const conversation = this.conversationRepo.create({
+    conversation = this.conversationRepo.create({
       type: ConversationType.BRANCH_STAFF,
       branchId,
-      name: 'Branch Staff Chat',
+      name: name || 'Branch Staff Chat',
       description: 'Official branch staff communication',
       isGroup: true,
       isClinicStaffOnly: true,

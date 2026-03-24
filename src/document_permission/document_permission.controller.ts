@@ -49,7 +49,7 @@ export class DocumentPermissionController {
 		const role = req.user?.role;
 		if (caller === targetUserId) return;
 		// Doctors and clinics may need to view patient permission data
-		if (['DOCTOR', 'CLINIC', 'ADMIN'].includes(role as string)) return;
+		if (['DOCTOR', 'CLINIC', 'ADMIN', 'CLINIC_OWNER', 'CLINIC_ADMIN'].includes(role as string)) return;
 		throw new ForbiddenException('You can only access your own data');
 	}
 

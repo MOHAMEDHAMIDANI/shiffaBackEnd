@@ -41,7 +41,7 @@ export class DoctorController {
   }
 
   @Get()
-  @Roles(...ALL_CLINIC_ROLES)
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findAll(
     @Query('clinicId') clinicId?: string,
     @Query('branchId') branchId?: string,

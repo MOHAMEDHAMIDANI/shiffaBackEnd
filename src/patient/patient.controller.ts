@@ -10,6 +10,7 @@ import {
   UseGuards,
   BadRequestException,
   Req,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { PatientService } from './patient.service';
 import { CreatePatientDto } from './dto/create-patient.dto';
@@ -72,23 +73,23 @@ export class PatientController {
   }
 
   /**
+   * Get patient by user ID
+   * GET /patient/user
+   */
+  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
+  @Get('user')
+  async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
+    const userId = req.user?.sub;
+    return this.patientService.getPatientByUserId(userId);
+  }
+
+  /**
    * Get patient by ID
    * GET /patient/:id
    */
   @Get(':id')
-  async getPatientById(@Param('id') patientId: string): Promise<PatientEntity> {
+  async getPatientById(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<PatientEntity> {
     return this.patientService.getPatientById(patientId);
-  }
-
-  /**
-   * Get patient by user ID
-   * GET /patient/user/:userId
-   */
-  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
-  @Get('user/')
-  async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
-    const userId = req.user?.sub;
-    return this.patientService.getPatientByUserId(userId);
   }
 
   /**
@@ -120,7 +121,7 @@ export class PatientController {
   @Put(':id')
   @UseGuards(AuthGuard)
   async updatePatient(
-    @Param('id') patientId: string,
+    @Param('id', new ParseUUIDPipe()) patientId: string,
     @Body() updatePatientDto: UpdatePatientDto,
   ): Promise<PatientEntity> {
     return this.patientService.updatePatient(patientId, updatePatientDto);
@@ -132,7 +133,7 @@ export class PatientController {
    */
   @Delete(':id')
   @UseGuards(AuthGuard)
-  async archivePatient(@Param('id') patientId: string): Promise<{ message: string }> {
+  async archivePatient(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<{ message: string }> {
     await this.patientService.archivePatient(patientId);
     return { message: `Patient ${patientId} has been archived` };
   }
@@ -143,7 +144,7 @@ export class PatientController {
    */
   @Post(':id/restore')
   @UseGuards(AuthGuard)
-  async restorePatient(@Param('id') patientId: string): Promise<{ message: string }> {
+  async restorePatient(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<{ message: string }> {
     await this.patientService.restorePatient(patientId);
     return { message: `Patient ${patientId} has been restored` };
   }
@@ -171,7 +172,7 @@ export class PatientController {
    */
   @Post(':patientId/create-account')
   async createAccountForPatient(
-    @Param('patientId') patientId: string,
+    @Param('patientId', new ParseUUIDPipe()) patientId: string,
     @Body() body: { phoneNumber: string; email?: string },
   ) {
     return this.patientService.createAccountForPatient(patientId, body.phoneNumber, body.email);
@@ -186,8 +187,8 @@ export class PatientController {
    */
   @Post(':clinicPatientId/merge-with-user/:userId')
   async mergeClinicPatientWithUser(
-    @Param('clinicPatientId') clinicPatientId: string,
-    @Param('userId') userId: string,
+    @Param('clinicPatientId', new ParseUUIDPipe()) clinicPatientId: string,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
   ): Promise<PatientEntity> {
     return this.patientService.mergeClinicPatientWithUser(clinicPatientId, userId);
   }
@@ -197,7 +198,7 @@ export class PatientController {
    * POST /patient/:id/unlink-from-user
    */
   @Post(':id/unlink-from-user')
-  async unlinkPatientFromUser(@Param('id') patientId: string): Promise<PatientEntity> {
+  async unlinkPatientFromUser(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<PatientEntity> {
     return this.patientService.unlinkPatientFromUser(patientId);
   }
 
@@ -229,7 +230,7 @@ export class PatientController {
    */
   @Post(':patientId/link-with-doctor')
   async linkPatientWithDoctor(
-    @Param('patientId') patientId: string,
+    @Param('patientId', new ParseUUIDPipe()) patientId: string,
     @Body() body: { doctorId: string; branchId: string; relationship?: string },
   ) {
     return this.patientService.linkPatientWithDoctor(

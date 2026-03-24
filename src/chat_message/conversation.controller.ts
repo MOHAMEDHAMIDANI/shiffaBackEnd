@@ -44,10 +44,10 @@ export class ConversationController {
     if (!dto?.clinicId || !dto?.createdBy) {
       throw new BadRequestException('clinicId and createdBy are required');
     }
-    return this.conversationService.createClinicStaffChat(
-      dto.clinicId,
-      dto.createdBy,
-    );
+    return this.conversationService.createClinicStaffChat({
+      clinicId: dto.clinicId,
+      createdBy: dto.createdBy,
+    });
   }
 
   @Post('branch-staff')
@@ -57,10 +57,10 @@ export class ConversationController {
     if (!dto?.branchId || !dto?.createdBy) {
       throw new BadRequestException('branchId and createdBy are required');
     }
-    return this.conversationService.createBranchStaffChat(
-      dto.branchId,
-      dto.createdBy,
-    );
+    return this.conversationService.createBranchStaffChat({
+      branchId: dto.branchId,
+      createdBy: dto.createdBy,
+    });
   }
 
   @Post('patient-doctor')

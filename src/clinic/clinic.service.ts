@@ -416,10 +416,25 @@ export class ClinicService {
       if (!clinic_owner) {
         throw new Error('Clinic owner not found');
       }
-      const clinic = await manager.findOne(ClinicEntity, { where: { id: clinicId, ownerId: clinic_owner.id }, relations: ['branches'] });
+      const clinic = await manager.findOne(ClinicEntity, {
+        where: { id: clinicId, ownerId: clinic_owner.id },
+        relations: ['branches'],
+      });
       if (!clinic) {
         throw new Error('Clinic not found');
       }
+
+      // If firstBranch is provided, update the main branch
+      if (dto.firstBranch) {
+        const mainBranch =
+          clinic.branches?.find((b) => b.isMainBranch) || clinic.branches?.[0];
+        if (mainBranch) {
+          Object.assign(mainBranch, dto.firstBranch);
+          await manager.save(ClinicBranchEntity, mainBranch);
+        }
+        delete dto.firstBranch;
+      }
+
       Object.assign(clinic, dto);
       return await manager.save(ClinicEntity, clinic);
     });
@@ -483,7 +498,7 @@ export class ClinicService {
     file: string,
     UserId: string,
     imageType: 'logo' | 'banner',
-  ): Promise<{ url: string }> {
+  ): Promise<{ publicUrl: string }> {
     // Validate file
     if (!file) {
       throw new BadRequestException('No file uploaded');
@@ -539,7 +554,7 @@ export class ClinicService {
       throw new BadRequestException('Invalid type. Must be "clinic" or "branch"');
     }
 
-    return { url: file };
+    return { publicUrl: file };
   }
 
 }
