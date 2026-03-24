@@ -253,7 +253,7 @@ export class PrescriptionController {
     return this.prescriptionItemService.removeItem(itemId);
   }
 
-  // ─── Quick Clone (ALD renewal) ─────────────────────────────
+  // ─── Quick Clone (renewal) ─────────────────────────────────
 
   @Post(':id/clone')
   @Roles(role_type.DOCTOR, role_type.ADMIN)

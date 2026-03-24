@@ -1,4 +1,8 @@
-import { dosage_form } from 'src/common/enum/all.enum';
+import {
+  dosage_form,
+  prescription_status,
+  quantity_unit,
+} from 'src/common/enum/all.enum';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 import {
@@ -86,6 +90,13 @@ export class PrescriptionItemEntity {
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   unit: string;
+
+  @Column({
+    type: 'enum',
+    enum: quantity_unit,
+    default: quantity_unit.BOITE,
+  })
+  quantityUnit: quantity_unit;
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   qsp: string;

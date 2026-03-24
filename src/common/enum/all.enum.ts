@@ -281,6 +281,17 @@ export enum dosage_form {
   POUDRE = 'POUDRE',
   INHALATEUR = 'INHALATEUR',
 }
+export enum quantity_unit {
+  BOITE = 'boite',
+  FLACON = 'flacon',
+  AMPOULE = 'ampoule',
+  SACHET = 'sachet',
+  TUBE = 'tube',
+  COMPRIME = 'comprime',
+  GELULE = 'gelule',
+  SUPPOSITOIRE = 'suppositoire',
+  UNITE = 'unite',
+}
 export enum blood_type {
   A_POSITIVE = 'A+',
   A_NEGATIVE = 'A-',
@@ -395,7 +406,6 @@ export enum notification_category {
 
 export enum NotificationChannel {
   IN_APP = 'IN_APP',
-  PUSH = 'PUSH',
   EMAIL = 'EMAIL',
   SMS = 'SMS',
 }
@@ -408,11 +418,6 @@ export enum NotificationStatus {
   SKIPPED = 'SKIPPED',
 }
 
-export enum DevicePlatform {
-  IOS = 'IOS',
-  ANDROID = 'ANDROID',
-  WEB = 'WEB',
-}
 
 // ==================== Clinic Staff Enums ====================
 

@@ -18,12 +18,10 @@ import { notification_category } from 'src/common/enum/all.enum';
 import { NotificationService } from './services/notification.service';
 import { NotificationPreferenceService } from './services/notification-preference.service';
 import { NotificationOrchestrator } from './services/notification-orchestrator.service';
-import { UserDeviceRepository } from './repositories/user-device.repository';
 import { NotificationQuietHoursEntity } from './entity/notification-quiet-hours.entity';
 import { ListNotificationsQueryDto } from './dto/list-notifications-query.dto';
 import { UpdatePreferencesDto } from './dto/notification-preference.dto';
 import { UpdateQuietHoursDto } from './dto/quiet-hours.dto';
-import { RegisterDeviceDto } from './dto/register-device.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -34,7 +32,6 @@ export class NotificationController {
     private readonly notificationService: NotificationService,
     private readonly preferenceService: NotificationPreferenceService,
     private readonly orchestrator: NotificationOrchestrator,
-    private readonly deviceRepo: UserDeviceRepository,
     @InjectRepository(NotificationQuietHoursEntity)
     private readonly quietHoursRepo: Repository<NotificationQuietHoursEntity>,
   ) {}
@@ -143,27 +140,6 @@ export class NotificationController {
     return this.quietHoursRepo.save(qh);
   }
 
-  // ==================== Devices ====================
-
-  @Post('devices')
-  async registerDevice(@Req() req: Request, @Body() dto: RegisterDeviceDto) {
-    return this.deviceRepo.register(req.user!.sub, dto);
-  }
-
-  @Get('devices')
-  async listDevices(@Req() req: Request) {
-    return this.deviceRepo.findAllByUser(req.user!.sub);
-  }
-
-  @Delete('devices/:id')
-  async unregisterDevice(
-    @Req() req: Request,
-    @Param('id', new ParseUUIDPipe()) id: string,
-  ) {
-    await this.deviceRepo.unregister(req.user!.sub, id);
-    return { success: true };
-  }
-
   // ==================== Test (Dev Only) ====================
 
   @Post('test')
@@ -175,9 +151,10 @@ export class NotificationController {
       message?: string;
       category?: string;
       channels?: string[];
+      userId?: string;
     },
   ) {
-    const userId = req.user!.sub;
+    const userId = body.userId || req.user!.sub;
     const channels = (body.channels || ['IN_APP', 'EMAIL']).map(
       (c) => c as any,
     );

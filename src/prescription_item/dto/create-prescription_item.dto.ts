@@ -10,7 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { dosage_form } from 'src/common/enum/all.enum';
+import { dosage_form, quantity_unit } from 'src/common/enum/all.enum';
 
 export class CreatePrescriptionItemDto {
   @IsUUID()
@@ -69,6 +69,10 @@ export class CreatePrescriptionItemDto {
   @IsOptional()
   @MaxLength(50)
   unit?: string;
+
+  @IsEnum(quantity_unit)
+  @IsOptional()
+  quantityUnit?: quantity_unit;
 
   @IsString()
   @IsOptional()

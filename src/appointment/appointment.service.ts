@@ -304,7 +304,7 @@ export class AppointmentService {
         patientId:     appointment.userId || undefined,
         doctorId:      appointment.doctorId,
         clinicId:      appointment.clinicId,
-        channels:      [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        channels:      [NotificationChannel.IN_APP],
         context:       {},
         data:          { appointmentId: appointment.id },
       });
@@ -439,7 +439,6 @@ export class AppointmentService {
       clinicId: appointment.clinicId,
       channels: [
         NotificationChannel.IN_APP,
-        NotificationChannel.PUSH,
         NotificationChannel.SMS,
       ],
       context: {},
@@ -767,7 +766,6 @@ async getUserAppointments(
         clinicId: updated?.clinicId,
         channels: [
           NotificationChannel.IN_APP,
-          NotificationChannel.PUSH,
           NotificationChannel.SMS,
         ],
         context: {},
@@ -1319,7 +1317,7 @@ async getUserAppointments(
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH],
+        channels: [NotificationChannel.IN_APP],
         context: {},
         data: { appointmentId: id },
       });
@@ -1418,7 +1416,7 @@ async getUserAppointments(
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: { cancelledBy: 'DOCTOR', reason: reason || 'Cancelled by doctor' },
         data: { appointmentId: id },
       });
@@ -1519,7 +1517,7 @@ async getUserAppointments(
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.PUSH, NotificationChannel.SMS],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: { rescheduledBy: 'DOCTOR', reason: reason || 'Rescheduled by doctor' },
         data: { appointmentId: id },
       });

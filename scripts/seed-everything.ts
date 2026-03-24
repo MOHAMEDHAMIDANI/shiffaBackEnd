@@ -42,7 +42,6 @@ import { BranchQueueEntity } from '../src/clinic_queue/entity/branch_queue.entit
 import { NotificationEntity } from '../src/notification/entity/notification.entity';
 import { NotificationPreferenceEntity } from '../src/notification/entity/notification-preference.entity';
 import { NotificationQuietHoursEntity } from '../src/notification/entity/notification-quiet-hours.entity';
-import { UserDeviceEntity } from '../src/notification/entity/user-device.entity';
 import { MedicalDocumentEntity } from '../src/medical_document/entity/medical_document.entity';
 import { MedicalRecordEntity } from '../src/medical_record/entity/medical_record.entity';
 import { DocumentRecordLinkEntity } from '../src/document_record_link/entity/document_record_link.entity';
@@ -85,7 +84,6 @@ import {
   notification_category,
   NotificationChannel,
   NotificationStatus,
-  DevicePlatform,
   leave_type,
   leave_request_status,
   DaysOfTheWeek,
@@ -157,7 +155,6 @@ async function seed() {
   const notifRepo = ds.getRepository(NotificationEntity);
   const notifPrefRepo = ds.getRepository(NotificationPreferenceEntity);
   const quietRepo = ds.getRepository(NotificationQuietHoursEntity);
-  const deviceRepo = ds.getRepository(UserDeviceEntity);
   const medDocRepo = ds.getRepository(MedicalDocumentEntity);
   const medRecRepo = ds.getRepository(MedicalRecordEntity);
   const docRecLinkRepo = ds.getRepository(DocumentRecordLinkEntity);
@@ -2608,7 +2605,7 @@ async function seed() {
       userId: patUser1.id,
       type: 'QUEUE',
       category: notification_category.QUEUE_CALLED,
-      channel: NotificationChannel.PUSH,
+      channel: NotificationChannel.IN_APP,
       status: NotificationStatus.SENT,
       title: "C'est votre tour!",
       message: 'Veuillez vous présenter au cabinet du Dr. Sarah Khelifi.',
@@ -2688,7 +2685,6 @@ async function seed() {
           userId,
           category,
           inAppEnabled: true,
-          pushEnabled: true,
           emailEnabled: true,
           smsEnabled: false,
         }),
@@ -2727,50 +2723,7 @@ async function seed() {
   await makeQuiet(patUser1.id);
   await makeQuiet(docUser1.id);
 
-  // User devices
-  const makeDevice = async (data: any) => {
-    const existing = await deviceRepo.find({
-      where: { userId: data.userId, deviceToken: data.deviceToken },
-    });
-    if (existing.length === 0)
-      return await deviceRepo.save(deviceRepo.create(data));
-    return existing[0];
-  };
-
-  await makeDevice({
-    userId: patUser1.id,
-    deviceToken: 'fcm_token_patient1_android',
-    platform: DevicePlatform.ANDROID,
-    deviceName: 'Samsung Galaxy S23',
-    isActive: true,
-    lastUsedAt: new Date(),
-  });
-  await makeDevice({
-    userId: patUser2.id,
-    deviceToken: 'fcm_token_patient2_ios',
-    platform: DevicePlatform.IOS,
-    deviceName: 'iPhone 15',
-    isActive: true,
-    lastUsedAt: new Date(),
-  });
-  await makeDevice({
-    userId: docUser1.id,
-    deviceToken: 'fcm_token_doctor1_ios',
-    platform: DevicePlatform.IOS,
-    deviceName: 'iPad Pro',
-    isActive: true,
-    lastUsedAt: new Date(),
-  });
-  await makeDevice({
-    userId: docUser1.id,
-    deviceToken: 'fcm_token_doctor1_web',
-    platform: DevicePlatform.WEB,
-    deviceName: 'Chrome Desktop',
-    isActive: true,
-    lastUsedAt: new Date(),
-  });
-
-  console.log('   ✅ Notification preferences, quiet hours, devices ready');
+  console.log('   ✅ Notification preferences, quiet hours ready');
 
   // ═══════════════════════════════════════════════
   // 24. MEDICAL DOCUMENTS

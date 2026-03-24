@@ -86,9 +86,6 @@ export class PrescriptionTemplateEntity {
   @Column({ type: 'boolean', default: true })
   isGlobal: boolean;
 
-  @Column({ type: 'boolean', default: false })
-  isALD: boolean;
-
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
