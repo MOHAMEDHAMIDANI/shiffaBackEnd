@@ -64,7 +64,7 @@ export class PrescriptionService {
     private readonly patientRepo: patientRepository,
     private readonly clinicMemberService: ClinicMemberService,
     private readonly queueRepository: QueueRepository,
-  ) {}
+  ) { }
 
   // ─── Legal & Safety Guards (Decree 19-379) ────────────────
 
@@ -99,31 +99,16 @@ export class PrescriptionService {
       }
     }
 
-        for (const item of items) {
-          if (!item.medicationId) continue;
+    for (const item of items) {
+      if (!item.medicationId) continue;
 
-          try {
-            const med = await this.medicationCatalogService.findOne(
-              item.medicationId,
-            );
+      try {
+        const med = await this.medicationCatalogService.findOne(
+          item.medicationId,
+        );
 
-            // Validation logic for nomenclature-based medications goes here
-            // Currently, psychotropic/age/pregnancy checks are not enforced from catalog fields
-          } catch (e) {
-            if (e instanceof BadRequestException) throw e;
-            // Medication not found in catalog — skip guard
-          }
-        }
-
-        return warnings;
-      } catch (e) {
-        if (e instanceof BadRequestException) throw e;
-        // Medication not found in catalog — skip guard
-      }
-    }
         // Validation logic for nomenclature-based medications goes here
-        // Currently, we've removed psychotropic/age/pregnancy fields and ALD logic
-        
+        // Currently, psychotropic/age/pregnancy checks are not enforced from catalog fields
       } catch (e) {
         if (e instanceof BadRequestException) throw e;
         // Medication not found in catalog — skip guard
@@ -139,85 +124,85 @@ export class PrescriptionService {
     dto: CreatePrescriptionDto,
     audit?: AuditContext,
   ): Promise<{ prescription: PrescriptionEntity; warnings: SafetyWarning[] }> {
-    const { items, ...prescriptionData } = dto;
+  const { items, ...prescriptionData } = dto;
 
-    // Auto-generate prescription number if not provided
-    if (!prescriptionData.prescriptionNumber) {
-      prescriptionData.prescriptionNumber = this.generatePrescriptionNumber();
-    }
+  // Auto-generate prescription number if not provided
+  if(!prescriptionData.prescriptionNumber) {
+  prescriptionData.prescriptionNumber = this.generatePrescriptionNumber();
+}
 
-    // ── Run legal guards before persisting ──
-    let warnings: SafetyWarning[] = [];
-    if (items && items.length > 0) {
-      warnings = await this.runLegalGuards(items, dto.userId);
-      if (warnings.some((w) => w.severity === 'CRITICAL')) {
-        this.logger.warn(
-          `CRITICAL safety alert for patient ${dto.userId}: ${JSON.stringify(warnings.filter((w) => w.severity === 'CRITICAL'))}`,
-        );
-      }
-    }
-
-    const prescription = await this.prescriptionRepository.create({
-      ...prescriptionData,
-      createdById: audit?.performedBy ?? dto.doctorId,
-    } as any);
-
-    if (items && items.length > 0) {
-      await this.prescriptionItemService.createItems(prescription.id, items);
-    }
-
-    try {
-      if (prescription.userId || dto.userId) {
-        await this.clinicMemberService.ensureMember({
-          clinicId: prescription.clinicId,
-          userId: prescription.userId ?? dto.userId,
-          sourceType: clinic_member_source.PRESCRIPTION,
-          sourceId: prescription.id,
-        });
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Failed to create clinic member record from prescription: ${error?.message || error}`,
-      );
-    }
-
-    // If created from a template, increment its usage count
-    if (dto.templateId) {
-      try {
-        await this.templateService.incrementUsage(dto.templateId);
-      } catch (e) {
-        this.logger.warn(`Failed to increment template usage: ${e.message}`);
-      }
-    }
-
-    await this.prescriptionHistoryService.logAction(
-      prescription.id,
-      'CREATED',
-      audit?.performedBy ?? dto.doctorId,
-      'DOCTOR',
-      { prescriptionNumber: prescription.prescriptionNumber },
-      undefined,
-      audit?.ipAddress,
-      audit?.userAgent,
+// ── Run legal guards before persisting ──
+let warnings: SafetyWarning[] = [];
+if (items && items.length > 0) {
+  warnings = await this.runLegalGuards(items, dto.userId);
+  if (warnings.some((w) => w.severity === 'CRITICAL')) {
+    this.logger.warn(
+      `CRITICAL safety alert for patient ${dto.userId}: ${JSON.stringify(warnings.filter((w) => w.severity === 'CRITICAL'))}`,
     );
+  }
+}
 
-    const full = await this.prescriptionRepository.findOne(prescription.id);
+const prescription = await this.prescriptionRepository.create({
+  ...prescriptionData,
+  createdById: audit?.performedBy ?? dto.doctorId,
+} as any);
 
-    // Emit notification event for patient
-    this.eventEmitter.emit('prescription.created.notification', {
-      eventName: 'prescription.created',
-      prescriptionId: prescription.id,
-      patientId: dto.userId,
-      doctorId: dto.doctorId,
-      channels: [NotificationChannel.IN_APP],
-      context: {
-        doctorName: '',
-        medicationNames: items?.map((i) => i.medicationName) || [],
-      },
-      data: { prescriptionId: prescription.id },
+if (items && items.length > 0) {
+  await this.prescriptionItemService.createItems(prescription.id, items);
+}
+
+try {
+  if (prescription.userId || dto.userId) {
+    await this.clinicMemberService.ensureMember({
+      clinicId: prescription.clinicId,
+      userId: prescription.userId ?? dto.userId,
+      sourceType: clinic_member_source.PRESCRIPTION,
+      sourceId: prescription.id,
     });
+  }
+} catch (error) {
+  this.logger.warn(
+    `Failed to create clinic member record from prescription: ${error?.message || error}`,
+  );
+}
 
-    return { prescription: full, warnings };
+// If created from a template, increment its usage count
+if (dto.templateId) {
+  try {
+    await this.templateService.incrementUsage(dto.templateId);
+  } catch (e) {
+    this.logger.warn(`Failed to increment template usage: ${e.message}`);
+  }
+}
+
+await this.prescriptionHistoryService.logAction(
+  prescription.id,
+  'CREATED',
+  audit?.performedBy ?? dto.doctorId,
+  'DOCTOR',
+  { prescriptionNumber: prescription.prescriptionNumber },
+  undefined,
+  audit?.ipAddress,
+  audit?.userAgent,
+);
+
+const full = await this.prescriptionRepository.findOne(prescription.id);
+
+// Emit notification event for patient
+this.eventEmitter.emit('prescription.created.notification', {
+  eventName: 'prescription.created',
+  prescriptionId: prescription.id,
+  patientId: dto.userId,
+  doctorId: dto.doctorId,
+  channels: [NotificationChannel.IN_APP],
+  context: {
+    doctorName: '',
+    medicationNames: items?.map((i) => i.medicationName) || [],
+  },
+  data: { prescriptionId: prescription.id },
+});
+
+return { prescription: full, warnings };
   }
 
   // ─── Create from Template ─────────────────────────────────
@@ -230,42 +215,42 @@ export class PrescriptionService {
     appointmentId?: string,
     audit?: AuditContext,
   ) {
-    const template = await this.templateService.findOne(templateId);
+  const template = await this.templateService.findOne(templateId);
 
-    const dto: CreatePrescriptionDto = {
-      userId,
-      doctorId,
-      clinicId,
-      appointmentId,
-      prescriptionDate: new Date().toISOString().split('T')[0],
-      prescriptionType: template.prescriptionType,
-      diagnosis: template.diagnosis,
-      notes: template.notes,
-      isRenewable: template.isRenewable,
-      numberOfRenewals: template.numberOfRenewals,
-      validityPeriodDays: template.validityPeriodDays,
-      templateId,
-      items: template.items?.map((item) => ({
-        medicationId: item.medicationId,
-        medicationName: item.medicationName,
-        medicationNameAr: item.medicationNameAr,
-        dosageForm: item.dosageForm,
-        dosage: item.dosage,
-        frequency: item.posology,
-        route: item.route,
-        quantity: item.quantity,
-        unit: item.unit,
-        qsp: item.qsp,
-        durationDays: item.durationDays ?? template.defaultDurationDays ?? 30,
-        instructions: item.instructions,
-        instructionsAr: item.instructionsAr,
-        isGenericAllowed: item.isGenericAllowed,
-        sequenceNumber: item.sequenceNumber,
-      })),
-    } as any;
+  const dto: CreatePrescriptionDto = {
+    userId,
+    doctorId,
+    clinicId,
+    appointmentId,
+    prescriptionDate: new Date().toISOString().split('T')[0],
+    prescriptionType: template.prescriptionType,
+    diagnosis: template.diagnosis,
+    notes: template.notes,
+    isRenewable: template.isRenewable,
+    numberOfRenewals: template.numberOfRenewals,
+    validityPeriodDays: template.validityPeriodDays,
+    templateId,
+    items: template.items?.map((item) => ({
+      medicationId: item.medicationId,
+      medicationName: item.medicationName,
+      medicationNameAr: item.medicationNameAr,
+      dosageForm: item.dosageForm,
+      dosage: item.dosage,
+      frequency: item.posology,
+      route: item.route,
+      quantity: item.quantity,
+      unit: item.unit,
+      qsp: item.qsp,
+      durationDays: item.durationDays ?? template.defaultDurationDays ?? 30,
+      instructions: item.instructions,
+      instructionsAr: item.instructionsAr,
+      isGenericAllowed: item.isGenericAllowed,
+      sequenceNumber: item.sequenceNumber,
+    })),
+  } as any;
 
-    return this.createPrescription(dto, audit);
-  }
+  return this.createPrescription(dto, audit);
+}
 
   // ─── Quick Clone (chronic renewal) ────────────────────────
 
@@ -273,56 +258,56 @@ export class PrescriptionService {
     id: string,
     audit?: AuditContext,
   ): Promise<{ prescription: PrescriptionEntity; warnings: SafetyWarning[] }> {
-    const source = await this.prescriptionRepository.findOne(id);
+  const source = await this.prescriptionRepository.findOne(id);
 
-    const dto: CreatePrescriptionDto = {
-      userId: source.userId,
-      doctorId: source.doctorId,
-      clinicId: source.clinicId,
-      prescriptionDate: new Date().toISOString().split('T')[0],
-      prescriptionType: source.prescriptionType,
-      diagnosis: source.diagnosis,
-      notes: source.notes,
-      allergies: source.allergies,
-      refillsAllowed: source.refillsAllowed,
-      isRenewable: source.isRenewable,
-      numberOfRenewals: source.numberOfRenewals,
-      validityPeriodDays: source.validityPeriodDays,
-      templateId: source.templateId,
-      items: source.items?.map((item) => ({
-        medicationId: item.medicationId,
-        medicationName: item.medicationName,
-        medicationNameAr: item.medicationNameAr,
-        dosageForm: item.dosageForm,
-        dosage: item.dosage,
-        frequency: item.frequency,
-        route: item.route,
-        quantity: item.quantity,
-        unit: item.unit,
-        qsp: item.qsp,
-        durationDays: item.durationDays,
-        instructions: item.instructions,
-        instructionsAr: item.instructionsAr,
-        isGenericAllowed: item.isGenericAllowed,
-        sequenceNumber: item.sequenceNumber,
-      })),
-    } as any;
+  const dto: CreatePrescriptionDto = {
+    userId: source.userId,
+    doctorId: source.doctorId,
+    clinicId: source.clinicId,
+    prescriptionDate: new Date().toISOString().split('T')[0],
+    prescriptionType: source.prescriptionType,
+    diagnosis: source.diagnosis,
+    notes: source.notes,
+    allergies: source.allergies,
+    refillsAllowed: source.refillsAllowed,
+    isRenewable: source.isRenewable,
+    numberOfRenewals: source.numberOfRenewals,
+    validityPeriodDays: source.validityPeriodDays,
+    templateId: source.templateId,
+    items: source.items?.map((item) => ({
+      medicationId: item.medicationId,
+      medicationName: item.medicationName,
+      medicationNameAr: item.medicationNameAr,
+      dosageForm: item.dosageForm,
+      dosage: item.dosage,
+      frequency: item.frequency,
+      route: item.route,
+      quantity: item.quantity,
+      unit: item.unit,
+      qsp: item.qsp,
+      durationDays: item.durationDays,
+      instructions: item.instructions,
+      instructionsAr: item.instructionsAr,
+      isGenericAllowed: item.isGenericAllowed,
+      sequenceNumber: item.sequenceNumber,
+    })),
+  } as any;
 
-    const result = await this.createPrescription(dto, audit);
+  const result = await this.createPrescription(dto, audit);
 
-    await this.prescriptionHistoryService.logAction(
-      result.prescription.id,
-      'CLONED',
-      audit?.performedBy ?? source.doctorId,
-      'DOCTOR',
-      { sourceId: id, sourcePrescriptionNumber: source.prescriptionNumber },
-      undefined,
-      audit?.ipAddress,
-      audit?.userAgent,
-    );
+  await this.prescriptionHistoryService.logAction(
+    result.prescription.id,
+    'CLONED',
+    audit?.performedBy ?? source.doctorId,
+    'DOCTOR',
+    { sourceId: id, sourcePrescriptionNumber: source.prescriptionNumber },
+    undefined,
+    audit?.ipAddress,
+    audit?.userAgent,
+  );
 
-    return result;
-  }
+  return result;
+}
 
   // ─── Draft Creation (from Queue Ticket) ────────────────────
 
@@ -330,52 +315,52 @@ export class PrescriptionService {
     ticketId: string,
     audit?: AuditContext,
   ): Promise<PrescriptionEntity> {
-    // Idempotent: return existing prescription if one exists for this ticket
-    const existing = await this.prescriptionRepository.findByTicket(ticketId);
-    if (existing) return existing;
+  // Idempotent: return existing prescription if one exists for this ticket
+  const existing = await this.prescriptionRepository.findByTicket(ticketId);
+  if(existing) return existing;
 
-    const ticket = await this.queueRepository.getTicket(ticketId);
-    if (!ticket) {
-      throw new NotFoundException('Queue ticket not found');
-    }
-    if (ticket.status !== queue_ticket_status.IN_PROGRESS) {
-      throw new BadRequestException(
-        'Can only create prescriptions for IN_PROGRESS tickets',
-      );
-    }
+  const ticket = await this.queueRepository.getTicket(ticketId);
+  if(!ticket) {
+    throw new NotFoundException('Queue ticket not found');
+  }
+    if(ticket.status !== queue_ticket_status.IN_PROGRESS) {
+  throw new BadRequestException(
+    'Can only create prescriptions for IN_PROGRESS tickets',
+  );
+}
 
-    const session = await this.queueRepository.getSession(
-      ticket.queueSessionId,
-    );
+const session = await this.queueRepository.getSession(
+  ticket.queueSessionId,
+);
 
-    const patientUserId = ticket.userId ?? ticket.patient?.userId;
+const patientUserId = ticket.userId ?? ticket.patient?.userId;
 
-    const prescription = await this.prescriptionRepository.create({
-      userId: patientUserId,
-      doctorId: session.doctorId,
-      clinicId: session.clinicId,
-      queueTicketId: ticketId,
-      prescriptionNumber: this.generatePrescriptionNumber(),
-      prescriptionDate: new Date(),
-      status: prescription_status.DRAFT,
-      createdById: audit?.performedBy ?? session.doctorId,
-    } as Partial<PrescriptionEntity>);
+const prescription = await this.prescriptionRepository.create({
+  userId: patientUserId,
+  doctorId: session.doctorId,
+  clinicId: session.clinicId,
+  queueTicketId: ticketId,
+  prescriptionNumber: this.generatePrescriptionNumber(),
+  prescriptionDate: new Date(),
+  status: prescription_status.DRAFT,
+  createdById: audit?.performedBy ?? session.doctorId,
+} as Partial<PrescriptionEntity>);
 
-    await this.prescriptionHistoryService.logAction(
-      prescription.id,
-      'CREATED',
-      audit?.performedBy ?? session.doctorId,
-      'DOCTOR',
-      {
-        prescriptionNumber: prescription.prescriptionNumber,
-        source: 'queue_ticket',
-      },
-      undefined,
-      audit?.ipAddress,
-      audit?.userAgent,
-    );
+await this.prescriptionHistoryService.logAction(
+  prescription.id,
+  'CREATED',
+  audit?.performedBy ?? session.doctorId,
+  'DOCTOR',
+  {
+    prescriptionNumber: prescription.prescriptionNumber,
+    source: 'queue_ticket',
+  },
+  undefined,
+  audit?.ipAddress,
+  audit?.userAgent,
+);
 
-    return this.prescriptionRepository.findOne(prescription.id);
+return this.prescriptionRepository.findOne(prescription.id);
   }
 
   // ─── Draft Creation (from Appointment) ─────────────────────
@@ -384,47 +369,47 @@ export class PrescriptionService {
     appointmentId: string,
     audit?: AuditContext,
   ): Promise<PrescriptionEntity> {
-    // Idempotent: return existing prescription if one exists for this appointment
-    const existing =
-      await this.prescriptionRepository.findByAppointment(appointmentId);
-    if (existing) return existing;
+  // Idempotent: return existing prescription if one exists for this appointment
+  const existing =
+    await this.prescriptionRepository.findByAppointment(appointmentId);
+  if(existing) return existing;
 
-    // Resolve appointment via the relation on the repository
-    const appointmentRepo = this.dataSource.getRepository('AppointmentEntity');
-    const appointment = await appointmentRepo.findOne({
-      where: { id: appointmentId },
-    });
-    if (!appointment) {
-      throw new NotFoundException('Appointment not found');
-    }
+  // Resolve appointment via the relation on the repository
+  const appointmentRepo = this.dataSource.getRepository('AppointmentEntity');
+  const appointment = await appointmentRepo.findOne({
+    where: { id: appointmentId },
+  });
+  if(!appointment) {
+    throw new NotFoundException('Appointment not found');
+  }
 
     const prescription = await this.prescriptionRepository.create({
-      userId: appointment.userId,
-      doctorId: appointment.doctorId,
-      clinicId: appointment.clinicId,
-      appointmentId,
-      prescriptionNumber: this.generatePrescriptionNumber(),
-      prescriptionDate: new Date(),
-      status: prescription_status.DRAFT,
-      createdById: audit?.performedBy ?? appointment.doctorId,
-    } as Partial<PrescriptionEntity>);
+    userId: appointment.userId,
+    doctorId: appointment.doctorId,
+    clinicId: appointment.clinicId,
+    appointmentId,
+    prescriptionNumber: this.generatePrescriptionNumber(),
+    prescriptionDate: new Date(),
+    status: prescription_status.DRAFT,
+    createdById: audit?.performedBy ?? appointment.doctorId,
+  } as Partial<PrescriptionEntity>);
 
-    await this.prescriptionHistoryService.logAction(
-      prescription.id,
-      'CREATED',
-      audit?.performedBy ?? appointment.doctorId,
-      'DOCTOR',
-      {
-        prescriptionNumber: prescription.prescriptionNumber,
-        source: 'appointment',
-      },
-      undefined,
-      audit?.ipAddress,
-      audit?.userAgent,
-    );
+  await this.prescriptionHistoryService.logAction(
+    prescription.id,
+    'CREATED',
+    audit?.performedBy ?? appointment.doctorId,
+    'DOCTOR',
+    {
+      prescriptionNumber: prescription.prescriptionNumber,
+      source: 'appointment',
+    },
+    undefined,
+    audit?.ipAddress,
+    audit?.userAgent,
+  );
 
-    return this.prescriptionRepository.findOne(prescription.id);
-  }
+  return this.prescriptionRepository.findOne(prescription.id);
+}
 
   // ─── Finalize Draft ────────────────────────────────────────
 
@@ -432,42 +417,42 @@ export class PrescriptionService {
     id: string,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (prescription.status !== prescription_status.DRAFT) {
-      throw new BadRequestException('Can only finalize DRAFT prescriptions');
-    }
+  if(prescription.status !== prescription_status.DRAFT) {
+  throw new BadRequestException('Can only finalize DRAFT prescriptions');
+}
 
-    prescription.status = prescription_status.FINALIZED;
-    prescription.prescriptionDate = new Date();
-    await this.prescriptionRepository.save(prescription);
+prescription.status = prescription_status.FINALIZED;
+prescription.prescriptionDate = new Date();
+await this.prescriptionRepository.save(prescription);
 
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'FINALIZED',
-      audit.performedBy,
-      'DOCTOR',
-      { prescriptionNumber: prescription.prescriptionNumber },
-      undefined,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+await this.prescriptionHistoryService.logAction(
+  id,
+  'FINALIZED',
+  audit.performedBy,
+  'DOCTOR',
+  { prescriptionNumber: prescription.prescriptionNumber },
+  undefined,
+  audit.ipAddress,
+  audit.userAgent,
+);
 
-    // Emit notification for patient
-    this.eventEmitter.emit('prescription.created.notification', {
-      eventName: 'prescription.finalized',
-      prescriptionId: prescription.id,
-      patientId: prescription.userId,
-      doctorId: prescription.doctorId,
-      channels: [NotificationChannel.IN_APP],
-      context: {
-        doctorName: '',
-        medicationNames: prescription.items?.map((i) => i.medicationName) || [],
-      },
-      data: { prescriptionId: prescription.id },
-    });
+// Emit notification for patient
+this.eventEmitter.emit('prescription.created.notification', {
+  eventName: 'prescription.finalized',
+  prescriptionId: prescription.id,
+  patientId: prescription.userId,
+  doctorId: prescription.doctorId,
+  channels: [NotificationChannel.IN_APP],
+  context: {
+    doctorName: '',
+    medicationNames: prescription.items?.map((i) => i.medicationName) || [],
+  },
+  data: { prescriptionId: prescription.id },
+});
 
-    return this.prescriptionRepository.findOne(id);
+return this.prescriptionRepository.findOne(id);
   }
 
   // ─── Lookup by Ticket / Appointment (nullable) ─────────────
@@ -475,8 +460,8 @@ export class PrescriptionService {
   async getPrescriptionByTicket(
     queueTicketId: string,
   ): Promise<PrescriptionEntity | null> {
-    return this.prescriptionRepository.findByTicket(queueTicketId);
-  }
+  return this.prescriptionRepository.findByTicket(queueTicketId);
+}
 
   // ─── Add Item with Medication Warnings ─────────────────────
 
@@ -484,118 +469,118 @@ export class PrescriptionService {
     prescriptionId: string,
     dto: CreatePrescriptionItemDto,
   ): Promise<{ item: PrescriptionItemEntity; warnings: string[] }> {
-    const prescription =
-      await this.prescriptionRepository.findOne(prescriptionId);
+  const prescription =
+    await this.prescriptionRepository.findOne(prescriptionId);
 
-    const warnings: string[] = [];
+  const warnings: string[] = [];
 
-    if (dto.medicationId) {
-      try {
-        const med = await this.medicationCatalogService.findOne(
-          dto.medicationId,
+  if(dto.medicationId) {
+  try {
+    const med = await this.medicationCatalogService.findOne(
+      dto.medicationId,
+    );
+
+    // Check patient allergies
+    if (prescription.allergies) {
+      const allergyLower = prescription.allergies.toLowerCase();
+      const medNameLower = (med.nom_de_marque || '').toLowerCase();
+      const genericLower = (med.dci || '').toLowerCase();
+      if (
+        (medNameLower && allergyLower.includes(medNameLower)) ||
+        (genericLower && allergyLower.includes(genericLower))
+      ) {
+        warnings.push(
+          `⚠ Allergie détectée: le patient a une allergie signalée à "${med.nom_de_marque}"`,
         );
-
-        // Check patient allergies
-        if (prescription.allergies) {
-          const allergyLower = prescription.allergies.toLowerCase();
-          const medNameLower = (med.nom_de_marque || '').toLowerCase();
-          const genericLower = (med.dci || '').toLowerCase();
-          if (
-            (medNameLower && allergyLower.includes(medNameLower)) ||
-            (genericLower && allergyLower.includes(genericLower))
-          ) {
-            warnings.push(
-              `⚠ Allergie détectée: le patient a une allergie signalée à "${med.nom_de_marque}"`,
-            );
-          }
-        }
-      } catch {
-        // Medication not found in catalog — skip warnings
       }
     }
+  } catch {
+    // Medication not found in catalog — skip warnings
+  }
+}
 
-    const item = await this.prescriptionItemService.addItem(
-      prescriptionId,
-      dto,
-    );
-    return { item, warnings };
+const item = await this.prescriptionItemService.addItem(
+  prescriptionId,
+  dto,
+);
+return { item, warnings };
   }
 
   // ─── Draft Cleanup ─────────────────────────────────────────
 
   async cleanupAbandonedDrafts(): Promise<number> {
-    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
+  const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
 
-    const qb = this.dataSource
-      .getRepository(PrescriptionEntity)
-      .createQueryBuilder('p')
-      .leftJoin('queue_ticket', 'qt', 'qt.id = p.queue_ticket_id')
-      .leftJoin('appointment', 'a', 'a.id = p.appointment_id')
-      .where('p.status = :status', { status: prescription_status.DRAFT })
-      .andWhere('p."createdAt" <= :cutoff', { cutoff: thirtyMinutesAgo })
-      .andWhere(
-        '(' +
-          "(p.queue_ticket_id IS NOT NULL AND qt.status IN ('COMPLETED', 'NO_SHOW', 'SKIPPED', 'CANCELLED'))" +
-          ' OR ' +
-          "(p.appointment_id IS NOT NULL AND a.status IN ('COMPLETED', 'CANCELLED'))" +
-          ' OR ' +
-          '(p.queue_ticket_id IS NULL AND p.appointment_id IS NULL)' +
-          ')',
-      );
+  const qb = this.dataSource
+    .getRepository(PrescriptionEntity)
+    .createQueryBuilder('p')
+    .leftJoin('queue_ticket', 'qt', 'qt.id = p.queue_ticket_id')
+    .leftJoin('appointment', 'a', 'a.id = p.appointment_id')
+    .where('p.status = :status', { status: prescription_status.DRAFT })
+    .andWhere('p."createdAt" <= :cutoff', { cutoff: thirtyMinutesAgo })
+    .andWhere(
+      '(' +
+      "(p.queue_ticket_id IS NOT NULL AND qt.status IN ('COMPLETED', 'NO_SHOW', 'SKIPPED', 'CANCELLED'))" +
+      ' OR ' +
+      "(p.appointment_id IS NOT NULL AND a.status IN ('COMPLETED', 'CANCELLED'))" +
+      ' OR ' +
+      '(p.queue_ticket_id IS NULL AND p.appointment_id IS NULL)' +
+      ')',
+    );
 
-    const drafts = await qb.getMany();
+  const drafts = await qb.getMany();
 
-    for (const draft of drafts) {
-      draft.status = prescription_status.CANCELLED;
-      await this.prescriptionRepository.save(draft);
+  for(const draft of drafts) {
+    draft.status = prescription_status.CANCELLED;
+    await this.prescriptionRepository.save(draft);
 
-      await this.prescriptionHistoryService.logAction(
-        draft.id,
-        'CANCELLED',
-        'SYSTEM',
-        'SYSTEM',
-        { reason: 'consultation_ended_without_finalizing' },
-        'Auto-cancelled: consultation ended without finalizing',
-        undefined,
-        undefined,
-      );
-    }
+    await this.prescriptionHistoryService.logAction(
+      draft.id,
+      'CANCELLED',
+      'SYSTEM',
+      'SYSTEM',
+      { reason: 'consultation_ended_without_finalizing' },
+      'Auto-cancelled: consultation ended without finalizing',
+      undefined,
+      undefined,
+    );
+  }
 
     return drafts.length;
-  }
+}
 
   // ─── Read ──────────────────────────────────────────────────
 
-  async getPrescription(id: string): Promise<PrescriptionEntity> {
-    return this.prescriptionRepository.findOne(id);
-  }
+  async getPrescription(id: string): Promise < PrescriptionEntity > {
+  return this.prescriptionRepository.findOne(id);
+}
 
   async getPrescriptionsByPatient(
     userId: string,
     filters?: FilterPrescriptionDto,
   ) {
-    return this.prescriptionRepository.findByPatient(userId, filters);
-  }
+  return this.prescriptionRepository.findByPatient(userId, filters);
+}
 
   async getPrescriptionsByDoctor(
     doctorId: string,
     filters?: FilterPrescriptionDto,
   ) {
-    return this.prescriptionRepository.findByDoctor(doctorId, filters);
-  }
+  return this.prescriptionRepository.findByDoctor(doctorId, filters);
+}
 
   async getPrescriptionsByClinic(
     clinicId: string,
     filters?: FilterPrescriptionDto,
   ) {
-    return this.prescriptionRepository.findByClinic(clinicId, filters);
-  }
+  return this.prescriptionRepository.findByClinic(clinicId, filters);
+}
 
   async getPrescriptionByAppointment(
     appointmentId: string,
   ): Promise<PrescriptionEntity | null> {
-    return this.prescriptionRepository.findByAppointment(appointmentId);
-  }
+  return this.prescriptionRepository.findByAppointment(appointmentId);
+}
 
   // ─── Update ────────────────────────────────────────────────
 
@@ -604,33 +589,33 @@ export class PrescriptionService {
     dto: UpdatePrescriptionDto,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (
-      prescription.status !== prescription_status.ACTIVE &&
+  if(
+    prescription.status !== prescription_status.ACTIVE &&
       prescription.status !== prescription_status.DRAFT
     ) {
-      throw new BadRequestException(
-        'Can only update active or draft prescriptions',
-      );
-    }
+  throw new BadRequestException(
+    'Can only update active or draft prescriptions',
+  );
+}
 
-    const { items, ...updateData } = dto;
-    Object.assign(prescription, updateData);
-    await this.prescriptionRepository.save(prescription);
+const { items, ...updateData } = dto;
+Object.assign(prescription, updateData);
+await this.prescriptionRepository.save(prescription);
 
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'UPDATED',
-      audit.performedBy,
-      'DOCTOR',
-      updateData,
-      undefined,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+await this.prescriptionHistoryService.logAction(
+  id,
+  'UPDATED',
+  audit.performedBy,
+  'DOCTOR',
+  updateData,
+  undefined,
+  audit.ipAddress,
+  audit.userAgent,
+);
 
-    return this.prescriptionRepository.findOne(id);
+return this.prescriptionRepository.findOne(id);
   }
 
   async cancelPrescription(
@@ -638,74 +623,74 @@ export class PrescriptionService {
     reason: string | undefined,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (prescription.status !== prescription_status.ACTIVE) {
-      throw new BadRequestException('Can only cancel active prescriptions');
-    }
+  if(prescription.status !== prescription_status.ACTIVE) {
+  throw new BadRequestException('Can only cancel active prescriptions');
+}
 
-    prescription.status = prescription_status.CANCELLED;
-    await this.prescriptionRepository.save(prescription);
+prescription.status = prescription_status.CANCELLED;
+await this.prescriptionRepository.save(prescription);
 
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'CANCELLED',
-      audit.performedBy,
-      'DOCTOR',
-      { reason },
-      reason,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+await this.prescriptionHistoryService.logAction(
+  id,
+  'CANCELLED',
+  audit.performedBy,
+  'DOCTOR',
+  { reason },
+  reason,
+  audit.ipAddress,
+  audit.userAgent,
+);
 
-    return prescription;
+return prescription;
   }
 
   async refillPrescription(
     id: string,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (
-      prescription.status !== prescription_status.ACTIVE &&
+  if(
+    prescription.status !== prescription_status.ACTIVE &&
       prescription.status !== prescription_status.REFILLED
     ) {
-      throw new BadRequestException(
-        'Can only refill active or previously refilled prescriptions',
-      );
-    }
+  throw new BadRequestException(
+    'Can only refill active or previously refilled prescriptions',
+  );
+}
 
-    if (
-      prescription.refillsAllowed == null ||
-      prescription.refillsAllowed === 0
-    ) {
-      throw new BadRequestException('This prescription does not allow refills');
-    }
+if (
+  prescription.refillsAllowed == null ||
+  prescription.refillsAllowed === 0
+) {
+  throw new BadRequestException('This prescription does not allow refills');
+}
 
-    if (prescription.refillsUsed >= prescription.refillsAllowed) {
-      throw new BadRequestException('Maximum number of refills reached');
-    }
+if (prescription.refillsUsed >= prescription.refillsAllowed) {
+  throw new BadRequestException('Maximum number of refills reached');
+}
 
-    prescription.refillsUsed += 1;
-    prescription.status = prescription_status.REFILLED;
-    await this.prescriptionRepository.save(prescription);
+prescription.refillsUsed += 1;
+prescription.status = prescription_status.REFILLED;
+await this.prescriptionRepository.save(prescription);
 
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'REFILLED',
-      audit.performedBy,
-      'DOCTOR',
-      {
-        refillsUsed: prescription.refillsUsed,
-        refillsAllowed: prescription.refillsAllowed,
-      },
-      undefined,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+await this.prescriptionHistoryService.logAction(
+  id,
+  'REFILLED',
+  audit.performedBy,
+  'DOCTOR',
+  {
+    refillsUsed: prescription.refillsUsed,
+    refillsAllowed: prescription.refillsAllowed,
+  },
+  undefined,
+  audit.ipAddress,
+  audit.userAgent,
+);
 
-    return prescription;
+return prescription;
   }
 
   async dispensePrescription(
@@ -713,142 +698,142 @@ export class PrescriptionService {
     dispensedBy: string,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (
-      prescription.status !== prescription_status.ACTIVE &&
+  if(
+    prescription.status !== prescription_status.ACTIVE &&
       prescription.status !== prescription_status.REFILLED
     ) {
-      throw new BadRequestException(
-        'Can only dispense active or refilled prescriptions',
-      );
-    }
+  throw new BadRequestException(
+    'Can only dispense active or refilled prescriptions',
+  );
+}
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+const queryRunner = this.dataSource.createQueryRunner();
+await queryRunner.connect();
+await queryRunner.startTransaction();
 
+try {
+  for (const item of prescription.items) {
     try {
-      for (const item of prescription.items) {
-        try {
-          let stockEntry = null;
+      let stockEntry = null;
 
-          if (item.medicationId) {
-            stockEntry = await this.stockRepository.findByClinicAndMedicationId(
-              prescription.clinicId,
-              item.medicationId,
-            );
-          }
-
-          if (!stockEntry) {
-            stockEntry =
-              await this.stockRepository.findByClinicAndMedicationName(
-                prescription.clinicId,
-                item.medicationName,
-              );
-          }
-
-          if (stockEntry) {
-            await this.stockRepository.deductStock(
-              stockEntry.id,
-              item.quantity,
-            );
-          } else {
-            this.logger.warn(
-              `No stock entry found for medication "${item.medicationName}" in clinic ${prescription.clinicId}. Skipping stock deduction.`,
-            );
-          }
-        } catch (error) {
-          this.logger.warn(
-            `Failed to deduct stock for medication "${item.medicationName}": ${error.message}`,
-          );
-        }
+      if (item.medicationId) {
+        stockEntry = await this.stockRepository.findByClinicAndMedicationId(
+          prescription.clinicId,
+          item.medicationId,
+        );
       }
 
-      prescription.isDispensed = true;
-      prescription.dispensedAt = new Date();
-      prescription.dispensedBy = dispensedBy;
-      prescription.status = prescription_status.FILLED;
-      await queryRunner.manager.save(prescription);
+      if (!stockEntry) {
+        stockEntry =
+          await this.stockRepository.findByClinicAndMedicationName(
+            prescription.clinicId,
+            item.medicationName,
+          );
+      }
 
-      await queryRunner.commitTransaction();
+      if (stockEntry) {
+        await this.stockRepository.deductStock(
+          stockEntry.id,
+          item.quantity,
+        );
+      } else {
+        this.logger.warn(
+          `No stock entry found for medication "${item.medicationName}" in clinic ${prescription.clinicId}. Skipping stock deduction.`,
+        );
+      }
     } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
+      this.logger.warn(
+        `Failed to deduct stock for medication "${item.medicationName}": ${error.message}`,
+      );
     }
+  }
 
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'DISPENSED',
-      audit.performedBy,
-      'PHARMACIST',
-      { dispensedBy },
-      undefined,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+  prescription.isDispensed = true;
+  prescription.dispensedAt = new Date();
+  prescription.dispensedBy = dispensedBy;
+  prescription.status = prescription_status.FILLED;
+  await queryRunner.manager.save(prescription);
 
-    return prescription;
+  await queryRunner.commitTransaction();
+} catch (error) {
+  await queryRunner.rollbackTransaction();
+  throw error;
+} finally {
+  await queryRunner.release();
+}
+
+await this.prescriptionHistoryService.logAction(
+  id,
+  'DISPENSED',
+  audit.performedBy,
+  'PHARMACIST',
+  { dispensedBy },
+  undefined,
+  audit.ipAddress,
+  audit.userAgent,
+);
+
+return prescription;
   }
 
   async markAsPrinted(
     id: string,
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    prescription.isPrinted = true;
-    prescription.printedAt = new Date();
+  prescription.isPrinted = true;
+  prescription.printedAt = new Date();
+  await this.prescriptionRepository.save(prescription);
+
+  await this.prescriptionHistoryService.logAction(
+    id,
+    'PRINTED',
+    audit.performedBy,
+    'DOCTOR',
+    undefined,
+    undefined,
+    audit.ipAddress,
+    audit.userAgent,
+  );
+
+  return prescription;
+}
+
+  async getHistory(prescriptionId: string) {
+  await this.prescriptionRepository.findOne(prescriptionId);
+  return this.prescriptionHistoryService.getHistory(prescriptionId);
+}
+
+  async checkExpiredPrescriptions(): Promise<number> {
+  const expired = await this.prescriptionRepository.findExpired();
+  for(const prescription of expired) {
+    prescription.status = prescription_status.EXPIRED;
     await this.prescriptionRepository.save(prescription);
 
     await this.prescriptionHistoryService.logAction(
-      id,
-      'PRINTED',
-      audit.performedBy,
-      'DOCTOR',
+      prescription.id,
+      'EXPIRED',
+      'SYSTEM',
+      'SYSTEM',
+      { previousStatus: prescription_status.ACTIVE },
       undefined,
       undefined,
-      audit.ipAddress,
-      audit.userAgent,
+      undefined,
     );
-
-    return prescription;
   }
-
-  async getHistory(prescriptionId: string) {
-    await this.prescriptionRepository.findOne(prescriptionId);
-    return this.prescriptionHistoryService.getHistory(prescriptionId);
-  }
-
-  async checkExpiredPrescriptions(): Promise<number> {
-    const expired = await this.prescriptionRepository.findExpired();
-    for (const prescription of expired) {
-      prescription.status = prescription_status.EXPIRED;
-      await this.prescriptionRepository.save(prescription);
-
-      await this.prescriptionHistoryService.logAction(
-        prescription.id,
-        'EXPIRED',
-        'SYSTEM',
-        'SYSTEM',
-        { previousStatus: prescription_status.ACTIVE },
-        undefined,
-        undefined,
-        undefined,
-      );
-    }
     this.logger.log(`Marked ${expired.length} prescriptions as expired`);
-    return expired.length;
-  }
+  return expired.length;
+}
 
   private generatePrescriptionNumber(): string {
-    const now = new Date();
-    const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
-    return `RX-${datePart}-${randomPart}`;
-  }
+  const now = new Date();
+  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
+  const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
+  return `RX-${datePart}-${randomPart}`;
+}
 
   // ─── PDF Generation ────────────────────────────────────────
 
@@ -863,43 +848,43 @@ export class PrescriptionService {
     },
     doctorInfo?: { fullName: string; specialty: string },
   ): Promise<Buffer> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+  const prescription = await this.prescriptionRepository.findOne(id);
 
-    // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
-    const hasPsychotropic = false;
+  // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
+  const hasPsychotropic = false;
 
-    const branch =
-      prescription.queueTicket?.queueSession?.branch ||
-      prescription.doctor?.primaryBranch;
-    const clinic = clinicInfo ?? {
-      name: prescription.clinic?.name ?? 'Cabinet Médical',
-      specialty: '',
-      address:
-        (prescription.clinic as any)?.city ||
-        (prescription.clinic as any)?.address ||
-        '',
-      phone: '',
-      logoImageUrl:
-        branch?.logoImageUrl || prescription.clinic?.logoImageUrl || undefined,
-    };
+  const branch =
+    prescription.queueTicket?.queueSession?.branch ||
+    prescription.doctor?.primaryBranch;
+  const clinic = clinicInfo ?? {
+    name: prescription.clinic?.name ?? 'Cabinet Médical',
+    specialty: '',
+    address:
+      (prescription.clinic as any)?.city ||
+      (prescription.clinic as any)?.address ||
+      '',
+    phone: '',
+    logoImageUrl:
+      branch?.logoImageUrl || prescription.clinic?.logoImageUrl || undefined,
+  };
 
-    const doctor = doctorInfo ?? {
-      fullName: prescription.doctor?.user
-        ? `${prescription.doctor.user.lastName} ${prescription.doctor.user.firstName}`
-        : 'Dr.',
-      specialty: prescription.doctor?.specialization ?? '',
-      cnomNumber:
-        (prescription.doctor as any)?.registrationNumber ||
-        (prescription.doctor as any)?.cnom ||
-        (prescription.doctor as any)?.orderNumber ||
-        '',
-    };
+  const doctor = doctorInfo ?? {
+    fullName: prescription.doctor?.user
+      ? `${prescription.doctor.user.lastName} ${prescription.doctor.user.firstName}`
+      : 'Dr.',
+    specialty: prescription.doctor?.specialization ?? '',
+    cnomNumber:
+      (prescription.doctor as any)?.registrationNumber ||
+      (prescription.doctor as any)?.cnom ||
+      (prescription.doctor as any)?.orderNumber ||
+      '',
+  };
 
-    return this.pdfService.generatePdf(
-      prescription,
-      clinic,
-      doctor,
-      hasPsychotropic,
-    );
-  }
+  return this.pdfService.generatePdf(
+    prescription,
+    clinic,
+    doctor,
+    hasPsychotropic,
+  );
+}
 }
