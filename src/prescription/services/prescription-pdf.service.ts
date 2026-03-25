@@ -148,8 +148,20 @@ export class PrescriptionPdfService {
         const ticket = prescription.queueTicket;
         const appointment = prescription.appointment;
 
+        // Use prescription.dateNaissance if present, else fallback to patient/ticket
+        let dateNaissance: string | null = null;
+        if (prescription.dateNaissance) {
+          dateNaissance = this.fmtDate(prescription.dateNaissance);
+        } else if (patient?.dateOfBirth) {
+          dateNaissance = this.fmtDate(patient.dateOfBirth);
+        } else if (ticket?.patientBirthDate) {
+          dateNaissance = this.fmtDate(ticket.patientBirthDate);
+        }
+
         let age: number | null = null;
-        if (patient?.dateOfBirth) {
+        if (prescription.dateNaissance) {
+          age = this.calcAge(new Date(prescription.dateNaissance));
+        } else if (patient?.dateOfBirth) {
           age = this.calcAge(new Date(patient.dateOfBirth));
         } else if (ticket?.patientBirthDate) {
           age = this.calcAge(new Date(ticket.patientBirthDate));
@@ -170,6 +182,16 @@ export class PrescriptionPdfService {
           );
         }
 
+        // Use prescription.adresseBranche for address, and branch/clinic phone for phone number
+        let branchAddress = prescription.adresseBranche || '';
+        let branchPhone = '';
+        if (clinicInfo.phone) {
+          branchPhone = clinicInfo.phone;
+        }
+
+        // Use prescription.faitA for signature block if present
+        let faitA = prescription.faitA || '';
+
         // FIX 5: stable sort — when sequenceNumbers tie, fall back to createdAt
         let sortedItems = [...(prescription.items ?? [])].sort((a, b) => {
           const diff = (a.sequenceNumber ?? 0) - (b.sequenceNumber ?? 0);
@@ -184,8 +206,15 @@ export class PrescriptionPdfService {
         const prescDate = prescription.createdAt ?? prescription.updatedAt;
 
         // ── Draw ──────────────────────────────────────────────────────
-        await this.drawHeader(doc, clinicInfo, doctorInfo, prescription);
-        this.drawPatientBar(doc, patientName, age, prescDate);
+        await this.drawHeader(
+          doc,
+          clinicInfo,
+          doctorInfo,
+          prescription,
+          branchAddress,
+          branchPhone,
+        );
+        this.drawPatientBar(doc, patientName, age, prescDate, dateNaissance);
 
         if (hasValue(prescription.diagnosis)) {
           this.drawSection(doc, 'DIAGNOSTIC');
@@ -215,7 +244,13 @@ export class PrescriptionPdfService {
         }
         // Always move to bottom for signature/footer
         doc.y = PAGE_H - MARGIN - reservedBottom;
-        this.drawSignatureBlock(doc, clinicInfo, doctorInfo, prescription);
+        this.drawSignatureBlock(
+          doc,
+          clinicInfo,
+          doctorInfo,
+          prescription,
+          faitA,
+        );
         this.drawFooter(doc, prescription);
 
         doc.end();
@@ -237,6 +272,8 @@ export class PrescriptionPdfService {
     ci: ClinicInfo,
     di: DoctorInfo,
     prescription: PrescriptionEntity,
+    branchAddress: string,
+    branchPhone: string,
   ): Promise<void> {
     const startY = doc.y;
     // Adjust logo size for better fit (proportional to A5 header)
@@ -255,19 +292,10 @@ export class PrescriptionPdfService {
         width: textW,
       });
 
-    // Prefer branch address/phone if available, else clinic
-    const branch =
-      prescription.queueTicket?.queueSession?.branch ??
-      prescription.doctor?.primaryBranch;
-
-    const address = branch?.address ?? ci.address ?? '';
-    const phone = branch?.phoneNumber ?? ci.phone ?? '';
-
-    // Always render address/phone line (even if empty)
-    const contactLine = [
-      address ? this.san(address) : '_________________',
-      phone ? `Tél : ${this.san(phone)}` : 'Tél : ____________',
-    ].join('  ·  ');
+    // Use prescription.adresseBranche for address, and branch/clinic phone for phone number
+    const address = branchAddress || ci.address || '_________________';
+    const phone = branchPhone ? `Tél : ${this.san(branchPhone)}` : '';
+    const contactLine = [address, phone].filter(Boolean).join('  ·  ');
 
     doc
       .fillColor(C.textMuted)
@@ -355,6 +383,7 @@ export class PrescriptionPdfService {
     patientName: string,
     age: number | null,
     prescDate: Date | string | null | undefined,
+    dateNaissance: string | null,
   ): void {
     const barH = 26;
     const barY = doc.y;
@@ -386,16 +415,21 @@ export class PrescriptionPdfService {
       });
 
     // ── Step 3: draw right (Age) right-aligned, centered vertically ─────
-    let ageStr = age !== null ? `Age : ${age} Ans` : '';
+
+    // Show only age (Âge : XX ans) if available
+    let rightInfo = '';
+    if (age !== null) {
+      rightInfo = `Âge : ${age} ans`;
+    }
     doc.fontSize(9).font('Helvetica-Bold');
-    const ageW = doc.widthOfString(ageStr);
-    const ageX = MARGIN + CONTENT_W - 8 - ageW;
-    if (ageStr) {
+    const rightW = doc.widthOfString(rightInfo);
+    const rightX = MARGIN + CONTENT_W - 8 - rightW;
+    if (rightInfo) {
       doc
         .fillColor(C.accent)
         .fontSize(9)
         .font('Helvetica-Bold')
-        .text(ageStr, ageX, centerY - 4, { lineBreak: false });
+        .text(rightInfo, rightX, centerY - 4, { lineBreak: false });
     }
 
     // ── Advance cursor past the bar ───────────────────────────────────────
@@ -548,23 +582,27 @@ export class PrescriptionPdfService {
     ci: ClinicInfo,
     di: DoctorInfo,
     prescription: PrescriptionEntity,
+    faitA: string,
   ): void {
     const STAMP_H = 58;
     const STAMP_W = (CONTENT_W - 12) / 2;
 
     this.ensureSpace(doc, STAMP_H + 40);
 
-    const branch =
-      prescription.queueTicket?.queueSession?.branch ??
-      prescription.doctor?.primaryBranch;
-
-    const city = this.san(
-      hasValue(branch?.commune)
-        ? branch!.commune
-        : hasValue(ci.address)
-          ? ci.address!
-          : '____________',
-    );
+    // Use faitA if present, else fallback to branch/clinic
+    let city = this.san(faitA);
+    if (!hasValue(city)) {
+      const branch =
+        prescription.queueTicket?.queueSession?.branch ??
+        prescription.doctor?.primaryBranch;
+      city = this.san(
+        hasValue(branch?.commune)
+          ? branch!.commune
+          : hasValue(ci.address)
+            ? ci.address!
+            : '____________',
+      );
+    }
 
     const doctorName = hasValue(di.fullName)
       ? `Dr. ${this.san(di.fullName)}`
