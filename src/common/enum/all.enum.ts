@@ -108,6 +108,7 @@ export enum chat_sender_type {
 
 export enum uploader_type {
   USER = 'USER',
+  PATIENT = 'PATIENT',
   DOCTOR = 'DOCTOR',
   CLINIC = 'CLINIC',
   LAB = 'LAB',
@@ -307,6 +308,7 @@ export enum ConversationType {
   BRANCH_STAFF = 'BRANCH_STAFF', // Permanent branch staff chat
   PATIENT_DOCTOR = 'PATIENT_DOCTOR', // One-on-one patient-doctor chat
   CLINIC_DOCTOR = 'CLINIC_DOCTOR', // One-on-one clinic manager-doctor chat
+  CLINIC_PATIENT = 'CLINIC_PATIENT', // One-on-one clinic-patient chat
   APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
 }
 export enum ParticipantType {

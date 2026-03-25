@@ -15,6 +15,7 @@ import { ClinicJoinRequestEntity } from 'src/clinic_join_request/entity/clinic_j
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
+import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
 
 @Injectable()
 export class AnalyticsService {
@@ -43,6 +44,7 @@ export class AnalyticsService {
     private readonly patientRepository: patientRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly userRepository: UserRepository,
+    private readonly queueRepository: QueueRepository,
   ) {}
 
   // ══════════════════════════════════════════════════════════════
@@ -74,19 +76,15 @@ export class AnalyticsService {
       where: { patientId: userId },
     }).catch(() => 0);
 
-    // Active queue ticket — count pending/waiting appointments
-    const activeTicketCount = await this.appointmentRepo.count({
-      where: {
-        userId,
-        status: In([appointment_status.CHECKED_IN, appointment_status.IN_PROGRESS]),
-      },
-    });
+    // Active queue ticket 
+    const queueTickets = await this.queueRepository.getActiveTicketByUser(userId);
+    const activeQueueTicket = queueTickets.length > 0 ? queueTickets[0] : null;
 
     const stats = [
       { value: String(upcomingCount), label: 'RDV à venir', color: 'blue', icon: 'calendar' },
       { value: String(pastCount), label: 'Visites passées', color: 'green', icon: 'check-circle' },
       { value: String(documentCount), label: 'Documents', color: 'purple', icon: 'file-text' },
-      { value: String(activeTicketCount), label: 'Ticket actif', color: 'orange', icon: 'ticket' },
+      { value: String(activeQueueTicket ? 1 : 0), label: 'Ticket actif', color: 'orange', icon: 'ticket' },
     ];
 
     // Upcoming appointments with details
@@ -121,43 +119,42 @@ export class AnalyticsService {
       };
     });
 
-    // Active ticket (most recent in-progress appointment)
-    const activeTicketRaw = await this.appointmentRepo.findOne({
-      where: {
-        userId,
-        status: In([appointment_status.CHECKED_IN, appointment_status.IN_PROGRESS]),
-      },
-      relations: ['clinic'],
-      order: { createdAt: 'DESC' },
-    });
-
-    const activeTicket = activeTicketRaw
+    // Active ticket (from queue system)
+    const activeTicket = activeQueueTicket
       ? {
-          title: `Consultation #${activeTicketRaw.queueNumber}`,
-          clinic: activeTicketRaw.clinic?.name ?? 'Clinique',
-          date: new Date(activeTicketRaw.createdAt).toLocaleDateString('fr-FR'),
-          status: activeTicketRaw.status === appointment_status.IN_PROGRESS ? 'En cours' : 'En attente',
-          statusColor: activeTicketRaw.status === appointment_status.IN_PROGRESS ? 'green' : 'yellow',
+          id: activeQueueTicket.id,
+          title: activeQueueTicket.ticketDisplay || `Ticket #${activeQueueTicket.ticketNumber}`,
+          clinic: activeQueueTicket.queueSession?.clinic?.name || 'Clinique',
+          doctor: activeQueueTicket.queueSession?.doctor?.user ? `Dr. ${activeQueueTicket.queueSession.doctor.user.firstName} ${activeQueueTicket.queueSession.doctor.user.lastName}` : null,
+          date: new Date(activeQueueTicket.createdAt).toLocaleDateString('fr-FR'),
+          status: activeQueueTicket.status,
+          statusColor: activeQueueTicket.status === 'IN_PROGRESS' ? 'green' : 'yellow',
           priority: 'Normal',
           priorityColor: 'blue',
+          position: activeQueueTicket.positionInQueue,
+          estimatedWaitMinutes: activeQueueTicket.estimatedWaitMinutes,
+          branchId: activeQueueTicket.queueSession?.branchId,
+          commune: activeQueueTicket.queueSession?.branch?.commune,
+          wilaya: activeQueueTicket.queueSession?.branch?.wilaya,
         }
       : null;
 
-    // Get user's clinics (via past appointments)
+    // Get user's clinics (via past appointments) - using branchId as the target
     const clinicAppointments = await this.appointmentRepo
       .createQueryBuilder('apt')
-      .select('apt.clinic_id', 'clinicId')
+      .select('slot.branchId', 'id')
       .addSelect('clinic.name', 'name')
       .distinct(true)
       .innerJoin('apt.clinic', 'clinic')
+      .innerJoin('apt.slot', 'slot')
       .where('apt.userId = :userId', { userId })
       .getRawMany();
 
     const accentColors = ['blue', 'emerald', 'purple', 'amber', 'rose'];
     const myClinics = clinicAppointments.map((c, i) => ({
-      id: c.clinicId,
+      id: c.id,
       name: c.name ?? 'Clinique',
-      address: '',
+      address: '', // Could be filled if we join branch, but for now name is enough
       accent: accentColors[i % accentColors.length],
       tag: 'Patient',
     }));

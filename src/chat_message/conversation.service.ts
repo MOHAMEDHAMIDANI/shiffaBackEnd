@@ -228,7 +228,7 @@ export class ConversationService {
       // Find doctor's primary branch for linking context if not a group chat
       const doctor = await this.doctorRepo.findOne({
         where: { id: doctorId },
-        select: ['primaryBranchId'],
+        select: ['id', 'primaryBranchId'],
       });
 
       if (doctor?.primaryBranchId) {
@@ -571,6 +571,61 @@ export class ConversationService {
       conversationId: conversation.id,
       participantId: doctorUserId,
       participantType: ParticipantType.DOCTOR,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    return conversation;
+  }
+
+  async getOrCreateClinicPatientConversation(
+    clinicManagerId: string,
+    patientUserId: string,
+    createdBy: string,
+  ): Promise<ConversationEntity> {
+    if (!clinicManagerId || !patientUserId) {
+      throw new BadRequestException('clinicManagerId and patientUserId are required');
+    }
+
+    let conversation = await this.conversationRepo.findOne({
+      where: {
+        type: ConversationType.CLINIC_PATIENT,
+        patientId: clinicManagerId,
+        doctorId: patientUserId,
+      },
+    });
+
+    if (conversation) {
+      return conversation;
+    }
+
+    conversation = this.conversationRepo.create({
+      type: ConversationType.CLINIC_PATIENT,
+      patientId: clinicManagerId,
+      doctorId: patientUserId,
+      isGroup: false,
+      isClinicStaffOnly: false,
+      isPermanent: false,
+      isPinnedByDefault: false,
+      allowVoiceMessages: true,
+      allowFileSharing: true,
+      createdBy,
+    });
+
+    conversation = await this.conversationRepo.save(conversation);
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: clinicManagerId,
+      participantType: ParticipantType.CLINIC_MANAGER,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: patientUserId,
+      participantType: ParticipantType.PATIENT,
       role: ParticipantRole.MEMBER,
       canLeave: false,
     });

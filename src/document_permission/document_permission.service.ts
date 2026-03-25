@@ -117,7 +117,7 @@ export class DocumentPermissionService {
 			const permission = await this.documentPermissionRepository.createPermission({
 				documentId,
 				granteeId: request.granteeId,
-				granteeType: request.granteeType as uploader_type,
+				granteeType: request.granteeType,
 				permission: request.requestedPermission,
 				grantedAt: new Date(),
 				expiresAt: expiry,

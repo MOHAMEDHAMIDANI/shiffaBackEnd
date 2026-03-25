@@ -190,7 +190,9 @@ export class PatientService {
 
     // Validate clinic patient exists
     const clinicPatient = await this.getPatientById(patientId);
-    if (!clinicPatient.branchId) {
+    const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(patientId);
+    
+    if (!clinicPatient.branchId && oldClinicIds.length === 0) {
       throw new BadRequestException(
         'Only clinic-created patient records can be linked to users',
       );
@@ -301,8 +303,9 @@ export class PatientService {
   ): Promise<PatientEntity> {
     const clinicPatient = await this.getPatientById(clinicPatientId);
     const existingPatient = await this.patientRepository.findPatientByUserId(userId);
+    const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(clinicPatientId);
 
-    if (!clinicPatient.branchId) {
+    if (!clinicPatient.branchId && oldClinicIds.length === 0) {
       throw new BadRequestException(
         'Source patient must be a clinic-created record',
       );
@@ -614,8 +617,9 @@ export class PatientService {
     if (isEmail) {
       user = await this.userRepository.findOneByEmail(trimmed);
     } else {
-      // Treat as phone – ensure it has country code
-      const phone = trimmed.startsWith('+') ? trimmed : trimmed.startsWith('213') ? `+${trimmed}` : `+213${trimmed}`;
+      // Treat as phone – ensure it has country code and NO '+' since the DB uses '213'
+      let phone = trimmed.replace(/^\+/, '');
+      if (!phone.startsWith('213')) phone = `213${phone}`;
       try {
         user = await this.userRepository.findOneByphoneNumber(phone);
       } catch {

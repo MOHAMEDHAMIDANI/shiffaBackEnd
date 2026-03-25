@@ -95,6 +95,22 @@ export class ConversationController {
     );
   }
 
+  @Post('clinic-patient')
+  async getOrCreateClinicPatientChat(
+    @Body() dto: { clinicManagerId: string; patientUserId: string; createdBy: string },
+  ) {
+    if (!dto?.clinicManagerId || !dto?.patientUserId || !dto?.createdBy) {
+      throw new BadRequestException(
+        'clinicManagerId, patientUserId and createdBy are required',
+      );
+    }
+    return this.conversationService.getOrCreateClinicPatientConversation(
+      dto.clinicManagerId,
+      dto.patientUserId,
+      dto.createdBy,
+    );
+  }
+
   @Post(':id/participants')
   async addParticipant(
     @Param('id') conversationId: string,

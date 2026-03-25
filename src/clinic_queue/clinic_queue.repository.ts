@@ -275,6 +275,7 @@ export class QueueRepository {
       .leftJoinAndSelect('session.doctor', 'doctor')
       .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('session.branch', 'branch')
+      .leftJoinAndSelect('session.clinic', 'clinic')
       .where('ticket.userId = :userId', { userId })
       .andWhere('ticket.status IN (:...statuses)', {
         statuses: [

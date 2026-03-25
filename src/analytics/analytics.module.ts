@@ -20,6 +20,7 @@ import { DoctorModule } from 'src/doctor/doctor.module';
 import { PatientModule } from 'src/patient/patient.module';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { UserModule } from 'src/user/user.module';
+import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { UserModule } from 'src/user/user.module';
     forwardRef(() => PatientModule),
     forwardRef(() => ClinicOwnerModule),
     forwardRef(() => UserModule),
+    forwardRef(() => ClinicQueueModule),
   ],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],

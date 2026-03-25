@@ -5,7 +5,7 @@ import {
   CreateDateColumn,
   Index,
 } from 'typeorm';
-import { permission_type } from 'src/common/enum/all.enum';
+import { permission_type, uploader_type } from 'src/common/enum/all.enum';
 
 @Entity('permission_request')
 @Index(['status', 'requestedAt'])
@@ -23,8 +23,8 @@ export class PermissionRequestEntity {
   @Column({ type: 'uuid' })
   granteeId: string;
 
-  @Column({ type: 'enum', enum: ['USER', 'DOCTOR', 'CLINIC', 'LAB', 'SYSTEM'] })
-  granteeType: 'USER' | 'DOCTOR' | 'CLINIC' | 'LAB' | 'SYSTEM';
+  @Column({ type: 'enum', enum: uploader_type })
+  granteeType: uploader_type;
 
   @Column({ type: 'uuid', nullable: true })
   patientId: string;

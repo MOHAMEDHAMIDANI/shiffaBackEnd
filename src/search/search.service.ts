@@ -56,8 +56,13 @@ export class SearchService {
 
 		const nearbyBranchIds = branchSearch.branchIds;
 
-		const doctorQuery = this.buildDoctorQuery(params, nearbyBranchIds);
-		const clinicQuery = this.buildClinicQuery(params, nearbyBranchIds);
+		// Only use branch IDs to filter doctors/clinics when geo search is active.
+		// Without geo, the terms filter on UUID fields (auto-mapped as text) fails silently.
+		const hasGeo = latitude !== undefined && longitude !== undefined;
+		const branchIdsForFilter = hasGeo ? nearbyBranchIds : [];
+
+		const doctorQuery = this.buildDoctorQuery(params, branchIdsForFilter);
+		const clinicQuery = this.buildClinicQuery(params, branchIdsForFilter);
 
 		// Search doctors and clinics independently — one missing index shouldn't break the other
 		const [doctorsResult, clinicsResult] = await Promise.allSettled([

@@ -298,14 +298,26 @@ export class AppointmentService {
         clinicId:      appointment.clinicId,
       });
 
+      // Fetch doctor and slot info for notification context
+      const doctor = await this.doctorRepository.findOne(slotDoctorId);
+      const slot = await this.appointmentSlotRepository.findSlotById(bookAppointmentDto.slotId);
+      
+      const context = {
+        doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+        patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
+        date: slotDate.toLocaleDateString('ar-DZ'), // Fallback format
+        time: slot?.startTime || '',
+        appointmentId: appointment.id,
+      };
+
       this.eventEmitter.emit('appointment.created', {
         eventName:     'appointment.created',
         appointmentId: appointment.id,
         patientId:     appointment.userId || undefined,
-        doctorId:      appointment.doctorId,
+        doctorId:      doctor?.userId, // Use User ID for notification recipient
         clinicId:      appointment.clinicId,
         channels:      [NotificationChannel.IN_APP],
-        context:       {},
+        context,
         data:          { appointmentId: appointment.id },
       });
 
@@ -430,18 +442,29 @@ export class AppointmentService {
       status: 'CANCELLED',
     });
 
+    // Fetch doctor and slot info for notification context
+    const doctor = await this.doctorRepository.findOne(appointment.doctorId);
+    const slot = await this.appointmentSlotRepository.findSlotById(appointment.slotId);
+    
+    const context = {
+      doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+      patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
+      date: slot?.appointmentDayId ? (await this.appointmentDayRepository.findDayById(slot.appointmentDayId))?.date : '',
+      appointmentId: id,
+    };
+
     // Notification event
     this.eventEmitter.emit('appointment.cancelled', {
       eventName: 'appointment.cancelled',
       appointmentId: id,
       patientId: user.id,
-      doctorId: appointment.doctorId,
+      doctorId: doctor?.userId, // Use User ID for notification recipient
       clinicId: appointment.clinicId,
       channels: [
         NotificationChannel.IN_APP,
         NotificationChannel.SMS,
       ],
-      context: {},
+      context,
       data: { appointmentId: id },
     });
 
@@ -757,18 +780,30 @@ async getUserAppointments(
         clinicId: updated?.clinicId,
       });
 
+      // Fetch doctor and new slot info for notification context
+      const doctor = await this.doctorRepository.findOne(updated!.doctorId);
+      const slot = await this.appointmentSlotRepository.findSlotById(newSlotId);
+      
+      const context = {
+        doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+        patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
+        date: slot?.appointmentDayId ? (await this.appointmentDayRepository.findDayById(slot.appointmentDayId))?.date : '',
+        time: slot?.startTime || '',
+        appointmentId: id,
+      };
+
       // Notification event
       this.eventEmitter.emit('appointment.rescheduled', {
         eventName: 'appointment.rescheduled',
         appointmentId: id,
         patientId: user.id,
-        doctorId: updated?.doctorId,
+        doctorId: doctor?.userId, // Use User ID for notification recipient
         clinicId: updated?.clinicId,
         channels: [
           NotificationChannel.IN_APP,
           NotificationChannel.SMS,
         ],
-        context: {},
+        context,
         data: { appointmentId: id },
       });
 
