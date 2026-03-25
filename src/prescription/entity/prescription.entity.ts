@@ -58,6 +58,28 @@ export class PrescriptionEntity {
   @JoinColumn({ name: 'queue_ticket_id' })
   queueTicket: QueueTicketEntity;
 
+  @Column({ name: 'date_naissance', type: 'date', nullable: true })
+  dateNaissance: Date;
+
+  @Column({
+    name: 'adresse_branche',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  adresseBranche: string;
+
+  @Column({
+    name: 'numero_branche',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  numeroBranche: string;
+
+  @Column({ name: 'fait_a', type: 'varchar', length: 128, nullable: true })
+  faitA: string;
+
   @Index({ unique: true, where: '"queue_ticket_id" IS NOT NULL' })
   @Column({ name: 'queue_ticket_id', type: 'uuid', nullable: true })
   queueTicketId: string;
