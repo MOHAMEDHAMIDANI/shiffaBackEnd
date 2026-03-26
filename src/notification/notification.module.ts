@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { JwtModule } from '@nestjs/jwt';
@@ -62,6 +63,7 @@ import { NotificationListener } from './listeners/notification.listener';
         secret: config.get<string>('ACCESS_TOKEN_SECRET'),
       }),
     }),
+    ClinicQueueModule,
   ],
   providers: [
     // Services
@@ -99,5 +101,3 @@ import { NotificationListener } from './listeners/notification.listener';
   ],
 })
 export class NotificationModule {}
-
-

@@ -10,6 +10,21 @@ export interface NotificationTemplate {
 export type LanguageTemplates = Record<string, NotificationTemplate>;
 
 export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
+  // ==================== Queue: Ticket Added (Doctor Notification) ====================
+  'queue.ticket.added': {
+    ar: {
+      title: 'تذكرة جديدة في الطابور',
+      body: 'المريض {{patientName}} أخذ تذكرة رقم {{ticketNumber}} عبر الإنترنت.',
+    },
+    fr: {
+      title: 'Nouveau ticket en ligne',
+      body: 'Le patient {{patientName}} a pris le ticket n° {{ticketNumber}} en ligne.',
+    },
+    en: {
+      title: 'New Online Queue Ticket',
+      body: 'Patient {{patientName}} took ticket #{{ticketNumber}} online.',
+    },
+  },
   // ==================== Appointments ====================
   'appointment.created': {
     ar: {
@@ -119,16 +134,31 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
   // ==================== Queue ====================
   'queue.ticket.called': {
     ar: {
-      title: 'تم استدعاؤك!',
-      body: 'رقم تذكرتك {{ticketNumber}} — توجه إلى {{roomName}} الآن',
+      title: 'حان دورك!',
+      body: 'تذكرتك رقم {{ticketNumber}} تم استدعاؤها في {{clinicName}}',
     },
     fr: {
-      title: 'Votre tour!',
-      body: 'Ticket {{ticketNumber}} — Rendez-vous à {{roomName}} maintenant',
+      title: "C'est votre tour !",
+      body: 'Votre ticket n° {{ticketNumber}} a été appelé à {{clinicName}}',
     },
     en: {
-      title: "You're called!",
-      body: 'Ticket {{ticketNumber}} — Go to {{roomName}} now',
+      title: "It's your turn!",
+      body: 'Your ticket #{{ticketNumber}} has been called at {{clinicName}}',
+    },
+  },
+
+  'queue.ticket.service.started': {
+    ar: {
+      title: 'الاستشارة قيد التقدم',
+      body: 'بدأت استشارتك الآن',
+    },
+    fr: {
+      title: 'Consultation en cours',
+      body: 'Votre consultation a commencé',
+    },
+    en: {
+      title: 'Consultation in progress',
+      body: 'Your consultation has started',
     },
   },
 
@@ -204,6 +234,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     en: {
       title: 'Queue Closed',
       body: 'Queue at {{clinicName}} is now closed',
+    },
+  },
+
+  'queue.ticket.cancelled': {
+    ar: {
+      title: 'تم إلغاء التذكرة',
+      body: 'تم إلغاء تذكرتك رقم {{ticketNumber}} في {{clinicName}}',
+    },
+    fr: {
+      title: 'Ticket annulé',
+      body: 'Votre ticket n° {{ticketNumber}} à {{clinicName}} a été annulé',
+    },
+    en: {
+      title: 'Ticket Cancelled',
+      body: 'Your ticket #{{ticketNumber}} at {{clinicName}} has been cancelled',
     },
   },
 

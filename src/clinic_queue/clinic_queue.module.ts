@@ -10,6 +10,7 @@ import { BranchQueueEntity } from './entity/branch_queue.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
 import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
 import { PrescriptionModule } from 'src/prescription/prescription.module';
 import { ClinicQueueController } from './clinic_queue.controller';
 import { ClinicQueueService } from './clinic_queue.service';
@@ -35,6 +36,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
       ClinicBranchEntity,
       DoctorAvailabilityEntity,
       DoctorQueueScheduleEntity,
+      UserEntity,
     ]),
     BullModule.registerQueue({ name: 'queue-processing' }),
     forwardRef(() => RealtimeModule),

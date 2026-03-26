@@ -277,6 +277,13 @@ export class ClinicQueueController {
     return this.queueService.getMyTickets(req['user'].sub);
   }
 
+  @Get('history')
+  @UseGuards(AuthGuard)
+  @ApiOperation({ summary: "Patient's past/completed tickets" })
+  getTicketHistory(@Req() req: Request) {
+    return this.queueService.getTicketHistory(req['user'].sub);
+  }
+
   // ==================== Display Endpoints (Public) ====================
 
   @Get('branch/:branchId/display')

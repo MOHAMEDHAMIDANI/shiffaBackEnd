@@ -402,6 +402,7 @@ export enum notification_category {
   QUEUE_SESSION_OPENED = 'QUEUE_SESSION_OPENED', // Doctor's queue is open
   QUEUE_SESSION_PAUSED = 'QUEUE_SESSION_PAUSED', // Doctor's queue is paused
   QUEUE_SESSION_CLOSED = 'QUEUE_SESSION_CLOSED', // Doctor's queue is closed
+  QUEUE_IN_PROGRESS = 'QUEUE_IN_PROGRESS', // Patient is in queue 
 }
 
 // ==================== Notification System Enums ====================
