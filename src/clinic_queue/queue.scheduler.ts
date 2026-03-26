@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { QueueRepository } from './clinic_queue.repository';
 import { ClinicQueueService } from './clinic_queue.service';
@@ -10,7 +10,7 @@ import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_
 import { DoctorQueueScheduleEntity } from './entity/doctor_queue_schedule.entity';
 
 @Injectable()
-export class QueueScheduler {
+export class QueueScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(QueueScheduler.name);
 
   constructor(
@@ -21,33 +21,58 @@ export class QueueScheduler {
     private readonly availabilityRepo: Repository<DoctorAvailabilityEntity>,
   ) {}
 
+  async onApplicationBootstrap() {
+    this.logger.log('Queue scheduler bootstrap check...');
+    await this.runMidnightReset();
+  }
+
   /**
    * Midnight: Close all OPEN sessions for past dates
    */
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async handleMidnightReset() {
-    this.logger.log('Running midnight queue reset...');
-    const today = new Date().toISOString().split('T')[0];
+    await this.runMidnightReset();
+  }
+
+  private async runMidnightReset() {
+    this.logger.log('Checking for past active sessions to close...');
+    // Local date instead of UTC
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const today = `${year}-${month}-${day}`;
 
     try {
-      const pastSessions = await this.queueRepo.findPastOpenSessions(today);
+      const pastSessions = await this.queueRepo.findPastActiveSessions(today);
+      let closedCount = 0;
 
       for (const session of pastSessions) {
-        await this.queueRepo.updateSession(session.id, {
-          status: queue_session_status.CLOSED,
-          closedAt: new Date(),
-        });
+        // Grace period: Skip sessions opened within the last 6 hours
+        // This avoids closing sessions opened just before or after midnight
+        const openedAt = session.openedAt || session.createdAt;
+        const hoursSinceOpened =
+          (now.getTime() - openedAt.getTime()) / (1000 * 60 * 60);
 
-        await this.eventPublisher.publishQueue('queue:sessionClosed', {
-          sessionId: session.id,
-          branchId: session.branchId,
-          reason: 'midnight_auto_close',
-        });
+        if (hoursSinceOpened < 6) {
+          this.logger.log(
+            `Skipping auto-close for very new past session: ${session.id} from ${session.date} (opened ${hoursSinceOpened.toFixed(1)}h ago)`,
+          );
+          continue;
+        }
+
+        this.logger.log(
+          `Auto-closing past active session: ${session.id} from ${session.date}`,
+        );
+        await this.queueService.closeQueue(session.id);
+        closedCount++;
       }
 
-      this.logger.log(
-        `Midnight reset: closed ${pastSessions.length} past sessions`,
-      );
+      if (closedCount > 0) {
+        this.logger.log(`Midnight reset: closed ${closedCount} past sessions`);
+      } else {
+        this.logger.log('No past active sessions need closing.');
+      }
     } catch (error) {
       this.logger.error('Midnight reset failed:', error);
     }
@@ -61,7 +86,13 @@ export class QueueScheduler {
     const NO_SHOW_THRESHOLD_MINUTES = 10;
 
     try {
-      const today = new Date().toISOString().split('T')[0];
+      // Local date instead of UTC
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const today = `${year}-${month}-${day}`;
+
       const openSessions = await this.queueRepo.findOpenSessionsForDate(today);
 
       let totalExpired = 0;
@@ -103,7 +134,13 @@ export class QueueScheduler {
   @Cron(CronExpression.EVERY_MINUTE)
   async handleWaitTimeRecalculation() {
     try {
-      const today = new Date().toISOString().split('T')[0];
+      // Local date instead of UTC
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const today = `${year}-${month}-${day}`;
+
       const openSessions = await this.queueRepo.findOpenSessionsForDate(today);
 
       for (const session of openSessions) {

@@ -87,7 +87,10 @@ export class ClinicMedicationStockRepository {
       .createQueryBuilder('stock')
       .innerJoinAndSelect('stock.medication', 'medication')
       .where('stock.clinicId = :clinicId', { clinicId })
-      .andWhere('medication.name ILIKE :name', { name: medicationName })
+      .andWhere(
+        '(medication.nom_de_marque ILIKE :name OR medication.dci ILIKE :name)',
+        { name: medicationName },
+      )
       .andWhere('stock.status != :expired', { expired: stock_status.EXPIRED })
       .andWhere('stock.status != :discontinued', {
         discontinued: stock_status.DISCONTINUED,
@@ -109,5 +112,14 @@ export class ClinicMedicationStockRepository {
     }
 
     return this.clinicMedicationStockRepository.save(stock);
+  }
+
+  async findClinicWithOwner(clinicId: string) {
+    return this.clinicMedicationStockRepository.manager
+      .getRepository('ClinicEntity')
+      .findOne({
+        where: { id: clinicId },
+        relations: ['owner'],
+      });
   }
 }

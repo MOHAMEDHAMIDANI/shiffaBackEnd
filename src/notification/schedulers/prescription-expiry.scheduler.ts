@@ -38,8 +38,8 @@ export class PrescriptionExpiryScheduler {
     for (const prescription of prescriptions) {
       this.logger.log(`Dispatching expiry warning for prescription ${prescription.prescriptionNumber} to user ${prescription.userId}`);
       
-      this.eventEmitter.emit('prescription.expiry.warning', {
-          eventName: 'prescription.expiry.warning',
+      this.eventEmitter.emit('prescription.expiring', {
+          eventName: 'prescription.expiring',
           prescriptionId: prescription.id,
           userId: prescription.userId,
           doctorId: prescription.doctorId,

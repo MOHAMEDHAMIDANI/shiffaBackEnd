@@ -9,6 +9,7 @@ import { RealtimeBroker } from './realtime.broker';
 import { AppointmentsGateway } from 'src/appointment/appointments.gateway';
 import { pushSseToUser } from 'src/notification/notification.sse.controller';
 import { QueueGateway } from 'src/clinic_queue/queue.gateway';
+import { NotificationGateway } from 'src/notification/notification.gateway';
 
 @Injectable()
 export class RealtimeSubscriber implements OnModuleInit {
@@ -20,7 +21,10 @@ export class RealtimeSubscriber implements OnModuleInit {
     @Optional()
     @Inject(QueueGateway)
     private readonly queueGateway?: QueueGateway,
-  ) { }
+    @Optional()
+    @Inject(NotificationGateway)
+    private readonly notificationGateway?: NotificationGateway,
+  ) {}
 
   async onModuleInit() {
     // ── Appointment events ────────────────────────────────────────────────
@@ -88,8 +92,10 @@ export class RealtimeSubscriber implements OnModuleInit {
           // Map them so emitAppointmentEvent can route to the correct rooms.
           const normalized = {
             ...data,
-            patientUserId: data.patientUserId ?? (data.userId as string | undefined),
-            doctorUserId: data.doctorUserId ?? (data.doctorId as string | undefined),
+            patientUserId:
+              data.patientUserId ?? (data.userId as string | undefined),
+            doctorUserId:
+              data.doctorUserId ?? (data.doctorId as string | undefined),
           };
           this.appointmentsGateway.emitAppointmentEvent(event, normalized);
         }
@@ -98,9 +104,31 @@ export class RealtimeSubscriber implements OnModuleInit {
 
     // ── Notifications ─────────────────────────────────────────────────────
     await this.broker.subscribe('notifications', (payload) => {
-      const { userId, notification } = payload || {};
-      if (!userId) return;
-      pushSseToUser(userId, { type: 'notification', notification });
+      const { event, data } = payload || {};
+      if (!event || !data) return;
+
+      // Emit to WebSocket clients
+      if (this.notificationGateway) {
+        const userIds = Array.isArray(data.recipientIds)
+          ? data.recipientIds
+          : [data.userId];
+
+        for (const userId of userIds) {
+          if (userId) {
+            this.notificationGateway.emitToUser(userId, event, data);
+          }
+        }
+      }
+
+      // Also push to SSE clients as a fallback/alternative
+      const userIds = Array.isArray(data.recipientIds)
+        ? data.recipientIds
+        : [data.userId];
+      for (const userId of userIds) {
+        if (userId) {
+          pushSseToUser(userId, { type: event, notification: data });
+        }
+      }
     });
 
     // ── Queue / clinic-queue events ───────────────────────────────────────
@@ -108,7 +136,37 @@ export class RealtimeSubscriber implements OnModuleInit {
       const { event, data } = payload || {};
       if (!event || !data) return;
       if (this.queueGateway) {
-        this.queueGateway.emitQueueEvent(event, data);
+        // Map backend events to frontend-expected names
+        let frontendEvent = event;
+
+        if (event.startsWith('queue:')) {
+          const type = event.split(':')[1];
+          switch (type) {
+            case 'ticketJoined':
+              frontendEvent = 'queue:updated';
+              break;
+            case 'ticketCalled':
+              frontendEvent = 'ticket:called';
+              break;
+            case 'ticketServiceStarted':
+            case 'ticketCompleted':
+            case 'ticketNoShow':
+            case 'ticketCancelled':
+            case 'ticketTransferred':
+            case 'ticketResumed':
+            case 'noShowsExpired':
+              frontendEvent = 'ticket:statusChanged';
+              break;
+            case 'sessionOpened':
+            case 'sessionPaused':
+            case 'sessionResumed':
+            case 'sessionClosed':
+              frontendEvent = 'queue:sessionStatusChanged';
+              break;
+          }
+        }
+
+        this.queueGateway.emitQueueEvent(frontendEvent, data);
       }
     });
 

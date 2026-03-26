@@ -36,12 +36,16 @@ export class NotificationOrchestrator {
    * - Enqueues per channel to BullMQ
    */
   async dispatch(event: NotificationEvent): Promise<void> {
+    this.logger.debug(
+      `[ORCH] Dispatch called for event.type=${event.type}, recipients=${event.recipientIds.join(', ')}`,
+    );
     for (const recipientId of event.recipientIds) {
       try {
+        this.logger.debug(`[ORCH] Dispatching to recipientId=${recipientId}`);
         await this.dispatchToRecipient(recipientId, event);
       } catch (error) {
         this.logger.error(
-          `Failed to dispatch notification to ${recipientId}: ${error.message}`,
+          `[ORCH] Failed to dispatch notification to ${recipientId}: ${error.message}`,
           error.stack,
         );
       }

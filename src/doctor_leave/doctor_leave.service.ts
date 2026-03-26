@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  Logger,
 } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager } from 'typeorm';
@@ -15,7 +16,9 @@ import {
   leave_type,
   role_type,
   appointment_status,
+  NotificationChannel,
 } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
@@ -135,6 +138,8 @@ export interface LeaveWithConflictsResponse {
 
 @Injectable()
 export class DoctorLeaveService {
+  private readonly logger = new Logger(DoctorLeaveService.name);
+
   constructor(
     private readonly repository: DoctorLeaveRepository,
     private readonly leaveBranchRepository: DoctorLeaveBranchRepository,
@@ -144,6 +149,7 @@ export class DoctorLeaveService {
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly creditTransactionRepository: LeaveCreditTransactionRepository,
     private readonly conflictRepository: LeaveConflictRepository,
+    private readonly eventEmitter: EventEmitter2,
     @InjectEntityManager()
     private readonly entityManager: EntityManager,
   ) {}
@@ -182,12 +188,14 @@ export class DoctorLeaveService {
     }
 
     // Support single branchId or multiple clinicBranchIds
-    const uniqueBranchIds = dto.branchId 
-      ? [dto.branchId] 
+    const uniqueBranchIds = dto.branchId
+      ? [dto.branchId]
       : [...new Set(dto.clinicBranchIds || [])];
 
     if (!uniqueBranchIds.length) {
-      throw new BadRequestException('At least one branch must be selected for leave');
+      throw new BadRequestException(
+        'At least one branch must be selected for leave',
+      );
     }
 
     uniqueBranchIds.forEach((branchId) => {
@@ -302,7 +310,45 @@ export class DoctorLeaveService {
     );
 
     // Return with conflicts information
-    return this.getLeaveWithConflicts(created.id);
+    const result = await this.getLeaveWithConflicts(created.id);
+
+    // Notify clinic owner about the leave request
+    try {
+      const clinic = await this.entityManager
+        .getRepository('ClinicEntity')
+        .findOne({
+          where: { id: clinicId },
+          relations: ['owner'],
+        });
+
+      const ownerUserId = (clinic as any)?.owner?.userId;
+
+      if (ownerUserId) {
+        this.eventEmitter.emit('doctor.leave.created', {
+          eventName: 'doctor.leave.created',
+          leaveId: created.id,
+          doctorId: created.doctorId,
+          clinicId: created.clinicId,
+          recipientIds: [ownerUserId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            doctorName: doctor.user
+              ? `${doctor.user.firstName} ${doctor.user.lastName}`
+              : 'Doctor',
+            startDate: created.startDate,
+            endDate: created.endDate,
+            leaveType: created.leaveType,
+          },
+          data: { leaveId: created.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave request notification: ${err.message}`,
+      );
+    }
+
+    return result;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -510,7 +556,35 @@ export class DoctorLeaveService {
       rejectionReason: null,
     });
 
-    return this.getLeaveWithConflicts(leaveId);
+    const result = await this.getLeaveWithConflicts(leaveId);
+
+    // Notify doctor about leave approval
+    try {
+      const doctor = await this.doctorRepository.findOne(leave.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.leave.approved', {
+          eventName: 'doctor.leave.approved',
+          leaveId: leave.id,
+          doctorId: leave.doctorId,
+          clinicId: leave.clinicId,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+            leaveType: leave.leaveType,
+            status: 'APPROVED',
+          },
+          data: { leaveId: leave.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave approval notification: ${err.message}`,
+      );
+    }
+
+    return result;
   }
 
   async reject(
@@ -541,7 +615,36 @@ export class DoctorLeaveService {
     // Clean up conflicts (no longer relevant)
     await this.conflictRepository.deleteConflictsForLeave(leaveId);
 
-    return this.getLeaveWithConflicts(leaveId);
+    const result = await this.getLeaveWithConflicts(leaveId);
+
+    // Notify doctor about leave rejection
+    try {
+      const doctor = await this.doctorRepository.findOne(leave.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.leave.rejected', {
+          eventName: 'doctor.leave.rejected',
+          leaveId: leave.id,
+          doctorId: leave.doctorId,
+          clinicId: leave.clinicId,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+            leaveType: leave.leaveType,
+            status: 'REJECTED',
+            rejectionReason: dto.rejectionReason || 'No reason provided',
+          },
+          data: { leaveId: leave.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave rejection notification: ${err.message}`,
+      );
+    }
+
+    return result;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

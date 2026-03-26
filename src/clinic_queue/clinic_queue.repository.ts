@@ -117,14 +117,20 @@ export class QueueRepository {
     });
   }
 
-  async findPastOpenSessions(
+  async findPastActiveSessions(
     beforeDate: string,
   ): Promise<QueueSessionEntity[]> {
     return this.sessionRepo.find({
-      where: {
-        status: queue_session_status.OPEN,
-        date: LessThan(beforeDate),
-      },
+      where: [
+        {
+          status: queue_session_status.OPEN,
+          date: LessThan(beforeDate),
+        },
+        {
+          status: queue_session_status.PAUSED,
+          date: LessThan(beforeDate),
+        },
+      ],
     });
   }
 
@@ -241,6 +247,20 @@ export class QueueRepository {
     return this.getActiveTickets(sessionId, [queue_ticket_status.WAITING]);
   }
 
+  async getTicketsBySession(
+    sessionId: string,
+    statuses?: queue_ticket_status[],
+  ): Promise<QueueTicketEntity[]> {
+    const where: any = { queueSessionId: sessionId };
+    if (statuses && statuses.length > 0) {
+      where.status = In(statuses);
+    }
+    return this.ticketRepo.find({
+      where,
+      relations: ['user', 'patient'],
+    });
+  }
+
   async getActiveTicketByPatient(
     patientId: string,
     date?: string,
@@ -285,6 +305,26 @@ export class QueueRepository {
           queue_ticket_status.ON_HOLD,
         ],
       })
+      .getMany();
+  }
+
+  async getTicketHistoryByUser(userId: string): Promise<QueueTicketEntity[]> {
+    return this.ticketRepo
+      .createQueryBuilder('ticket')
+      .leftJoinAndSelect('ticket.queueSession', 'session')
+      .leftJoinAndSelect('session.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('session.branch', 'branch')
+      .leftJoinAndSelect('session.clinic', 'clinic')
+      .where('ticket.userId = :userId', { userId })
+      .andWhere('ticket.status IN (:...statuses)', {
+        statuses: [
+          queue_ticket_status.COMPLETED,
+          queue_ticket_status.CANCELLED,
+          queue_ticket_status.NO_SHOW,
+        ],
+      })
+      .orderBy('ticket.createdAt', 'DESC')
       .getMany();
   }
 
@@ -520,7 +560,12 @@ export class QueueRepository {
   // =============== Display data ===============
 
   async getDisplayData(branchId: string, doctorId?: string) {
-    const today = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const today = `${year}-${month}-${day}`;
+
     const where: any = {
       branchId,
       date: today,

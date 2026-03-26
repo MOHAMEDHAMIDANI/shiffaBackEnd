@@ -33,12 +33,15 @@ export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
         client.handshake.headers?.authorization?.replace('Bearer ', '');
 
       if (!token && client.handshake.headers.cookie) {
-        // Simple cookie parser for common formats
-        const cookieToken = client.handshake.headers.cookie
-          .split('; ')
-          .find((row) => row.startsWith('access_token='))
-          ?.split('=')[1];
-        if (cookieToken) token = cookieToken;
+        // Robust cookie parser
+        const cookies = client.handshake.headers.cookie
+          .split(';')
+          .reduce((acc, c) => {
+            const [key, val] = c.trim().split('=');
+            if (key && val) acc[key] = val;
+            return acc;
+          }, {} as Record<string, string>);
+        token = cookies['access_token'];
       }
 
       if (!token) {

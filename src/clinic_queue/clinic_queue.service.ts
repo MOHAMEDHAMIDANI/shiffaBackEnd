@@ -18,6 +18,7 @@ import {
   queue_session_status,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
+import { UserEntity } from 'src/user/entity/user.entity';
 
 import { EventPublisher } from 'src/events/event.publisher';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -39,6 +40,8 @@ export class ClinicQueueService {
     private readonly smsService: SmsService,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
     @Inject(forwardRef(() => PrescriptionService))
     private readonly prescriptionService: PrescriptionService,
   ) {}
@@ -49,12 +52,42 @@ export class ClinicQueueService {
     dto: CreateQueueSessionDto,
     userId: string,
   ): Promise<QueueSessionEntity> {
-    const date = dto.date || new Date().toISOString().split('T')[0];
+    // Use local date instead of UTC ISO split to align with the clinic's local day
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const date = dto.date || `${year}-${month}-${day}`;
 
     const branch = await this.branchRepo.findOne({
       where: { id: dto.branchId },
     });
     if (!branch) throw new NotFoundException('Branch not found');
+
+    // Auto-close any existing active sessions from past dates for this doctor+branch
+    try {
+      const pastActive = await this.queueRepo.findSessions({
+        branchId: dto.branchId,
+        doctorId: dto.doctorId,
+      });
+
+      for (const s of pastActive) {
+        if (
+          s.date < date &&
+          (s.status === queue_session_status.OPEN ||
+            s.status === queue_session_status.PAUSED)
+        ) {
+          this.logger.log(
+            `Auto-closing leftover session ${s.id} from ${s.date}`,
+          );
+          await this.closeQueue(s.id);
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to auto-close leftover sessions: ${err.message}`,
+      );
+    }
 
     const session = await this.queueRepo.findOrCreateSession(
       dto.doctorId,
@@ -133,6 +166,33 @@ export class ClinicQueueService {
       sessionId,
       branchId: session.branchId,
     });
+
+    // Notify all WAITING patients that the queue session has been closed
+    try {
+      const tickets = await this.queueRepo.getTicketsBySession(sessionId);
+      const waitingTickets = (tickets || []).filter(
+        (t) => t.status === queue_ticket_status.WAITING && t.userId,
+      );
+      for (const ticket of waitingTickets) {
+        this.eventEmitter.emit('queue.session.closed', {
+          eventName: 'queue.session.closed',
+          ticketId: ticket.id,
+          sessionId,
+          patientId: ticket.userId,
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            ticketNumber: ticket.ticketDisplay,
+            clinicName: session.clinic?.name || 'Clinic',
+          },
+          data: { ticketId: ticket.id, sessionId },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to notify waiting patients on session close: ${err.message}`,
+      );
+    }
+
     return updated;
   }
 
@@ -187,7 +247,12 @@ export class ClinicQueueService {
     if (dto.queueSessionId) {
       session = await this.getSessionOrFail(dto.queueSessionId);
     } else if (dto.doctorId && dto.branchId) {
-      const date = dto.date || new Date().toISOString().split('T')[0];
+      // Local date instead of UTC ISO split
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const date = dto.date || `${year}-${month}-${day}`;
       const branch = await this.branchRepo.findOne({
         where: { id: dto.branchId },
       });
@@ -270,20 +335,27 @@ export class ClinicQueueService {
       joinedAt: new Date(),
       estimatedWaitMinutes: estimatedWait,
       notes: dto.notes,
-      isOnlineJoin: false,
+      isOnlineJoin: dto.entryType === queue_entry_type.ONLINE_REMOTE,
       hasArrived: true,
       positionInQueue: position.length + 1,
     });
 
     await this.queueRepo.recalculatePositions(session.id);
 
+    this.logger.log(
+      `[joinQueue] About to emit queue:ticketAdded for ticketId=${ticket.id}, sessionId=${session.id}`,
+    );
     await this.eventPublisher.publishQueue('queue:ticketAdded', {
       sessionId: session.id,
       branchId: session.branchId,
       ticketId: ticket.id,
       ticketDisplay,
       position: position.length + 1,
+      patientName: ticket.patientName,
     });
+    this.logger.log(
+      `[joinQueue] Emitted queue:ticketAdded for ticketId=${ticket.id}, sessionId=${session.id}`,
+    );
 
     this.logger.log(
       `Ticket created: ${ticketDisplay} in session ${session.id}`,
@@ -316,6 +388,17 @@ export class ClinicQueueService {
     }
 
     dto.entryType = queue_entry_type.ONLINE_REMOTE;
+
+    // Fetch user profile to populate ticket details
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    if (user) {
+      dto.patientName =
+        `${user.firstName || ''} ${user.lastName || ''}`.trim() || undefined;
+      dto.patientPhone = user.phoneNumber || undefined;
+      // Note: UserEntity doesn't seem to have a birthDate, so we leave it as is
+      // or map from another profile relation if it exists, but for now we set what we have
+    }
+
     const ticket = await this.joinQueue(dto, userId);
 
     // Send bilingual SMS confirmation for online ticket
@@ -368,20 +451,32 @@ export class ClinicQueueService {
       userId: nextTicket.userId,
     });
 
-    // TODO: replace with SMS
     // Notification: your turn has been called
-    // if (nextTicket.userId) {
-    //   this.eventEmitter.emit('queue.ticket.called', {
-    //     eventName: 'queue.ticket.called',
-    //     ticketId: nextTicket.id,
-    //     sessionId,
-    //     branchId: session.branchId,
-    //     patientId: nextTicket.userId,
-    //     channels: [NotificationChannel.IN_APP],
-    //     context: { ticketNumber: nextTicket.ticketDisplay },
-    //     data: { ticketId: nextTicket.id, sessionId },
-    //   });
-    // }
+    if (nextTicket.userId) {
+      // Use short ticket number (zero-padded), clinic name, and doctor name
+      const shortTicketNumber = String(nextTicket.ticketNumber).padStart(
+        3,
+        '0',
+      );
+      const clinicName = session.clinic?.name || 'العيادة';
+      const doctorName = session.doctor?.user
+        ? `${session.doctor.user.firstName || ''} ${session.doctor.user.lastName || ''}`.trim()
+        : 'الطبيب';
+      this.eventEmitter.emit('queue.ticket.called', {
+        eventName: 'queue.ticket.called',
+        ticketId: nextTicket.id,
+        sessionId,
+        branchId: session.branchId,
+        patientId: nextTicket.userId, // This maps to the user's ID
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          ticketNumber: shortTicketNumber,
+          clinicName,
+          doctorName,
+        },
+        data: { ticketId: nextTicket.id, sessionId },
+      });
+    }
 
     const nextInLine = await this.queueRepo.findNextInQueue(sessionId);
     if (nextInLine) {
@@ -393,19 +488,18 @@ export class ClinicQueueService {
         position: 1,
       });
 
-      // TODO: replace with SMS
       // Notification: your turn is approaching
-      // if (nextInLine.userId) {
-      //   this.eventEmitter.emit('queue.turn.approaching', {
-      //     eventName: 'queue.turn.approaching',
-      //     ticketId: nextInLine.id,
-      //     sessionId,
-      //     patientId: nextInLine.userId,
-      //     channels: [NotificationChannel.IN_APP],
-      //     context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
-      //     data: { ticketId: nextInLine.id, sessionId },
-      //   });
-      // }
+      if (nextInLine.userId) {
+        this.eventEmitter.emit('queue.turn.approaching', {
+          eventName: 'queue.turn.approaching',
+          ticketId: nextInLine.id,
+          sessionId,
+          patientId: nextInLine.userId, // This maps to the user's ID
+          channels: [NotificationChannel.IN_APP],
+          context: { ticketNumber: nextInLine.ticketDisplay, position: 1 },
+          data: { ticketId: nextInLine.id, sessionId },
+        });
+      }
     }
 
     // SMS approaching alert for ticket at position 2 (2 positions away from being called)
@@ -443,12 +537,27 @@ export class ClinicQueueService {
       serviceStartAt: new Date(),
     });
 
-    await this.eventPublisher.publishQueue('queue:ticketStatusChanged', {
+    await this.eventPublisher.publishQueue('queue:ticketServiceStarted', {
       sessionId: ticket.queueSessionId,
       branchId: ticket.queueSession?.branchId,
       ticketId,
       status: queue_ticket_status.IN_PROGRESS,
+      userId: ticket.userId,
     });
+
+    // Notification: your consultation has started
+    if (ticket.userId) {
+      this.eventEmitter.emit('queue.ticket.service.started', {
+        eventName: 'queue.ticket.service.started',
+        ticketId: ticket.id,
+        sessionId: ticket.queueSessionId,
+        branchId: ticket.queueSession?.branchId,
+        patientId: ticket.userId,
+        channels: [NotificationChannel.IN_APP],
+        context: { ticketNumber: ticket.ticketDisplay },
+        data: { ticketId: ticket.id, sessionId: ticket.queueSessionId },
+      });
+    }
 
     // Request auto-draft prescription for this ticket
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
@@ -760,19 +869,21 @@ export class ClinicQueueService {
       ticketId,
     });
 
-    // TODO: replace with SMS
-    // Notification: your ticket was cancelled
-    // if (ticket.userId) {
-    //   this.eventEmitter.emit('queue.ticket.cancelled', {
-    //     eventName: 'queue.ticket.cancelled',
-    //     ticketId,
-    //     sessionId: ticket.queueSessionId,
-    //     patientId: ticket.userId,
-    //     channels: [NotificationChannel.IN_APP],
-    //     context: { ticketNumber: ticket.ticketDisplay },
-    //     data: { ticketId },
-    //   });
-    // }
+    // Notify patient that their ticket was cancelled
+    if (ticket.userId) {
+      this.eventEmitter.emit('queue.ticket.cancelled', {
+        eventName: 'queue.ticket.cancelled',
+        ticketId,
+        sessionId: ticket.queueSessionId,
+        patientId: ticket.userId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          ticketNumber: ticket.ticketDisplay,
+          clinicName: ticket.queueSession?.clinic?.name || 'Clinic',
+        },
+        data: { ticketId },
+      });
+    }
 
     return updated;
   }
@@ -871,6 +982,10 @@ export class ClinicQueueService {
     );
 
     return ticketsWithProgression;
+  }
+
+  async getTicketHistory(userId: string): Promise<QueueTicketEntity[]> {
+    return this.queueRepo.getTicketHistoryByUser(userId);
   }
 
   async getMyTicketsByPatient(patientId: string): Promise<QueueTicketEntity[]> {

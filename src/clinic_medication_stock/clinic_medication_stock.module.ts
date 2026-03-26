@@ -4,9 +4,13 @@ import { ClinicMedicationStockController } from './clinic_medication_stock.contr
 import { ClinicMedicationStockService } from './clinic_medication_stock.service';
 import { ClinicMedicationStockEntity } from './entity/clinic_medication_stock.entity';
 import { ClinicMedicationStockRepository } from './clinic_medication_stock.repository';
+import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ClinicMedicationStockEntity])],
+  imports: [
+    TypeOrmModule.forFeature([ClinicMedicationStockEntity]),
+    ClinicOwnerModule,
+  ],
   controllers: [ClinicMedicationStockController],
   providers: [ClinicMedicationStockService, ClinicMedicationStockRepository],
   exports: [ClinicMedicationStockService, ClinicMedicationStockRepository],

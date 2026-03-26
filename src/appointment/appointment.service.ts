@@ -316,32 +316,38 @@ export class AppointmentService {
       // ── Emit domain events ─────────────────────────────────────────────
       this.events.emitCreated({
         appointmentId: appointment.id,
-        userId:        appointment.userId || undefined,
-        doctorId:      appointment.doctorId,
-        clinicId:      appointment.clinicId,
+        userId: appointment.userId || undefined,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
       });
 
       // Fetch doctor and slot info for notification context
       const doctor = await this.doctorRepository.findOne(slotDoctorId);
-      const slot = await this.appointmentSlotRepository.findSlotById(bookAppointmentDto.slotId);
-      
+      const slot = await this.appointmentSlotRepository.findSlotById(
+        bookAppointmentDto.slotId,
+      );
+
+      // Always use the UserEntity ID for doctorId in the event
+      const doctorUserId = doctor?.user?.id;
       const context = {
-        doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+        doctorName: doctor?.user
+          ? `${doctor.user.firstName} ${doctor.user.lastName}`
+          : 'Doctor',
         patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
         date: slotDate.toLocaleDateString('ar-DZ'), // Fallback format
         time: slot?.startTime || '',
         appointmentId: appointment.id,
       };
 
-      this.eventEmitter.emit('appointment.created', {
-        eventName: 'appointment.created',
+      this.eventEmitter.emit('appointment:created', {
+        eventName: 'appointment:created',
         appointmentId: appointment.id,
-        patientId:     appointment.userId || undefined,
-        doctorId:      doctor?.userId, // Use User ID for notification recipient
-        clinicId:      appointment.clinicId,
-        channels:      [NotificationChannel.IN_APP],
+        patientId: appointment.userId || undefined,
+        doctorId: doctorUserId, // Always UserEntity ID
+        clinicId: appointment.clinicId,
+        channels: [NotificationChannel.IN_APP],
         context,
-        data:          { appointmentId: appointment.id },
+        data: { appointmentId: appointment.id },
       });
 
       return res.send({
@@ -474,12 +480,22 @@ export class AppointmentService {
 
     // Fetch doctor and slot info for notification context
     const doctor = await this.doctorRepository.findOne(appointment.doctorId);
-    const slot = await this.appointmentSlotRepository.findSlotById(appointment.slotId);
-    
+    const slot = await this.appointmentSlotRepository.findSlotById(
+      appointment.slotId,
+    );
+
     const context = {
-      doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+      doctorName: doctor?.user
+        ? `${doctor.user.firstName} ${doctor.user.lastName}`
+        : 'Doctor',
       patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
-      date: slot?.appointmentDayId ? (await this.appointmentDayRepository.findDayById(slot.appointmentDayId))?.date : '',
+      date: slot?.appointmentDayId
+        ? (
+            await this.appointmentDayRepository.findDayById(
+              slot.appointmentDayId,
+            )
+          )?.date
+        : '',
       appointmentId: id,
     };
 
@@ -490,10 +506,7 @@ export class AppointmentService {
       patientId: user.id,
       doctorId: doctor?.userId, // Use User ID for notification recipient
       clinicId: appointment.clinicId,
-      channels: [
-        NotificationChannel.IN_APP,
-        NotificationChannel.SMS,
-      ],
+      channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
       context,
       data: { appointmentId: id },
     });
@@ -840,11 +853,19 @@ export class AppointmentService {
       // Fetch doctor and new slot info for notification context
       const doctor = await this.doctorRepository.findOne(updated!.doctorId);
       const slot = await this.appointmentSlotRepository.findSlotById(newSlotId);
-      
+
       const context = {
-        doctorName: doctor?.user ? `${doctor.user.firstName} ${doctor.user.lastName}` : 'Doctor',
+        doctorName: doctor?.user
+          ? `${doctor.user.firstName} ${doctor.user.lastName}`
+          : 'Doctor',
         patientName: user ? `${user.firstName} ${user.lastName}` : 'Patient',
-        date: slot?.appointmentDayId ? (await this.appointmentDayRepository.findDayById(slot.appointmentDayId))?.date : '',
+        date: slot?.appointmentDayId
+          ? (
+              await this.appointmentDayRepository.findDayById(
+                slot.appointmentDayId,
+              )
+            )?.date
+          : '',
         time: slot?.startTime || '',
         appointmentId: id,
       };
@@ -856,10 +877,7 @@ export class AppointmentService {
         patientId: user.id,
         doctorId: doctor?.userId, // Use User ID for notification recipient
         clinicId: updated?.clinicId,
-        channels: [
-          NotificationChannel.IN_APP,
-          NotificationChannel.SMS,
-        ],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context,
         data: { appointmentId: id },
       });
