@@ -1,0 +1,59 @@
+import { Module, forwardRef } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClinicStaffEntity } from './entity/clinic_staff.entity';
+import { StaffScheduleEntity } from './entity/staff_schedule.entity';
+import { StaffLeaveEntity } from './entity/staff_leave.entity';
+import { ClinicRoleEntity } from './entity/clinic_role.entity';
+import { ClinicStaffAuditLogEntity } from './entity/clinic_staff_audit_log.entity';
+import { ClinicStaffRepository } from './clinic_staff.repository';
+import { StaffScheduleRepository } from './staff_schedule.repository';
+import { StaffLeaveRepository } from './staff_leave.repository';
+import { ClinicRoleRepository } from './clinic_role.repository';
+import { ClinicStaffAuditLogRepository } from './clinic_staff_audit_log.repository';
+import { ClinicStaffService } from './clinic_staff.service';
+import { ClinicStaffController } from './clinic_staff.controller';
+import { UserModule } from 'src/user/user.module';
+import { ClinicModule } from 'src/clinic/clinic.module';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
+import { ChatSystemModule } from 'src/chat_message/chat_system.module';
+import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
+import { OtpModule } from 'src/otp/otp.module';
+import { JwtModule } from '@nestjs/jwt';
+import { StaffLeaveScheduler } from './staff_leave.scheduler';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      ClinicStaffEntity,
+      StaffScheduleEntity,
+      StaffLeaveEntity,
+      ClinicRoleEntity,
+      ClinicStaffAuditLogEntity,
+    ]),
+    forwardRef(() => UserModule),
+    forwardRef(() => ClinicModule),
+    forwardRef(() => ClinicBranchModule),
+    ChatSystemModule,
+    forwardRef(() => ClinicOwnerModule),
+    OtpModule,
+    JwtModule,
+  ],
+  controllers: [ClinicStaffController],
+  providers: [
+    ClinicStaffService,
+    ClinicStaffRepository,
+    StaffScheduleRepository,
+    StaffLeaveRepository,
+    ClinicRoleRepository,
+    ClinicStaffAuditLogRepository,
+    StaffLeaveScheduler,
+  ],
+  exports: [
+    ClinicStaffService,
+    ClinicStaffRepository,
+    StaffScheduleRepository,
+    ClinicRoleRepository,
+    ClinicStaffAuditLogRepository,
+  ],
+})
+export class ClinicStaffModule {}

@@ -1,266 +1,460 @@
 export enum permission_type {
-    READ,
-    WRITE,
-    READ_WRITE
+  READ,
+  WRITE,
+  READ_WRITE,
 }
 export enum DaysOfTheWeek {
-    SUNDAY = 'SUNDAY',
-    MONDAY = 'MONDAY',
-    TUESDAY = 'TUESDAY',
-    WEDNESDAY = 'WEDNESDAY',
-    THURSDAY = 'THURSDAY',
-    FRIDAY = 'FRIDAY',
-    SATURDAY = 'SATURDAY'
+  SUNDAY = 'SUNDAY',
+  MONDAY = 'MONDAY',
+  TUESDAY = 'TUESDAY',
+  WEDNESDAY = 'WEDNESDAY',
+  THURSDAY = 'THURSDAY',
+  FRIDAY = 'FRIDAY',
+  SATURDAY = 'SATURDAY',
 }
 export enum role_type {
-    ADMIN = 'ADMIN',
-    USER = 'USER',
-    PATIENT = 'PATIENT',
-    DOCTOR = 'DOCTOR',
-    NURSE = 'NURSE',
-    CLINIC_ADMIN = 'CLINIC_ADMIN',
-    CLINIC_OWNER = 'CLINIC_OWNER',
-    PHARMACIST = 'PHARMACIST',
-    LAB_TECHNICIAN = 'LAB_TECHNICIAN',
-    RECEPTIONIST = 'RECEPTIONIST',
-    SUPER_ADMIN = 'SUPER_ADMIN'
+  ADMIN = 'ADMIN',
+  USER = 'USER',
+  PATIENT = 'PATIENT',
+  DOCTOR = 'DOCTOR',
+  NURSE = 'NURSE',
+  CLINIC_ADMIN = 'CLINIC_ADMIN',
+  CLINIC_OWNER = 'CLINIC_OWNER',
+  PHARMACIST = 'PHARMACIST',
+  LAB_TECHNICIAN = 'LAB_TECHNICIAN',
+  RECEPTIONIST = 'RECEPTIONIST',
+  SUPER_ADMIN = 'SUPER_ADMIN',
+  OTHER = 'OTHER',
 }
 
+export const ALL_CLINIC_ROLES = [
+  role_type.CLINIC_OWNER,
+  role_type.CLINIC_ADMIN,
+  role_type.NURSE,
+  role_type.RECEPTIONIST,
+  role_type.PHARMACIST,
+  role_type.LAB_TECHNICIAN,
+  role_type.OTHER,
+];
+
 export enum gender_type {
-    MALE = 'MALE',
-    FEMALE = 'FEMALE',
-    OTHER = 'OTHER'
+  MALE = 'MALE',
+  FEMALE = 'FEMALE',
+  OTHER = 'OTHER',
 }
 
 export enum appointment_status {
-    PENDING = 'PENDING',
-    CONFIRMED = 'CONFIRMED',
-    CHECKED_IN = 'CHECKED_IN',
-    CHECKED_OUT = 'CHECKED_OUT',
-    PAID = 'PAID',
-    UNPAID = 'UNPAID',
-    PAID_PARTIALLY = 'PAID_PARTIALLY',
-    UNPAID_PARTIALLY = 'UNPAID_PARTIALLY',
-    BOOKED = 'BOOKED',
-    IN_PROGRESS = 'IN_PROGRESS',
-    COMPLETED = 'COMPLETED',
-    CANCELLED = 'CANCELLED',
-    NO_SHOW = 'NO_SHOW',
-    RESCHEDULED = 'RESCHEDULED',
-    AVAILABLE = 'AVAILABLE'
+  PENDING = 'PENDING',
+  CONFIRMED = 'CONFIRMED',
+  CHECKED_IN = 'CHECKED_IN',
+  CHECKED_OUT = 'CHECKED_OUT',
+  PAID = 'PAID',
+  UNPAID = 'UNPAID',
+  PAID_PARTIALLY = 'PAID_PARTIALLY',
+  UNPAID_PARTIALLY = 'UNPAID_PARTIALLY',
+  BOOKED = 'BOOKED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+  NO_SHOW = 'NO_SHOW',
+  RESCHEDULED = 'RESCHEDULED',
+  AVAILABLE = 'AVAILABLE',
 }
 
 export enum prescription_status {
-    ACTIVE = 'ACTIVE',
-    FILLED = 'FILLED',
-    PARTIALLY_FILLED = 'PARTIALLY_FILLED',
-    CANCELLED = 'CANCELLED',
-    EXPIRED = 'EXPIRED',
-    REFILLED = 'REFILLED'
+  DRAFT = 'DRAFT',
+  FINALIZED = 'FINALIZED',
+  ACTIVE = 'ACTIVE',
+  FILLED = 'FILLED',
+  PARTIALLY_FILLED = 'PARTIALLY_FILLED',
+  CANCELLED = 'CANCELLED',
+  EXPIRED = 'EXPIRED',
+  REFILLED = 'REFILLED',
 }
 
 export enum stock_status {
-    IN_STOCK = 'IN_STOCK',
-    LOW_STOCK = 'LOW_STOCK',
-    OUT_OF_STOCK = 'OUT_OF_STOCK',
-    EXPIRED = 'EXPIRED',
-    DISCONTINUED = 'DISCONTINUED'
+  IN_STOCK = 'IN_STOCK',
+  LOW_STOCK = 'LOW_STOCK',
+  OUT_OF_STOCK = 'OUT_OF_STOCK',
+  EXPIRED = 'EXPIRED',
+  DISCONTINUED = 'DISCONTINUED',
 }
 
 export enum clinic_type {
-    GENERAL = 'GENERAL',
-    SPECIALIZED = 'SPECIALIZED',
-    DENTAL = 'DENTAL',
-    PEDIATRIC = 'PEDIATRIC',
-    CARDIOLOGY = 'CARDIOLOGY',
-    ORTHOPEDIC = 'ORTHOPEDIC',
-    DERMATOLOGY = 'DERMATOLOGY',
-    OPHTHALMOLOGY = 'OPHTHALMOLOGY'
+  GENERAL = 'GENERAL',
+  SPECIALIZED = 'SPECIALIZED',
+  DENTAL = 'DENTAL',
+  PEDIATRIC = 'PEDIATRIC',
+  CARDIOLOGY = 'CARDIOLOGY',
+  ORTHOPEDIC = 'ORTHOPEDIC',
+  DERMATOLOGY = 'DERMATOLOGY',
+  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
 }
 
 export enum CategoryType {
-    GENERAL = 'GENERAL',
-    MEDICATION = 'MEDICATION',
-    EQUIPMENT = 'EQUIPMENT',
-    SUPPLIES = 'SUPPLIES',
-    DOCUMENTS = 'DOCUMENTS'
+  GENERAL = 'GENERAL',
+  MEDICATION = 'MEDICATION',
+  EQUIPMENT = 'EQUIPMENT',
+  SUPPLIES = 'SUPPLIES',
+  DOCUMENTS = 'DOCUMENTS',
 }
 
 export enum chat_sender_type {
-    USER = 'USER',
-    DOCTOR = 'DOCTOR',
-    CLINIC = 'CLINIC',
-    SYSTEM = 'SYSTEM'
+  USER = 'USER',
+  DOCTOR = 'DOCTOR',
+  CLINIC = 'CLINIC',
+  SYSTEM = 'SYSTEM',
 }
 
 export enum uploader_type {
-    USER = 'USER',
-    DOCTOR = 'DOCTOR',
-    CLINIC = 'CLINIC',
-    LAB = 'LAB',
-    SYSTEM = 'SYSTEM'
+  USER = 'USER',
+  PATIENT = 'PATIENT',
+  DOCTOR = 'DOCTOR',
+  CLINIC = 'CLINIC',
+  LAB = 'LAB',
+  SYSTEM = 'SYSTEM',
 }
 
 export enum permission_type {
-    VIEW = 'VIEW',
-    EDIT = 'EDIT',
-    DELETE = 'DELETE',
-    SHARE = 'SHARE',
-    DOWNLOAD = 'DOWNLOAD'
+  VIEW = 'VIEW',
+  EDIT = 'EDIT',
+  DELETE = 'DELETE',
+  SHARE = 'SHARE',
+  DOWNLOAD = 'DOWNLOAD',
 }
 
 export enum security_level {
-    PUBLIC = 'PUBLIC',
-    PRIVATE = 'PRIVATE',
-    CONFIDENTIAL = 'CONFIDENTIAL',
-    RESTRICTED = 'RESTRICTED'
+  PUBLIC = 'PUBLIC',
+  PRIVATE = 'PRIVATE',
+  CONFIDENTIAL = 'CONFIDENTIAL',
+  RESTRICTED = 'RESTRICTED',
 }
 
 export enum document_status {
-    DRAFT = 'DRAFT',
-    PENDING_REVIEW = 'PENDING_REVIEW',
-    APPROVED = 'APPROVED',
-    FINALIZED = 'FINALIZED',
-    ARCHIVED = 'ARCHIVED'
+  DRAFT = 'DRAFT',
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  APPROVED = 'APPROVED',
+  FINALIZED = 'FINALIZED',
+  ARCHIVED = 'ARCHIVED',
 }
 
 export enum leave_type {
-    SICK = 'SICK',
-    VACATION = 'VACATION',
-    PERSONAL = 'PERSONAL',
-    EMERGENCY = 'EMERGENCY',
-    CONFERENCE = 'CONFERENCE'
+  SICK = 'SICK',
+  VACATION = 'VACATION',
+  PERSONAL = 'PERSONAL',
+  EMERGENCY = 'EMERGENCY',
+  CONFERENCE = 'CONFERENCE',
 }
 
 export enum leave_request_status {
-    PENDING = 'PENDING',
-    APPROVED = 'APPROVED',
-    REJECTED = 'REJECTED',
-    CANCELLED = 'CANCELLED'
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
 }
 
 export enum frequency_type {
-    DAILY = 'DAILY',
-    WEEKLY = 'WEEKLY',
-    MONTHLY = 'MONTHLY',
-    YEARLY = 'YEARLY'
+  DAILY = 'DAILY',
+  WEEKLY = 'WEEKLY',
+  MONTHLY = 'MONTHLY',
+  YEARLY = 'YEARLY',
 }
 
 export enum payment_status {
-    PENDING = 'PENDING',
-    COMPLETED = 'COMPLETED',
-    FAILED = 'FAILED',
-    REFUNDED = 'REFUNDED',
-    PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED'
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+  REFUNDED = 'REFUNDED',
+  PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
 }
 
 export enum notification_priority {
-    LOW = 'LOW',
-    NORMAL = 'NORMAL',
-    HIGH = 'HIGH',
-    URGENT = 'URGENT'
+  LOW = 'LOW',
+  NORMAL = 'NORMAL',
+  HIGH = 'HIGH',
+  URGENT = 'URGENT',
 }
 
 export enum insurance_status {
-    ACTIVE = 'ACTIVE',
-    EXPIRED = 'EXPIRED',
-    SUSPENDED = 'SUSPENDED',
-    PENDING_VERIFICATION = 'PENDING_VERIFICATION'
+  ACTIVE = 'ACTIVE',
+  EXPIRED = 'EXPIRED',
+  SUSPENDED = 'SUSPENDED',
+  PENDING_VERIFICATION = 'PENDING_VERIFICATION',
+}
+
+export enum medical_specialty {
+  GENERAL_MEDICINE = 'GENERAL_MEDICINE',
+  CARDIOLOGY = 'CARDIOLOGY',
+  GASTROENTEROLOGY = 'GASTROENTEROLOGY',
+  ORTHOPEDICS = 'ORTHOPEDICS',
+  PEDIATRICS = 'PEDIATRICS',
+  DERMATOLOGY = 'DERMATOLOGY',
+  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
+  NEUROLOGY = 'NEUROLOGY',
+  PNEUMOLOGY = 'PNEUMOLOGY',
+  ENDOCRINOLOGY = 'ENDOCRINOLOGY',
+  UROLOGY = 'UROLOGY',
+  GYNECOLOGY = 'GYNECOLOGY',
+  ORL = 'ORL',
+  PSYCHIATRY = 'PSYCHIATRY',
+  RHEUMATOLOGY = 'RHEUMATOLOGY',
+  NEPHROLOGY = 'NEPHROLOGY',
+  ONCOLOGY = 'ONCOLOGY',
+  HEMATOLOGY = 'HEMATOLOGY',
+  INFECTIOUS_DISEASE = 'INFECTIOUS_DISEASE',
+  EMERGENCY = 'EMERGENCY',
+  INTERNAL_MEDICINE = 'INTERNAL_MEDICINE',
+  DENTAL = 'DENTAL',
+}
+
+export enum clinic_member_source {
+  APPOINTMENT = 'APPOINTMENT',
+  CHAT_MESSAGE = 'CHAT_MESSAGE',
+  NOTE = 'NOTE',
+  PRESCRIPTION = 'PRESCRIPTION',
+  MEDICAL_DOCUMENT = 'MEDICAL_DOCUMENT',
+  OTHER = 'OTHER',
+}
+
+export enum prescription_type {
+  SIMPLE = 'SIMPLE',
+  BIZONE = 'BIZONE',
+}
+
+// ==================== Queue System Enums ====================
+
+export enum queue_session_status {
+  OPEN = 'OPEN',
+  PAUSED = 'PAUSED',
+  CLOSED = 'CLOSED',
+}
+
+export enum queue_ticket_status {
+  WAITING = 'WAITING',
+  CALLED = 'CALLED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  SKIPPED = 'SKIPPED',
+  NO_SHOW = 'NO_SHOW',
+  ON_HOLD = 'ON_HOLD',
+  CANCELLED = 'CANCELLED',
+  TRANSFERRED = 'TRANSFERRED',
+}
+
+export enum queue_entry_type {
+  WALK_IN = 'WALK_IN',
+  APPOINTMENT = 'APPOINTMENT',
+  ONLINE_REMOTE = 'ONLINE_REMOTE',
+}
+
+export enum queue_hold_behavior {
+  KEEP_POSITION = 'KEEP_POSITION',
+  GO_TO_END = 'GO_TO_END',
+  NEW_TICKET = 'NEW_TICKET',
+}
+
+export enum queue_dispatch_mode {
+  MANUAL = 'MANUAL',
+  ROUND_ROBIN = 'ROUND_ROBIN',
+  LEAST_BUSY = 'LEAST_BUSY',
+}
+
+export enum dosage_form {
+  COMP = 'COMP',
+  COMP_SEC = 'COMP_SEC',
+  COMP_EFFER = 'COMP_EFFER',
+  COMP_PELL = 'COMP_PELL',
+  GELULE = 'GELULE',
+  SIROP = 'SIROP',
+  SOL_INJ = 'SOL_INJ',
+  SOL_BUV = 'SOL_BUV',
+  POMMADE = 'POMMADE',
+  CREME = 'CREME',
+  GEL = 'GEL',
+  SUPPO = 'SUPPO',
+  COLLYRE = 'COLLYRE',
+  SACHET = 'SACHET',
+  GOUTTES = 'GOUTTES',
+  SPRAY = 'SPRAY',
+  PATCH = 'PATCH',
+  AMPOULE = 'AMPOULE',
+  OVULE = 'OVULE',
+  POUDRE = 'POUDRE',
+  INHALATEUR = 'INHALATEUR',
+}
+export enum quantity_unit {
+  BOITE = 'boite',
+  FLACON = 'flacon',
+  AMPOULE = 'ampoule',
+  SACHET = 'sachet',
+  TUBE = 'tube',
+  COMPRIME = 'comprime',
+  GELULE = 'gelule',
+  SUPPOSITOIRE = 'suppositoire',
+  UNITE = 'unite',
 }
 export enum blood_type {
-    A_POSITIVE = 'A+',
-    A_NEGATIVE = 'A-',
-    B_POSITIVE = 'B+',
-    B_NEGATIVE = 'B-',
-    AB_POSITIVE = 'AB+',
-    AB_NEGATIVE = 'AB-',
-    O_POSITIVE = 'O+',
-    O_NEGATIVE = 'O-'
+  A_POSITIVE = 'A+',
+  A_NEGATIVE = 'A-',
+  B_POSITIVE = 'B+',
+  B_NEGATIVE = 'B-',
+  AB_POSITIVE = 'AB+',
+  AB_NEGATIVE = 'AB-',
+  O_POSITIVE = 'O+',
+  O_NEGATIVE = 'O-',
 }
 export enum ConversationType {
-    DIRECT = 'DIRECT',           // Patient ↔ Doctor
-    GROUP = 'GROUP',             // Mixed group
-    CLINIC_STAFF = 'CLINIC_STAFF', // ⭐ CLINIC DOCTORS ONLY
-    APPOINTMENT = 'APPOINTMENT'  // Related to appointment
+  CLINIC_STAFF = 'CLINIC_STAFF', // Permanent clinic staff chat
+  BRANCH_STAFF = 'BRANCH_STAFF', // Permanent branch staff chat
+  PATIENT_DOCTOR = 'PATIENT_DOCTOR', // One-on-one patient-doctor chat
+  CLINIC_DOCTOR = 'CLINIC_DOCTOR', // One-on-one clinic manager-doctor chat
+  CLINIC_PATIENT = 'CLINIC_PATIENT', // One-on-one clinic-patient chat
+  APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
 }
 export enum ParticipantType {
-    PATIENT = 'PATIENT',
-    DOCTOR = 'DOCTOR',
-    ADMIN = 'ADMIN',
-    NURSE = 'NURSE'
+  PATIENT = 'PATIENT',
+  DOCTOR = 'DOCTOR',
+  ADMIN = 'ADMIN',
+  NURSE = 'NURSE',
+  CLINIC_MANAGER = 'CLINIC_MANAGER',
+  BRANCH_MANAGER = 'BRANCH_MANAGER',
 }
 
 export enum ParticipantRole {
-    OWNER = 'OWNER',     // Created the conversation
-    ADMIN = 'ADMIN',     // Can manage members
-    MEMBER = 'MEMBER'    // Regular participant
+  OWNER = 'OWNER', // Created the conversation
+  ADMIN = 'ADMIN', // Can manage members
+  MEMBER = 'MEMBER', // Regular participant
 }
 export enum MessageType {
-    TEXT = 'TEXT',
-    IMAGE = 'IMAGE',
-    FILE = 'FILE',
-    VOICE = 'VOICE',
-    SYSTEM = 'SYSTEM', // "Dr. Smith joined the conversation"
-    APPOINTMENT_CREATED = 'APPOINTMENT_CREATED',
-    PRESCRIPTION = 'PRESCRIPTION'
+  TEXT = 'TEXT',
+  VOICE = 'VOICE',
+  FILE = 'FILE',
+  IMAGE = 'IMAGE',
+  VIDEO = 'VIDEO',
+  DOCUMENT = 'DOCUMENT',
+  SYSTEM = 'SYSTEM',
 }
 export enum SubscriptionPlan {
-    MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments
-    STANDARD = 'STANDARD',     // Management + online appointments, displayed in search
-    PREMIUM = 'PREMIUM'        // All features, promoted everywhere
+  MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments
+  STANDARD = 'STANDARD', // Management + online appointments, displayed in search
+  PREMIUM = 'PREMIUM', // All features, promoted everywhere
 }
 export enum notification_type {
-    SYSTEM,
-    APPOINTMENT,
-    DOCUMENT,
-    CHAT,
+  SYSTEM,
+  APPOINTMENT,
+  DOCUMENT,
+  CHAT,
 }
 
 export enum notification_category {
-    // Appointment Related
-    APPOINTMENT_REMINDER = 'APPOINTMENT_REMINDER',           // Upcoming appointment reminder
-    APPOINTMENT_CONFIRMED = 'APPOINTMENT_CONFIRMED',         // When appointment is confirmed
-    APPOINTMENT_CANCELLED = 'APPOINTMENT_CANCELLED',         // When appointment is cancelled
-    APPOINTMENT_RESCHEDULED = 'APPOINTMENT_RESCHEDULED',    // When appointment is rescheduled
-    APPOINTMENT_CHECK_IN = 'APPOINTMENT_CHECK_IN',          // When patient checks in
-    APPOINTMENT_DOCTOR_READY = 'APPOINTMENT_DOCTOR_READY',  // When doctor is ready to see patient
+  // Appointment Related
+  APPOINTMENT_REMINDER = 'APPOINTMENT_REMINDER', // Upcoming appointment reminder
+  APPOINTMENT_CONFIRMED = 'APPOINTMENT_CONFIRMED', // When appointment is confirmed
+  APPOINTMENT_CANCELLED = 'APPOINTMENT_CANCELLED', // When appointment is cancelled
+  APPOINTMENT_RESCHEDULED = 'APPOINTMENT_RESCHEDULED', // When appointment is rescheduled
+  APPOINTMENT_CHECK_IN = 'APPOINTMENT_CHECK_IN', // When patient checks in
+  APPOINTMENT_DOCTOR_READY = 'APPOINTMENT_DOCTOR_READY', // When doctor is ready to see patient
 
-    // Chat & Communication
-    NEW_MESSAGE = 'NEW_MESSAGE',                           // New chat message received
-    NEW_GROUP_MESSAGE = 'NEW_GROUP_MESSAGE',               // New message in group chat
-    VIDEO_CALL_STARTED = 'VIDEO_CALL_STARTED',            // Video consultation started
-    VIDEO_CALL_REMINDER = 'VIDEO_CALL_REMINDER',          // Upcoming video call reminder
+  // Chat & Communication
+  NEW_MESSAGE = 'NEW_MESSAGE', // New chat message received
+  NEW_GROUP_MESSAGE = 'NEW_GROUP_MESSAGE', // New message in group chat
+  VIDEO_CALL_STARTED = 'VIDEO_CALL_STARTED', // Video consultation started
+  VIDEO_CALL_REMINDER = 'VIDEO_CALL_REMINDER', // Upcoming video call reminder
 
-    // Medical Records & Documents
-    PRESCRIPTION_READY = 'PRESCRIPTION_READY',             // New prescription is ready
-    PRESCRIPTION_UPDATED = 'PRESCRIPTION_UPDATED',         // Prescription was modified
-    LAB_RESULTS_READY = 'LAB_RESULTS_READY',              // Lab test results are available
-    MEDICAL_RECORD_UPDATED = 'MEDICAL_RECORD_UPDATED',     // Updates to medical records
-    DOCUMENT_SHARED = 'DOCUMENT_SHARED',                   // Medical document shared
+  // Medical Records & Documents
+  PRESCRIPTION_READY = 'PRESCRIPTION_READY', // New prescription is ready
+  PRESCRIPTION_UPDATED = 'PRESCRIPTION_UPDATED', // Prescription was modified
+  LAB_RESULTS_READY = 'LAB_RESULTS_READY', // Lab test results are available
+  MEDICAL_RECORD_UPDATED = 'MEDICAL_RECORD_UPDATED', // Updates to medical records
+  DOCUMENT_SHARED = 'DOCUMENT_SHARED', // Medical document shared
 
-    // Administrative
-    PAYMENT_RECEIVED = 'PAYMENT_RECEIVED',                 // Payment confirmation
-    PAYMENT_DUE = 'PAYMENT_DUE',                          // Payment reminder
-    INSURANCE_EXPIRING = 'INSURANCE_EXPIRING',            // Insurance about to expire
-    REGISTRATION_COMPLETE = 'REGISTRATION_COMPLETE',       // Account registration completed
-    PROFILE_UPDATED = 'PROFILE_UPDATED',                  // Profile information updated
+  // Administrative
+  PAYMENT_RECEIVED = 'PAYMENT_RECEIVED', // Payment confirmation
+  PAYMENT_DUE = 'PAYMENT_DUE', // Payment reminder
+  INSURANCE_EXPIRING = 'INSURANCE_EXPIRING', // Insurance about to expire
+  REGISTRATION_COMPLETE = 'REGISTRATION_COMPLETE', // Account registration completed
+  PROFILE_UPDATED = 'PROFILE_UPDATED', // Profile information updated
 
-    // Doctor Specific
-    LEAVE_REQUEST_STATUS = 'LEAVE_REQUEST_STATUS',        // Leave request approved/rejected
-    NEW_PATIENT_ASSIGNED = 'NEW_PATIENT_ASSIGNED',        // New patient assigned to doctor
-    SCHEDULE_CHANGED = 'SCHEDULE_CHANGED',                // Doctor's schedule was modified
+  // Doctor Specific
+  LEAVE_REQUEST_STATUS = 'LEAVE_REQUEST_STATUS', // Leave request approved/rejected
+  NEW_PATIENT_ASSIGNED = 'NEW_PATIENT_ASSIGNED', // New patient assigned to doctor
+  SCHEDULE_CHANGED = 'SCHEDULE_CHANGED', // Doctor's schedule was modified
 
-    // Clinic Related
-    CLINIC_ANNOUNCEMENT = 'CLINIC_ANNOUNCEMENT',          // General clinic announcements
-    STOCK_ALERT = 'STOCK_ALERT',                         // Low stock or inventory alerts
-    MAINTENANCE_ALERT = 'MAINTENANCE_ALERT',              // System maintenance notifications
+  // Clinic Related
+  CLINIC_ANNOUNCEMENT = 'CLINIC_ANNOUNCEMENT', // General clinic announcements
+  STOCK_ALERT = 'STOCK_ALERT', // Low stock or inventory alerts
+  MAINTENANCE_ALERT = 'MAINTENANCE_ALERT', // System maintenance notifications
 
-    // System & Security
-    SYSTEM_UPDATE = 'SYSTEM_UPDATE',                     // System updates or changes
-    SECURITY_ALERT = 'SECURITY_ALERT',                   // Security related notifications
-    LOGIN_ALERT = 'LOGIN_ALERT',                         // New device login
-    PASSWORD_CHANGED = 'PASSWORD_CHANGED',               // Password was changed
+  // System & Security
+  SYSTEM_UPDATE = 'SYSTEM_UPDATE', // System updates or changes
+  SECURITY_ALERT = 'SECURITY_ALERT', // Security related notifications
+  LOGIN_ALERT = 'LOGIN_ALERT', // New device login
+  PASSWORD_CHANGED = 'PASSWORD_CHANGED', // Password was changed
 
-    // General
-    GENERAL_ALERT = 'GENERAL_ALERT'                      // Other general notifications
+  // General
+  GENERAL_ALERT = 'GENERAL_ALERT', // Other general notifications
+
+  // Queue System
+  QUEUE_TURN_APPROACHING = 'QUEUE_TURN_APPROACHING', // Patient is next in queue
+  QUEUE_CALLED = 'QUEUE_CALLED', // Patient has been called
+  QUEUE_POSITION_UPDATE = 'QUEUE_POSITION_UPDATE', // Queue position changed
+  QUEUE_TICKET_CANCELLED = 'QUEUE_TICKET_CANCELLED', // Queue ticket was cancelled
+  QUEUE_SESSION_OPENED = 'QUEUE_SESSION_OPENED', // Doctor's queue is open
+  QUEUE_SESSION_PAUSED = 'QUEUE_SESSION_PAUSED', // Doctor's queue is paused
+  QUEUE_SESSION_CLOSED = 'QUEUE_SESSION_CLOSED', // Doctor's queue is closed
+  QUEUE_IN_PROGRESS = 'QUEUE_IN_PROGRESS', // Patient is in queue 
+}
+
+// ==================== Notification System Enums ====================
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+}
+
+export enum NotificationStatus {
+  PENDING = 'PENDING',
+  SENT = 'SENT',
+  DELIVERED = 'DELIVERED',
+  FAILED = 'FAILED',
+  SKIPPED = 'SKIPPED',
+}
+
+
+// ==================== Clinic Staff Enums ====================
+
+export enum staff_role_type {
+  CLINIC_ADMIN = 'CLINIC_ADMIN',
+  NURSE = 'NURSE',
+  RECEPTIONIST = 'RECEPTIONIST',
+  LAB_TECHNICIAN = 'LAB_TECHNICIAN',
+  PHARMACIST = 'PHARMACIST',
+  OTHER = 'OTHER',
+}
+
+export enum staff_permission {
+  MANAGE_STAFF = 'MANAGE_STAFF',
+  MANAGE_SETTINGS = 'MANAGE_SETTINGS',
+  MANAGE_QUEUE = 'MANAGE_QUEUE',
+  MANAGE_APPOINTMENTS = 'MANAGE_APPOINTMENTS',
+  VIEW_MEDICAL_RECORDS = 'VIEW_MEDICAL_RECORDS',
+  EDIT_MEDICAL_RECORDS = 'EDIT_MEDICAL_RECORDS',
+  MANAGE_BILLING = 'MANAGE_BILLING',
+  MANAGE_STOCK = 'MANAGE_STOCK',
+  MANAGE_SCHEDULES = 'MANAGE_SCHEDULES',
+}
+
+export enum staff_status {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  SUSPENDED = 'SUSPENDED',
+  ON_LEAVE = 'ON_LEAVE',
+}
+
+export enum employment_type {
+  FULL_TIME = 'FULL_TIME',
+  PART_TIME = 'PART_TIME',
+  CONTRACT = 'CONTRACT',
+  INTERN = 'INTERN',
 }

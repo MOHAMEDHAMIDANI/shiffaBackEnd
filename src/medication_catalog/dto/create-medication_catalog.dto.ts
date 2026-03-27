@@ -1,6 +1,6 @@
 import {
-  IsArray,
   IsBoolean,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -10,42 +10,47 @@ import {
 export class CreateMedicationCatalogDto {
   @IsString()
   @IsNotEmpty()
-  @MaxLength(255)
-  name: string;
+  @MaxLength(500)
+  dci: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  nom_de_marque: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  forme?: string;
 
   @IsString()
   @IsOptional()
   @MaxLength(255)
-  genericName?: string;
-
-  @IsArray()
-  @IsString({ each: true })
-  @IsOptional()
-  dosageForms?: string[];
-
-  @IsArray()
-  @IsString({ each: true })
-  @IsOptional()
-  strengths?: string[];
+  dosage?: string;
 
   @IsString()
   @IsOptional()
-  @MaxLength(200)
-  manufacturer?: string;
+  @MaxLength(500)
+  conditionnement?: string;
 
   @IsString()
   @IsOptional()
-  description?: string;
+  @MaxLength(500)
+  laboratoire?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  pays?: string;
 
   @IsString()
   @IsOptional()
   @MaxLength(100)
-  therapeuticClass?: string;
+  liste_toxico?: string;
 
-  @IsString()
+  @IsEnum(['ACTIVE', 'NON_RENOUVELE', 'RETRAIT'])
   @IsOptional()
-  @MaxLength(50)
-  atcCode?: string;
+  status?: string;
 
   @IsBoolean()
   @IsOptional()

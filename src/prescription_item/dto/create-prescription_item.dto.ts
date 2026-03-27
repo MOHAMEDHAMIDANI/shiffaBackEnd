@@ -1,68 +1,120 @@
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { dosage_form, quantity_unit } from 'src/common/enum/all.enum';
 
 export class CreatePrescriptionItemDto {
-    @IsUUID()
-    @IsNotEmpty()
-    prescriptionId: string;
+  @IsUUID()
+  @IsOptional()
+  prescriptionId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(255)
-    medicationName: string;
+  @IsUUID()
+  @IsOptional()
+  medicationId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    dosage: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  medicationName: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    frequency: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  medicationNameAr?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    route: string;
+  @IsEnum(dosage_form)
+  @IsOptional()
+  dosageForm?: dosage_form;
 
-    @IsInt()
-    @IsNotEmpty()
-    quantity: number;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  dosage?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    unit: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  medicationForm?: string;
 
-    @IsInt()
-    @IsNotEmpty()
-    durationDays: number;
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  dci?: string;
 
-    @IsString()
-    @IsOptional()
-    instructions?: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  frequency?: string;
 
-    @IsBoolean()
-    @IsOptional()
-    isGenericAllowed?: boolean;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  route?: string;
 
-    @IsBoolean()
-    @IsOptional()
-    isPriorityMedication?: boolean;
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  quantity?: number;
 
-    @IsString()
-    @IsOptional()
-    warnings?: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(50)
+  unit?: string;
 
-    @IsOptional()
-    unitPrice?: number;
+  @IsEnum(quantity_unit)
+  @IsOptional()
+  quantityUnit?: quantity_unit;
 
-    @IsOptional()
-    totalPrice?: number;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  qsp?: string;
 
-    @IsInt()
-    @IsOptional()
-    sequenceNumber?: number;
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  durationDays?: number;
+
+  @IsString()
+  @IsOptional()
+  instructions?: string;
+
+  @IsString()
+  @IsOptional()
+  instructionsAr?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  isGenericAllowed?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isPriorityMedication?: boolean;
+
+  @IsString()
+  @IsOptional()
+  warnings?: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @IsOptional()
+  unitPrice?: number;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @IsOptional()
+  totalPrice?: number;
+
+  @IsInt()
+  @IsOptional()
+  sequenceNumber?: number;
 }
-
-

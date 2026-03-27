@@ -13,6 +13,8 @@ import {
   OneToMany,
 } from 'typeorm';
 import { DoctorLeaveBranchEntity } from './doctor_leave_branch.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 
 @Entity('doctor_leave_request')
 export class DoctorLeaveRequestEntity {
@@ -33,13 +35,20 @@ export class DoctorLeaveRequestEntity {
   @Column({ name: 'clinic_id', nullable: true })
   clinicId: string;
 
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', nullable: true })
+  branchId: string;
+
   @Column({ type: 'date' })
   startDate: Date;
 
   @Column({ type: 'date' })
   endDate: Date;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true ,transformer : getEncryptionTransformer() })
   reason: string;
 
   @Column({ type: 'enum', enum: leave_type, default: leave_type.SICK })
@@ -62,7 +71,7 @@ export class DoctorLeaveRequestEntity {
   @Column({ type: 'timestamptz', nullable: true })
   approvedAt: Date;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true  , transformer : getEncryptionTransformer() })
   rejectionReason: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

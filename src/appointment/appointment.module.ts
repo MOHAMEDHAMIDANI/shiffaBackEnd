@@ -2,11 +2,13 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ConfigModule } from '@nestjs/config';
 import { AppointmentController } from './appointment.controller';
 import { AppointmentService } from './appointment.service';
 import { AppointmentServiceEvents } from './appointment.service';
 import { EventPublisher } from 'src/events/event.publisher';
 import { RealtimeModule } from 'src/realtime/realtime.module';
+import { RealtimeBroker } from 'src/realtime/realtime.broker';
 import { RedisModule } from 'src/redis/redis.module';
 import { AppointmentsGateway } from './appointments.gateway';
 import { AppointmentEntity } from './entity/appointment.entity';
@@ -29,11 +31,15 @@ import { PatientModule } from 'src/patient/patient.module';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
-import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookahead.scheduler';
+import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
+import { AppointmentAvailabilityService } from './services/appointment-availability.service';
+import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity , RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
+    ConfigModule,
+    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
     ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
@@ -41,26 +47,37 @@ import { AvailabilityLookaheadScheduler } from './schedulers/availability-lookah
     RedisModule,
     forwardRef(() => UserModule),
     JwtModule,
-    DoctorModule,
-    // provide branch defaults (opening/closing times, slot duration)
-    ClinicBranchModule,
-    PatientModule
+    forwardRef(() => DoctorModule),
+    forwardRef(() => ClinicBranchModule),
+    forwardRef(() => PatientModule),
+    ClinicMemberModule
   ],
   controllers: [AppointmentController],
   providers: [
     CalenderService,
     AppointmentService,
+    AppointmentAvailabilityService,
     AppointmentRepository,
     AppointmentServiceEvents,
     EventPublisher,
     AppointmentsGateway,
+    RealtimeBroker,
     RecurringAppointmentRepository,
     AppointmentDayRepository,
     AppointmentSlotRepository,
     RecurringGenerationProcessor,
     RecurringAppointmentScheduler,
-    AvailabilityLookaheadScheduler,
+    AppointmentReminderScheduler,
   ],
-  exports: [AppointmentService, AppointmentRepository, AppointmentServiceEvents, AppointmentsGateway, RecurringAppointmentRepository, AppointmentDayRepository, AppointmentSlotRepository]
+  exports: [
+    AppointmentService,
+    AppointmentAvailabilityService,
+    AppointmentRepository,
+    AppointmentServiceEvents,
+    AppointmentsGateway,
+    RecurringAppointmentRepository,
+    AppointmentDayRepository,
+    AppointmentSlotRepository
+  ]
 })
 export class AppointmentModule { }

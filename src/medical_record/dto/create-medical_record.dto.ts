@@ -1,26 +1,34 @@
 import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateMedicalRecordDto {
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+  @IsUUID()
+  @IsOptional()
+  userId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(100)
-    recordType: string;
+  @IsUUID()
+  @IsOptional()
+  patientId?: string;
 
-    @IsNotEmpty()
-    data: any;
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    createdBy: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  recordType: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    createdByType: string;
+  @IsNotEmpty()
+  data: any;
+
+  @IsUUID()
+  @IsNotEmpty()
+  createdBy: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  createdByType: string;
 }
 
 

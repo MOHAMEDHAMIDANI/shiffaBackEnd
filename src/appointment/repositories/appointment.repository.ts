@@ -32,8 +32,8 @@ export class AppointmentRepository {
     // ==================== APPOINTMENT ENTITY CRUD ====================
 
     async createAppointment(dto: CreateAppointmentDto): Promise<AppointmentEntity> {
-        const entity = this.appointmentRepository.create(dto );
-        return this.appointmentRepository.save(entity );
+        const entity = this.appointmentRepository.create(dto);
+        return this.appointmentRepository.save(entity);
     }
 
     async findAppointmentById(id: string): Promise<AppointmentEntity | null> {
@@ -52,7 +52,7 @@ export class AppointmentRepository {
         const existing = await this.findAppointmentById(id);
         if (!existing) throw new NotFoundException('Appointment not found');
         Object.assign(existing, dto);
-        return this.appointmentRepository.save(existing );
+        return this.appointmentRepository.save(existing);
     }
 
     async removeAppointment(id: string): Promise<void> {
@@ -62,25 +62,25 @@ export class AppointmentRepository {
 
 
     async findAppointmentsByUser(userId: string): Promise<AppointmentEntity[]> {
-        return this.appointmentRepository.find({ where: { userId } , order: { createdAt: 'DESC' }  });
+        return this.appointmentRepository.find({ where: { userId }, order: { createdAt: 'DESC' } });
     }
 
     async findAppointmentsByDoctor(doctorId: string): Promise<AppointmentEntity[]> {
-        return this.appointmentRepository.find({ where: { doctorId } , order: { createdAt: 'DESC' }  });
+        return this.appointmentRepository.find({ where: { doctorId }, order: { createdAt: 'DESC' } });
     }
 
     async findAppointmentsByClinic(clinicId: string): Promise<AppointmentEntity[]> {
-        return this.appointmentRepository.find({ where: { clinicId }, order: { createdAt: 'DESC' }  });
+        return this.appointmentRepository.find({ where: { clinicId }, order: { createdAt: 'DESC' } });
     }
 
     async findAppointmentsByStatus(status: appointment_status): Promise<AppointmentEntity[]> {
-        return this.appointmentRepository.find({ where: { status } , order: { createdAt: 'DESC' }  });
+        return this.appointmentRepository.find({ where: { status }, order: { createdAt: 'DESC' } });
     }
 
     async findAppointmentsByDateRange(startDate: Date, endDate: Date): Promise<AppointmentEntity[]> {
         return this.appointmentRepository.find({
             where: {
-                createdAt: Between(startDate, endDate) ,
+                createdAt: Between(startDate, endDate),
             },
             order: { createdAt: 'DESC' },
         });
@@ -91,7 +91,7 @@ export class AppointmentRepository {
         return this.appointmentRepository.find({
             where: {
                 userId,
-                status: appointment_status.PENDING ,
+                status: appointment_status.PENDING,
             },
             relations: ['slot'],
             order: { createdAt: 'ASC' },
@@ -99,7 +99,7 @@ export class AppointmentRepository {
     }
 
     async findAppointmentsBySlotId(slotId: string): Promise<AppointmentEntity | null> {
-        return this.appointmentRepository.findOne({ where: { slotId }  });
+        return this.appointmentRepository.findOne({ where: { slotId } });
     }
     async maintainRecurringAppointments() {
         const sevenDaysAhead = new Date();
@@ -171,20 +171,20 @@ export class AppointmentRepository {
     async findAppointmentsByUserWithStatus(userId: string, status: appointment_status, skip: number, limit: number): Promise<AppointmentEntity[]> {
         return this.appointmentRepository.find({
             where: { userId, status },
-            relations: ['slot', 'doctor', 'clinic'],
+            relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user', 'clinic'],
             skip,
             take: limit,
-            order: { createdAt: 'DESC' } ,
+            order: { createdAt: 'DESC' },
         });
     }
 
     async findAppointmentsByUserPaginated(userId: string, skip: number, limit: number): Promise<AppointmentEntity[]> {
         return this.appointmentRepository.find({
-            where: { userId } ,
-            relations: ['slot', 'doctor', 'clinic'],
+            where: { userId },
+            relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user', 'clinic'],
             skip,
             take: limit,
-            order: { createdAt: 'DESC' } ,
+            order: { createdAt: 'DESC' },
         });
     }
 
@@ -193,7 +193,7 @@ export class AppointmentRepository {
         if (status) {
             where.status = status;
         }
-        return this.appointmentRepository.count({ where } );
+        return this.appointmentRepository.count({ where });
     }
 
     async findAppointmentsByDoctorAndDateRange(doctorId: string, startDate: Date, endDate: Date, skip: number, limit: number): Promise<AppointmentEntity[]> {
@@ -252,7 +252,7 @@ export class AppointmentRepository {
         await this.appointmentRepository
             .createQueryBuilder()
             .update(AppointmentEntity)
-            .set({ status: appointment_status.CANCELLED  })
+            .set({ status: appointment_status.CANCELLED })
             .where('recurringPatternId = :patternId', { patternId })
             .andWhere('status IN (:...statuses)', {
                 statuses: [appointment_status.PENDING, appointment_status.CONFIRMED]
@@ -305,5 +305,50 @@ export class AppointmentRepository {
             .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
             .andWhere('appointment.status IN (:...statuses)', { statuses })
             .getMany();
+    }
+    async findAppointmentsByUserAndBranch(
+        userId: string,
+        branchId: string,
+        skip: number,
+        limit: number,
+        status?: appointment_status,
+    ): Promise<AppointmentEntity[]> {
+        const query = this.createQueryBuilder('apt')
+            .leftJoinAndSelect('apt.slot', 'slot')
+            .leftJoinAndSelect('slot.appointmentDay', 'day')
+            .leftJoinAndSelect('apt.doctor', 'doctor')
+            .leftJoinAndSelect('doctor.user', 'docUser')
+            .leftJoinAndSelect('apt.clinic', 'clinic')
+            .where('apt.userId = :userId', { userId })
+            .andWhere('day.branchId = :branchId', { branchId });
+
+        if (status) {
+            query.andWhere('apt.status = :status', { status });
+        }
+
+        return query
+            .orderBy('day.date', 'DESC')
+            .addOrderBy('slot.startTime', 'ASC')
+            .skip(skip)
+            .take(limit)
+            .getMany();
+    }
+
+    async countUserAppointmentsByBranch(
+        userId: string,
+        branchId: string,
+        status?: appointment_status,
+    ): Promise<number> {
+        const query = this.createQueryBuilder('apt')
+            .leftJoin('apt.slot', 'slot')
+            .leftJoin('slot.appointmentDay', 'day')
+            .where('apt.userId = :userId', { userId })
+            .andWhere('day.branchId = :branchId', { branchId });
+
+        if (status) {
+            query.andWhere('apt.status = :status', { status });
+        }
+
+        return query.getCount();
     }
 }

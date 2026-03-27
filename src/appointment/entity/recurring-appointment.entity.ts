@@ -14,6 +14,7 @@ import {
 } from 'typeorm';
 import { RecurringPatternEntity } from './recurring-pattern.entity';
 import { AppointmentEntity } from './appointment.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 @Entity('recurring_appointment')
 export class RecurringAppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -66,7 +67,7 @@ export class RecurringAppointmentEntity {
   @Column({ type: 'varchar', length: 50 })
   appointmentType: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
   notes: string;
 
   @Column({ type: 'date' })

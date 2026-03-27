@@ -35,10 +35,14 @@ export class CreateDoctorLeaveRequestDto {
   @IsOptional()
   leaveType?: leave_type;
 
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
+
   @IsArray()
-  @ArrayNotEmpty()
+  @IsOptional()
   @IsUUID('4', { each: true })
-  clinicBranchIds: string[];
+  clinicBranchIds?: string[];
 
   @IsEnum(leave_request_status)
   @IsOptional()

@@ -1,8 +1,13 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
-import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { document_status } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import {
+  getEncryptionTransformer,
+  getEncryptionArrayTransformer,
+} from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -11,6 +16,7 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('note')
@@ -18,14 +24,22 @@ export class NoteEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 200 })
+  @Column({ type: 'text', transformer: getEncryptionTransformer() })
   title: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text', transformer: getEncryptionTransformer() })
   content: string;
 
   @Column({ type: 'varchar', length: 50 })
   noteType: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: false, eager: false })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id' })
+  @Index()
+  patientId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
   @JoinColumn({ name: 'appointment_id' })
@@ -41,12 +55,13 @@ export class NoteEntity {
   @Column({ name: 'user_id' })
   userId: string;
 
-  @ManyToOne(() => ClinicEntity)
-  @JoinColumn({ name: 'clinic_id' })
-  clinic: ClinicEntity;
+  @ManyToOne(() => ClinicBranchEntity)
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
 
-  @Column({ name: 'clinic_id' })
-  clinicId: string;
+  @Column({ name: 'branch_id' })
+  @Index()
+  branchId: string;
 
   @ManyToOne(() => DoctorEntity, { nullable: true })
   @JoinColumn({ name: 'doctor_id' })
@@ -58,16 +73,32 @@ export class NoteEntity {
   @Column({ type: 'boolean', default: false })
   isAfterVisitNote: boolean;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   summary: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   followUpInstructions: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   prescriptionDetails: string;
 
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionArrayTransformer(),
+  })
   diagnosisCodes: string[];
 
   @Column({
@@ -77,7 +108,11 @@ export class NoteEntity {
   })
   status: document_status;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   signatureUrl: string;
 
   @Column({ type: 'boolean', default: false })
@@ -85,6 +120,10 @@ export class NoteEntity {
 
   @Column({ type: 'date', nullable: true })
   nextAppointmentDate: Date;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  isVisibleToPatient: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

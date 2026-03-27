@@ -20,6 +20,20 @@ export class ClinicRepository {
         return this.clinicRepository.find({ order: { createdAt: 'DESC' } });
     }
 
+    async findAllWithBranches(): Promise<ClinicEntity[]> {
+        return this.clinicRepository.find({
+            order: { createdAt: 'DESC' },
+            relations: ['branches'],
+        });
+    }
+
+    async findByIdWithBranches(id: string): Promise<ClinicEntity | null> {
+        return this.clinicRepository.findOne({
+            where: { id },
+            relations: ['branches'],
+        });
+    }
+
     async findOneById(id: string, userId: string): Promise<ClinicEntity> {
         const found = await this.clinicRepository.findOne({ where: { id: id, ownerId: userId }, relations: ['branches'] });
         if (!found) throw new NotFoundException('Clinic not found ');

@@ -1,0 +1,311 @@
+import {
+  notification_category,
+  NotificationChannel,
+  notification_priority,
+} from 'src/common/enum/all.enum';
+
+// ==================== Core Event Interface ====================
+
+export interface NotificationEvent {
+  type: string;
+  category: notification_category;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  title?: string;
+  message?: string;
+  data?: Record<string, any>;
+  groupKey?: string;
+  templateContext?: Record<string, any>;
+  priority?: notification_priority;
+}
+
+// ==================== Domain Event Payloads ====================
+
+export interface AppointmentNotificationPayload {
+  eventName: string;
+  appointmentId: string;
+  patientId: string;
+  doctorId: string;
+  clinicId?: string;
+  channels: NotificationChannel[];
+  context: {
+    doctorName?: string;
+    patientName?: string;
+    date?: string;
+    time?: string;
+    timeLeft?: string;
+    clinicName?: string;
+    reason?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface QueueNotificationPayload {
+  eventName: string;
+  ticketId: string;
+  sessionId: string;
+  branchId?: string;
+  patientId: string;
+  channels: NotificationChannel[];
+  context: {
+    ticketNumber?: string;
+    position?: number;
+    roomName?: string;
+    clinicName?: string;
+    estimatedWait?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface PrescriptionNotificationPayload {
+  eventName: string;
+  prescriptionId: string;
+  patientId: string;
+  doctorId?: string;
+  channels: NotificationChannel[];
+  context: {
+    doctorName?: string;
+    patientName?: string;
+    daysLeft?: number;
+    medicationNames?: string[];
+  };
+  data?: Record<string, any>;
+}
+
+export interface ChatNotificationPayload {
+  eventName: string;
+  conversationId: string;
+  senderId: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    senderName?: string;
+    messagePreview?: string;
+    conversationTitle?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface ClinicNotificationPayload {
+  eventName: string;
+  clinicId: string;
+  requestId?: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    clinicName?: string;
+    doctorName?: string;
+    reason?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface DocumentNotificationPayload {
+  eventName: string;
+  documentId: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    documentTitle?: string;
+    sharedBy?: string;
+    permissionType?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface DoctorNotificationPayload {
+  eventName: string;
+  doctorId: string;
+  leaveId?: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    doctorName?: string;
+    startDate?: string;
+    endDate?: string;
+    leaveType?: string;
+    reason?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface VideoNotificationPayload {
+  eventName: string;
+  consultationId: string;
+  appointmentId?: string;
+  patientId: string;
+  doctorId: string;
+  channels: NotificationChannel[];
+  context: {
+    doctorName?: string;
+    patientName?: string;
+    scheduledTime?: string;
+    roomUrl?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface StockNotificationPayload {
+  eventName: string;
+  clinicId: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    medicationName?: string;
+    currentStock?: number;
+    threshold?: number;
+    clinicName?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface SecurityNotificationPayload {
+  eventName: string;
+  userId: string;
+  channels: NotificationChannel[];
+  context: {
+    deviceInfo?: string;
+    ipAddress?: string;
+    location?: string;
+    timestamp?: string;
+  };
+  data?: Record<string, any>;
+}
+
+// ==================== Event Name Constants ====================
+
+export const NOTIFICATION_EVENTS = {
+  // Appointments
+  APPOINTMENT_CREATED: 'appointment.created',
+  APPOINTMENT_CONFIRMED: 'appointment.confirmed',
+  APPOINTMENT_CANCELLED: 'appointment.cancelled',
+  APPOINTMENT_RESCHEDULED: 'appointment.rescheduled',
+  APPOINTMENT_REMINDER: 'appointment.reminder',
+  APPOINTMENT_COMPLETED: 'appointment.completed',
+  APPOINTMENT_NO_SHOW: 'appointment.noshow',
+
+  // Queue
+  QUEUE_TICKET_CALLED: 'queue.ticket.called',
+  QUEUE_TURN_APPROACHING: 'queue.turn.approaching',
+  QUEUE_POSITION_UPDATED: 'queue.position.updated',
+  QUEUE_SESSION_OPENED: 'queue.session.opened',
+  QUEUE_SESSION_PAUSED: 'queue.session.paused',
+  QUEUE_SESSION_CLOSED: 'queue.session.closed',
+  QUEUE_TICKET_CANCELLED: 'queue.ticket.cancelled',
+  QUEUE_TICKET_TRANSFERRED: 'queue.ticket.transferred',
+
+  // Prescriptions
+  PRESCRIPTION_CREATED: 'prescription.created',
+  PRESCRIPTION_DISPENSED: 'prescription.dispensed',
+  PRESCRIPTION_EXPIRING: 'prescription.expiring',
+  PRESCRIPTION_EXPIRED: 'prescription.expired',
+
+  // Chat
+  CHAT_MESSAGE_NEW: 'chat.message.new',
+  CHAT_MESSAGE_PINNED: 'chat.message.pinned',
+
+  // Clinic
+  CLINIC_JOIN_REQUESTED: 'clinic.join.requested',
+  CLINIC_JOIN_APPROVED: 'clinic.join.approved',
+  CLINIC_JOIN_REJECTED: 'clinic.join.rejected',
+
+  // Documents
+  DOCUMENT_SHARED: 'document.shared',
+  DOCUMENT_PERMISSION_GRANTED: 'document.permission.granted',
+  DOCUMENT_PERMISSION_REVOKED: 'document.permission.revoked',
+
+  // Doctor
+  DOCTOR_LEAVE_APPROVED: 'doctor.leave.approved',
+  DOCTOR_LEAVE_REJECTED: 'doctor.leave.rejected',
+  DOCTOR_LEAVE_CREATED: 'doctor.leave.created',
+
+  // Video Consultation
+  VIDEO_CONSULTATION_STARTING: 'video.consultation.starting',
+  VIDEO_CONSULTATION_REMINDER: 'video.consultation.reminder',
+
+  // Stock
+  STOCK_LOW: 'stock.low',
+
+  // Security
+  SECURITY_LOGIN_NEW_DEVICE: 'security.login.new_device',
+  SECURITY_PASSWORD_CHANGED: 'security.password.changed',
+} as const;
+
+// ==================== Event-to-Category Mapping ====================
+
+export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
+  [NOTIFICATION_EVENTS.APPOINTMENT_CREATED]:
+    notification_category.APPOINTMENT_CONFIRMED,
+  [NOTIFICATION_EVENTS.APPOINTMENT_CONFIRMED]:
+    notification_category.APPOINTMENT_CONFIRMED,
+  [NOTIFICATION_EVENTS.APPOINTMENT_CANCELLED]:
+    notification_category.APPOINTMENT_CANCELLED,
+  [NOTIFICATION_EVENTS.APPOINTMENT_RESCHEDULED]:
+    notification_category.APPOINTMENT_RESCHEDULED,
+  [NOTIFICATION_EVENTS.APPOINTMENT_REMINDER]:
+    notification_category.APPOINTMENT_REMINDER,
+  [NOTIFICATION_EVENTS.APPOINTMENT_COMPLETED]:
+    notification_category.APPOINTMENT_CHECK_IN,
+  [NOTIFICATION_EVENTS.APPOINTMENT_NO_SHOW]:
+    notification_category.APPOINTMENT_CHECK_IN,
+
+  [NOTIFICATION_EVENTS.QUEUE_TICKET_CALLED]: notification_category.QUEUE_CALLED,
+  [NOTIFICATION_EVENTS.QUEUE_TURN_APPROACHING]:
+    notification_category.QUEUE_TURN_APPROACHING,
+  [NOTIFICATION_EVENTS.QUEUE_POSITION_UPDATED]:
+    notification_category.QUEUE_POSITION_UPDATE,
+  [NOTIFICATION_EVENTS.QUEUE_SESSION_OPENED]:
+    notification_category.QUEUE_SESSION_OPENED,
+  [NOTIFICATION_EVENTS.QUEUE_SESSION_PAUSED]:
+    notification_category.QUEUE_SESSION_PAUSED,
+  [NOTIFICATION_EVENTS.QUEUE_SESSION_CLOSED]:
+    notification_category.QUEUE_SESSION_CLOSED,
+  [NOTIFICATION_EVENTS.QUEUE_TICKET_CANCELLED]:
+    notification_category.QUEUE_TICKET_CANCELLED,
+  [NOTIFICATION_EVENTS.QUEUE_TICKET_TRANSFERRED]:
+    notification_category.QUEUE_CALLED,
+
+  [NOTIFICATION_EVENTS.PRESCRIPTION_CREATED]:
+    notification_category.PRESCRIPTION_READY,
+  [NOTIFICATION_EVENTS.PRESCRIPTION_DISPENSED]:
+    notification_category.PRESCRIPTION_UPDATED,
+  [NOTIFICATION_EVENTS.PRESCRIPTION_EXPIRING]:
+    notification_category.PRESCRIPTION_UPDATED,
+  [NOTIFICATION_EVENTS.PRESCRIPTION_EXPIRED]:
+    notification_category.PRESCRIPTION_UPDATED,
+
+  [NOTIFICATION_EVENTS.CHAT_MESSAGE_NEW]: notification_category.NEW_MESSAGE,
+  [NOTIFICATION_EVENTS.CHAT_MESSAGE_PINNED]: notification_category.NEW_MESSAGE,
+
+  [NOTIFICATION_EVENTS.CLINIC_JOIN_REQUESTED]:
+    notification_category.CLINIC_ANNOUNCEMENT,
+  [NOTIFICATION_EVENTS.CLINIC_JOIN_APPROVED]:
+    notification_category.CLINIC_ANNOUNCEMENT,
+  [NOTIFICATION_EVENTS.CLINIC_JOIN_REJECTED]:
+    notification_category.CLINIC_ANNOUNCEMENT,
+
+  [NOTIFICATION_EVENTS.DOCUMENT_SHARED]: notification_category.DOCUMENT_SHARED,
+  [NOTIFICATION_EVENTS.DOCUMENT_PERMISSION_GRANTED]:
+    notification_category.DOCUMENT_SHARED,
+  [NOTIFICATION_EVENTS.DOCUMENT_PERMISSION_REVOKED]:
+    notification_category.DOCUMENT_SHARED,
+
+  [NOTIFICATION_EVENTS.DOCTOR_LEAVE_APPROVED]:
+    notification_category.LEAVE_REQUEST_STATUS,
+  [NOTIFICATION_EVENTS.DOCTOR_LEAVE_REJECTED]:
+    notification_category.LEAVE_REQUEST_STATUS,
+  [NOTIFICATION_EVENTS.DOCTOR_LEAVE_CREATED]:
+    notification_category.SCHEDULE_CHANGED,
+
+  [NOTIFICATION_EVENTS.VIDEO_CONSULTATION_STARTING]:
+    notification_category.VIDEO_CALL_STARTED,
+  [NOTIFICATION_EVENTS.VIDEO_CONSULTATION_REMINDER]:
+    notification_category.VIDEO_CALL_REMINDER,
+
+  [NOTIFICATION_EVENTS.STOCK_LOW]: notification_category.STOCK_ALERT,
+
+  [NOTIFICATION_EVENTS.SECURITY_LOGIN_NEW_DEVICE]:
+    notification_category.LOGIN_ALERT,
+  [NOTIFICATION_EVENTS.SECURITY_PASSWORD_CHANGED]:
+    notification_category.PASSWORD_CHANGED,
+};

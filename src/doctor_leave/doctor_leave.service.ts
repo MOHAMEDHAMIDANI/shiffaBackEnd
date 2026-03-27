@@ -1,510 +1,1362 @@
 import {
-    BadRequestException,
-    ForbiddenException,
-    Injectable,
-    NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  Logger,
 } from '@nestjs/common';
+import { InjectEntityManager } from '@nestjs/typeorm';
+import { EntityManager } from 'typeorm';
 import { DoctorLeaveRepository } from './doctor_leave.repository';
 import { CreateDoctorLeaveRequestDto } from './dto/create-doctor_leave.dto';
 import { DoctorLeaveRequestEntity } from './entity/doctor_leave.entity';
 import {
-    leave_request_status,
-    leave_type,
-    role_type,
-    appointment_status,
+  leave_request_status,
+  leave_type,
+  role_type,
+  appointment_status,
+  NotificationChannel,
 } from 'src/common/enum/all.enum';
-import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ReviewDoctorLeaveRequestDto } from './dto/review-doctor_leave.dto';
 import { DoctorLeaveBranchRepository } from './doctor_leave_branch.repository';
-import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
 import { AppointmentRepository } from 'src/appointment/repositories/appointment.repository';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
+import { LeaveCreditTransactionRepository } from './repositories/leave_credit_transaction.repository';
+import { LeaveConflictRepository } from './repositories/leave_conflict.repository';
+import { LeaveCreditTransactionType } from './entity/leave_credit_transaction.entity';
+import {
+  LeaveAppointmentConflictEntity,
+  ConflictResolutionStatus,
+} from './entity/leave_appointment_conflict.entity';
+import {
+  ResolveConflictDto,
+  BulkResolveConflictsDto,
+  CancelAllConflictsDto,
+} from './dto/resolve-conflict.dto';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// INTERFACES
+// ═══════════════════════════════════════════════════════════════════════════════
 
 interface RequestUser {
-    sub?: string;
-    role?: role_type;
+  sub?: string;
+  role?: role_type;
 }
 
 interface OwnerContext {
-    owner: ClinicOwnerEntity;
-    clinicIds: Set<string>;
-    branchToClinic: Map<string, string>;
+  owner: ClinicOwnerEntity;
+  clinicIds: Set<string>;
+  branchToClinic: Map<string, string>;
 }
 
 export interface DoctorInfoSummary {
-    id: string;
-    fullName: string | null;
-    specialization: string | null;
+  id: string;
+  fullName: string | null;
+  specialization: string | null;
 }
 
 export interface ClinicInfoSummary {
-    id: string | null;
-    name: string | null;
+  id: string | null;
+  name: string | null;
 }
 
 export interface BranchInfoSummary {
-    id: string;
-    clinicId: string | null;
-    address: string | null;
-    isMainBranch: boolean | null;
+  id: string;
+  clinicId: string | null;
+  address: string | null;
+  isMainBranch: boolean | null;
+}
+
+export interface PatientInfoSummary {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface AppointmentConflictSummary {
+  id: string;
+  appointmentId: string;
+  appointmentDate: string;
+  appointmentTime: string | null;
+  resolutionStatus: ConflictResolutionStatus;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  patient: PatientInfoSummary | null;
+}
+
+export interface ConflictSummaryStats {
+  total: number;
+  pending: number;
+  resolved: number;
+  byStatus: Record<ConflictResolutionStatus, number>;
 }
 
 export interface DoctorLeaveSummary {
-    id: string;
-    status: leave_request_status;
-    leaveType: leave_type;
-    doctor: DoctorInfoSummary;
-    clinic: ClinicInfoSummary;
-    branches: BranchInfoSummary[];
-    startDate: string;
-    endDate: string;
-    createdAt: string | null;
-    updatedAt: string | null;
-    approvedAt: string | null;
-    rejectionReason: string | null;
+  id: string;
+  status: leave_request_status;
+  leaveType: leave_type;
+  doctor: DoctorInfoSummary;
+  clinic: ClinicInfoSummary;
+  branches: BranchInfoSummary[];
+  startDate: string;
+  endDate: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  approvedAt: string | null;
+  rejectionReason: string | null;
+  // 🆕 NEW: Conflict information
+  conflicts?: AppointmentConflictSummary[];
+  conflictSummary?: ConflictSummaryStats;
+  canBeApproved?: boolean;
 }
 
 export interface PaginatedDoctorLeaveResponse {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    data: DoctorLeaveSummary[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  data: DoctorLeaveSummary[];
 }
+
+export interface LeaveWithConflictsResponse {
+  leave: DoctorLeaveSummary;
+  conflicts: AppointmentConflictSummary[];
+  conflictSummary: ConflictSummaryStats;
+  canBeApproved: boolean;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SERVICE
+// ═══════════════════════════════════════════════════════════════════════════════
 
 @Injectable()
 export class DoctorLeaveService {
-    constructor(
-        private readonly repository: DoctorLeaveRepository,
-        private readonly leaveBranchRepository: DoctorLeaveBranchRepository,
-        private readonly doctorRepository: DoctorRepository,
-        private readonly clinicOwnerRepository: ClinicOwnerRepository,
-        private readonly appointmentRepository: AppointmentRepository,
-        private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository, // 🆕 NEW
-    ) { }
+  private readonly logger = new Logger(DoctorLeaveService.name);
 
-    async create(
-        dto: CreateDoctorLeaveRequestDto,
-        requester: RequestUser,
-    ): Promise<DoctorLeaveSummary> {
-        const { startDate, endDate } = this.parseDateRange(
-            dto.startDate,
-            dto.endDate,
-        );
+  constructor(
+    private readonly repository: DoctorLeaveRepository,
+    private readonly leaveBranchRepository: DoctorLeaveBranchRepository,
+    private readonly doctorRepository: DoctorRepository,
+    private readonly clinicOwnerRepository: ClinicOwnerRepository,
+    private readonly appointmentRepository: AppointmentRepository,
+    private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
+    private readonly creditTransactionRepository: LeaveCreditTransactionRepository,
+    private readonly conflictRepository: LeaveConflictRepository,
+    private readonly eventEmitter: EventEmitter2,
+    @InjectEntityManager()
+    private readonly entityManager: EntityManager,
+  ) {}
 
-        const doctor = await this.doctorRepository.findOne(dto.doctorId);
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CREATE LEAVE REQUEST
+  // ═══════════════════════════════════════════════════════════════════════════
 
-        // 🆕 UPDATED: Get doctor's branch associations instead of clinic assignments
-        const branchAssociations = await this.doctorBranchAssociationRepository.findByDoctorId(dto.doctorId);
+  async create(
+    dto: CreateDoctorLeaveRequestDto,
+    requester: RequestUser,
+  ): Promise<LeaveWithConflictsResponse> {
+    const { startDate, endDate } = this.parseDateRange(
+      dto.startDate,
+      dto.endDate,
+    );
+    const doctor = await this.doctorRepository.findOne(dto.doctorId);
 
-        const branchAssociationMap = new Map<string, any>();
-        branchAssociations.forEach((association) => {
-            if (association.branchId) {
-                branchAssociationMap.set(association.branchId, association);
-            }
-        });
+    // Get doctor's branch associations
+    const branchAssociations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(dto.doctorId);
+    const branchAssociationMap = new Map<
+      string,
+      DoctorBranchAssociationEntity
+    >();
+    branchAssociations.forEach((association) => {
+      if (association.branchId) {
+        branchAssociationMap.set(association.branchId, association);
+      }
+    });
 
-        if (!branchAssociationMap.size) {
-            throw new BadRequestException(
-                'Doctor is not associated with any clinic branches',
-            );
-        }
-
-        const uniqueBranchIds = [...new Set(dto.clinicBranchIds)];
-        uniqueBranchIds.forEach((branchId) => {
-            if (!branchAssociationMap.has(branchId)) {
-                throw new ForbiddenException(
-                    'Doctor is not assigned to one of the selected branches',
-                );
-            }
-        });
-
-        // 🆕 UPDATED: Determine clinic ID from branch associations
-        let clinicId = dto.clinicId ?? doctor.primaryBranch?.clinicId ?? null;
-        let ownerContext: OwnerContext | null = null;
-
-        if (requester?.role === role_type.CLINIC_OWNER) {
-            ownerContext = await this.resolveOwnerContext(requester.sub);
-            const ownership = await this.assertDoctorOwnership(
-                dto.doctorId,
-                ownerContext,
-                branchAssociations,
-            );
-
-            if (clinicId && !ownerContext.clinicIds.has(clinicId)) {
-                throw new ForbiddenException('Clinic not owned by this clinic owner');
-            }
-
-            clinicId = clinicId ?? ownership.defaultClinicId;
-
-            uniqueBranchIds.forEach((branchId) => {
-                if (!ownerContext?.branchToClinic.has(branchId)) {
-                    throw new ForbiddenException(
-                        'Clinic branch not owned by this clinic owner',
-                    );
-                }
-            });
-        }
-
-        const branchClinicIds = uniqueBranchIds.map((branchId) => {
-            const association = branchAssociationMap.get(branchId);
-            if (association?.branch?.clinicId) {
-                return association.branch.clinicId;
-            }
-
-            if (ownerContext?.branchToClinic.has(branchId)) {
-                return ownerContext.branchToClinic.get(branchId) ?? null;
-            }
-
-            return null;
-        });
-
-        if (branchClinicIds.some((id) => !id)) {
-            throw new BadRequestException('Unable to resolve clinic for branch');
-        }
-
-        const branchClinicIdSet = new Set(branchClinicIds as string[]);
-        if (branchClinicIdSet.size > 1) {
-            throw new BadRequestException(
-                'Leave requests must target branches from the same clinic',
-            );
-        }
-
-        const branchClinicId = branchClinicIdSet.values().next().value as string;
-
-        if (clinicId && clinicId !== branchClinicId) {
-            throw new BadRequestException(
-                'Clinic does not match the selected branches',
-            );
-        }
-
-        clinicId = clinicId ?? branchClinicId;
-
-        if (!clinicId) {
-            throw new BadRequestException('Clinic context is required for leave');
-        }
-
-        if (ownerContext && !ownerContext.clinicIds.has(clinicId)) {
-            throw new ForbiddenException('Clinic not owned by this clinic owner');
-        }
-
-        await this.ensureNoLeaveConflicts(dto.doctorId, startDate, endDate);
-        await this.ensureNoAppointmentConflicts(dto.doctorId, startDate, endDate);
-
-        const created = await this.repository.create({
-            doctorId: dto.doctorId,
-            clinicId,
-            startDate,
-            endDate,
-            reason: dto.reason ?? null,
-            leaveType: dto.leaveType ?? leave_type.SICK,
-            status: leave_request_status.PENDING,
-            approvedById: null,
-            approvedAt: null,
-            rejectionReason: null,
-        });
-
-        await this.leaveBranchRepository.replaceLeaveBranches(
-            created.id,
-            uniqueBranchIds,
-        );
-
-        const withRelations = await this.repository.findOneWithRelations(
-            created.id,
-        );
-        return this.mapLeaveToSummary(withRelations);
+    if (!branchAssociationMap.size) {
+      throw new BadRequestException(
+        'Doctor is not associated with any clinic branches',
+      );
     }
 
-    async findForOwner(
-        ownerId: string,
-        options: {
-            status?: leave_request_status;
-            page?: number;
-            limit?: number;
-        } = {},
-    ): Promise<PaginatedDoctorLeaveResponse> {
-        const { status, page: rawPage = 1, limit: rawLimit = 20 } = options;
+    // Support single branchId or multiple clinicBranchIds
+    const uniqueBranchIds = dto.branchId
+      ? [dto.branchId]
+      : [...new Set(dto.clinicBranchIds || [])];
 
-        const safePage =
-            Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
-        const safeLimit =
-            Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 100
-                ? Math.floor(rawLimit)
-                : 20;
+    if (!uniqueBranchIds.length) {
+      throw new BadRequestException(
+        'At least one branch must be selected for leave',
+      );
+    }
 
-        const ownerContext = await this.resolveOwnerContext(ownerId);
-        const clinicIds = [...ownerContext.clinicIds];
-
-        // 🆕 UPDATED: Use the new method to find doctors by clinic IDs
-        const doctorIds = await this.doctorRepository.findIdsByClinicIds(clinicIds);
-
-        if (!doctorIds.length) {
-            return {
-                page: safePage,
-                limit: safeLimit,
-                total: 0,
-                totalPages: 0,
-                data: [],
-            };
-        }
-
-        const skip = (safePage - 1) * safeLimit;
-        const { data, total } = await this.repository.findByDoctorIdsPaginated(
-            doctorIds,
-            status,
-            skip,
-            safeLimit,
+    uniqueBranchIds.forEach((branchId) => {
+      if (!branchAssociationMap.has(branchId)) {
+        throw new ForbiddenException(
+          'Doctor is not assigned to one of the selected branches',
         );
+      }
+    });
 
+    // Determine clinic ID
+    let clinicId = dto.clinicId ?? doctor.primaryBranch?.clinicId ?? null;
+    let ownerContext: OwnerContext | null = null;
+
+    if (requester?.role === role_type.CLINIC_OWNER) {
+      ownerContext = await this.resolveOwnerContext(requester.sub);
+      const ownership = await this.assertDoctorOwnership(
+        dto.doctorId,
+        ownerContext,
+        branchAssociations,
+      );
+
+      if (clinicId && !ownerContext.clinicIds.has(clinicId)) {
+        throw new ForbiddenException('Clinic not owned by this clinic owner');
+      }
+
+      clinicId = clinicId ?? ownership.defaultClinicId;
+
+      uniqueBranchIds.forEach((branchId) => {
+        if (!ownerContext?.branchToClinic.has(branchId)) {
+          throw new ForbiddenException(
+            'Clinic branch not owned by this clinic owner',
+          );
+        }
+      });
+    }
+
+    // Resolve clinic from branches
+    const branchClinicIds = uniqueBranchIds.map((branchId) => {
+      const association = branchAssociationMap.get(branchId);
+      if (association?.branch?.clinicId) {
+        return association.branch.clinicId;
+      }
+      if (ownerContext?.branchToClinic.has(branchId)) {
+        return ownerContext.branchToClinic.get(branchId) ?? null;
+      }
+      return null;
+    });
+
+    if (branchClinicIds.some((id) => !id)) {
+      throw new BadRequestException('Unable to resolve clinic for branch');
+    }
+
+    const branchClinicIdSet = new Set(branchClinicIds as string[]);
+    if (branchClinicIdSet.size > 1) {
+      throw new BadRequestException(
+        'Leave requests must target branches from the same clinic',
+      );
+    }
+
+    const branchClinicId = branchClinicIdSet.values().next().value as string;
+    if (clinicId && clinicId !== branchClinicId) {
+      throw new BadRequestException(
+        'Clinic does not match the selected branches',
+      );
+    }
+
+    clinicId = clinicId ?? branchClinicId;
+    if (!clinicId) {
+      throw new BadRequestException('Clinic context is required for leave');
+    }
+
+    if (ownerContext && !ownerContext.clinicIds.has(clinicId)) {
+      throw new ForbiddenException('Clinic not owned by this clinic owner');
+    }
+
+    // Validate credits and leave conflicts
+    await this.ensureSufficientCredits(
+      doctor.id,
+      uniqueBranchIds,
+      startDate,
+      endDate,
+    );
+    await this.ensureNoLeaveConflicts(dto.doctorId, startDate, endDate);
+
+    // Create the leave request
+    const created = await this.repository.create({
+      doctorId: dto.doctorId,
+      clinicId,
+      branchId: dto.branchId ?? uniqueBranchIds[0], // Direct branch association
+      startDate,
+      endDate,
+      reason: dto.reason ?? null,
+      leaveType: dto.leaveType ?? leave_type.SICK,
+      status: leave_request_status.PENDING,
+      approvedById: null,
+      approvedAt: null,
+      rejectionReason: null,
+    });
+
+    await this.leaveBranchRepository.replaceLeaveBranches(
+      created.id,
+      uniqueBranchIds,
+    );
+
+    // 🆕 Detect and store appointment conflicts (GitHub-style)
+    await this.detectAndStoreConflicts(
+      created.id,
+      dto.doctorId,
+      startDate,
+      endDate,
+    );
+
+    // Return with conflicts information
+    const result = await this.getLeaveWithConflicts(created.id);
+
+    // Notify clinic owner about the leave request
+    try {
+      const clinic = await this.entityManager
+        .getRepository('ClinicEntity')
+        .findOne({
+          where: { id: clinicId },
+          relations: ['owner'],
+        });
+
+      const ownerUserId = (clinic as any)?.owner?.userId;
+
+      if (ownerUserId) {
+        this.eventEmitter.emit('doctor.leave.created', {
+          eventName: 'doctor.leave.created',
+          leaveId: created.id,
+          doctorId: created.doctorId,
+          clinicId: created.clinicId,
+          recipientIds: [ownerUserId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            doctorName: doctor.user
+              ? `${doctor.user.firstName} ${doctor.user.lastName}`
+              : 'Doctor',
+            startDate: created.startDate,
+            endDate: created.endDate,
+            leaveType: created.leaveType,
+          },
+          data: { leaveId: created.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave request notification: ${err.message}`,
+      );
+    }
+
+    return result;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // GET LEAVE WITH CONFLICTS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  async getLeaveWithConflicts(
+    leaveId: string,
+  ): Promise<LeaveWithConflictsResponse> {
+    const leave = await this.repository.findOneWithRelations(leaveId);
+    const conflicts =
+      await this.conflictRepository.getConflictsForLeave(leaveId);
+    const conflictSummary =
+      await this.conflictRepository.getConflictSummary(leaveId);
+
+    const canBeApproved =
+      leave.status === leave_request_status.PENDING &&
+      conflictSummary.pending === 0;
+
+    return {
+      leave: this.mapLeaveToSummary(leave),
+      conflicts: conflicts.map((c) => this.mapConflictToSummary(c)),
+      conflictSummary,
+      canBeApproved,
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // FIND OPERATIONS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  async findForDoctor(
+    userId: string,
+    options: {
+      status?: leave_request_status;
+      page?: number;
+      limit?: number;
+    } = {},
+  ): Promise<PaginatedDoctorLeaveResponse> {
+    const { status, page: rawPage = 1, limit: rawLimit = 20 } = options;
+    const safePage =
+      Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+    const safeLimit =
+      Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 100
+        ? Math.floor(rawLimit)
+        : 20;
+
+    const doctor = await this.doctorRepository.findOneByUserId(userId);
+    if (!doctor) {
+      throw new NotFoundException('Doctor not found for this user');
+    }
+
+    const skip = (safePage - 1) * safeLimit;
+    const { data, total } = await this.repository.findByDoctorIdsPaginated(
+      [doctor.id],
+      status,
+      skip,
+      safeLimit,
+    );
+
+    // Include conflict summary for each leave
+    const dataWithConflicts = await Promise.all(
+      data.map(async (leave) => {
+        const conflictSummary =
+          await this.conflictRepository.getConflictSummary(leave.id);
+        const summary = this.mapLeaveToSummary(leave);
         return {
-            page: safePage,
-            limit: safeLimit,
-            total,
-            totalPages: total === 0 ? 0 : Math.ceil(total / safeLimit),
-            data: data.map((leave) => this.mapLeaveToSummary(leave)),
+          ...summary,
+          conflictSummary,
+          canBeApproved:
+            leave.status === leave_request_status.PENDING &&
+            conflictSummary.pending === 0,
         };
+      }),
+    );
+
+    return {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / safeLimit),
+      data: dataWithConflicts,
+    };
+  }
+
+  async findForOwner(
+    ownerId: string,
+    options: {
+      status?: leave_request_status;
+      page?: number;
+      limit?: number;
+    } = {},
+  ): Promise<PaginatedDoctorLeaveResponse> {
+    const { status, page: rawPage = 1, limit: rawLimit = 20 } = options;
+    const safePage =
+      Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+    const safeLimit =
+      Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit <= 100
+        ? Math.floor(rawLimit)
+        : 20;
+
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const clinicIds = [...ownerContext.clinicIds];
+    const doctorIds = await this.doctorRepository.findIdsByClinicIds(clinicIds);
+
+    if (!doctorIds.length) {
+      return {
+        page: safePage,
+        limit: safeLimit,
+        total: 0,
+        totalPages: 0,
+        data: [],
+      };
     }
 
-    async approve(leaveId: string, ownerId: string): Promise<DoctorLeaveSummary> {
-        const ownerContext = await this.resolveOwnerContext(ownerId);
-        const leave = await this.repository.findOne(leaveId);
+    const skip = (safePage - 1) * safeLimit;
+    const { data, total } = await this.repository.findByDoctorIdsPaginated(
+      doctorIds,
+      status,
+      skip,
+      safeLimit,
+    );
 
-        await this.assertDoctorOwnership(leave.doctorId, ownerContext);
-
-        await this.ensureNoLeaveConflicts(
-            leave.doctorId,
-            leave.startDate,
-            leave.endDate,
-            leave.id,
-            [leave_request_status.APPROVED],
-        );
-
-        await this.ensureNoAppointmentConflicts(
-            leave.doctorId,
-            leave.startDate,
-            leave.endDate,
-        );
-
-        const updated = await this.repository.update(leaveId, {
-            status: leave_request_status.APPROVED,
-            approvedById: ownerContext.owner.userId,
-            approvedAt: new Date(),
-            rejectionReason: null,
-        });
-
-        return this.mapLeaveToSummary(updated);
-    }
-
-    async reject(
-        leaveId: string,
-        ownerId: string,
-        dto: ReviewDoctorLeaveRequestDto,
-    ): Promise<DoctorLeaveSummary> {
-        const ownerContext = await this.resolveOwnerContext(ownerId);
-        const leave = await this.repository.findOne(leaveId);
-
-        await this.assertDoctorOwnership(leave.doctorId, ownerContext);
-
-        const updated = await this.repository.update(leaveId, {
-            status: leave_request_status.REJECTED,
-            approvedById: ownerContext.owner.userId,
-            approvedAt: new Date(),
-            rejectionReason: dto.rejectionReason ?? null,
-        });
-
-        return this.mapLeaveToSummary(updated);
-    }
-
-    private parseDateRange(start: string, end: string) {
-        const startDate = new Date(start);
-        const endDate = new Date(end);
-
-        if (Number.isNaN(startDate.valueOf()) || Number.isNaN(endDate.valueOf())) {
-            throw new BadRequestException('Invalid date range');
-        }
-
-        if (endDate < startDate) {
-            throw new BadRequestException('End date must be after start date');
-        }
-
-        startDate.setHours(0, 0, 0, 0);
-        endDate.setHours(23, 59, 59, 999);
-
-        return { startDate, endDate };
-    }
-
-    private async resolveOwnerContext(ownerId?: string): Promise<OwnerContext> {
-        if (!ownerId) {
-            throw new ForbiddenException('Clinic owner context is required');
-        }
-
-        const owner = await this.clinicOwnerRepository.findOneById(ownerId);
-        if (!owner) throw new NotFoundException('Clinic owner not found');
-
-        if (!owner.clinics?.length) {
-            throw new BadRequestException('Clinic owner does not own any clinics');
-        }
-
-        const clinicIds = new Set(owner.clinics.map((clinic) => clinic.id));
-        const branchToClinic = new Map<string, string>();
-
-        owner.clinics.forEach((clinic) => {
-            clinic.branches?.forEach((branch) => {
-                branchToClinic.set(branch.id, clinic.id);
-            });
-        });
-
-        return { owner, clinicIds, branchToClinic };
-    }
-
-    // 🆕 UPDATED: Use branch associations instead of clinic assignments
-    private async assertDoctorOwnership(
-        doctorId: string,
-        ownerContext: OwnerContext,
-        preloadedAssociations?: any[],
-    ): Promise<{
-        defaultClinicId: string | null;
-        associations: any[];
-    }> {
-        const doctor = await this.doctorRepository.findWithBranches(doctorId);
-        const associations =
-            preloadedAssociations ??
-            (await this.doctorBranchAssociationRepository.findByDoctorId(doctorId));
-
-        const clinicIds = new Set<string>();
-
-        // Add clinics from primary branch
-        if (doctor?.primaryBranch?.clinicId) {
-            clinicIds.add(doctor.primaryBranch.clinicId);
-        }
-
-        // Add clinics from all branch associations
-        associations.forEach((association) => {
-            if (association.branch?.clinicId) {
-                clinicIds.add(association.branch.clinicId);
-            }
-        });
-
-        const isLinkedToOwner = [...clinicIds].some((clinicId) =>
-            ownerContext.clinicIds.has(clinicId),
-        );
-
-        if (!isLinkedToOwner) {
-            throw new ForbiddenException('Doctor not associated with your clinics');
-        }
-
-        const defaultClinicId =
-            doctor?.primaryBranch?.clinicId ?? associations[0]?.branch?.clinicId ?? null;
-
-        return { defaultClinicId, associations };
-    }
-
-    private async ensureNoLeaveConflicts(
-        doctorId: string,
-        startDate: Date,
-        endDate: Date,
-        excludeLeaveId?: string,
-        statuses: leave_request_status[] = [
-            leave_request_status.APPROVED,
-            leave_request_status.PENDING,
-        ],
-    ): Promise<void> {
-        const conflicts = await this.repository.findOverlappingLeaves(
-            doctorId,
-            startDate,
-            endDate,
-            statuses,
-            excludeLeaveId,
-        );
-
-        if (conflicts.length) {
-            throw new BadRequestException(
-                'Doctor already has a leave in this period',
-            );
-        }
-    }
-
-    private async ensureNoAppointmentConflicts(
-        doctorId: string,
-        startDate: Date,
-        endDate: Date,
-    ): Promise<void> {
-        const blockingStatuses: appointment_status[] = [
-            appointment_status.PENDING,
-            appointment_status.CONFIRMED,
-            appointment_status.BOOKED,
-            appointment_status.IN_PROGRESS,
-        ];
-
-        const count =
-            await this.appointmentRepository.countDoctorAppointmentsInRange(
-                doctorId,
-                startDate,
-                endDate,
-                blockingStatuses,
-            );
-
-        if (count > 0) {
-            throw new BadRequestException(
-                'Doctor has scheduled appointments during the requested leave period',
-            );
-        }
-    }
-
-    private mapLeaveToSummary(
-        leave: DoctorLeaveRequestEntity,
-    ): DoctorLeaveSummary {
-        const doctor = leave.doctor ?? null;
-        const clinic = leave.clinic ?? null;
-        const branches = (leave.branches ?? []).map((link) => {
-            const branch = link.clinicBranch ?? null;
-            return {
-                id: link.clinicBranchId,
-                clinicId: branch?.clinicId ?? null,
-                address: branch?.address ?? null,
-                isMainBranch: branch?.isMainBranch ?? null,
-            } as BranchInfoSummary;
-        });
-
+    // Include conflict summary for each leave
+    const dataWithConflicts = await Promise.all(
+      data.map(async (leave) => {
+        const conflictSummary =
+          await this.conflictRepository.getConflictSummary(leave.id);
+        const summary = this.mapLeaveToSummary(leave);
         return {
-            id: leave.id,
-            status: leave.status,
+          ...summary,
+          conflictSummary,
+          canBeApproved:
+            leave.status === leave_request_status.PENDING &&
+            conflictSummary.pending === 0,
+        };
+      }),
+    );
+
+    return {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / safeLimit),
+      data: dataWithConflicts,
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // APPROVE / REJECT
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  async approve(
+    leaveId: string,
+    ownerId: string,
+  ): Promise<LeaveWithConflictsResponse> {
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const leave = await this.repository.findOne(leaveId);
+
+    // 🛡️ GUARD: Only pending leaves can be approved
+    if (leave.status !== leave_request_status.PENDING) {
+      throw new BadRequestException(
+        `Cannot approve a leave request with status '${leave.status}'. Only PENDING requests can be approved.`,
+      );
+    }
+
+    await this.assertDoctorOwnership(leave.doctorId, ownerContext);
+
+    // 🛡️ GUARD: Check all conflicts are resolved (GitHub-style)
+    const conflictSummary =
+      await this.conflictRepository.getConflictSummary(leaveId);
+    if (conflictSummary.pending > 0) {
+      throw new ConflictException({
+        message: `Cannot approve leave: ${conflictSummary.pending} appointment conflict(s) must be resolved first`,
+        pendingConflicts: conflictSummary.pending,
+        totalConflicts: conflictSummary.total,
+        hint: 'Resolve all conflicts before approving. Use GET /doctor-leave/:id/conflicts to view them.',
+      });
+    }
+
+    // Validate credits and leave conflicts (re-check at approval time)
+    const branchIds = leave.branches.map((b) => b.clinicBranchId);
+    await this.ensureSufficientCredits(
+      leave.doctorId,
+      branchIds,
+      leave.startDate,
+      leave.endDate,
+    );
+    await this.ensureNoLeaveConflicts(
+      leave.doctorId,
+      leave.startDate,
+      leave.endDate,
+      leave.id,
+      [leave_request_status.APPROVED],
+    );
+
+    // 💰 DEDUCT CREDITS in a transaction
+    await this.deductCreditsForLeave(leave, ownerContext.owner.userId);
+
+    // Update leave status
+    await this.repository.update(leaveId, {
+      status: leave_request_status.APPROVED,
+      approvedById: ownerContext.owner.userId,
+      approvedAt: new Date(),
+      rejectionReason: null,
+    });
+
+    const result = await this.getLeaveWithConflicts(leaveId);
+
+    // Notify doctor about leave approval
+    try {
+      const doctor = await this.doctorRepository.findOne(leave.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.leave.approved', {
+          eventName: 'doctor.leave.approved',
+          leaveId: leave.id,
+          doctorId: leave.doctorId,
+          clinicId: leave.clinicId,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            startDate: leave.startDate,
+            endDate: leave.endDate,
             leaveType: leave.leaveType,
-            doctor: {
-                id: doctor?.id ?? leave.doctorId,
-                fullName:
-                    doctor?.user
-                        ? `${doctor.user.firstName ?? ''} ${doctor.user.lastName ?? ''}`.trim()
-                        : null,
-                specialization: doctor?.specialization ?? null,
-            },
-            clinic: {
-                id: clinic?.id ?? leave.clinicId ?? null,
-                name: clinic?.name ?? null,
-            },
-            branches,
-            startDate: this.toIsoString(leave.startDate),
-            endDate: this.toIsoString(leave.endDate),
-            createdAt: this.toIsoString(leave.createdAt),
-            updatedAt: this.toIsoString(leave.updatedAt),
-            approvedAt: this.toIsoString(leave.approvedAt),
-            rejectionReason: leave.rejectionReason ?? null,
-        };
+            status: 'APPROVED',
+          },
+          data: { leaveId: leave.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave approval notification: ${err.message}`,
+      );
     }
 
-    private toIsoString(value?: Date | string | null): string | null {
-        if (!value) {
-            return null;
-        }
+    return result;
+  }
 
-        if (value instanceof Date) {
-            return value.toISOString();
-        }
+  async reject(
+    leaveId: string,
+    ownerId: string,
+    dto: ReviewDoctorLeaveRequestDto,
+  ): Promise<LeaveWithConflictsResponse> {
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const leave = await this.repository.findOne(leaveId);
 
-        const parsed = new Date(value);
-        return Number.isNaN(parsed.valueOf()) ? value : parsed.toISOString();
+    // 🛡️ GUARD: Only pending leaves can be rejected
+    if (leave.status !== leave_request_status.PENDING) {
+      throw new BadRequestException(
+        `Cannot reject a leave request with status '${leave.status}'. Only PENDING requests can be rejected.`,
+      );
     }
+
+    await this.assertDoctorOwnership(leave.doctorId, ownerContext);
+
+    // Update leave status
+    await this.repository.update(leaveId, {
+      status: leave_request_status.REJECTED,
+      approvedById: ownerContext.owner.userId,
+      approvedAt: new Date(),
+      rejectionReason: dto.rejectionReason ?? null,
+    });
+
+    // Clean up conflicts (no longer relevant)
+    await this.conflictRepository.deleteConflictsForLeave(leaveId);
+
+    const result = await this.getLeaveWithConflicts(leaveId);
+
+    // Notify doctor about leave rejection
+    try {
+      const doctor = await this.doctorRepository.findOne(leave.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.leave.rejected', {
+          eventName: 'doctor.leave.rejected',
+          leaveId: leave.id,
+          doctorId: leave.doctorId,
+          clinicId: leave.clinicId,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+            leaveType: leave.leaveType,
+            status: 'REJECTED',
+            rejectionReason: dto.rejectionReason || 'No reason provided',
+          },
+          data: { leaveId: leave.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to send leave rejection notification: ${err.message}`,
+      );
+    }
+
+    return result;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CANCEL LEAVE (by doctor or owner)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  async cancel(
+    leaveId: string,
+    userId: string,
+  ): Promise<LeaveWithConflictsResponse> {
+    const leave = await this.repository.findOneWithRelations(leaveId);
+
+    // Only PENDING or APPROVED leaves can be cancelled
+    if (
+      ![leave_request_status.PENDING, leave_request_status.APPROVED].includes(
+        leave.status,
+      )
+    ) {
+      throw new BadRequestException(
+        `Cannot cancel a leave request with status '${leave.status}'.`,
+      );
+    }
+
+    // If approved, reverse the credit deduction
+    if (leave.status === leave_request_status.APPROVED) {
+      await this.reverseCreditsForLeave(leave, userId);
+    }
+
+    await this.repository.update(leaveId, {
+      status: leave_request_status.CANCELLED,
+    });
+
+    // Clean up conflicts
+    await this.conflictRepository.deleteConflictsForLeave(leaveId);
+
+    return this.getLeaveWithConflicts(leaveId);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CONFLICT MANAGEMENT (GitHub-style)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Get all conflicts for a leave request
+   */
+  async getConflicts(leaveId: string): Promise<{
+    conflicts: AppointmentConflictSummary[];
+    summary: ConflictSummaryStats;
+    canBeApproved: boolean;
+  }> {
+    const leave = await this.repository.findOne(leaveId);
+    const conflicts =
+      await this.conflictRepository.getConflictsForLeave(leaveId);
+    const summary = await this.conflictRepository.getConflictSummary(leaveId);
+
+    return {
+      conflicts: conflicts.map((c) => this.mapConflictToSummary(c)),
+      summary,
+      canBeApproved:
+        leave.status === leave_request_status.PENDING && summary.pending === 0,
+    };
+  }
+
+  /**
+   * Resolve a single conflict
+   */
+  async resolveConflict(
+    leaveId: string,
+    conflictId: string,
+    dto: ResolveConflictDto,
+    userId: string,
+  ): Promise<AppointmentConflictSummary> {
+    const conflict = await this.conflictRepository.findOne(conflictId);
+    if (!conflict || conflict.leaveRequestId !== leaveId) {
+      throw new NotFoundException('Conflict not found for this leave request');
+    }
+
+    if (conflict.resolutionStatus !== ConflictResolutionStatus.PENDING) {
+      throw new BadRequestException('This conflict has already been resolved');
+    }
+
+    // Validate resolution data
+    if (
+      dto.resolutionStatus === ConflictResolutionStatus.RESCHEDULED &&
+      !dto.rescheduledToAppointmentId
+    ) {
+      throw new BadRequestException(
+        'rescheduledToAppointmentId is required when rescheduling',
+      );
+    }
+    if (
+      dto.resolutionStatus === ConflictResolutionStatus.REASSIGNED &&
+      !dto.reassignedToDoctorId
+    ) {
+      throw new BadRequestException(
+        'reassignedToDoctorId is required when reassigning',
+      );
+    }
+
+    // If cancelling, actually cancel the appointment
+    if (dto.resolutionStatus === ConflictResolutionStatus.CANCELLED) {
+      await this.appointmentRepository.updateAppointment(
+        conflict.appointmentId,
+        {
+          status: appointment_status.CANCELLED,
+        },
+      );
+    }
+
+    const resolved = await this.conflictRepository.resolveConflict(conflictId, {
+      resolutionStatus: dto.resolutionStatus,
+      resolutionNote: dto.resolutionNote,
+      rescheduledToAppointmentId: dto.rescheduledToAppointmentId,
+      reassignedToDoctorId: dto.reassignedToDoctorId,
+      resolvedBy: userId,
+    });
+
+    return this.mapConflictToSummary(resolved);
+  }
+
+  /**
+   * Bulk resolve conflicts
+   */
+  async bulkResolveConflicts(
+    leaveId: string,
+    dto: BulkResolveConflictsDto,
+    userId: string,
+  ): Promise<{ resolved: number; summary: ConflictSummaryStats }> {
+    // Verify all conflicts belong to this leave
+    const existingConflicts =
+      await this.conflictRepository.getConflictsForLeave(leaveId);
+    const existingIds = new Set(existingConflicts.map((c) => c.id));
+
+    const invalidIds = dto.conflictIds.filter((id) => !existingIds.has(id));
+    if (invalidIds.length > 0) {
+      throw new BadRequestException(
+        `Invalid conflict IDs: ${invalidIds.join(', ')}`,
+      );
+    }
+
+    // If cancelling, actually cancel the appointments
+    if (dto.resolutionStatus === ConflictResolutionStatus.CANCELLED) {
+      const conflictsToCancel = existingConflicts.filter(
+        (c) =>
+          dto.conflictIds.includes(c.id) &&
+          c.resolutionStatus === ConflictResolutionStatus.PENDING,
+      );
+      for (const conflict of conflictsToCancel) {
+        await this.appointmentRepository.updateAppointment(
+          conflict.appointmentId,
+          {
+            status: appointment_status.CANCELLED,
+          },
+        );
+      }
+    }
+
+    await this.conflictRepository.bulkResolve(dto.conflictIds, {
+      resolutionStatus: dto.resolutionStatus,
+      resolutionNote: dto.resolutionNote,
+      resolvedBy: userId,
+    });
+
+    const summary = await this.conflictRepository.getConflictSummary(leaveId);
+    return { resolved: dto.conflictIds.length, summary };
+  }
+
+  /**
+   * Cancel all conflicting appointments at once
+   */
+  async cancelAllConflicts(
+    leaveId: string,
+    dto: CancelAllConflictsDto,
+    userId: string,
+  ): Promise<{ cancelled: number; summary: ConflictSummaryStats }> {
+    const pendingConflicts =
+      await this.conflictRepository.getPendingConflicts(leaveId);
+
+    if (pendingConflicts.length === 0) {
+      const summary = await this.conflictRepository.getConflictSummary(leaveId);
+      return { cancelled: 0, summary };
+    }
+
+    // Cancel all appointments
+    for (const conflict of pendingConflicts) {
+      await this.appointmentRepository.updateAppointment(
+        conflict.appointmentId,
+        {
+          status: appointment_status.CANCELLED,
+        },
+      );
+    }
+
+    // Resolve all conflicts
+    await this.conflictRepository.bulkResolve(
+      pendingConflicts.map((c) => c.id),
+      {
+        resolutionStatus: ConflictResolutionStatus.CANCELLED,
+        resolutionNote:
+          dto.cancellationReason ?? 'Bulk cancelled for doctor leave',
+        resolvedBy: userId,
+      },
+    );
+
+    // TODO: If dto.notifyPatients, send notifications
+
+    const summary = await this.conflictRepository.getConflictSummary(leaveId);
+    return { cancelled: pendingConflicts.length, summary };
+  }
+
+  /**
+   * Refresh conflicts (re-detect after appointments changed externally)
+   */
+  async refreshConflicts(leaveId: string): Promise<LeaveWithConflictsResponse> {
+    const leave = await this.repository.findOneWithRelations(leaveId);
+
+    if (leave.status !== leave_request_status.PENDING) {
+      throw new BadRequestException(
+        'Can only refresh conflicts for pending leave requests',
+      );
+    }
+
+    // Re-detect conflicts
+    await this.detectAndStoreConflicts(
+      leave.id,
+      leave.doctorId,
+      this.normalizeDate(leave.startDate),
+      this.normalizeDate(leave.endDate),
+    );
+
+    return this.getLeaveWithConflicts(leaveId);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CREDIT MANAGEMENT
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Get credit balance for a doctor at a specific branch
+   */
+  async getCreditBalance(
+    doctorId: string,
+    branchId: string,
+  ): Promise<{
+    balance: number;
+    branchAssociationId: string;
+  }> {
+    const association =
+      await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
+        doctorId,
+        branchId,
+      );
+    if (!association) {
+      throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    const balance = await this.creditTransactionRepository.getCurrentBalance(
+      association.id,
+    );
+    return { balance, branchAssociationId: association.id };
+  }
+
+  /**
+   * Get credit transaction history
+   */
+  async getCreditHistory(
+    doctorId: string,
+    branchId: string,
+    options: { page?: number; limit?: number } = {},
+  ) {
+    const association =
+      await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
+        doctorId,
+        branchId,
+      );
+    if (!association) {
+      throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    const { page = 1, limit = 50 } = options;
+    const skip = (page - 1) * limit;
+
+    return this.creditTransactionRepository.getTransactionHistory(
+      association.id,
+      { skip, take: limit },
+    );
+  }
+
+  /**
+   * Add credits (accrual, adjustment)
+   */
+  async addCredits(
+    doctorId: string,
+    branchId: string,
+    amount: number,
+    reason: string,
+    createdBy: string,
+    type: LeaveCreditTransactionType = LeaveCreditTransactionType.ACCRUAL,
+  ): Promise<{ newBalance: number }> {
+    const association =
+      await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
+        doctorId,
+        branchId,
+      );
+    if (!association) {
+      throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    const transaction = await this.entityManager.transaction(
+      async (manager) => {
+        const txn =
+          await this.creditTransactionRepository.createTransactionWithLock(
+            {
+              doctorId,
+              branchAssociationId: association.id,
+              change: Math.abs(amount),
+              transactionType: type,
+              reason,
+              createdBy,
+            },
+            manager,
+          );
+
+        // Update cached balance on association
+        await manager.update(DoctorBranchAssociationEntity, association.id, {
+          leaveCredits: txn.balanceAfter,
+        });
+
+        return txn;
+      },
+    );
+
+    return { newBalance: transaction.balanceAfter };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // PRIVATE HELPERS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  private normalizeDate(value: Date | string): Date {
+    if (value instanceof Date) return value;
+    return new Date(value);
+  }
+
+  private parseDateRange(start: string, end: string) {
+    const startDate = new Date(start);
+    const endDate = new Date(end);
+
+    if (Number.isNaN(startDate.valueOf()) || Number.isNaN(endDate.valueOf())) {
+      throw new BadRequestException('Invalid date range');
+    }
+
+    if (endDate < startDate) {
+      throw new BadRequestException('End date must be after start date');
+    }
+
+    startDate.setHours(0, 0, 0, 0);
+    endDate.setHours(23, 59, 59, 999);
+
+    return { startDate, endDate };
+  }
+
+  private async resolveOwnerContext(ownerId?: string): Promise<OwnerContext> {
+    if (!ownerId) {
+      throw new ForbiddenException('Clinic owner context is required');
+    }
+
+    const owner = await this.clinicOwnerRepository.findOneById(ownerId);
+    if (!owner) throw new NotFoundException('Clinic owner not found');
+
+    if (!owner.clinics?.length) {
+      throw new BadRequestException('Clinic owner does not own any clinics');
+    }
+
+    const clinicIds = new Set(owner.clinics.map((clinic) => clinic.id));
+    const branchToClinic = new Map<string, string>();
+
+    owner.clinics.forEach((clinic) => {
+      clinic.branches?.forEach((branch) => {
+        branchToClinic.set(branch.id, clinic.id);
+      });
+    });
+
+    return { owner, clinicIds, branchToClinic };
+  }
+
+  private async assertDoctorOwnership(
+    doctorId: string,
+    ownerContext: OwnerContext,
+    preloadedAssociations?: DoctorBranchAssociationEntity[],
+  ): Promise<{
+    defaultClinicId: string | null;
+    associations: DoctorBranchAssociationEntity[];
+  }> {
+    const doctor = await this.doctorRepository.findWithBranches(doctorId);
+    const associations =
+      preloadedAssociations ??
+      (await this.doctorBranchAssociationRepository.findByDoctorId(doctorId));
+
+    const clinicIds = new Set<string>();
+    if (doctor?.primaryBranch?.clinicId) {
+      clinicIds.add(doctor.primaryBranch.clinicId);
+    }
+    associations.forEach((association) => {
+      if (association.branch?.clinicId) {
+        clinicIds.add(association.branch.clinicId);
+      }
+    });
+
+    const isLinkedToOwner = [...clinicIds].some((clinicId) =>
+      ownerContext.clinicIds.has(clinicId),
+    );
+    if (!isLinkedToOwner) {
+      throw new ForbiddenException('Doctor not associated with your clinics');
+    }
+
+    const defaultClinicId =
+      doctor?.primaryBranch?.clinicId ??
+      associations[0]?.branch?.clinicId ??
+      null;
+    return { defaultClinicId, associations };
+  }
+
+  private async ensureSufficientCredits(
+    doctorId: string,
+    branchIds: string[],
+    startDate: Date | string,
+    endDate: Date | string,
+  ): Promise<void> {
+    const startDateObj = this.normalizeDate(startDate);
+    const endDateObj = this.normalizeDate(endDate);
+
+    if (
+      Number.isNaN(startDateObj.valueOf()) ||
+      Number.isNaN(endDateObj.valueOf())
+    ) {
+      throw new BadRequestException('Invalid date range for credit check');
+    }
+
+    const requestedDays =
+      Math.ceil(
+        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
+      ) + 1;
+
+    const associations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(doctorId);
+    const relevantAssociations = associations.filter((assoc) =>
+      branchIds.includes(assoc.branchId),
+    );
+
+    if (!relevantAssociations.length) {
+      throw new BadRequestException(
+        'Doctor is not associated with the requested branches',
+      );
+    }
+
+    const minCredits = Math.min(
+      ...relevantAssociations.map((assoc) => assoc.leaveCredits ?? 0),
+    );
+
+    if (minCredits < requestedDays) {
+      throw new BadRequestException(
+        `Insufficient leave credits. Available: ${minCredits} days, Requested: ${requestedDays} days`,
+      );
+    }
+  }
+
+  private async ensureNoLeaveConflicts(
+    doctorId: string,
+    startDate: Date,
+    endDate: Date,
+    excludeLeaveId?: string,
+    statuses: leave_request_status[] = [
+      leave_request_status.APPROVED,
+      leave_request_status.PENDING,
+    ],
+  ): Promise<void> {
+    const conflicts = await this.repository.findOverlappingLeaves(
+      doctorId,
+      startDate,
+      endDate,
+      statuses,
+      excludeLeaveId,
+    );
+
+    if (conflicts.length) {
+      throw new BadRequestException(
+        'Doctor already has a leave in this period',
+      );
+    }
+  }
+
+  /**
+   * Detect appointment conflicts and store them (GitHub-style)
+   */
+  private async detectAndStoreConflicts(
+    leaveId: string,
+    doctorId: string,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<void> {
+    const blockingStatuses: appointment_status[] = [
+      appointment_status.PENDING,
+      appointment_status.CONFIRMED,
+      appointment_status.BOOKED,
+      appointment_status.IN_PROGRESS,
+    ];
+
+    const appointments =
+      await this.appointmentRepository.findDoctorAppointmentsWithSlotsInRange(
+        doctorId,
+        startDate,
+        endDate,
+        blockingStatuses,
+      );
+
+    if (appointments.length === 0) {
+      return;
+    }
+
+    // Delete existing conflicts for this leave (in case of refresh)
+    await this.conflictRepository.deleteConflictsForLeave(leaveId);
+
+    // Create new conflict records
+    const conflictInputs = appointments.map((apt) => ({
+      leaveRequestId: leaveId,
+      appointmentId: apt.id,
+      appointmentDate: apt.slot?.appointmentDay?.date ?? new Date(),
+      appointmentTime: apt.slot?.startTime ?? null,
+    }));
+
+    await this.conflictRepository.createConflicts(conflictInputs);
+  }
+
+  /**
+   * Deduct credits when leave is approved
+   */
+  private async deductCreditsForLeave(
+    leave: DoctorLeaveRequestEntity,
+    approvedBy: string,
+  ): Promise<void> {
+    const startDateObj = this.normalizeDate(leave.startDate);
+    const endDateObj = this.normalizeDate(leave.endDate);
+    const requestedDays =
+      Math.ceil(
+        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
+      ) + 1;
+
+    const branchIds = leave.branches.map((b) => b.clinicBranchId);
+    const associations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(
+        leave.doctorId,
+      );
+    const relevantAssociations = associations.filter((assoc) =>
+      branchIds.includes(assoc.branchId),
+    );
+
+    await this.entityManager.transaction(async (manager) => {
+      for (const association of relevantAssociations) {
+        // Create deduction transaction
+        const txn =
+          await this.creditTransactionRepository.createTransactionWithLock(
+            {
+              doctorId: leave.doctorId,
+              branchAssociationId: association.id,
+              change: -requestedDays,
+              transactionType: LeaveCreditTransactionType.DEDUCTION,
+              reason: `Leave approved: ${leave.leaveType} from ${startDateObj.toISOString().split('T')[0]} to ${endDateObj.toISOString().split('T')[0]}`,
+              leaveRequestId: leave.id,
+              createdBy: approvedBy,
+            },
+            manager,
+          );
+
+        // Update cached balance
+        await manager.update(DoctorBranchAssociationEntity, association.id, {
+          leaveCredits: txn.balanceAfter,
+        });
+      }
+    });
+  }
+
+  /**
+   * Reverse credits when approved leave is cancelled
+   */
+  private async reverseCreditsForLeave(
+    leave: DoctorLeaveRequestEntity,
+    cancelledBy: string,
+  ): Promise<void> {
+    const startDateObj = this.normalizeDate(leave.startDate);
+    const endDateObj = this.normalizeDate(leave.endDate);
+    const requestedDays =
+      Math.ceil(
+        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
+      ) + 1;
+
+    const branchIds = leave.branches.map((b) => b.clinicBranchId);
+    const associations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(
+        leave.doctorId,
+      );
+    const relevantAssociations = associations.filter((assoc) =>
+      branchIds.includes(assoc.branchId),
+    );
+
+    await this.entityManager.transaction(async (manager) => {
+      for (const association of relevantAssociations) {
+        // Find original deduction
+        const originalDeduction =
+          await this.creditTransactionRepository.findDeductionForLeave(
+            leave.id,
+            association.id,
+          );
+
+        // Create reversal transaction
+        const txn =
+          await this.creditTransactionRepository.createTransactionWithLock(
+            {
+              doctorId: leave.doctorId,
+              branchAssociationId: association.id,
+              change: requestedDays,
+              transactionType: LeaveCreditTransactionType.REVERSAL,
+              reason: `Leave cancelled: credits restored`,
+              leaveRequestId: leave.id,
+              reversedTransactionId: originalDeduction?.id,
+              createdBy: cancelledBy,
+            },
+            manager,
+          );
+
+        // Update cached balance
+        await manager.update(DoctorBranchAssociationEntity, association.id, {
+          leaveCredits: txn.balanceAfter,
+        });
+      }
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // MAPPERS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  private mapLeaveToSummary(
+    leave: DoctorLeaveRequestEntity,
+  ): DoctorLeaveSummary {
+    const doctor = leave.doctor ?? null;
+    const clinic = leave.clinic ?? null;
+    const branches = (leave.branches ?? []).map((link) => {
+      const branch = link.clinicBranch ?? null;
+      return {
+        id: link.clinicBranchId,
+        clinicId: branch?.clinicId ?? null,
+        address: branch?.address ?? null,
+        isMainBranch: branch?.isMainBranch ?? null,
+      } as BranchInfoSummary;
+    });
+
+    return {
+      id: leave.id,
+      status: leave.status,
+      leaveType: leave.leaveType,
+      doctor: {
+        id: doctor?.id ?? leave.doctorId,
+        fullName: doctor?.user
+          ? `${doctor.user.firstName ?? ''} ${doctor.user.lastName ?? ''}`.trim()
+          : null,
+        specialization: doctor?.specialization ?? null,
+      },
+      clinic: {
+        id: clinic?.id ?? leave.clinicId ?? null,
+        name: clinic?.name ?? null,
+      },
+      branches,
+      startDate: this.toIsoString(leave.startDate),
+      endDate: this.toIsoString(leave.endDate),
+      createdAt: this.toIsoString(leave.createdAt),
+      updatedAt: this.toIsoString(leave.updatedAt),
+      approvedAt: this.toIsoString(leave.approvedAt),
+      rejectionReason: leave.rejectionReason ?? null,
+    };
+  }
+
+  private mapConflictToSummary(
+    conflict: LeaveAppointmentConflictEntity,
+  ): AppointmentConflictSummary {
+    const appointment = conflict.appointment;
+    const user = appointment?.user;
+
+    return {
+      id: conflict.id,
+      appointmentId: conflict.appointmentId,
+      appointmentDate: this.toIsoString(conflict.appointmentDate),
+      appointmentTime: conflict.appointmentTime,
+      resolutionStatus: conflict.resolutionStatus,
+      resolutionNote: conflict.resolutionNote,
+      resolvedAt: this.toIsoString(conflict.resolvedAt),
+      patient: user
+        ? {
+            id: user.id,
+            fullName:
+              `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || null,
+            email: user.email ?? null,
+            phone: user.phoneNumber ?? null,
+          }
+        : null,
+    };
+  }
+
+  private toIsoString(value?: Date | string | null): string | null {
+    if (!value) return null;
+    if (value instanceof Date) return value.toISOString();
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.valueOf()) ? value : parsed.toISOString();
+  }
 }

@@ -10,59 +10,94 @@ import {
   UseGuards,
   Res,
   Req,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
 import { ClinicService } from './clinic.service';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
-import { role_type } from 'src/common/enum/all.enum';
+import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
 import { Request, Response } from 'express';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicEntity } from './entity/clinic.entity';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Controller('clinic')
-@UseGuards(AuthGuard)
-@UseGuards(RolesGuard)
+@UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER)
 export class ClinicController {
-  constructor(private readonly clinicService: ClinicService) { }
+  constructor(private readonly clinicService: ClinicService , 
+    private readonly supabaseService: SupabaseService
+  ) {}
 
   @Post('createClinicWithFirstBranch')
-  createClinicWithFirstBranch(@Body() createClinicDto: CreateClinicDto, @Req() req: Request): Promise<ClinicEntity> {
+  createClinicWithFirstBranch(
+    @Body() createClinicDto: CreateClinicDto,
+    @Req() req: Request,
+  ): Promise<ClinicEntity> {
     return this.clinicService.createClinicWithFirstBranch(createClinicDto, req);
   }
 
   @Post('createBranchToClinic/:clinicId')
-  createBranch(@Body() createBranchDto: CreateBranchDto, @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Req() req: Request): Promise<ClinicBranchEntity> {
+  createBranch(
+    @Body() createBranchDto: CreateBranchDto,
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Req() req: Request,
+  ): Promise<ClinicBranchEntity> {
     return this.clinicService.createBranch(clinicId, createBranchDto, req);
   }
 
   @Patch('updateBranch/:clinicId/:branchId')
-  updateBranch(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string, @Body() updateBranchDto: UpdateClinicBranchDto, @Req() req: Request,): Promise<ClinicBranchEntity> {
-    return this.clinicService.updateBranch(clinicId, branchId, updateBranchDto, req);
+  updateBranch(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() updateBranchDto: UpdateClinicBranchDto,
+    @Req() req: Request,
+  ): Promise<ClinicBranchEntity> {
+    return this.clinicService.updateBranch(
+      clinicId,
+      branchId,
+      updateBranchDto,
+      req,
+    );
   }
 
   @Delete('removeBranch/:clinicId/:branchId')
-  deleteBranch(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string, @Req() req: Request, @Res() res: Response) {
+  deleteBranch(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     return this.clinicService.deleteBranch(clinicId, branchId, req, res);
   }
 
   @Get('findAllClinics')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findAllClinics(@Req() req: Request) {
     return this.clinicService.findAllClinics(req);
   }
 
   @Get('findAllClinicBranches/:clinicId')
-  findAllBranches(@Req() req: Request, @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string) {
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  findAllBranches(
+    @Req() req: Request,
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+  ) {
     return this.clinicService.findAllBranches(req, clinicId);
   }
 
   @Get(':id')
-  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+  findOne(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
     return this.clinicService.findOneById(id, req);
   }
 
@@ -70,13 +105,43 @@ export class ClinicController {
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() updateClinicDto: UpdateClinicDto,
-    @Req() req: Request
+    @Req() req: Request,
   ) {
     return this.clinicService.updateClinic(id, req.user.sub, updateClinicDto);
   }
 
   @Delete(':id')
-  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request, @Res() res: Response) {
+  remove(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     return this.clinicService.deleteClinic(id, req, res);
   }
+
+  @Post('upload-logo/:type/:id')
+@UseInterceptors(FileInterceptor('file'))
+@Roles(role_type.CLINIC_OWNER)
+async uploadLogo(
+  @Param('type') type: string,
+  @Param('id', ParseUUIDPipe) id: string,
+  @UploadedFile() file: Express.Multer.File,
+  @Req() req: Request,
+) : Promise<{ publicUrl: string }> {
+  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'logo');
+}
+
+@Post('upload-banner/:type/:id')
+@UseInterceptors(FileInterceptor('file'))
+@Roles(role_type.CLINIC_OWNER)
+async uploadBanner(
+  @Param('type') type: string,
+  @Param('id', ParseUUIDPipe) id: string,
+  @UploadedFile() file: Express.Multer.File,
+  @Req() req: Request,
+) : Promise<{ publicUrl: string }> {
+  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'banner');
+}
 }

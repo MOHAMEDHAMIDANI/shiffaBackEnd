@@ -7,13 +7,17 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
 import { DoctorAvailabilityService } from './doctor_availability.service';
 import { QueryDoctorAvailabilityDto } from './dto/query-doctor_availability.dto';
 import { CreateDoctorAvailabilityDto } from './dto/create-doctor_availability.dto';
 import { UpdateDoctorAvailabilityDto } from './dto/update-doctor_availability.dto';
 
 @Controller('doctor-availability')
+@UseGuards(AuthGuard)
 export class DoctorAvailabilityController {
   constructor(
     private readonly doctorAvailabilityService: DoctorAvailabilityService,
@@ -25,7 +29,20 @@ export class DoctorAvailabilityController {
   }
 
   @Get()
-  findAll() {
+  findAll(
+    @Query('doctorId') doctorId?: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      return this.doctorAvailabilityService.findByBranchId(branchId);
+    }
+    if (doctorId) {
+      return this.doctorAvailabilityService.findByDoctorId(doctorId);
+    }
+    if (clinicId) {
+      return this.doctorAvailabilityService.findByClinicId(clinicId);
+    }
     return this.doctorAvailabilityService.findAll();
   }
 

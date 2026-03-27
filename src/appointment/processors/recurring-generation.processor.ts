@@ -108,16 +108,19 @@ export class RecurringGenerationProcessor extends WorkerHost {
                 slotDate.setDate(slotDate.getDate() + i);
 
                 try {
-                    await this.appointmentDayRepository.ensureDayWithSlots(
+                    const ensuredDay = await this.appointmentDayRepository.ensureDayWithSlots(
                         doctorId,
                         clinicId,
-                        slotDate,
+                        this.formatDateLocal(slotDate),
                         branchId,
                     );
+                    if (!ensuredDay) {
+                        continue;
+                    }
                     slotsGenerated++;
-                    this.logger.debug(`Ensured slots for ${slotDate.toISOString().split('T')[0]}`);
+                    this.logger.debug(`Ensured slots for ${this.formatDateLocal(slotDate)}`);
                 } catch (err) {
-                    this.logger.error(`Failed to ensure slots for ${slotDate.toISOString().split('T')[0]}: ${err?.message || err}`);
+                    this.logger.error(`Failed to ensure slots for ${this.formatDateLocal(slotDate)}: ${err?.message || err}`);
                 }
             }
 
@@ -260,7 +263,12 @@ export class RecurringGenerationProcessor extends WorkerHost {
             throw err;
         }
     }
-
+    private formatDateLocal(date: Date): string {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
     /**
      * Generate next occurrence of a recurring appointment
      */
@@ -278,9 +286,14 @@ export class RecurringGenerationProcessor extends WorkerHost {
         const appointmentDay = await this.appointmentDayRepository.ensureDayWithSlots(
             recurring.doctorId,
             recurring.clinicId,
-            nextDate,
+            this.formatDateLocal(nextDate),
             recurring.branchId,
         );
+
+        if (!appointmentDay) {
+            this.logger.debug(`Skipping occurrence for past date ${nextDate.toISOString().split('T')[0]}`);
+            return null;
+        }
 
         // Helper: normalize time string to HH:MM:SS
         const normalizeTime = (t?: string) => {

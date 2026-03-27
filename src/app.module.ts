@@ -1,5 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import { PatientDoctorModule } from './patient/patient-doctor.module';
 import { ScheduleModule } from '@nestjs/schedule';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from './redis/redis.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -27,8 +29,6 @@ import { PrescriptionModule } from './prescription/prescription.module';
 import { PrescriptionItemModule } from './prescription_item/prescription_item.module';
 import { PrescriptionHistoryModule } from './prescription_history/prescription_history.module';
 import { PatientModule } from './patient/patient.module';
-import { ClinicQueueController } from './clinic_queue/clinic_queue.controller';
-import { ClinicQueueService } from './clinic_queue/clinic_queue.service';
 import { ClinicQueueModule } from './clinic_queue/clinic_queue.module';
 import { ClinicOwnerModule } from './clinic_owner/clinic_owner.module';
 import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
@@ -37,13 +37,49 @@ import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { BullModule } from '@nestjs/bullmq';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
+import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
+import { EncryptionService } from './encryption/encryption.service';
+import { EncryptionModule } from './encryption/encryption.module';
+import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
+import { ClinicMemberModule } from './clinic_member/clinic_member.module';
+import { ClinicStaffModule } from './clinic_staff/clinic_staff.module';
+import { NotificationModule } from './notification/notification.module';
+import { CommonModule } from './common/common.module';
+import { HealthModule } from './health/health.module';
+import { configValidationSchema } from './config/config.validation';
+import { CsrfMiddleware } from './common/middleware/csrf.middleware';
+import { CsrfController } from './common/middleware/csrf.middleware';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
+import { RatingModule } from './rating/rating.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 @Module({
-  imports: [DoctorBranchAssociationModule,
-
+  imports: [
+    CommonModule,
+    DoctorBranchAssociationModule,
+    ClinicJoinRequestModule,
+    ClinicApplicationModule,
+    EncryptionModule,
+    PrescriptionTemplateModule,
+    ClinicMemberModule,
+    ClinicStaffModule,
+    NotificationModule,
+    HealthModule,
+    RatingModule,
+    PatientDoctorModule,
     ScheduleModule.forRoot(),
+    EventEmitterModule.forRoot(),
     RedisModule,
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: configValidationSchema,
+      validationOptions: {
+        abortEarly: true,
+      },
+    }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -56,11 +92,13 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
         database: configService.get<string>('DB_NAME'),
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: true,
-        logging: true,
+        synchronize: configService.get<string>('NODE_ENV') !== 'production',
+        migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
+        migrationsRun: false,
+        logging: false,
         retryAttempts: 10,
         retryDelay: 3000,
-      })
+      }),
     }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -74,7 +112,7 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
         password: config.get('GLOBAL_DB_PASSWORD'),
         database: config.get('GLOBAL_DB_NAME'),
         autoLoadEntities: true,
-        synchronize: true,
+        synchronize: true, // TEMP: enable to auto-create tables
         retryAttempts: 10,
         retryDelay: 3000,
       }),
@@ -82,7 +120,7 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
     SearchModule,
     AuthModule,
     UserModule,
-    ClinicModule,
+    forwardRef(() => ClinicModule),
     DoctorModule,
     AppointmentModule,
     MedicalDocumentModule,
@@ -109,23 +147,36 @@ import { DoctorBranchAssociationModule } from './doctor-branch-association/docto
     DoctorClinicModule,
     OtpModule,
     RealtimeModule,
-    BullModule.forRoot({
-      connection: {
-        host: 'localhost',
-        port: 6379,
-      },
+    AnalyticsModule,
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        connection: {
+          host: configService.get<string>('QUEUE_REDIS_HOST', 'localhost'),
+          port: configService.get<number>('QUEUE_REDIS_PORT', 6381),
+        },
+      }),
     }),
-    //TODO: adjust the throttling settings as per requirements ad opt dynamic settings if needed don't forget to document the settings and skip for specific routes if needed and set it globally
     ThrottlerModule.forRoot({
       throttlers: [
         {
           ttl: 60000,
-          limit: 10,
+          limit: 60,
         },
       ],
     }),
   ],
-  controllers: [ClinicQueueController],
-  providers: [ClinicQueueService],
+  controllers: [CsrfController],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: UserThrottlerGuard,
+    },
+  ],
 })
-export class AppModule { }
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CsrfMiddleware).forRoutes('*');
+  }
+}

@@ -7,6 +7,10 @@ export class CreateMedicalDocumentDto {
     userId: string;
 
     @IsUUID()
+    @IsOptional()
+    branchId?: string;
+
+    @IsUUID()
     @IsNotEmpty()
     uploaderId: string;
 
@@ -80,6 +84,10 @@ export class CreateMedicalDocumentDto {
     @IsDateString()
     @IsNotEmpty()
     documentDate: string;
+
+    @IsString()
+    @IsOptional()
+    encryptionMetadata?: string;
 }
 
 

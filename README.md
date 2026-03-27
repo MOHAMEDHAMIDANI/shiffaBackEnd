@@ -47,7 +47,7 @@ $ npm run start:prod
 
 ## Test
 
-```bash
+````bash
 # unit tests
 $ npm run test
 # Shiffa (Clinic Management Backend)
@@ -98,9 +98,10 @@ copy .env.example .env
 
 # start in development mode (with hot reload)
 npm run start:dev
-```
+````
 
 Notes:
+
 - If using Docker/Postgres locally, ensure the DB connection values in `.env` match the container settings.
 - `synchronize: true` is enabled for quick dev iteration — avoid enabling in production.
 
@@ -121,6 +122,13 @@ npm run test:e2e
 # coverage
 npm run test:cov
 ```
+
+## Seed Testing Accounts
+
+For full end-to-end testing with the comprehensive seed dataset, use:
+
+- `scripts/seed-everything.ts` (seed script)
+- `scripts/README-seed-everything-testing.md` (testing guide with all seeded accounts)
 
 ## Development notes / current status
 
@@ -158,6 +166,7 @@ npm run lint
 This project is available under the MIT License — see `LICENSE`.
 
 ---
+
 If you want, I can also:
 
 - generate a `LICENSE` file for the repository (MIT),

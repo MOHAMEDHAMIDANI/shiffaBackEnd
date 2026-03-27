@@ -15,38 +15,62 @@ import {
   Index,
 } from 'typeorm';
 import { RecurringAppointmentEntity } from './recurring-appointment.entity';
+import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 
 @Index(['clinicId', 'status'])
 @Index(['doctorId', 'status'])
 @Index(['userId', 'status'])
 @Index(['clinicId', 'createdAt'])
 @Index(['doctorId', 'createdAt'])
+@Index(['slotId'], {
+  unique: true,
+  where: '"status" != \'CANCELLED\' AND "status" != \'NO_SHOW\'',
+})
 @Entity('appointment')
 export class AppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => AppointmentSlotEntity)
+  @ManyToOne(() => AppointmentSlotEntity)
   @JoinColumn({ name: 'slot_id' })
   slot: AppointmentSlotEntity;
 
-  @Column({ name: 'slot_id', unique: true })
+  @Column({ name: 'slot_id', type: 'uuid', nullable: true })
   slotId: string;
 
-  @ManyToOne(() => UserEntity)
+  @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
   @Index()
-  @Column({ name: 'user_id' })
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string;
+
+  // For guest/walk-in bookings (no user account)
+  @Column({
+    type: 'varchar',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
+  guestName: string;
+
+  @Column({
+    type: 'varchar',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
+  guestPhone: string;
+
+  // Date de naissance du patient (pour guest ou user)
+  @Column({ name: 'date_naissance', type: 'date', nullable: true })
+  dateNaissance: Date;
 
   @ManyToOne(() => ClinicEntity)
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
   @Index()
-  @Column({ name: 'clinic_id' })
+  @Column({ name: 'clinic_id', type: 'uuid', nullable: true })
   clinicId: string;
 
   @ManyToOne(() => DoctorEntity)
@@ -54,7 +78,7 @@ export class AppointmentEntity {
   doctor: DoctorEntity;
 
   @Index()
-  @Column({ name: 'doctor_id' })
+  @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
 
   @Column({
@@ -67,13 +91,21 @@ export class AppointmentEntity {
   @Column({ type: 'timestamptz', nullable: true })
   statusChangedAt: Date;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
   notes: string;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
   symptoms: string;
 
-  @Column({ type: 'varchar', length: 50 })
+  @Column({ type: 'varchar', nullable: true })
   appointmentType: string;
 
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
@@ -91,11 +123,15 @@ export class AppointmentEntity {
   @Column({ type: 'boolean', default: false })
   reminderSent: boolean;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({
+    type: 'text',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
   insuranceDetails: string;
 
   @Column({ type: 'varchar', length: 20, default: 'ONLINE' })
-  bookingSource: string; 
+  bookingSource: string;
 
   @Column({ type: 'int', default: 1 })
   queueNumber: number;
@@ -109,11 +145,15 @@ export class AppointmentEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 
-  @ManyToOne(() => RecurringAppointmentEntity, series => series.appointments, { nullable: true })
+  @ManyToOne(
+    () => RecurringAppointmentEntity,
+    (series) => series.appointments,
+    { nullable: true },
+  )
   @JoinColumn({ name: 'recurring_appointment_id' })
   recurringAppointment: RecurringAppointmentEntity;
 
-  @Column({ name: 'recurring_appointment_id', nullable: true })
+  @Column({ name: 'recurring_appointment_id', type: 'uuid', nullable: true })
   recurringAppointmentId: string;
 
   @Column({ type: 'int', nullable: true })
@@ -123,11 +163,14 @@ export class AppointmentEntity {
   originalScheduledDate: Date;
 
   @Column({ type: 'boolean', default: false })
-  isRescheduled: boolean; 
+  isRescheduled: boolean;
 
   @Column({ type: 'text', nullable: true })
-  rescheduledReason: string; 
+  rescheduledReason: string;
 
   @Column({ type: 'boolean', default: false })
   isRecurring: boolean;
+
+  @Column({ type: 'uuid', nullable: true })
+  queueTicketId: string;
 }

@@ -8,6 +8,7 @@ import {
 import { DoctorEntity } from './entity/doctor.entity';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
+import { ClaimInvitationDto } from './dto/claim-invitation.dto';
 import { DoctorRepository } from './doctor.repository';
 import { DoctorClinicRepository } from 'src/doctor_clinic/doctor_clinic.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
@@ -15,6 +16,17 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { role_type } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  PublicDoctorProfileDto,
+  PublicDoctorBranchDto,
+} from './dto/public-doctor.dto';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
+import { OtpService } from 'src/otp/otp.service';
+import { nanoid } from 'nanoid';
+import { RatingRepository } from 'src/rating/rating.repository';
+import { SearchIndexerService } from 'src/search/search.indexer.service';
 
 @Injectable()
 export class DoctorService {
@@ -24,9 +36,17 @@ export class DoctorService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly doctorBranchAssociationRepository: DoctorBranchAssociationRepository,
     private readonly userRepository: UserRepository,
+    private readonly eventEmitter: EventEmitter2,
+    private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
+    private readonly otpService: OtpService,
+    private readonly ratingRepository: RatingRepository,
+    private readonly searchIndexer: SearchIndexerService,
   ) { }
   logger = new Logger(DoctorService.name);
-  async create(CreateDoctorDto: CreateDoctorDto, ownerId?: string): Promise<DoctorEntity> {
+  async create(
+    CreateDoctorDto: CreateDoctorDto,
+    ownerId?: string,
+  ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
 
     // ✅ CORRECTED: Use branchIds instead of clinicBranchIds
@@ -38,6 +58,12 @@ export class DoctorService {
       ownerContext,
     );
     const { firstName, lastName, email, phoneNumber } = CreateDoctorDto.user;
+    
+    // Generate invitation token
+    const invitationToken = nanoid(32);
+    const invitationExpiresAt = new Date();
+    invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7); // 7 days
+
     const createdUser = await this.userRepository.create({
       firstName: firstName,
       lastName: lastName,
@@ -45,16 +71,35 @@ export class DoctorService {
       role: role_type.DOCTOR,
       phoneNumber: phoneNumber,
       otp: null,
+      isActive: false,
+      invitationToken,
+      invitationExpiresAt,
     });
-    this.logger.log(`Created user for doctor with ID: ${createdUser.id} ` );
+    this.logger.log(`Created user for doctor with ID: ${createdUser.id} `);
     if (!createdUser) {
       throw new BadRequestException('Failed to create user for doctor');
     }
+
+    // Send invitation email (non-blocking)
+    if (email) {
+      const doctorName = `${firstName ?? ''} ${lastName ?? ''}`.trim() || 'Docteur';
+      this.otpService
+        .sendInvitationEmail(email, doctorName, invitationToken)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to send invitation email to ${email}: ${err.message}`,
+          ),
+        );
+    }
+
     const doctorPayload = {
       ...rest,
       primaryBranchId,
     } as CreateDoctorDto;
-    const doctor = await this.DoctorRepository.create(createdUser, doctorPayload);
+    const doctor = await this.DoctorRepository.create(
+      createdUser,
+      doctorPayload,
+    );
 
     await this.syncDoctorBranchAssociations(
       doctor.id,
@@ -63,6 +108,18 @@ export class DoctorService {
       ownerContext,
     );
 
+    this.eventEmitter.emit('doctor.created', {
+      doctorId: doctor.id,
+      ownerId,
+    });
+
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(doctor.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${doctor.id} after creation: ${err.message}`);
+    }
+
     return doctor;
   }
 
@@ -70,12 +127,41 @@ export class DoctorService {
     return this.DoctorRepository.findAll();
   }
 
+  async findByClinic(clinicId: string): Promise<DoctorEntity[]> {
+    const doctorIds = await this.DoctorRepository.findIdsByClinicIds([
+      clinicId,
+    ]);
+    if (doctorIds.length === 0) return [];
+    // Return full doctor entities with relations for each matched doctor
+    const doctors = await Promise.all(
+      doctorIds.map((id) => this.DoctorRepository.findOne(id)),
+    );
+    return doctors.filter(Boolean) as DoctorEntity[];
+  }
+
+  async findByBranch(branchId: string): Promise<DoctorEntity[]> {
+    const doctorIds = await this.DoctorRepository.findIdsByBranchIds([
+      branchId,
+    ]);
+    if (doctorIds.length === 0) return [];
+    const doctors = await Promise.all(
+      doctorIds.map((id) => this.DoctorRepository.findOne(id)),
+    );
+    return doctors.filter(Boolean) as DoctorEntity[];
+  }
+
   async findOne(id: string): Promise<DoctorEntity> {
-    const found = await this.userRepository.findOneById(id);
-    if (!found) {
+    // Try finding by doctor ID directly first
+    try {
+      return await this.DoctorRepository.findOne(id);
+    } catch (err) {
+      // If not found by doctor ID, try searching by user ID
+      const user = await this.userRepository.findOneById(id);
+      if (user) {
+        return this.DoctorRepository.findOneByUserId(user.id);
+      }
       throw new NotFoundException('Doctor not found');
     }
-    return this.DoctorRepository.findOneByUserId(found.id);
   }
 
   async update(
@@ -85,7 +171,7 @@ export class DoctorService {
   ): Promise<DoctorEntity> {
     const ownerContext = await this.resolveOwnerContext(ownerId);
     const existingDoctor = await this.DoctorRepository.findOneByUserId(id);
-    if (!await this.isDoctorOwnedByClinics(existingDoctor, ownerContext)) {
+    if (!(await this.isDoctorOwnedByClinics(existingDoctor, ownerContext))) {
       throw new ForbiddenException('Doctor not assigned to your clinics');
     }
 
@@ -112,18 +198,123 @@ export class DoctorService {
       );
     }
 
+    this.eventEmitter.emit('doctor.updated', {
+      doctorId: doctor.id,
+      ownerId,
+    });
+
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(doctor.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${doctor.id} after update: ${err.message}`);
+    }
+
     return doctor;
   }
 
   async remove(id: string): Promise<void> {
-    return this.DoctorRepository.remove(id);
+    await this.DoctorRepository.remove(id);
+    this.eventEmitter.emit('doctor.deleted', { doctorId: id });
+
+    // Auto-remove from index
+    try {
+      await this.searchIndexer.removeDoctorById(id);
+    } catch (err) {
+      this.logger.error(`Failed to remove doctor ${id} from index: ${err.message}`);
+    }
   }
 
   async updateRaw(
     id: string,
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
-    return this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+    const updated = await this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+    
+    // Auto-reindex
+    try {
+      await this.searchIndexer.reindexDoctorById(id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${id} after raw update: ${err.message}`);
+    }
+
+    return updated;
+  }
+
+  /**
+   * Public doctor profile — no auth required.
+   * Fetches doctor by ID and maps to sanitized DTO (no PII from user entity).
+   */
+  async getPublicDoctorProfile(
+    doctorId: string,
+  ): Promise<PublicDoctorProfileDto> {
+    const doctor = await this.DoctorRepository.findWithBranches(doctorId);
+    if (!doctor) throw new NotFoundException('Doctor not found');
+
+    const u = doctor.user;
+    const fullName = u ? `${u.firstName} ${u.lastName}` : '';
+
+    const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
+      .filter((a) => a.isActive && a.branch)
+      .map((a) => this.mapAssociation(a));
+    const primaryCity =
+      doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
+
+    // Fetch reviews
+    const reviews = await this.ratingRepository.findByDoctor(doctor.id);
+    return {
+      userId: u.id,
+      id: doctor.id,
+      fullName,
+      specialization: doctor.specialization,
+      subSpecializations: doctor.subSpecializations ?? [],
+      languages: doctor.languages ?? [],
+      rating: doctor.rating,
+      ratingCount: doctor.ratingCount,
+      isVerified: doctor.isVerified,
+      isAvailable: doctor.isAvailable,
+      bio: doctor.bio ?? null,
+      education: doctor.education ?? null,
+      certifications: doctor.certifications ?? null,
+      yearsOfExperience: doctor.yearsOfExperience ?? null,
+      profileImageUrl: doctor.user.profileImageUrl ?? null,
+      primaryBranchCity: primaryCity,
+      branches,
+      availability: await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id),
+      reviews: reviews.map(r => ({
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt,
+        user: {
+          name: r.user ? r.user.name : '',
+          profileImageUrl: r.user?.profileImageUrl ?? '',
+        },
+      })),
+    };
+  }
+
+  private mapAssociation(
+    a: DoctorBranchAssociationEntity,
+  ): PublicDoctorBranchDto {
+    const b = a.branch;
+    const c = b?.clinic;
+    return {
+      id: b.id,
+      clinicId : c?.id ?? null,
+      address: b.address,
+      wilaya: b.wilaya ?? null,
+      commune: b.commune ?? null,
+      phoneNumber: b.phoneNumber ?? null,
+      openingTime: b.openingTime,
+      closingTime: b.closingTime,
+      openDays: b.openDays ?? null,
+      clinicName: c?.name ?? '',
+      clinicSubdomain: c?.subdomain ?? '',
+      clinicLogoUrl: c?.logoImageUrl ?? null,
+      associationType: a.associationType,
+      consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
+      workingHours: a.workingHours ?? null,
+    };
   }
 
   private async syncDoctorBranchAssignments(
@@ -177,7 +368,6 @@ export class DoctorService {
     return assignments;
   }
 
-
   private resolvePrimaryClinicId(
     requestedPrimary: string | undefined,
     ownerContext: OwnerContext,
@@ -202,7 +392,9 @@ export class DoctorService {
     // Validate all branches belong to owner's clinics
     for (const branchId of allBranchIds) {
       if (!ownerContext.branchToClinic.has(branchId)) {
-        throw new ForbiddenException(`Branch ${branchId} not owned by this clinic owner`);
+        throw new ForbiddenException(
+          `Branch ${branchId} not owned by this clinic owner`,
+        );
       }
     }
 
@@ -220,20 +412,26 @@ export class DoctorService {
   ): Promise<boolean> {
     // Check primary branch first
     if (doctor.primaryBranchId) {
-      const primaryBranchClinicId = ownerContext.branchToClinic.get(doctor.primaryBranchId);
-      if (primaryBranchClinicId && ownerContext.clinicIds.has(primaryBranchClinicId)) {
+      const primaryBranchClinicId = ownerContext.branchToClinic.get(
+        doctor.primaryBranchId,
+      );
+      if (
+        primaryBranchClinicId &&
+        ownerContext.clinicIds.has(primaryBranchClinicId)
+      ) {
         return true;
       }
     }
 
     // Check all branch associations
-    const associations = await this.doctorBranchAssociationRepository.findByDoctorId(doctor.id);
+    const associations =
+      await this.doctorBranchAssociationRepository.findByDoctorId(doctor.id);
     const clinicIdsFromAssociations = associations
-      .map(assoc => assoc.branch?.clinicId)
+      .map((assoc) => assoc.branch?.clinicId)
       .filter(Boolean);
 
-    return clinicIdsFromAssociations.some(clinicId =>
-      ownerContext.clinicIds.has(clinicId!)
+    return clinicIdsFromAssociations.some((clinicId) =>
+      ownerContext.clinicIds.has(clinicId!),
     );
   }
 
@@ -262,7 +460,9 @@ export class DoctorService {
         branchToClinic.set(branch.id, clinic.id);
       });
     });
-    this.logger.debug(`Resolved owner context for userId=${userId}: clinics=${[...clinicIds].join(', ')} branches=${[...branchToClinic.keys()].join(', ')}`);
+    this.logger.debug(
+      `Resolved owner context for userId=${userId}: clinics=${[...clinicIds].join(', ')} branches=${[...branchToClinic.keys()].join(', ')}`,
+    );
     return { owner, clinicIds, branchToClinic };
   }
 
@@ -275,21 +475,171 @@ export class DoctorService {
       // Use first available branch from owner's clinics
       const firstBranch = Array.from(ownerContext.branchToClinic.keys())[0];
       if (!firstBranch) {
-        throw new BadRequestException('No branches available for this clinic owner');
+        throw new BadRequestException(
+          'No branches available for this clinic owner',
+        );
       }
       return firstBranch;
     }
 
     // Validate the requested primary branch belongs to owner
     if (!ownerContext.branchToClinic.has(requestedPrimary)) {
-      throw new ForbiddenException('Primary branch not owned by this clinic owner');
+      throw new ForbiddenException(
+        'Primary branch not owned by this clinic owner',
+      );
     }
 
     return requestedPrimary;
   }
+
+  // ==================== Onboarding / Invitation ====================
+
+  async claimInvitation(dto: ClaimInvitationDto): Promise<any> {
+    const user = await this.userRepository.findByInvitationToken(dto.token);
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    if (user.invitationExpiresAt && user.invitationExpiresAt < new Date()) {
+      throw new BadRequestException('Invitation token has expired');
+    }
+
+    if (dto.firstName) user.firstName = dto.firstName;
+    if (dto.lastName) user.lastName = dto.lastName;
+    if (dto.phoneNumber) user.phoneNumber = dto.phoneNumber;
+    if (dto.email) user.email = dto.email;
+
+    if (!user.phoneNumber) {
+      throw new BadRequestException(
+        'Phone number is required to activate your account. Please provide your phone number.',
+      );
+    }
+    if (!user.email) {
+      throw new BadRequestException(
+        'Email is required to activate your account. Please provide your email address.',
+      );
+    }
+
+    user.isActive = true;
+    user.invitationToken = null;
+    user.invitationExpiresAt = null;
+
+    const savedUser = await this.userRepository.save(user);
+
+    const { otp, invitationToken, invitationExpiresAt, ...safeUser } =
+      savedUser as any;
+    return safeUser;
+  }
+
+  async getInvitationDetails(token: string): Promise<any> {
+    const user = await this.userRepository.findByInvitationToken(token);
+    if (!user) {
+      throw new BadRequestException('Invalid or expired invitation token');
+    }
+
+    if (user.invitationExpiresAt && user.invitationExpiresAt < new Date()) {
+      throw new BadRequestException('Invitation token has expired');
+    }
+
+    return {
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phoneNumber: user.phoneNumber,
+      email: user.email,
+    };
+  }
+
+  async activateDoctor(doctorId: string, adminId: string): Promise<any> {
+    const doctor = await this.findOne(doctorId);
+    const ownerContext = await this.resolveOwnerContext(adminId);
+    
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
+
+    const user = doctor.user;
+    if (user.isActive) {
+      throw new BadRequestException('This doctor is already active');
+    }
+
+    user.isActive = true;
+    user.invitationToken = null;
+    user.invitationExpiresAt = null;
+    await this.userRepository.save(user);
+
+    return { message: 'Doctor activated successfully' };
+  }
+
+  async resendInvitation(doctorId: string, adminId: string): Promise<any> {
+    const doctor = await this.findOne(doctorId);
+    const ownerContext = await this.resolveOwnerContext(adminId);
+    
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
+
+    const user = doctor.user;
+    if (user.isActive) {
+      throw new BadRequestException(
+        'This doctor is already active — no invitation needed',
+      );
+    }
+
+    const invitationToken = nanoid(32);
+    const invitationExpiresAt = new Date();
+    invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7);
+
+    user.invitationToken = invitationToken;
+    user.invitationExpiresAt = invitationExpiresAt;
+    await this.userRepository.save(user);
+
+    if (user.email) {
+      const doctorName =
+        `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || 'Docteur';
+      this.otpService
+        .sendInvitationEmail(user.email, doctorName, invitationToken)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to resend invitation email to ${user.email}: ${err.message}`,
+          ),
+        );
+    }
+
+    return {
+      invitationToken,
+      name: `${user.firstName} ${user.lastName}`,
+    };
+  }
+  async rateDoctor(
+    doctorId: string,
+    userId: string,
+    rating: number,
+  ): Promise<DoctorEntity> {
+    const doctor = await this.DoctorRepository.findOne(doctorId);
+    if (!doctor) throw new NotFoundException('Doctor not found');
+
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) throw new NotFoundException('User not found');
+
+    // Check if user already rated this doctor
+    const existingRating = await this.ratingRepository.findOne({ where: { doctor: { id: doctorId }, user: { id: userId } } });
+    if (existingRating) {
+      existingRating.rating = rating;
+      await this.ratingRepository.save(existingRating);
+    } else {
+      await this.ratingRepository.save({ doctor, user, rating });
+      doctor.ratingCount += 1;
+    }
+
+    // Recalculate average rating
+    const allRatings = await this.ratingRepository.findByDoctor(doctorId);
+    doctor.rating = allRatings.length > 0
+      ? allRatings.reduce((sum, r) => sum + r.rating, 0) / allRatings.length
+      : 0;
+    await this.DoctorRepository.save(doctor);
+    return doctor;
+  }
 }
-
-
 interface OwnerContext {
   owner: ClinicOwnerEntity;
   clinicIds: Set<string>;

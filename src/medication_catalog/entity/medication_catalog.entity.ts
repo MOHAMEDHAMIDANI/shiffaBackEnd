@@ -6,38 +6,46 @@ import {
   UpdateDateColumn,
   Index,
 } from 'typeorm';
+import { dosage_form } from 'src/common/enum/all.enum';
 
 @Entity('medication_catalog')
 export class MedicationCatalogEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 255, unique: true })
-  name: string;
-
-  @Column({ type: 'varchar', length: 255, nullable: true })
-  genericName: string;
-
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
-  dosageForms: string[];
-
-  @Column({ type: 'text', array: true, default: () => "'{}'" })
-  strengths: string[];
+  @Index()
+  @Column({ type: 'text', nullable: true })
+  dci: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 200, nullable: true })
-  manufacturer: string;
+  @Column({ type: 'text', nullable: true })
+  nom_de_marque: string;
 
   @Column({ type: 'text', nullable: true })
-  description: string;
+  forme: string;
+
+  @Column({ type: 'text', nullable: true })
+  dosage: string;
+
+  @Column({ type: 'text', nullable: true })
+  conditionnement: string;
+
+  @Column({ type: 'text', nullable: true })
+  laboratoire: string;
+
+  @Column({ type: 'text', nullable: true })
+  pays: string;
+
+  @Column({ type: 'text', nullable: true })
+  liste_toxico: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 100, nullable: true })
-  therapeuticClass: string;
-
-  @Index()
-  @Column({ type: 'varchar', length: 50, nullable: true })
-  atcCode: string;
+  @Column({
+    type: 'enum',
+    enum: ['ACTIVE', 'NON_RENOUVELE', 'RETRAIT'],
+    default: 'ACTIVE',
+  })
+  status: string;
 
   @Index()
   @Column({ type: 'boolean', default: true })

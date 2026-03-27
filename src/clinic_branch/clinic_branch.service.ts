@@ -1,4 +1,131 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { ClinicBranchRepository } from './clinic_branch.repository';
+import {
+    PublicBranchProfileDto,
+    PublicBranchClinicDto,
+    PublicSiblingBranchDto,
+    PublicBranchDoctorDto,
+} from './dto/public-branch.dto';
+import { ClinicBranchEntity } from './entity/clinic_branch.entity';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { RatingRepository } from '../rating/rating.repository';
 
 @Injectable()
-export class ClinicBranchService {}
+export class ClinicBranchService {
+    constructor(
+        private readonly repo: ClinicBranchRepository,
+        private readonly ratingRepository: RatingRepository,
+    ) { }
+
+    /**
+     * Public branch portfolio — no auth required.
+     * Returns branch data + sibling branches + assigned doctors.
+     * Sensitive fields (owner, internal config, lat/lng, financials) are excluded.
+     */
+    async getPublicBranchProfile(branchId: string): Promise<PublicBranchProfileDto> {
+        const branch = await this.repo.findPublicBranchById(branchId);
+        if (!branch) throw new NotFoundException('Branch not found');
+
+        const [siblings, associations] = await Promise.all([
+            this.repo.findSiblingBranches(branch.clinicId, branchId),
+            this.repo.findActiveDoctorsByBranchId(branchId),
+        ]);
+
+        const reviews = await this.ratingRepository.findByBranch(branchId);
+
+        return {
+            id: branch.id,
+            address: branch.address,
+            wilaya: branch.wilaya ?? null,
+            logoImageUrl: branch.logoImageUrl ?? null,
+            bannerImageUrl: branch.bannerImageUrl ?? null,
+            services: branch.services ?? null,
+            commune: branch.commune ?? null,
+            phoneNumber: branch.phoneNumber ?? null,
+            email: branch.email ?? null,
+            rating: branch.rating,
+            ratingCount: branch.ratingCount,
+            isMainBranch: branch.isMainBranch,
+            openingTime: branch.openingTime,
+            closingTime: branch.closingTime,
+            openDays: branch.openDays ?? null,
+            closedDays: branch.closedDays ?? null,
+            openState: branch.openState,
+            appointmentPreferences: branch.appointmentPreferences ?? null,
+            acceptedInsurance: branch.acceptedInsurance ?? [],
+            clinic: this.mapClinic(branch),
+            faqs: branch.faqs ?? [],
+            avgTime : branch.appointmentDuration ?? null,
+            siblingBranches: siblings.map(this.mapSiblingBranch),
+            doctors: associations.map((a: any) => this.mapDoctor(a)),
+            reviews: reviews.map((r: any) => ({
+                rating: r.rating,
+                comment: r.comment,
+                createdAt: r.createdAt,
+                user: {
+                    name: r.user ? r.user.name ?? `${r.user.firstName} ${r.user.lastName}` : '',
+                    profileImageUrl: r.user?.profileImageUrl ?? '',
+                },
+            })),
+        };
+    }
+
+    private mapClinic(branch: ClinicBranchEntity): PublicBranchClinicDto {
+        const c = branch.clinic;
+        return {
+            id: c.id,
+            name: c.name,
+            description: c.description,
+            type: c.type,
+            logoImageUrl: c.logoImageUrl ?? null,
+            bannerImageUrl: c.bannerImageUrl ?? null,
+            faqs: c.faqs ?? [],
+            biography: c.biography ?? null,
+            isVerified: c.isVerified,
+            subdomain: c.subdomain,
+        };
+    }
+
+    private mapSiblingBranch(b: ClinicBranchEntity): PublicSiblingBranchDto {
+        return {
+            id: b.id,
+            address: b.address,
+            wilaya: b.wilaya ?? null,
+            commune: b.commune ?? null,
+            phoneNumber: b.phoneNumber ?? null,
+            email: b.email ?? null,
+            rating: b.rating,
+            ratingCount: b.ratingCount,
+            isMainBranch: b.isMainBranch,
+            openingTime: b.openingTime,
+            closingTime: b.closingTime,
+            openDays: b.openDays ?? null,
+            openState: b.openState,
+            appointmentPreferences: b.appointmentPreferences ?? null,
+        };
+    }
+
+    private mapDoctor(assoc: DoctorBranchAssociationEntity): PublicBranchDoctorDto {
+        const d = assoc.doctor;
+        const u = d?.user;
+        return {
+            id: d.id,
+            fullName: u ? `${u.firstName} ${u.lastName}` : '',
+            specialization: d.specialization,
+            subSpecializations: d.subSpecializations ?? [],
+            rating: d.rating,
+            ratingCount: d.ratingCount,
+            isVerified: d.isVerified,
+            isAvailable: d.isAvailable,
+            yearsOfExperience: d.yearsOfExperience ?? null,
+            profileImageUrl: d.profileImageUrl ?? null,
+            associationType: assoc.associationType,
+            consultationFee: assoc.consultationFee
+                ? Number(assoc.consultationFee)
+                : null,
+        };
+    }
+    async rateBranch(branchId: string , userId: string, rating: number, comment?: string) {
+        return this.repo.rateBranch(branchId, userId, rating, comment);
+    }
+}

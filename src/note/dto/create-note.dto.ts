@@ -1,72 +1,94 @@
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import { document_status } from 'src/common/enum/all.enum';
 
+/**
+ * DTO for creating clinical notes attached to patient records
+ * Doctors can create notes containing clinical observations, treatment plans, etc.
+ */
 export class CreateNoteDto {
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(200)
-    title: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  title: string;
 
-    @IsString()
-    @IsNotEmpty()
-    content: string;
+  @IsString()
+  @IsNotEmpty()
+  content: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    noteType: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  noteType: string;
 
-    @IsUUID()
-    @IsOptional()
-    appointmentId?: string;
+  @IsUUID()
+  @IsNotEmpty()
+  patientId: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+  @IsUUID()
+  @IsOptional()
+  appointmentId?: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    clinicId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  userId: string;
 
-    @IsUUID()
-    @IsOptional()
-    doctorId?: string;
+  @IsUUID()
+  @IsNotEmpty()
+  branchId: string;
 
-    @IsBoolean()
-    @IsOptional()
-    isAfterVisitNote?: boolean;
+  @IsUUID()
+  @IsOptional()
+  doctorId?: string;
 
-    @IsString()
-    @IsOptional()
-    summary?: string;
+  @IsBoolean()
+  @IsOptional()
+  isAfterVisitNote?: boolean;
 
-    @IsString()
-    @IsOptional()
-    followUpInstructions?: string;
+  @IsString()
+  @IsOptional()
+  summary?: string;
 
-    @IsString()
-    @IsOptional()
-    prescriptionDetails?: string;
+  @IsString()
+  @IsOptional()
+  followUpInstructions?: string;
 
-    @IsArray()
-    @IsOptional()
-    diagnosisCodes?: string[];
+  @IsString()
+  @IsOptional()
+  prescriptionDetails?: string;
 
-    @IsEnum(document_status)
-    @IsOptional()
-    status?: document_status;
+  @IsArray()
+  @IsOptional()
+  diagnosisCodes?: string[];
 
-    @IsString()
-    @IsOptional()
-    signatureUrl?: string;
+  @IsEnum(document_status)
+  @IsOptional()
+  status?: document_status;
 
-    @IsBoolean()
-    @IsOptional()
-    isPatientAcknowledged?: boolean;
+  @IsString()
+  @IsOptional()
+  signatureUrl?: string;
 
-    @IsDateString()
-    @IsOptional()
-    nextAppointmentDate?: string;
+  @IsBoolean()
+  @IsOptional()
+  isPatientAcknowledged?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isVisibleToPatient?: boolean;
+
+  @IsDateString()
+  @IsOptional()
+  nextAppointmentDate?: string;
 }
 
 

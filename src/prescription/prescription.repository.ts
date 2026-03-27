@@ -1,12 +1,160 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThanOrEqual, Repository } from 'typeorm';
 import { PrescriptionEntity } from './entity/prescription.entity';
+import { prescription_status } from 'src/common/enum/all.enum';
+import { FilterPrescriptionDto } from './dto/filter-prescription.dto';
 
 @Injectable()
 export class PrescriptionRepository {
-    constructor(
-        @InjectRepository(PrescriptionEntity)
-        private readonly prescriptionRepository: Repository<PrescriptionEntity>,
-    ) {}
+  constructor(
+    @InjectRepository(PrescriptionEntity)
+    private readonly repository: Repository<PrescriptionEntity>,
+  ) {}
+
+  async create(data: Partial<PrescriptionEntity>): Promise<PrescriptionEntity> {
+    const entity = this.repository.create(data);
+    return this.repository.save(entity);
+  }
+
+  async findOne(id: string): Promise<PrescriptionEntity> {
+    const found = await this.repository.findOne({
+      where: { id },
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
+    });
+    if (!found) throw new NotFoundException('Prescription not found');
+    return found;
+  }
+
+  async findByPatient(
+    userId: string,
+    filters?: FilterPrescriptionDto,
+  ): Promise<{ data: PrescriptionEntity[]; total: number }> {
+    return this.findWithFilters({ userId }, filters);
+  }
+
+  async findByDoctor(
+    doctorId: string,
+    filters?: FilterPrescriptionDto,
+  ): Promise<{ data: PrescriptionEntity[]; total: number }> {
+    return this.findWithFilters({ doctorId }, filters);
+  }
+
+  async findByClinic(
+    clinicId: string,
+    filters?: FilterPrescriptionDto,
+  ): Promise<{ data: PrescriptionEntity[]; total: number }> {
+    return this.findWithFilters({ clinicId }, filters);
+  }
+
+  async findByAppointment(
+    appointmentId: string,
+  ): Promise<PrescriptionEntity | null> {
+    return this.repository.findOne({
+      where: { appointmentId },
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
+    });
+  }
+
+  async findByTicket(
+    queueTicketId: string,
+  ): Promise<PrescriptionEntity | null> {
+    return this.repository.findOne({
+      where: { queueTicketId },
+      relations: [
+        'items',
+        'user',
+        'doctor',
+        'doctor.user',
+        'clinic',
+        'queueTicket',
+        'queueTicket.queueSession',
+        'queueTicket.queueSession.branch',
+        'appointment',
+        'appointment.slot',
+      ],
+    });
+  }
+
+  async save(entity: PrescriptionEntity): Promise<PrescriptionEntity> {
+    return this.repository.save(entity);
+  }
+
+  async findExpired(): Promise<PrescriptionEntity[]> {
+    return this.repository.find({
+      where: {
+        status: prescription_status.ACTIVE,
+        expiryDate: LessThanOrEqual(new Date()),
+      },
+    });
+  }
+
+  private async findWithFilters(
+    baseWhere: Record<string, any>,
+    filters?: FilterPrescriptionDto,
+  ): Promise<{ data: PrescriptionEntity[]; total: number }> {
+    const qb = this.repository
+      .createQueryBuilder('prescription')
+      .leftJoinAndSelect('prescription.items', 'items')
+      .leftJoinAndSelect('prescription.user', 'user')
+      .leftJoinAndSelect('prescription.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'docUser')
+      .leftJoinAndSelect('prescription.clinic', 'clinic')
+      .leftJoinAndSelect('prescription.queueTicket', 'queueTicket')
+      .leftJoinAndSelect('prescription.appointment', 'appointment');
+
+    Object.entries(baseWhere).forEach(([key, value]) => {
+      qb.andWhere(`prescription.${key} = :${key}`, { [key]: value });
+    });
+
+    if (filters?.status) {
+      qb.andWhere('prescription.status = :status', { status: filters.status });
+    }
+    if (filters?.clinicId) {
+      qb.andWhere('prescription.clinicId = :clinicId', {
+        clinicId: filters.clinicId,
+      });
+    }
+    if (filters?.startDate) {
+      qb.andWhere('prescription.prescriptionDate >= :startDate', {
+        startDate: filters.startDate,
+      });
+    }
+    if (filters?.endDate) {
+      qb.andWhere('prescription.prescriptionDate <= :endDate', {
+        endDate: filters.endDate,
+      });
+    }
+
+    qb.orderBy('prescription.createdAt', 'DESC');
+
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 20;
+    qb.skip((page - 1) * limit).take(limit);
+
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total };
+  }
 }
