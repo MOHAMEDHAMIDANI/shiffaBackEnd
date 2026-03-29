@@ -59,6 +59,11 @@ import { ClinicApplication } from '../src/clinic_application/entity/clinic_appli
 import { ClinicJoinRequestEntity } from '../src/clinic_join_request/entity/clinic_join_request.entity';
 import { RecurringPatternEntity } from '../src/appointment/entity/recurring-pattern.entity';
 import { RecurringAppointmentEntity } from '../src/appointment/entity/recurring-appointment.entity';
+import { ChargeStatus, ChargeType, PaymentMethod } from '../src/charges/charge.enums';
+import { ChargeEntity } from '../src/charges/charge.entity';
+import { ChargeItemEntity } from '../src/charges/charge-item.entity';
+import { ChargePaymentEntity } from '../src/charges/charge-payment.entity';
+import { ChargePresetEntity } from '../src/charges/charge-preset.entity';
 
 import {
   role_type,
@@ -173,6 +178,10 @@ async function seed() {
   const recurPatternRepo = ds.getRepository(RecurringPatternEntity);
   const recurApptRepo = ds.getRepository(RecurringAppointmentEntity);
   const patientDoctorRepo = ds.getRepository(PatientDoctorEntity);
+  const chargeRepo = ds.getRepository(ChargeEntity);
+  const chargeItemRepo = ds.getRepository(ChargeItemEntity);
+  const chargePaymentRepo = ds.getRepository(ChargePaymentEntity);
+  const chargePresetRepo = ds.getRepository(ChargePresetEntity);
 
   console.log('\n🌱 ═══════════════════════════════════════════');
   console.log('   SHIFFA — FULL DATABASE SEED');
@@ -186,6 +195,10 @@ async function seed() {
   const tableNames = [
     'recurring_appointment',
     'recurring_pattern',
+    'charge_payment',
+    'charge_item',
+    'charge',
+    'charge_preset',
     'clinic_join_request',
     'clinic_application',
     'doctor_leave_branch',
@@ -3460,6 +3473,167 @@ async function seed() {
   }
 
   console.log('   ✅ Recurring appointments ready');
+  
+  // ═══════════════════════════════════════════════
+  // 33. CHARGES & PAYMENTS
+  // ═══════════════════════════════════════════════
+  console.log('💰 Creating Charges & Payments...');
+
+  const makePreset = async (data: any) => {
+    return chargePresetRepo.save(chargePresetRepo.create(data));
+  };
+
+  const makeCharge = async (data: any, items: any[], payments: any[] = []) => {
+    // Generate a reference number if not provided
+    if (!data.referenceNumber) {
+        const year = new Date().getFullYear();
+        const count = await chargeRepo.count(); // Global count to ensure uniqueness in seed
+        data.referenceNumber = `FACT-${year}-${String(count + 1).padStart(5, '0')}`;
+    }
+
+    const charge = (await chargeRepo.save(chargeRepo.create({
+      ...data,
+      amountPaid: 0 // Reset to 0, will be updated by payments
+    }))) as any;
+    
+    // Items
+    if (items && items.length > 0) {
+        const itemEntities = items.map(item => chargeItemRepo.create({
+            ...item,
+            chargeId: charge.id,
+            total: item.unitPrice * (item.quantity || 1)
+        }));
+        await chargeItemRepo.save(itemEntities as any);
+    }
+
+    // Payments
+    let totalPaid = 0;
+    if (payments && payments.length > 0) {
+      for (const p of payments) {
+        await chargePaymentRepo.save(chargePaymentRepo.create({
+          ...p,
+          chargeId: charge.id,
+          paidAt: p.paidAt || new Date()
+        }));
+        totalPaid += Number(p.amount);
+      }
+    } else if (Number(data.amountPaid) > 0) {
+      // Create initial payment if legacy seed format used
+      await chargePaymentRepo.save(chargePaymentRepo.create({
+        chargeId: charge.id,
+        amount: data.amountPaid,
+        paymentMethod: data.paymentMethod || 'cash',
+        paidAt: data.paidAt || new Date(),
+        notes: 'Initial payment (seeded)'
+      }));
+      totalPaid = Number(data.amountPaid);
+    }
+
+    // Update charge total paid and status
+    charge.amountPaid = totalPaid;
+    if (charge.amountPaid >= charge.amount) {
+      charge.status = ChargeStatus.PAID;
+      charge.paidAt = data.paidAt || new Date();
+    } else if (charge.amountPaid > 0) {
+      charge.status = ChargeStatus.PARTIALLY_PAID;
+    } else {
+      charge.status = ChargeStatus.PENDING;
+    }
+    
+    return chargeRepo.save(charge);
+  };
+
+  // ─── Presets ──────────────────────────────────────────────────────────────
+  console.log('   🎨 Creating Presets...');
+  await makePreset({ name: 'Consultation Générale', defaultPrice: 2000, clinicId: clinic1.id });
+  await makePreset({ name: 'Electrocardiogramme (ECG)', defaultPrice: 1500, clinicId: clinic1.id });
+  await makePreset({ name: 'Bilan Sanguin', defaultPrice: 5000, clinicId: clinic1.id });
+  await makePreset({ name: 'Échographie', defaultPrice: 3500, clinicId: clinic2.id });
+  await makePreset({ name: 'Radio Thorax', defaultPrice: 2500, clinicId: clinic3.id });
+
+  // Charge 1: Paid Consultation for Patient 1 at Branch 1a
+  await makeCharge({
+    clinicId: clinic1.id,
+    branchId: branch1a.id,
+    patientId: patient1.id,
+    amount: 3000,
+    amountPaid: 3000,
+    status: ChargeStatus.PAID,
+    type: 'consultation',
+    paymentMethod: 'cash',
+    paidAt: new Date(),
+    createdById: ownerUser1.id
+  }, [
+    { label: 'Consultation Cardiologie', quantity: 1, unitPrice: 3000 }
+  ]);
+
+  // Charge 2: Partially Paid Procedure for Patient 2 at Branch 3a
+  await makeCharge({
+    clinicId: clinic3.id,
+    branchId: branch3a.id,
+    patientId: patient2.id,
+    amount: 5000,
+    amountPaid: 2000,
+    status: ChargeStatus.PARTIALLY_PAID,
+    type: 'procedure',
+    paymentMethod: 'bank_transfer',
+    createdById: ownerUser1.id
+  }, [
+    { label: 'Bilan complet', quantity: 1, unitPrice: 5000 }
+  ]);
+
+  // Charge 3: Pending Lab for Patient 3 at Branch 2a
+  await makeCharge({
+    clinicId: clinic2.id,
+    branchId: branch2a.id,
+    patientId: patient3.id,
+    amount: 1500,
+    amountPaid: 0,
+    status: ChargeStatus.PENDING,
+    type: 'lab',
+    paymentMethod: 'cash',
+    createdById: ownerUser2.id
+  }, [
+    { label: 'Analyse de sang', quantity: 1, unitPrice: 1500 }
+  ]);
+
+  // Charge 4: Overdue Pending Lab for Patient 3
+  const chargeYesterday = new Date();
+  chargeYesterday.setDate(chargeYesterday.getDate() - 1);
+  const chargeLastWeek = new Date();
+  chargeLastWeek.setDate(chargeLastWeek.getDate() - 7);
+
+  await makeCharge({
+    clinicId: clinic1.id,
+    branchId: branch1a.id,
+    patientId: patient3.id,
+    amount: 2500,
+    amountPaid: 0,
+    type: 'lab',
+    dueDate: chargeLastWeek,
+    createdAt: chargeLastWeek,
+    createdById: ownerUser1.id
+  }, [
+    { label: 'Analyse de Glycémie', quantity: 1, unitPrice: 2500 }
+  ]);
+
+  // Charge 5: Multi-payment for Patient 4
+  await makeCharge({
+    clinicId: clinic1.id,
+    branchId: branch1a.id,
+    patientId: patient4.id,
+    amount: 10000,
+    type: 'procedure',
+    taxRate: 19,
+    createdById: ownerUser1.id
+  }, [
+    { label: 'Petit Chirurgie', quantity: 1, unitPrice: 8403.36 } // 8403.36 * 1.19 = ~10000
+  ], [
+    { amount: 3000, paymentMethod: 'cash', paidAt: chargeLastWeek, notes: 'Acompte' },
+    { amount: 2000, paymentMethod: 'bank_transfer', paidAt: chargeYesterday, notes: 'Second versement' }
+  ]);
+
+  console.log('   ✅ 4 charges ready');
 
   // ═══════════════════════════════════════════════
   // DONE

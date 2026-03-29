@@ -25,6 +25,7 @@
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
     "seed:staff": "ts-node -r tsconfig-paths/register scripts/seed-clinic-staff-test.ts",
     "seed:medications": "ts-node -r tsconfig-paths/register scripts/seed-algerian-medications.ts",
+    "seed:everything": "ts-node -r tsconfig-paths/register scripts/seed-everything.ts",
     "db:cleanup": "ts-node -r tsconfig-paths/register scripts/cleanup-orphaned-patients.ts",
     "import:nomenclature": "npx ts-node scripts/import-algerian-nomenclature.ts"
   },

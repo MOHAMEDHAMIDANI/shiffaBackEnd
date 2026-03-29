@@ -1,4 +1,9 @@
-import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import {
+  Module,
+  MiddlewareConsumer,
+  NestModule,
+  forwardRef,
+} from '@nestjs/common';
 import { PatientDoctorModule } from './patient/patient-doctor.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -56,6 +61,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { RatingModule } from './rating/rating.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { ChargesModule } from './charges/charges.module';
 @Module({
   imports: [
     CommonModule,
@@ -148,6 +154,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
     OtpModule,
     RealtimeModule,
     AnalyticsModule,
+    ChargesModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

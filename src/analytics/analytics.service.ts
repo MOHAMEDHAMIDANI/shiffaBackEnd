@@ -16,6 +16,8 @@ import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entit
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
+import { ChargeEntity } from 'src/charges/charge.entity';
+import { ChargeStatus } from 'src/charges/charge.enums';
 
 @Injectable()
 export class AnalyticsService {
@@ -45,6 +47,8 @@ export class AnalyticsService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly userRepository: UserRepository,
     private readonly queueRepository: QueueRepository,
+    @InjectRepository(ChargeEntity)
+    private readonly chargeRepo: Repository<ChargeEntity>,
   ) {}
 
   // ══════════════════════════════════════════════════════════════
@@ -377,13 +381,53 @@ export class AnalyticsService {
         .catch(() => 0);
     }
 
+    // Monthly Revenue (Current Month)
+    let monthlyRevenue = 0;
+    let revenueGrowth = 0;
+    if (clinicIds.length) {
+      const now = new Date();
+      const firstDayCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const firstDayLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastDayLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+
+      // Current Month Revenue
+      const currentMonthPayments = await this.chargeRepo
+        .createQueryBuilder('charge')
+        .select('SUM(charge.amountPaid)', 'total')
+        .where('charge.clinicId IN (:...clinicIds)', { clinicIds })
+        .andWhere('charge.status IN (:...statuses)', { statuses: [ChargeStatus.PAID, ChargeStatus.PARTIALLY_PAID] })
+        .andWhere('charge.updatedAt >= :start', { start: firstDayCurrentMonth })
+        .getRawOne();
+      
+      monthlyRevenue = parseFloat(currentMonthPayments?.total || '0');
+
+      // Last Month Revenue (for growth)
+      const lastMonthPayments = await this.chargeRepo
+        .createQueryBuilder('charge')
+        .select('SUM(charge.amountPaid)', 'total')
+        .where('charge.clinicId IN (:...clinicIds)', { clinicIds })
+        .andWhere('charge.status IN (:...statuses)', { statuses: [ChargeStatus.PAID, ChargeStatus.PARTIALLY_PAID] })
+        .andWhere('charge.updatedAt BETWEEN :start AND :end', { 
+            start: firstDayLastMonth, 
+            end: lastDayLastMonth 
+        })
+        .getRawOne();
+      
+      const lastMonthRevenue = parseFloat(lastMonthPayments?.total || '0');
+      if (lastMonthRevenue > 0) {
+        revenueGrowth = Math.round(((monthlyRevenue - lastMonthRevenue) / lastMonthRevenue) * 100);
+      } else if (monthlyRevenue > 0) {
+        revenueGrowth = 100;
+      }
+    }
+
     const globalStats = {
       totalDoctors,
       newDoctors,
       totalPatients,
       newPatients,
-      monthlyRevenue: 0, // No billing module yet
-      revenueGrowth: 0,
+      monthlyRevenue,
+      revenueGrowth,
     };
 
     // Patient evolution chart (last 6 months)
