@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import helmet from 'helmet';
 import * as cookieParser from 'cookie-parser';
 import * as compression from 'compression';
+import * as Sentry from '@sentry/node';
 import { ConfiguredIoAdapter } from './common/adapters/configured-io.adapter';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -58,6 +59,14 @@ async function bootstrap() {
     origin: corsOrigin.split(',').map((o) => o.trim()),
     credentials: true,
   });
+
+  const sentryDsn = configService.get<string>('SENTRY_DSN');
+  if (sentryDsn) {
+    Sentry.init({
+      dsn: sentryDsn,
+      environment: configService.get<string>('NODE_ENV', 'development'),
+    });
+  }
 
   // Swagger API documentation (non-production only)
   if (configService.get<string>('NODE_ENV') !== 'production') {

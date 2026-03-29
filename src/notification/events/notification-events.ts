@@ -172,6 +172,49 @@ export interface SecurityNotificationPayload {
   data?: Record<string, any>;
 }
 
+export interface BillingNotificationPayload {
+  eventName: string;
+  invoiceId?: string;
+  patientId: string;
+  clinicId?: string;
+  channels: NotificationChannel[];
+  context: {
+    invoiceAmount?: string;
+    dueDate?: string;
+    clinicName?: string;
+    patientName?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface InpatientNotificationPayload {
+  eventName: string;
+  admissionId?: string;
+  patientId: string;
+  clinicId?: string;
+  channels: NotificationChannel[];
+  context: {
+    roomNumber?: string;
+    bedNumber?: string;
+    clinicName?: string;
+    patientName?: string;
+  };
+  data?: Record<string, any>;
+}
+
+export interface SubscriptionNotificationPayload {
+  eventName: string;
+  clinicId: string;
+  recipientIds: string[];
+  channels: NotificationChannel[];
+  context: {
+    planName?: string;
+    daysLeft?: number;
+    clinicName?: string;
+  };
+  data?: Record<string, any>;
+}
+
 // ==================== Event Name Constants ====================
 
 export const NOTIFICATION_EVENTS = {
@@ -229,6 +272,20 @@ export const NOTIFICATION_EVENTS = {
   // Security
   SECURITY_LOGIN_NEW_DEVICE: 'security.login.new_device',
   SECURITY_PASSWORD_CHANGED: 'security.password.changed',
+
+  // Billing
+  BILLING_INVOICE_GENERATED: 'billing.invoice.generated',
+  BILLING_INVOICE_FINALIZED: 'billing.invoice.finalized',
+  BILLING_PAYMENT_CONFIRMED: 'billing.payment.confirmed',
+
+  // Inpatient
+  INPATIENT_ADMISSION_CONFIRMED: 'inpatient.admission.confirmed',
+  INPATIENT_DISCHARGE_READY: 'inpatient.discharge.ready',
+
+  // Subscription
+  SUBSCRIPTION_EXPIRY_WARNING: 'subscription.expiry.warning',
+  SUBSCRIPTION_EXPIRED: 'subscription.expired',
+  SUBSCRIPTION_RENEWED: 'subscription.renewed',
 } as const;
 
 // ==================== Event-to-Category Mapping ====================
@@ -308,4 +365,15 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
     notification_category.LOGIN_ALERT,
   [NOTIFICATION_EVENTS.SECURITY_PASSWORD_CHANGED]:
     notification_category.PASSWORD_CHANGED,
+
+  [NOTIFICATION_EVENTS.BILLING_INVOICE_GENERATED]: notification_category.INVOICE_GENERATED,
+  [NOTIFICATION_EVENTS.BILLING_INVOICE_FINALIZED]: notification_category.INVOICE_FINALIZED,
+  [NOTIFICATION_EVENTS.BILLING_PAYMENT_CONFIRMED]: notification_category.PAYMENT_CONFIRMED,
+
+  [NOTIFICATION_EVENTS.INPATIENT_ADMISSION_CONFIRMED]: notification_category.ADMISSION_CONFIRMED,
+  [NOTIFICATION_EVENTS.INPATIENT_DISCHARGE_READY]: notification_category.DISCHARGE_READY,
+
+  [NOTIFICATION_EVENTS.SUBSCRIPTION_EXPIRY_WARNING]: notification_category.SUBSCRIPTION_EXPIRY_WARNING,
+  [NOTIFICATION_EVENTS.SUBSCRIPTION_EXPIRED]: notification_category.SUBSCRIPTION_EXPIRED,
+  [NOTIFICATION_EVENTS.SUBSCRIPTION_RENEWED]: notification_category.SUBSCRIPTION_RENEWED,
 };

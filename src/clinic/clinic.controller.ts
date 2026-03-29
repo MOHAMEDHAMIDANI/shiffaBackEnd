@@ -110,6 +110,15 @@ export class ClinicController {
     return this.clinicService.updateClinic(id, req.user.sub, updateClinicDto);
   }
 
+  @Post(':id/upgrade')
+  @Roles(role_type.CLINIC_OWNER)
+  upgradeToFull(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
+    return this.clinicService.upgradeToFullClinic(id, req.user.sub);
+  }
+
   @Delete(':id')
   remove(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

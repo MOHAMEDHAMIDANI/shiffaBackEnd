@@ -21,7 +21,7 @@ import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository'
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { role_type } from 'src/common/enum/all.enum';
+import { role_type, ClinicMode } from 'src/common/enum/all.enum';
 import { DataSource } from 'typeorm';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
@@ -449,6 +449,48 @@ export class ClinicService {
       await this.searchIndexer.reindexClinicById(updated.id);
     } catch (err) {
       this.logger.error(`Failed to reindex clinic after update: ${err.message}`);
+    }
+
+    return updated;
+  }
+
+  async upgradeToFullClinic(
+    clinicId: string,
+    userId: string,
+  ): Promise<ClinicEntity> {
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
+      if (!clinic_owner) {
+        throw new Error('Clinic owner not found');
+      }
+      const clinic = await manager.findOne(ClinicEntity, {
+        where: { id: clinicId, ownerId: clinic_owner.id },
+      });
+      if (!clinic) {
+        throw new Error('Clinic not found or you do not own it');
+      }
+
+      if (clinic.mode === ClinicMode.FULL) {
+        return clinic;
+      }
+
+      clinic.mode = ClinicMode.FULL;
+      // You could update maxDoctors / maxBranches here or let Subscription module handles limits.
+      // Default limits for full clinic (can be overridden by sub system)
+      clinic.maxBranches = Math.max(clinic.maxBranches, 3);
+
+      return await manager.save(ClinicEntity, clinic);
+    });
+
+    this.eventEmitter.emit('clinic.upgraded', {
+      clinicId: updated.id,
+      clinicOwnerId: userId,
+    });
+
+    try {
+      await this.searchIndexer.reindexClinicById(updated.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex clinic after upgrade: ${err.message}`);
     }
 
     return updated;

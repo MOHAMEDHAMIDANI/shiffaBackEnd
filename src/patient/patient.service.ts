@@ -395,11 +395,14 @@ export class PatientService {
       throw new BadRequestException('Search term is required');
     }
 
+    const ids = await this.getClinicBranchIds(clinicId);
+
     return this.patientRepository.searchPatients(
       clinicId,
       searchTerm,
       limit || 20,
       doctorId,
+      ids
     );
   }
 

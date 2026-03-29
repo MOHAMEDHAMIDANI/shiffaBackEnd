@@ -1,5 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import { PostHog } from 'posthog-node';
+import * as Mixpanel from 'mixpanel';
 import { Repository, Between, In } from 'typeorm';
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { AppointmentDayEntity } from 'src/appointment/entity/appointment-day.entity';
@@ -45,7 +48,72 @@ export class AnalyticsService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly userRepository: UserRepository,
     private readonly queueRepository: QueueRepository,
+    private readonly configService: ConfigService,
   ) {}
+
+  private posthog: PostHog | null = null;
+  private mixpanelClient: Mixpanel.Mixpanel | null = null;
+
+  async onModuleInit() {
+    const posthogKey = this.configService.get<string>('POSTHOG_API_KEY');
+    if (posthogKey) {
+      this.posthog = new PostHog(posthogKey, {
+        host: this.configService.get<string>('POSTHOG_HOST') || 'https://app.posthog.com',
+      });
+      this.logger.log('PostHog initialized');
+    }
+
+    const mixpanelKey = this.configService.get<string>('MIXPANEL_TOKEN');
+    if (mixpanelKey) {
+      this.mixpanelClient = Mixpanel.init(mixpanelKey);
+      this.logger.log('Mixpanel initialized');
+    }
+  }
+
+  async onModuleDestroy() {
+    if (this.posthog) {
+      await this.posthog.shutdown();
+    }
+  }
+
+  /**
+   * Tracks an event across PostHog and Mixpanel
+   */
+  trackEvent(userId: string, eventName: string, properties?: Record<string, any>) {
+    try {
+      if (this.posthog) {
+        this.posthog.capture({
+          distinctId: userId,
+          event: eventName,
+          properties,
+        });
+      }
+      if (this.mixpanelClient) {
+        this.mixpanelClient.track(eventName, {
+          distinct_id: userId,
+          ...properties,
+        });
+      }
+    } catch (error) {
+      this.logger.error(`Error tracking event ${eventName}: ${error.message}`);
+    }
+  }
+
+  /**
+   * Evaluates a feature flag using PostHog
+   */
+  async isFeatureEnabled(flagKey: string, userId: string, clinicId?: string): Promise<boolean> {
+    if (!this.posthog) return false;
+    try {
+      const isEnabled = await this.posthog.isFeatureEnabled(flagKey, userId, {
+        groups: clinicId ? { clinic: clinicId } : undefined,
+      });
+      return !!isEnabled;
+    } catch (error) {
+      this.logger.error(`Error checking feature flag ${flagKey}: ${error.message}`);
+      return false;
+    }
+  }
 
   // ══════════════════════════════════════════════════════════════
   //  PATIENT DASHBOARD  —  GET /analytics/patient

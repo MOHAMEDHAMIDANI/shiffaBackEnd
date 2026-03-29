@@ -48,6 +48,10 @@ export class CreateNoteDto {
 
   @IsUUID()
   @IsOptional()
+  clinicId?: string;
+
+  @IsUUID()
+  @IsOptional()
   doctorId?: string;
 
   @IsBoolean()
