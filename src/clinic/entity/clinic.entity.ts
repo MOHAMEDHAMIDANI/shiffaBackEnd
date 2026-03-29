@@ -1,29 +1,32 @@
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
-import { clinic_type } from 'src/common/enum/all.enum';
+import { clinic_type, ClinicMode } from 'src/common/enum/all.enum';
 import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  DeleteDateColumn,
   Index,
   OneToMany,
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
 
+
 @Entity('clinic')
 export class ClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => ClinicOwnerEntity, owner => owner.clinics, { onDelete: 'CASCADE' })
+  @ManyToOne(() => ClinicOwnerEntity, owner => owner.clinics, { onDelete: 'CASCADE', nullable: true })
   @JoinColumn({ name: 'owner_id' })
-  owner: ClinicOwnerEntity;
+  owner: ClinicOwnerEntity | null;
 
-  @Column({ name: 'owner_id' })
-  ownerId: string;
+  @Column({ name: 'owner_id', nullable: true, type: 'uuid' })
+  ownerId: string | null;
+
 
   @OneToMany(() => ClinicBranchEntity, branch => branch.clinic)
   branches: ClinicBranchEntity[];
@@ -47,11 +50,18 @@ export class ClinicEntity {
   @Column({ type: 'enum', enum: clinic_type, default: clinic_type.GENERAL })
   type: clinic_type;
 
-  @Column({ type: 'varchar', length: 50, default: 'FREE' })
-  subscriptionPlan: string;
+  // Clinic mode: FULL (multi-doctor, multi-branch) or SOLO (independent practitioner)
+  @Index()
+  @Column({ type: 'enum', enum: ClinicMode, default: ClinicMode.FULL })
+  mode: ClinicMode;
+
+  // Solo mode: nullable - linked doctor user id
+  @Column({ type: 'uuid', name: 'solo_doctor_user_id', nullable: true })
+  soloDoctorUserId: string | null;
 
   @Column({ type: 'varchar', length: 50, default: 'ACTIVE' })
   status: string;
+
 
   @Column({ type: 'json', nullable: true })
   documents: any;
@@ -86,4 +96,7 @@ export class ClinicEntity {
 
   @Column({ type: 'int', default: 1 })
   maxBranches: number;
-}
+
+  @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })
+  deletedAt: Date | null;
+}

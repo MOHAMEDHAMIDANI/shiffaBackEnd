@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import * as Sentry from '@sentry/node';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -56,6 +57,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
         exception.stack,
         `${request.method} ${request.url}`,
       );
+
+      // Capture to Sentry with user/clinic context
+      Sentry.withScope((scope) => {
+        const user = (request as any).user;
+        if (user) {
+          scope.setUser({ id: user.id, email: user.email });
+          scope.setTag('clinicId', user.clinicId ?? 'none');
+          scope.setTag('role', user.role ?? 'unknown');
+        }
+        scope.setTag('path', `${request.method} ${request.url}`);
+        Sentry.captureException(exception);
+      });
     } else {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';

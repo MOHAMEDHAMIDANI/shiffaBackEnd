@@ -402,7 +402,21 @@ export enum notification_category {
   QUEUE_SESSION_OPENED = 'QUEUE_SESSION_OPENED', // Doctor's queue is open
   QUEUE_SESSION_PAUSED = 'QUEUE_SESSION_PAUSED', // Doctor's queue is paused
   QUEUE_SESSION_CLOSED = 'QUEUE_SESSION_CLOSED', // Doctor's queue is closed
-  QUEUE_IN_PROGRESS = 'QUEUE_IN_PROGRESS', // Patient is in queue 
+  QUEUE_IN_PROGRESS = 'QUEUE_IN_PROGRESS', // Patient is in queue
+
+  // Billing
+  INVOICE_GENERATED = 'INVOICE_GENERATED', // New invoice created
+  INVOICE_FINALIZED = 'INVOICE_FINALIZED', // Invoice finalized
+  PAYMENT_CONFIRMED = 'PAYMENT_CONFIRMED', // Payment recorded
+
+  // Inpatient
+  ADMISSION_CONFIRMED = 'ADMISSION_CONFIRMED', // Patient admitted
+  DISCHARGE_READY = 'DISCHARGE_READY', // Patient ready for discharge
+
+  // Subscription
+  SUBSCRIPTION_EXPIRY_WARNING = 'SUBSCRIPTION_EXPIRY_WARNING', // Expires in 7 days
+  SUBSCRIPTION_EXPIRED = 'SUBSCRIPTION_EXPIRED', // Subscription expired
+  SUBSCRIPTION_RENEWED = 'SUBSCRIPTION_RENEWED', // Subscription renewed
 }
 
 // ==================== Notification System Enums ====================
@@ -457,4 +471,104 @@ export enum employment_type {
   PART_TIME = 'PART_TIME',
   CONTRACT = 'CONTRACT',
   INTERN = 'INTERN',
+}
+
+// ==================== Clinic Mode ====================
+
+export enum ClinicMode {
+  FULL = 'FULL',
+  SOLO = 'SOLO',
+}
+
+// ==================== Visit System ====================
+
+export enum visit_type {
+  WALK_IN = 'WALK_IN',
+  SCHEDULED = 'SCHEDULED',
+  FOLLOW_UP = 'FOLLOW_UP',
+  EMERGENCY = 'EMERGENCY',
+  TELECONSULT = 'TELECONSULT',
+}
+
+export enum visit_status {
+  DRAFT = 'DRAFT',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum inpatient_status {
+  ADMITTED = 'ADMITTED',
+  UNDER_TREATMENT = 'UNDER_TREATMENT',
+  DISCHARGED = 'DISCHARGED',
+  TRANSFERRED = 'TRANSFERRED',
+}
+
+// ==================== Billing ====================
+
+export enum TaxType {
+  VAT = 'VAT',
+  GST = 'GST',
+  SALES_TAX = 'SALES_TAX',
+  EXEMPT = 'EXEMPT',
+}
+
+export enum refund_status {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  COMPLETED = 'COMPLETED',
+  REJECTED = 'REJECTED',
+}
+
+export enum invoice_status {
+  DRAFT = 'DRAFT',
+  FINALIZED = 'FINALIZED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+  OVERDUE = 'OVERDUE',
+  REFUNDED = 'REFUNDED',
+}
+
+export enum payment_method {
+  CASH = 'CASH',
+  CARD = 'CARD',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  MOBILE_PAYMENT = 'MOBILE_PAYMENT',
+  INSURANCE = 'INSURANCE',
+  CORPORATE = 'CORPORATE',
+  OTHER = 'OTHER',
+}
+
+// ==================== Subscription ====================
+
+export enum SubscriptionStatus {
+  ACTIVE = 'ACTIVE',
+  GRACE = 'GRACE',
+  EXPIRED = 'EXPIRED',
+  CANCELLED = 'CANCELLED',
+  TRIAL = 'TRIAL',
+}
+
+export enum SubscriptionPlanTier {
+  FREE = 'FREE',
+  SOLO = 'SOLO',
+  CLINIC = 'CLINIC',
+  PREMIUM = 'PREMIUM',
+}
+
+export enum job_execution_status {
+  SUCCESS = 'SUCCESS',
+  FAILED = 'FAILED',
+  RUNNING = 'RUNNING',
+}
+
+// ==================== Onboarding ====================
+
+export enum OnboardingTrack {
+  OWNER_FULL = 'OWNER_FULL',
+  BRANCH_MGR = 'BRANCH_MGR',
+  DOCTOR = 'DOCTOR',
+  STAFF = 'STAFF',
+  SOLO = 'SOLO',
 }

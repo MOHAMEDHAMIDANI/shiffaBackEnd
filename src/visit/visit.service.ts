@@ -1,0 +1,177 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { VisitEntity } from './entity/visit.entity';
+import { CreateVisitDto, UpdateVisitDto, VisitFilterDto } from './dto/visit.dto';
+import { visit_status } from 'src/common/enum/all.enum';
+
+@Injectable()
+export class VisitService {
+  constructor(
+    @InjectRepository(VisitEntity)
+    private readonly visitRepo: Repository<VisitEntity>,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
+
+  async create(clinicId: string, userId: string, dto: CreateVisitDto): Promise<VisitEntity> {
+    const finalClinicId = clinicId || dto.clinicId;
+    const visit = this.visitRepo.create({
+      ...dto,
+      clinicId: finalClinicId,
+      createdById: userId,
+      updatedById: userId,
+      status: visit_status.DRAFT,
+    });
+    const saved = await this.visitRepo.save(visit);
+    this.eventEmitter.emit('visit.created', { visit: saved, clinicId });
+    return saved;
+  }
+
+  async findAll(clinicId: string, filter: VisitFilterDto) {
+    const { patientId, doctorId, branchId, status, visitType, page = 1, limit = 20 } = filter;
+    const qb = this.visitRepo
+      .createQueryBuilder('v')
+      .leftJoin('doctor', 'dr', 'dr.id = v.doctor_id')
+      .leftJoin('user', 'u', 'u.id = dr.user_id')
+      .leftJoin('clinic_branch', 'br', 'br.id = v.branch_id');
+
+    // SCOPING LOGIC: Prioritize Branch/Doctor filtering for history
+    if (patientId) {
+      qb.where('v.patientId = :patientId', { patientId });
+      
+      if (doctorId && doctorId !== 'undefined') {
+        // Doctor's View: All visits for this patient by this doctor
+        qb.andWhere('v.doctorId = :doctorId', { doctorId });
+      } else if (branchId && branchId !== 'undefined') {
+        // Clinic's View: All visits for this patient at this branch
+        qb.andWhere('v.branchId = :branchId', { branchId });
+      } else {
+        // Fallback to clinic scope if no branch/doctor context
+        qb.andWhere('v.clinicId = :clinicId', { clinicId });
+      }
+    } else {
+      // General list (not patient history)
+      qb.where('v.clinicId = :clinicId', { clinicId });
+      if (branchId) qb.andWhere('v.branchId = :branchId', { branchId });
+      if (doctorId && doctorId !== 'undefined') qb.andWhere('v.doctorId = :doctorId', { doctorId });
+    }
+    
+    if (status) qb.andWhere('v.status = :status', { status });
+    if (visitType) qb.andWhere('v.visitType = :visitType', { visitType });
+
+    qb.select([
+      'v.id AS v_id',
+      'v.patientId AS v_patient_id',
+      'v.doctorId AS v_doctor_id',
+      'v.branchId AS v_branch_id',
+      'v.clinicId AS v_clinic_id',
+      'v.visitType AS v_visit_type',
+      'v.chiefComplaint AS v_chief_complaint',
+      'v.vitals AS v_vitals',
+      'v.notes AS v_notes',
+      'v.diagnosis AS v_diagnosis',
+      'v.medications AS v_medications',
+      'v.procedures AS v_procedures',
+      'v.referrals AS v_referrals',
+      'v.attachmentUrls AS v_attachment_urls',
+      'v.followUpDate AS v_follow_up_date',
+      'v.status AS v_status',
+      'v.durationMinutes AS v_duration_minutes',
+      'v.appointmentId AS v_appointment_id',
+      'v.createdAt AS v_created_at',
+      'v.updatedAt AS v_updated_at',
+      'dr.id AS dr_id',
+      'u.firstName AS u_firstname',
+      'u.lastName AS u_lastname',
+      'br.id AS br_id',
+      'br.address AS br_address',
+      'br.wilaya AS br_wilaya',
+      'br.commune AS br_commune'
+    ])
+    .orderBy('v.createdAt', 'DESC')
+    .skip((page - 1) * limit)
+    .take(limit);
+
+    const total = await qb.getCount();
+    const raw = await qb.getRawMany();
+    
+    return {
+      data: raw.map(r => ({
+        id: r.v_id,
+        patientId: r.v_patient_id,
+        doctorId: r.v_doctor_id,
+        branchId: r.v_branch_id,
+        clinicId: r.v_clinic_id,
+        visitType: r.v_visit_type,
+        chiefComplaint: r.v_chief_complaint,
+        vitals: r.v_vitals,
+        notes: r.v_notes,
+        diagnosis: r.v_diagnosis,
+        medications: r.v_medications,
+        procedures: r.v_procedures,
+        referrals: r.v_referrals,
+        attachmentUrls: r.v_attachment_urls,
+        followUpDate: r.v_follow_up_date,
+        status: r.v_status,
+        durationMinutes: r.v_duration_minutes,
+        appointmentId: r.v_appointment_id,
+        createdAt: r.v_created_at,
+        updatedAt: r.v_updated_at,
+        doctor: r.dr_id ? {
+          id: r.dr_id,
+          user: {
+            firstName: r.u_firstname,
+            lastName: r.u_lastname
+          }
+        } : null,
+        branch: r.br_id ? {
+          id: r.br_id,
+          address: r.br_address,
+          wilaya: r.br_wilaya,
+          commune: r.br_commune
+        } : null
+      })),
+      total,
+      page,
+      limit
+    };
+  }
+
+  async findOne(clinicId: string, id: string): Promise<VisitEntity> {
+    const visit = await this.visitRepo.findOne({ where: { id, clinicId } });
+    if (!visit) throw new NotFoundException('Visit not found');
+    return visit;
+  }
+
+  async update(clinicId: string, id: string, userId: string, dto: UpdateVisitDto): Promise<VisitEntity> {
+    const visit = await this.findOne(clinicId, id);
+    if (visit.status === visit_status.CANCELLED) {
+      throw new ForbiddenException('Cannot update a cancelled visit');
+    }
+    Object.assign(visit, dto, { updatedById: userId });
+    const saved = await this.visitRepo.save(visit);
+
+    // When visit is completed, emit event for billing auto-draft
+    if (dto.status === visit_status.COMPLETED) {
+      this.eventEmitter.emit('visit.completed', { visit: saved, clinicId });
+    }
+    return saved;
+  }
+
+  async remove(clinicId: string, id: string): Promise<void> {
+    const visit = await this.findOne(clinicId, id);
+    await this.visitRepo.softRemove(visit);
+  }
+
+  async getVisitsByPatient(clinicId: string, patientId: string) {
+    return this.visitRepo.find({
+      where: { clinicId, patientId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+}

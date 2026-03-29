@@ -1088,12 +1088,17 @@ export class AppointmentService {
     page: number,
     limit: number,
     res: Response,
+    userId?: string,
   ) {
     try {
       const skip = (page - 1) * limit;
-      const start = startDate ? new Date(startDate) : new Date();
+      
+      // If filtering by patient, default to a much wider range (history)
+      const start = startDate ? new Date(startDate) : (userId ? new Date('2020-01-01') : new Date());
       const end = endDate ? new Date(endDate) : new Date();
-      end.setDate(end.getDate() + 30);
+      if (!endDate) {
+        end.setDate(end.getDate() + (userId ? 365 : 30)); // 1 year ahead if patient, 30 days if general
+      }
 
       const appointments =
         await this.appointmentRepository.findAppointmentsByClinicAndDateRange(
@@ -1102,6 +1107,7 @@ export class AppointmentService {
           end,
           skip,
           limit,
+          userId,
         );
 
       const total =
@@ -1109,6 +1115,8 @@ export class AppointmentService {
           clinicId,
           start,
           end,
+          [],
+          userId,
         );
 
       return res.send({

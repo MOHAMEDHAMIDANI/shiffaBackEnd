@@ -1,0 +1,70 @@
+import { Column, Entity, Index, ManyToOne, JoinColumn } from 'typeorm';
+import { BaseClinicScopedEntity } from 'src/common/base/base-clinic-scoped.entity';
+import { visit_status, visit_type } from 'src/common/enum/all.enum';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+
+@Entity('visit')
+@Index(['clinicId', 'patientId'])
+@Index(['clinicId', 'doctorId'])
+export class VisitEntity extends BaseClinicScopedEntity {
+  @Index()
+  @Column({ type: 'uuid', name: 'patient_id' })
+  patientId: string;
+
+  @Column({ type: 'uuid', name: 'doctor_id' })
+  doctorId: string;
+
+  /** Nullable for solo-mode doctors (no branch) */
+  @Column({ type: 'uuid', name: 'branch_id', nullable: true })
+  branchId: string | null;
+
+  @Index()
+  @Column({ type: 'enum', enum: visit_type, default: visit_type.WALK_IN, name: 'visit_type' })
+  visitType: visit_type;
+
+  @Column({ type: 'text', name: 'chief_complaint', nullable: true })
+  chiefComplaint: string | null;
+
+  /** jsonb: { weight, height, bp, pulse, temp, spo2, ... } */
+  @Column({ type: 'jsonb', nullable: true })
+  vitals: Record<string, any> | null;
+
+  @Column({ type: 'text', nullable: true })
+  notes: string | null;
+
+  /** jsonb array of ICD-10 or free-text diagnosis objects */
+  @Column({ type: 'jsonb', name: 'diagnosis', nullable: true, default: [] })
+  diagnosis: any[];
+
+  /** jsonb array of medication references */
+  @Column({ type: 'jsonb', name: 'medications', nullable: true, default: [] })
+  medications: any[];
+
+  /** jsonb array of procedure references */
+  @Column({ type: 'jsonb', name: 'procedures', nullable: true, default: [] })
+  procedures: any[];
+
+  /** jsonb array of referral objects */
+  @Column({ type: 'jsonb', nullable: true, default: [] })
+  referrals: any[];
+
+  /** jsonb array of R2 attachment URLs */
+  @Column({ type: 'jsonb', name: 'attachment_urls', nullable: true, default: [] })
+  attachmentUrls: string[];
+
+  @Column({ type: 'timestamptz', name: 'follow_up_date', nullable: true })
+  followUpDate: Date | null;
+
+  @Index()
+  @Column({ type: 'enum', enum: visit_status, default: visit_status.DRAFT })
+  status: visit_status;
+
+  @Column({ type: 'int', name: 'duration_minutes', nullable: true })
+  durationMinutes: number | null;
+
+  /** Linked appointment id (optional) */
+  @Column({ type: 'uuid', name: 'appointment_id', nullable: true })
+  appointmentId: string | null;
+}

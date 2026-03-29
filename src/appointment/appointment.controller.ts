@@ -266,6 +266,7 @@ export class AppointmentController {
     @Param('clinicId') clinicId: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('userId') userId?: string,
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 50,
     @Req() req?: Request,
@@ -278,6 +279,7 @@ export class AppointmentController {
       page,
       limit,
       res,
+      userId,
     );
   }
 

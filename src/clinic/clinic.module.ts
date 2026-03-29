@@ -11,7 +11,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { SupabaseService } from 'src/supabase/supabase.service';
+
 import { SearchModule } from 'src/search/search.module';
 
 @Module({
@@ -29,7 +29,7 @@ import { SearchModule } from 'src/search/search.module';
     forwardRef(() => SearchModule),
   ],
   controllers: [ClinicController],
-  providers: [ClinicService, ClinicRepository , SupabaseService],
+  providers: [ClinicService, ClinicRepository],
   exports: [ClinicRepository],
 })
 export class ClinicModule {}

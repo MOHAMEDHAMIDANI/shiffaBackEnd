@@ -213,17 +213,23 @@ export class AppointmentRepository {
             .getMany();
     }
 
-    async findAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, skip: number, limit: number): Promise<AppointmentEntity[]> {
+    async findAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, skip: number, limit: number, userId?: string | null): Promise<AppointmentEntity[]> {
         const startDateStr = startDate.toISOString().split('T')[0];
         const endDateStr = endDate.toISOString().split('T')[0];
-        return this.appointmentRepository
+        const query = this.appointmentRepository
             .createQueryBuilder('apt')
             .innerJoinAndSelect('apt.slot', 'slot')
             .innerJoinAndSelect('slot.appointmentDay', 'day')
             .leftJoinAndSelect('apt.user', 'user')
             .leftJoinAndSelect('apt.doctor', 'doctor')
             .where('apt.clinicId = :clinicId', { clinicId })
-            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr })
+            .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr });
+
+        if (userId) {
+            query.andWhere('apt.userId = :userId', { userId });
+        }
+
+        return query
             .skip(skip)
             .take(limit)
             .orderBy('day.date', 'ASC')
@@ -231,7 +237,7 @@ export class AppointmentRepository {
             .getMany();
     }
 
-    async countAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, statuses?: appointment_status[]): Promise<number> {
+    async countAppointmentsByClinicAndDateRange(clinicId: string, startDate: Date, endDate: Date, statuses?: appointment_status[], userId?: string | null): Promise<number> {
         const startDateStr = startDate.toISOString().split('T')[0];
         const endDateStr = endDate.toISOString().split('T')[0];
         const query = this.appointmentRepository
@@ -240,6 +246,10 @@ export class AppointmentRepository {
             .innerJoin('slot.appointmentDay', 'day')
             .where('apt.clinicId = :clinicId', { clinicId })
             .andWhere('day.date BETWEEN :startDate AND :endDate', { startDate: startDateStr, endDate: endDateStr });
+
+        if (userId) {
+            query.andWhere('apt.userId = :userId', { userId });
+        }
 
         if (statuses && statuses.length > 0) {
             query.andWhere('apt.status IN (:...statuses)', { statuses });

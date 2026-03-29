@@ -56,8 +56,18 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
 import { RatingModule } from './rating/rating.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+
+// New Modules
+import { VisitModule } from './visit/visit.module';
+import { InpatientModule } from './inpatient/inpatient.module';
+import { BillingModule } from './billing/billing.module';
+import { SubscriptionModule } from './subscription/subscription.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
+import { SupabaseModule } from './supabase/supabase.module';
+
 @Module({
   imports: [
+    SupabaseModule,
     CommonModule,
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
@@ -148,6 +158,11 @@ import { AnalyticsModule } from './analytics/analytics.module';
     OtpModule,
     RealtimeModule,
     AnalyticsModule,
+    VisitModule,
+    InpatientModule,
+    BillingModule,
+    SubscriptionModule,
+    OnboardingModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

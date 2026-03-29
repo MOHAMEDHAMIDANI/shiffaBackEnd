@@ -22,6 +22,9 @@ import {
   VideoNotificationPayload,
   StockNotificationPayload,
   SecurityNotificationPayload,
+  BillingNotificationPayload,
+  InpatientNotificationPayload,
+  SubscriptionNotificationPayload,
   EVENT_CATEGORY_MAP,
 } from '../events/notification-events';
 import { QueueSessionEntity } from 'src/clinic_queue/entity/queue_session.entity';
@@ -604,5 +607,127 @@ export class NotificationListener {
       groupKey: `security:${event.userId}:${event.eventName}`,
       priority: notification_priority.HIGH,
     });
+  }
+
+  // ==================== Billing ====================
+
+  @OnEvent('billing.*')
+  async handleBillingEvent(event: BillingNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    this.logger.debug(`Handling ${event.eventName}`);
+
+    const user = await this.userRepo.findOne({
+      where: { id: event.patientId },
+      select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+    });
+
+    if (!user) return;
+
+    const lang = user.preferredLanguage || 'ar';
+    const { title, body } = this.templateService.render(
+      event.eventName,
+      lang,
+      event.context,
+    );
+    const category =
+      EVENT_CATEGORY_MAP[event.eventName] ||
+      notification_category.INVOICE_GENERATED;
+
+    await this.orchestrator.dispatch({
+      type: event.eventName,
+      category,
+      recipientIds: [event.patientId],
+      channels: event.channels,
+      title,
+      message: body,
+      data: {
+        ...event.data,
+        email: user.email,
+        phoneNumber: user.phoneNumber,
+      },
+      groupKey: `billing:${event.invoiceId}:${event.eventName}`,
+    });
+  }
+
+  // ==================== Inpatient ====================
+
+  @OnEvent('inpatient.*')
+  async handleInpatientEvent(event: InpatientNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    this.logger.debug(`Handling ${event.eventName}`);
+
+    const user = await this.userRepo.findOne({
+      where: { id: event.patientId },
+      select: ['id', 'preferredLanguage', 'email'],
+    });
+
+    if (!user) return;
+
+    const lang = user.preferredLanguage || 'ar';
+    const { title, body } = this.templateService.render(
+      event.eventName,
+      lang,
+      event.context,
+    );
+    const category =
+      EVENT_CATEGORY_MAP[event.eventName] ||
+      notification_category.ADMISSION_CONFIRMED;
+
+    await this.orchestrator.dispatch({
+      type: event.eventName,
+      category,
+      recipientIds: [event.patientId],
+      channels: event.channels,
+      title,
+      message: body,
+      data: {
+        ...event.data,
+        email: user.email,
+      },
+      groupKey: `inpatient:${event.admissionId}:${event.eventName}`,
+      priority: notification_priority.HIGH,
+    });
+  }
+
+  // ==================== Subscription ====================
+
+  @OnEvent('subscription.*')
+  async handleSubscriptionEvent(event: SubscriptionNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    this.logger.debug(`Handling ${event.eventName}`);
+
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+
+      if (!user) continue;
+
+      const lang = 'fr'; // Typically owners prefer French / default
+      const { title, body } = this.templateService.render(
+        event.eventName,
+        lang,
+        event.context,
+      );
+      const category =
+        EVENT_CATEGORY_MAP[event.eventName] ||
+        notification_category.SUBSCRIPTION_EXPIRY_WARNING;
+
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: {
+          ...event.data,
+          email: user.email,
+        },
+        groupKey: `subscription:${event.clinicId}:${event.eventName}`,
+        priority: notification_priority.URGENT,
+      });
+    }
   }
 }
