@@ -2,6 +2,7 @@ import { Injectable, NestMiddleware, Controller, Get, Req, Res, ForbiddenExcepti
 import { ConfigService } from '@nestjs/config';
 import { Request, Response, NextFunction } from 'express';
 import { doubleCsrf, type DoubleCsrfConfigOptions } from 'csrf-csrf';
+import { Public } from 'src/common/decorators/public.decorator';
 
 /** Shared factory so middleware + controller use the same config */
 function createCsrfConfig(configService: ConfigService): DoubleCsrfConfigOptions {
@@ -90,6 +91,7 @@ export class CsrfController {
   }
 
   @Get('csrf-token')
+  @Public()
   getCsrfToken(@Req() req: Request, @Res() res: Response) {
     const token = this.generateCsrfToken(req, res);
     (res as any).json({ csrfToken: token });

@@ -18,12 +18,7 @@ import { UserRepository } from 'src/user/user.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
 import * as crypto from 'crypto';
-import * as fs from 'fs/promises';
-import { createReadStream } from 'fs';
-import * as path from 'path';
-
-// TODO: Replace this local upload directory with S3 bucket storage
-const LOCAL_UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'medical-documents');
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Injectable()
 export class MedicalDocumentService {
@@ -35,29 +30,9 @@ export class MedicalDocumentService {
     private readonly documentPermissionService: DocumentPermissionService,
     private readonly userRepository: UserRepository,
     private readonly doctorRepository: DoctorRepository,
-  ) {
-    // Ensure upload directory exists on startup
-    this.ensureUploadDir();
-  }
+    private readonly supabaseService: SupabaseService,
+  ) {}
 
-  /**
-   * TODO: Remove this when migrating to S3 — S3 handles directory/bucket creation separately.
-   */
-  private async ensureUploadDir(): Promise<void> {
-    try {
-      await fs.mkdir(LOCAL_UPLOAD_DIR, { recursive: true });
-    } catch (error) {
-      // Directory already exists or cannot be created
-    }
-  }
-
-  /**
-   * Upload a file locally with encryption.
-   * The file buffer is encrypted and stored on disk.
-   *
-   * TODO: Replace local disk writes with S3 putObject calls.
-   *       The encryption should still happen before upload to S3.
-   */
   async uploadFileLocally(
     file: Express.Multer.File,
     metadata: {
@@ -121,7 +96,6 @@ export class MedicalDocumentService {
     // Generate unique filename
     const uniqueId = crypto.randomUUID();
     const encryptedFileName = `${uniqueId}.enc`;
-    const encryptedFilePath = path.join(LOCAL_UPLOAD_DIR, encryptedFileName);
 
     // Encrypt the file buffer using FileEncryptionService
     const { encrypted, metadata: encryptionMetadata } = this.fileEncryptionService.encryptBuffer(
@@ -132,20 +106,21 @@ export class MedicalDocumentService {
       },
     );
 
-    // TODO: Replace this local fs.writeFile with S3 putObject
-    //       e.g. await s3Client.send(new PutObjectCommand({ Bucket, Key: encryptedFileName, Body: encrypted }))
-    await fs.writeFile(encryptedFilePath, encrypted);
+    // Upload encrypted buffer to Supabase Storage (medoc/medoc)
+    const supabaseFile: any = {
+      buffer: encrypted,
+      originalname: encryptedFileName,
+      mimetype: 'application/octet-stream',
+      size: encrypted.length,
+    };
+    const uploadResult = await this.supabaseService.uploadFile(supabaseFile, {
+      bucket: 'medoc',
+      folder: 'medoc',
+      upsert: true,
+    });
 
-    // Save metadata file alongside encrypted file
-    // TODO: When using S3, store metadata in the DB only (already done via encryptionMetadata column)
-    await fs.writeFile(
-      `${encryptedFilePath}.meta`,
-      JSON.stringify(encryptionMetadata, null, 2),
-    );
-
-    // TODO: Replace this local file path with S3 object key or URL
-    //       e.g. fileUrl = `s3://${bucket}/${encryptedFileName}` or a presigned URL
-    const fileUrl = encryptedFilePath;
+    // Store the Supabase object key (not a public URL) so medical docs stay private.
+    const fileUrl = uploadResult.path;
 
     // Create document record in database
     const document = await this.documentRepository.createDocument({
@@ -213,10 +188,7 @@ export class MedicalDocumentService {
   }
 
   /**
-   * Download and decrypt a locally stored document.
-   *
-   * TODO: Replace local fs.readFile with S3 getObject.
-   *       Decrypt the S3 object body buffer and stream it back.
+   * Download and decrypt a stored document.
    */
   async downloadDecryptedDocument(
     documentId: string,
@@ -229,17 +201,19 @@ export class MedicalDocumentService {
       throw new BadRequestException('Document has no associated file');
     }
 
-    // Check if the file exists locally
-    // TODO: Replace with S3 getObject when migrating
-    try {
-      await fs.access(document.fileUrl);
-    } catch {
-      throw new NotFoundException('Document file not found on disk');
-    }
+    let encryptedBuffer: Buffer;
+    const fileUrl = document.fileUrl;
+    const isHttpUrl = /^https?:\/\//i.test(fileUrl);
 
-    // Read the encrypted file
-    // TODO: Replace with S3 getObject body
-    const encryptedBuffer = await fs.readFile(document.fileUrl);
+    if (isHttpUrl) {
+      // Backward compatibility: older docs might still store a public URL.
+      const axios = require('axios');
+      const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+      encryptedBuffer = Buffer.from(response.data);
+    } else {
+      // Documents stored in Supabase `medoc` bucket (object key stored in DB).
+      encryptedBuffer = await this.supabaseService.downloadFile('medoc', fileUrl);
+    }
 
     if (!document.encryptionMetadata) {
       // File not encrypted, serve as-is

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Repository, LessThan } from 'typeorm';
+import { Repository, LessThan, DataSource } from 'typeorm';
 import { ClinicSubscriptionEntity } from './entity/clinic_subscription.entity';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { JobExecutionLogEntity } from './entity/job_execution_log.entity';
@@ -18,16 +18,60 @@ export class SubscriptionService {
     private readonly planRepo: Repository<SubscriptionPlanEntity>,
     @InjectRepository(JobExecutionLogEntity)
     private readonly jobLogRepo: Repository<JobExecutionLogEntity>,
+    private readonly dataSource: DataSource,
   ) {}
 
   async getSubscription(clinicId: string): Promise<ClinicSubscriptionEntity | null> {
-    return this.subscriptionRepo.findOne({ where: { clinicId } });
+    return this.subscriptionRepo.findOne({
+      where: { clinicId },
+      relations: ['plan'],
+    });
+  }
+
+  async resolveClinicIdAndSubscription(
+    providedClinicId?: string | null,
+    providedBranchId?: string | null,
+  ): Promise<{ clinicId: string | null; subscription: ClinicSubscriptionEntity | null; }> {
+    let clinicId = providedClinicId;
+    if (!clinicId && providedBranchId) {
+      try {
+        const result = await this.dataSource.query(
+          'SELECT "clinic_id" FROM "clinic_branch" WHERE "id" = $1 LIMIT 1',
+          [providedBranchId],
+        );
+        if (result && result.length > 0) {
+          clinicId = result[0].clinic_id;
+        }
+      } catch (error) {
+        this.logger.warn(`Could not resolve branchId ${providedBranchId} to a clinic: ${error.message}`);
+      }
+    }
+
+    if (!clinicId) {
+      return { clinicId: null, subscription: null };
+    }
+
+    const subscription = await this.getSubscription(clinicId);
+    return { clinicId, subscription };
   }
 
   async isActiveForClinic(clinicId: string): Promise<boolean> {
     const sub = await this.getSubscription(clinicId);
     if (!sub) return false;
-    return [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.GRACE].includes(sub.status);
+    // Business rule: after trial ends, clinic is blocked until marked paid (ACTIVE).
+    return [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status);
+  }
+
+  private addOneMonth(from: Date): Date {
+    const d = new Date(from);
+    d.setMonth(d.getMonth() + 1);
+    return d;
+  }
+
+  private addOneYear(from: Date): Date {
+    const d = new Date(from);
+    d.setFullYear(d.getFullYear() + 1);
+    return d;
   }
 
   async createForSoloDoctor(clinicId: string): Promise<ClinicSubscriptionEntity> {
@@ -41,8 +85,7 @@ export class SubscriptionService {
       plan = await this.seedSoloPlan();
     }
 
-    const trialEndsAt = new Date();
-    trialEndsAt.setDate(trialEndsAt.getDate() + 30);
+    const trialEndsAt = this.addOneMonth(new Date());
 
     const sub = this.subscriptionRepo.create({
       clinicId,
@@ -62,8 +105,7 @@ export class SubscriptionService {
     let plan = await this.planRepo.findOne({ where: { tier: planTier, isActive: true } });
     if (!plan) plan = await this.seedClinicPlan();
 
-    const trialEndsAt = new Date();
-    trialEndsAt.setDate(trialEndsAt.getDate() + 14);
+    const trialEndsAt = this.addOneMonth(new Date());
 
     const sub = this.subscriptionRepo.create({
       clinicId,
@@ -74,6 +116,34 @@ export class SubscriptionService {
       gracePeriodDays: 7,
     });
     return this.subscriptionRepo.save(sub);
+  }
+
+  async markPaidForOneYear(clinicId: string): Promise<ClinicSubscriptionEntity> {
+    const sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
+    if (!sub) {
+      // If subscription wasn't created for some reason, create it first.
+      const created = await this.createForSoloDoctor(clinicId);
+      created.status = SubscriptionStatus.ACTIVE;
+      created.endDate = this.addOneYear(new Date());
+      created.cancelledAt = null as any;
+      return this.subscriptionRepo.save(created);
+    }
+
+    sub.status = SubscriptionStatus.ACTIVE;
+    sub.endDate = this.addOneYear(new Date());
+    sub.cancelledAt = null as any;
+    return this.subscriptionRepo.save(sub);
+  }
+
+  async listActivePlans(): Promise<SubscriptionPlanEntity[]> {
+    // Ensure at least SOLO and CLINIC exist
+    const [solo, clinic] = await Promise.all([
+      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.SOLO, isActive: true } }),
+      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.CLINIC, isActive: true } }),
+    ]);
+    if (!solo) await this.seedSoloPlan();
+    if (!clinic) await this.seedClinicPlan();
+    return this.planRepo.find({ where: { isActive: true } });
   }
 
   async checkAndUpdateExpiredSubscriptions(): Promise<number> {
@@ -176,7 +246,6 @@ export class SubscriptionService {
       tier: SubscriptionPlanTier.SOLO,
       maxDoctors: 1,
       maxBranches: 0,
-      maxPatientsPerMonth: 200,
       features: { billing: true, visit: true, inpatient: false, analytics: false },
       monthlyPriceUSD: 9.99,
       isActive: true,
@@ -190,7 +259,6 @@ export class SubscriptionService {
       tier: SubscriptionPlanTier.CLINIC,
       maxDoctors: 10,
       maxBranches: 3,
-      maxPatientsPerMonth: 1000,
       features: { billing: true, visit: true, inpatient: true, analytics: true },
       monthlyPriceUSD: 49.99,
       isActive: true,

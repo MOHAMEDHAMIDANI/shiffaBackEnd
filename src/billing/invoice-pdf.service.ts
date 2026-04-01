@@ -35,16 +35,16 @@ export class InvoicePdfService {
       mimetype: 'application/octet-stream',
     };
 
-    const result = await this.supabaseService.uploadFile(file);
+    const result = await this.supabaseService.uploadFile(file, {
+      bucket: 'invoice',
+      folder: 'invoice',
+      upsert: true,
+    });
     return result.publicUrl;
   }
 
   async downloadAndDecrypt(publicUrl: string): Promise<Buffer> {
-    // Note: This requires SupabaseService to have a download method or using axios/fetch
-    // For now, let's assume we fetch the encrypted buffer from the public URL
-    const axios = require('axios');
-    const response = await axios.get(publicUrl, { responseType: 'arraybuffer' });
-    const encryptedBuffer = Buffer.from(response.data);
+    const encryptedBuffer = await this.supabaseService.downloadFromUrl(publicUrl);
     return this.decrypt(encryptedBuffer);
   }
 

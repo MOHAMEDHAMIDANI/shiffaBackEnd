@@ -1,5 +1,7 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, InternalServerErrorException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionStatus } from 'src/common/enum/all.enum';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
@@ -38,6 +40,7 @@ export class ClinicService {
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
     private readonly searchIndexer: SearchIndexerService,
+    private readonly subscriptionService: SubscriptionService,
   ) { }
 
   private readonly logger = new Logger(ClinicService.name);
@@ -203,12 +206,19 @@ export class ClinicService {
       if (!clinic) {
         throw new ClinicNotFoundException('Clinic not found');
       }
-      if (
-        clinic_owner.clinics.find((c) => c.id === clinicId).branches.length >=
-        clinic.maxBranches
-      ) {
-        throw new clinicOwnerReachedLImitException(
-          'Clinic owner has reached the maximum number of branches allowed for this clinic',
+
+      // Strict subscription check
+      const sub = await this.subscriptionService.getSubscription(clinicId);
+      if (!sub || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status)) {
+        throw new ForbiddenException('A valid active subscription is required to add more branches');
+      }
+
+      const currentBranches = clinic_owner.clinics.find((c) => c.id === clinicId)?.branches || [];
+      const branchLimit = sub.plan?.maxBranches ?? 1; // Default to 1 if plan somehow missing limit
+
+      if (currentBranches.length >= branchLimit) {
+        throw new ForbiddenException(
+          `Clinic has reached the limit of ${branchLimit} branches allowed for your current plan (${sub.plan?.name || 'N/A'})`,
         );
       }
 

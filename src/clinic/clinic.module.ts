@@ -13,6 +13,7 @@ import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 import { SearchModule } from 'src/search/search.module';
+import { SubscriptionModule } from 'src/subscription/subscription.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { SearchModule } from 'src/search/search.module';
     forwardRef(() => ClinicOwnerModule),
     forwardRef(() => ClinicStaffModule),
     forwardRef(() => SearchModule),
+    forwardRef(() => SubscriptionModule),
   ],
   controllers: [ClinicController],
   providers: [ClinicService, ClinicRepository],

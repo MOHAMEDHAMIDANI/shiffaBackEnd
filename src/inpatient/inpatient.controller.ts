@@ -6,10 +6,13 @@ import { InpatientService } from './inpatient.service';
 import { AdmitPatientDto, UpdateInpatientDto, AddDailyNoteDto } from './dto/inpatient.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserClinicId, GetUserId } from 'src/common/decorators';
+import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
+import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
 
 @ApiTags('Inpatient')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
+@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
 @Controller('inpatient')
 export class InpatientController {
   constructor(private readonly inpatientService: InpatientService) {}

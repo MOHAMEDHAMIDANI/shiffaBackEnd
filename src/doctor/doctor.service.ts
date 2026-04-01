@@ -27,6 +27,8 @@ import { OtpService } from 'src/otp/otp.service';
 import { nanoid } from 'nanoid';
 import { RatingRepository } from 'src/rating/rating.repository';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
+import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionStatus } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class DoctorService {
@@ -41,6 +43,7 @@ export class DoctorService {
     private readonly otpService: OtpService,
     private readonly ratingRepository: RatingRepository,
     private readonly searchIndexer: SearchIndexerService,
+    private readonly subscriptionService: SubscriptionService,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(
@@ -57,6 +60,21 @@ export class DoctorService {
       rest.primaryBranchId, // ✅ Now using primaryBranchId
       ownerContext,
     );
+
+    // --- Subscription Limit Check ---
+    const clinicId = ownerContext.branchToClinic.get(primaryBranchId);
+    if (clinicId) {
+      const sub = await this.subscriptionService.getSubscription(clinicId);
+      if (!sub || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status)) {
+        throw new ForbiddenException('An active subscription is required to add doctors.');
+      }
+      const existingDoctors = await this.findByClinic(clinicId);
+      const doctorLimit = sub.plan?.maxDoctors ?? 1;
+      if (existingDoctors.length >= doctorLimit) {
+        throw new ForbiddenException(`Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`);
+      }
+    }
+    // --------------------------------
     const { firstName, lastName, email, phoneNumber } = CreateDoctorDto.user;
     
     // Generate invitation token

@@ -59,6 +59,14 @@ import { ClinicApplication } from '../src/clinic_application/entity/clinic_appli
 import { ClinicJoinRequestEntity } from '../src/clinic_join_request/entity/clinic_join_request.entity';
 import { RecurringPatternEntity } from '../src/appointment/entity/recurring-pattern.entity';
 import { RecurringAppointmentEntity } from '../src/appointment/entity/recurring-appointment.entity';
+import { SubscriptionPlanEntity } from '../src/subscription/entity/subscription_plan.entity';
+import { ClinicSubscriptionEntity } from '../src/subscription/entity/clinic_subscription.entity';
+import { InpatientAdmissionEntity } from '../src/inpatient/entity/inpatient_admission.entity';
+import { VisitEntity } from '../src/visit/entity/visit.entity';
+import { InvoiceEntity } from '../src/billing/entity/invoice.entity';
+import { InvoiceItemEntity } from '../src/billing/entity/invoice_item.entity';
+import { Rating as RatingEntity } from '../src/rating/rating.entity';
+import { BillingPaymentEntity } from '../src/billing/entity/payment.entity';
 
 import {
   role_type,
@@ -96,6 +104,14 @@ import {
   MessageType,
   frequency_type,
   clinic_member_source,
+  SubscriptionPlanTier,
+  SubscriptionStatus,
+  visit_type,
+  visit_status,
+  inpatient_status,
+  invoice_status,
+  payment_method,
+  TaxType,
 } from '../src/common/enum/all.enum';
 
 // ──────────────────────────────────────────────
@@ -113,6 +129,8 @@ const lastMonth = new Date(today);
 lastMonth.setMonth(today.getMonth() - 1);
 const nextMonth = new Date(today);
 nextMonth.setMonth(today.getMonth() + 1);
+const nextYear = new Date(today);
+nextYear.setFullYear(today.getFullYear() + 1);
 const threeMonthsLater = new Date(today);
 threeMonthsLater.setMonth(today.getMonth() + 3);
 
@@ -173,6 +191,14 @@ async function seed() {
   const recurPatternRepo = ds.getRepository(RecurringPatternEntity);
   const recurApptRepo = ds.getRepository(RecurringAppointmentEntity);
   const patientDoctorRepo = ds.getRepository(PatientDoctorEntity);
+  const subPlanRepo = ds.getRepository(SubscriptionPlanEntity);
+  const subRepo = ds.getRepository(ClinicSubscriptionEntity);
+  const inpatientRepo = ds.getRepository(InpatientAdmissionEntity);
+  const visitRepo = ds.getRepository(VisitEntity);
+  const invoiceRepo = ds.getRepository(InvoiceEntity);
+  const invItemRepo = ds.getRepository(InvoiceItemEntity);
+  const ratingRepo = ds.getRepository(RatingEntity);
+  const paymentRepo = ds.getRepository(BillingPaymentEntity);
 
   console.log('\n🌱 ═══════════════════════════════════════════');
   console.log('   SHIFFA — FULL DATABASE SEED');
@@ -235,6 +261,14 @@ async function seed() {
     'clinic_owner',
     'clinic',
     'patient_doctor',
+    'payment',
+    'invoice_item',
+    'invoice',
+    'visit',
+    'inpatient_admission',
+    'clinic_subscription',
+    'subscription_plan',
+    'rating',
     '"user"',
   ];
 
@@ -247,8 +281,56 @@ async function seed() {
   }
 
   console.log('   ✅ Database cleared');
-
+  
   // ═══════════════════════════════════════════════
+  // 0. SUBSCRIPTION PLANS
+  // ═══════════════════════════════════════════════
+  console.log('💎 Creating Subscription Plans...');
+  
+  const soloPlan = await subPlanRepo.save(subPlanRepo.create({
+    name: 'Plan Solo',
+    tier: SubscriptionPlanTier.SOLO,
+    maxDoctors: 1,
+    maxBranches: 1,
+    monthlyPriceUSD: 29.99,
+    features: {
+      billing: true,
+      chat: true,
+      analytics: false,
+      inpatient: false,
+    },
+  }));
+
+  const clinicPlan = await subPlanRepo.save(subPlanRepo.create({
+    name: 'Plan Clinique',
+    tier: SubscriptionPlanTier.CLINIC,
+    maxDoctors: 10,
+    maxBranches: 3,
+    monthlyPriceUSD: 99.99,
+    features: {
+      billing: true,
+      chat: true,
+      analytics: true,
+      inpatient: true,
+    },
+  }));
+
+  const premiumPlan = await subPlanRepo.save(subPlanRepo.create({
+    name: 'Plan Premium',
+    tier: SubscriptionPlanTier.PREMIUM,
+    maxDoctors: 100,
+    maxBranches: 20,
+    monthlyPriceUSD: 249.99,
+    features: {
+      billing: true,
+      chat: true,
+      analytics: true,
+      inpatient: true,
+      priority_support: true,
+    },
+  }));
+
+  console.log('   ✅ 3 subscription plans ready');
   // 1. USERS
   // ═══════════════════════════════════════════════
   console.log('👤 Creating Users...');
@@ -447,7 +529,7 @@ async function seed() {
     return o;
   };
 
-  const owner1 = await makeOwner(ownerUser1.id, 5);
+  const owner1 = await makeOwner(ownerUser1.id, 1);
   const owner2 = await makeOwner(ownerUser2.id, 3);
   console.log('   ✅ 2 clinic owners ready');
 
@@ -465,7 +547,7 @@ async function seed() {
   const clinic1 = await makeClinic({
     name: "Centre Cardiologique d'Alger",
     subdomain: 'cardio-alger',
-    ownerId: owner1.id,
+    ownerId: owner2.id,
     description:
       'Centre spécialisé en cardiologie et médecine vasculaire à Alger.',
     type: clinic_type.CARDIOLOGY,
@@ -502,6 +584,16 @@ async function seed() {
     subscriptionPlan: 'STANDARD',
     status: 'ACTIVE',
     documentUploadEnabled: true,
+    faqs: [
+      {
+        question: 'Faites-vous les radiographies sur place?',
+        answer: 'Oui, nous disposons d\'un service d\'imagerie complet.',
+      },
+      {
+        question: 'Prenez-vous les urgences?',
+        answer: 'Oui, 24h/24 pour la traumatologie.',
+      },
+    ],
   });
 
   const clinic3 = await makeClinic({
@@ -516,9 +608,50 @@ async function seed() {
     maxBranches: 2,
     subscriptionPlan: 'MANAGEMENT',
     status: 'ACTIVE',
+    faqs: [
+      {
+        question: 'Faites-vous les visites à domicile?',
+        answer: 'Oui, dans un rayon de 10km autour du cabinet.',
+      },
+      {
+        question: 'Quels documents apporter?',
+        answer: 'Votre carte Chifa et votre carnet de santé.',
+      },
+    ],
   });
 
   console.log('   ✅ 3 clinics ready');
+
+  // ═══════════════════════════════════════════════
+  // 3b. CLINIC SUBSCRIPTIONS
+  // ═══════════════════════════════════════════════
+  console.log('🎫 Creating Clinic Subscriptions...');
+
+  const sub1 = await subRepo.save(subRepo.create({
+    clinicId: clinic1.id,
+    planId: premiumPlan.id,
+    status: SubscriptionStatus.ACTIVE,
+    startDate: lastMonth,
+    endDate: nextYear,
+  }));
+
+  const sub2 = await subRepo.save(subRepo.create({
+    clinicId: clinic2.id,
+    planId: clinicPlan.id,
+    status: SubscriptionStatus.ACTIVE,
+    startDate: lastMonth,
+    endDate: nextYear,
+  }));
+
+  const sub3 = await subRepo.save(subRepo.create({
+    clinicId: clinic3.id,
+    planId: soloPlan.id,
+    status: SubscriptionStatus.ACTIVE,
+    startDate: lastMonth,
+    endDate: nextYear,
+  }));
+
+  console.log('   ✅ 3 clinic subscriptions ready');
 
   // ═══════════════════════════════════════════════
   // 4. BRANCHES
@@ -553,9 +686,12 @@ async function seed() {
     acceptedInsurance: ['CNAS', 'CASNOS', 'MGen'],
     maxDoctors: 10,
     services: [
-      { name: 'Consultation cardiaque', price: 3000, duration: 30 },
-      { name: 'ECG', price: 1500, duration: 15 },
-      { name: 'Échographie cardiaque', price: 5000, duration: 45 },
+      { name: 'Consultation Cardiologique', price: 3000, duration: 30 },
+      { name: 'Électrocardiogramme (ECG)', price: 1500, duration: 15 },
+      { name: 'Échographie Cardiaque', price: 5000, duration: 45 },
+      { name: 'Holter Tensionnel (MAPA)', price: 4000, duration: 15 },
+      { name: 'Holter ECG (24h)', price: 6000, duration: 20 },
+      { name: 'Épreuve d\'Effort', price: 7000, duration: 60 },
     ],
     appointmentDuration: '30 minutes',
     branchQueueSettings: { maxTicketsPerSession: 50, autoCloseTime: '17:00' },
@@ -578,6 +714,14 @@ async function seed() {
     openStatus: true,
     acceptedInsurance: ['CNAS'],
     maxDoctors: 5,
+    services: [
+      { name: 'Consultation Cardiologique', price: 3000, duration: 30 },
+      { name: 'Électrocardiogramme (ECG)', price: 1500, duration: 15 },
+      { name: 'Échographie Cardiaque', price: 5000, duration: 45 },
+      { name: 'Contrôle Stimulateur', price: 4000, duration: 30 },
+      { name: 'Échographie Doppler', price: 4500, duration: 40 },
+      { name: 'Réadaptation Cardiaque', price: 2500, duration: 60 },
+    ],
     appointmentDuration: '30 minutes',
   }, 'Branch 1b');
 
@@ -600,8 +744,12 @@ async function seed() {
     acceptedInsurance: ['CNAS', 'CASNOS'],
     maxDoctors: 8,
     services: [
-      { name: 'Consultation orthopédique', price: 2500, duration: 30 },
-      { name: 'Radiographie', price: 2000, duration: 20 },
+      { name: 'Consultation Orthopédique', price: 2500, duration: 30 },
+      { name: 'Radiographie Standard', price: 2000, duration: 20 },
+      { name: 'Pose de Plâtre', price: 4500, duration: 40 },
+      { name: 'Infiltration Articulaire', price: 3500, duration: 15 },
+      { name: 'Rééducation Post-Op', price: 3000, duration: 45 },
+      { name: 'Petite Chirurgie', price: 12000, duration: 90 },
     ],
     appointmentDuration: '30 minutes',
   }, 'Branch 2a');
@@ -623,6 +771,14 @@ async function seed() {
     openStatus: true,
     acceptedInsurance: ['CNAS'],
     maxDoctors: 4,
+    services: [
+      { name: 'Consultation Orthopédique', price: 2500, duration: 30 },
+      { name: 'Pansement Complexe', price: 1500, duration: 20 },
+      { name: 'Réduction Fractures', price: 8000, duration: 60 },
+      { name: 'Avis Spécialisé', price: 3000, duration: 30 },
+      { name: 'Ponction Articulaire', price: 2500, duration: 20 },
+      { name: 'Traitement Entorses', price: 4000, duration: 40 },
+    ],
     appointmentDuration: '20 minutes',
   }, 'Branch 2b');
 
@@ -644,6 +800,14 @@ async function seed() {
     openStatus: true,
     acceptedInsurance: ['CNAS', 'CASNOS'],
     maxDoctors: 3,
+    services: [
+      { name: 'Consultation Générale', price: 1500, duration: 20 },
+      { name: 'Certificat Aptitude', price: 1000, duration: 10 },
+      { name: 'Prise Tension/Glycémie', price: 500, duration: 5 },
+      { name: 'Lavage d\'Oreilles', price: 2000, duration: 15 },
+      { name: 'Sutures de Plaies', price: 3000, duration: 30 },
+      { name: 'Vaccination', price: 1000, duration: 10 },
+    ],
     appointmentDuration: '20 minutes',
   }, 'Branch 3a');
 
@@ -979,7 +1143,7 @@ async function seed() {
     weight: 78,
     allergies: ['Pénicilline'],
     chronicConditions: ['Hypertension'],
-    address: '45 Rue des Frères Bouadou, Alger',
+    address: '45 Rue des Frères Bouadou, Bir Mourad Raïs, Alger',
     emergencyContactName: 'Karim Ouali',
     emergencyContactPhone: '213555999001',
     emergencyContactRelation: 'Frère',
@@ -995,7 +1159,7 @@ async function seed() {
     weight: 58,
     allergies: [],
     chronicConditions: ['Diabète type 2'],
-    address: '12 Cité des Oliviers, Blida',
+    address: '12 Cité des Oliviers, Blida Centre',
     emergencyContactName: 'Samir Kassa',
     emergencyContactPhone: '213555999002',
     emergencyContactRelation: 'Époux',
@@ -1027,7 +1191,7 @@ async function seed() {
     weight: 62,
     allergies: [],
     chronicConditions: [],
-    address: "33 Rue Larbi Ben M'Hidi, Alger",
+    address: "33 Rue Larbi Ben M'Hidi, Alger Centre",
     documentConsent: true,
   });
   const patient5 = await makePatient(patUser5.id, {
@@ -1040,7 +1204,7 @@ async function seed() {
     weight: 70,
     allergies: ['Codéine'],
     chronicConditions: [],
-    address: '18 Cité Beau Séjour, Oran',
+    address: '18 Cité Beau Séjour, Es Senia, Oran',
     documentConsent: false,
   });
   const patient6 = await makePatient(patUser6.id, {
@@ -1064,7 +1228,7 @@ async function seed() {
     bloodType: blood_type.B_POSITIVE,
     height: 165,
     weight: 58,
-    address: 'Tipaza Centre',
+    address: 'Tipaza Centre, Wilaya de Tipaza',
     documentConsent: true,
   });
   const patient8 = await makePatient(patUser8.id, {
@@ -1075,20 +1239,59 @@ async function seed() {
     bloodType: blood_type.O_POSITIVE,
     height: 180,
     weight: 85,
-    address: 'Blida Nord',
+    address: 'Quartier Nord, Blida',
     documentConsent: true,
   });
   const patient9 = await makePatient(null, {
-    firstName: 'Karim',
-    lastName: 'Ben',
-    dateOfBirth: new Date('1990-01-01'),
+    firstName: 'Ahmed',
+    lastName: 'Mansouri',
+    dateOfBirth: new Date('1955-03-12'),
     gender: gender_type.MALE,
     bloodType: blood_type.A_POSITIVE,
-    address: 'Alger Centre (Sans Clinique)',
+    address: 'Cité Belle Vue, Constantine',
+    chronicConditions: ['Hypertension', 'Problèmes Cardiaques'],
+    documentConsent: true,
+  });
+  const patient10 = await makePatient(null, {
+    firstName: 'Malika',
+    lastName: 'Benmoussa',
+    dateOfBirth: new Date('1980-07-25'),
+    gender: gender_type.FEMALE,
+    bloodType: blood_type.O_POSITIVE,
+    address: 'Cité de la Plaine, Annaba',
+    chronicConditions: ['Migraines'],
+    documentConsent: true,
+  });
+  const patient11 = await makePatient(null, {
+    firstName: 'Said',
+    lastName: 'Larbi',
+    dateOfBirth: new Date('1970-11-05'),
+    gender: gender_type.MALE,
+    bloodType: blood_type.B_POSITIVE,
+    address: 'Cité des 1000 Logements, Sétif',
+    documentConsent: true,
+  });
+  const patient12 = await makePatient(null, {
+    firstName: 'Fatiha',
+    lastName: 'Khedidja',
+    dateOfBirth: new Date('1962-09-18'),
+    gender: gender_type.FEMALE,
+    bloodType: blood_type.AB_NEGATIVE,
+    address: 'El Kifane, Tlemcen',
+    chronicConditions: ['Ostéoporose'],
+    documentConsent: true,
+  });
+  const patient13 = await makePatient(null, {
+    firstName: 'Yacine',
+    lastName: 'Brahimi',
+    dateOfBirth: new Date('1995-12-30'),
+    gender: gender_type.MALE,
+    bloodType: blood_type.O_POSITIVE,
+    address: 'Boukhalfa, Béjaïa',
     documentConsent: true,
   });
 
-  console.log('   ✅ 6 patients ready');
+  console.log('   ✅ 13 patients ready (8 with accounts, 5 local)');
 
   // ═══════════════════════════════════════════════
   // 9. PATIENT-CLINIC ASSOCIATIONS
@@ -1164,8 +1367,14 @@ async function seed() {
   await makePatientClinic(patient8.id, branch3a.id); 
   await makePatientDoctor(patient8.id, doctor1.id, branch1a.id);
 
-  // Patient 9 (No Account, No Clinic) -> Linked to doctor 1 at branch 1a
+  // Patient 9-13 (No Account, Local to Clinic 1)
+  await makePatientClinic(patient9.id, branch1a.id);
   await makePatientDoctor(patient9.id, doctor1.id, branch1a.id);
+  await makePatientClinic(patient10.id, branch1a.id);
+  await makePatientDoctor(patient10.id, doctor4.id, branch1a.id);
+  await makePatientClinic(patient11.id, branch1b.id);
+  await makePatientClinic(patient12.id, branch2a.id);
+  await makePatientClinic(patient13.id, branch3a.id);
 
   console.log('   ✅ Patient-doctor links ready');
 
@@ -3462,6 +3671,441 @@ async function seed() {
   console.log('   ✅ Recurring appointments ready');
 
   // ═══════════════════════════════════════════════
+  // VISITS (clinical visit records)
+  // ═══════════════════════════════════════════════
+  console.log('🩺 Creating Visit records...');
+
+  const visit1 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient1.id,
+    doctorId: doctor1.id,
+    branchId: branch1a.id,
+    visitType: visit_type.SCHEDULED,
+    chiefComplaint: 'Douleur thoracique et palpitations',
+    vitals: { weight: 78, height: 175, bp: '130/85', pulse: 92, temp: 37.1, spo2: 97 },
+    notes: 'Patient présente une tachycardie sinusale. ECG réalisé. Suivi recommandé.',
+    diagnosis: [{ code: 'I49.9', label: 'Arythme cardiaque, sans précision' }],
+    medications: [{ name: 'Bisoprolol', dosage: '5mg', frequency: '1x/jour' }],
+    procedures: [{ name: 'ECG 12 dérivations', code: 'ECG001' }],
+    status: visit_status.COMPLETED,
+    durationMinutes: 30,
+    followUpDate: nextMonth,
+  }));
+
+  const visit2 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient2.id,
+    doctorId: doctor1.id,
+    branchId: branch1a.id,
+    visitType: visit_type.WALK_IN,
+    chiefComplaint: 'Contrôle tensionnel',
+    vitals: { weight: 65, height: 162, bp: '145/90', pulse: 78, temp: 36.8, spo2: 98 },
+    notes: 'Hypertension non contrôlée. Ajustement du traitement.',
+    diagnosis: [{ code: 'I10', label: 'Hypertension essentielle (primaire)' }],
+    medications: [{ name: 'Amlodipine', dosage: '10mg', frequency: '1x/jour' }],
+    status: visit_status.COMPLETED,
+    durationMinutes: 25,
+  }));
+
+  const visit3 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic2.id,
+    patientId: patient3.id,
+    doctorId: doctor2.id,
+    branchId: branch2a.id,
+    visitType: visit_type.FOLLOW_UP,
+    chiefComplaint: 'Douleur genou droite post-opératoire',
+    vitals: { weight: 90, height: 180, bp: '120/80', pulse: 70, temp: 36.6 },
+    notes: 'Cicatrisation satisfaisante. Kinésithérapie recommandée 3x/semaine.',
+    diagnosis: [{ code: 'M17.1', label: 'Gonarthrose primaire, unilatérale' }],
+    procedures: [{ name: 'Radiographie genou', code: 'RAD002' }],
+    status: visit_status.COMPLETED,
+    durationMinutes: 20,
+  }));
+
+  const visit4 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient4.id,
+    doctorId: doctor4.id,
+    branchId: branch1a.id,
+    visitType: visit_type.EMERGENCY,
+    chiefComplaint: 'Palpitations brutales et malaise',
+    vitals: { weight: 55, height: 158, bp: '100/60', pulse: 140, temp: 37.5, spo2: 95 },
+    notes: 'TSV (Tachycardie supra-ventriculaire). Réduction pharmacologique réalisée.',
+    diagnosis: [{ code: 'I47.1', label: 'Tachycardie supraventriculaire' }],
+    medications: [{ name: 'Adénosine', dosage: '6mg IV', frequency: 'dose unique' }],
+    status: visit_status.COMPLETED,
+    durationMinutes: 45,
+  }));
+
+  const visit5 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic3.id,
+    patientId: patient5.id,
+    doctorId: doctor3.id,
+    branchId: branch3a.id,
+    visitType: visit_type.SCHEDULED,
+    chiefComplaint: 'Rhinite allergique saisonnière',
+    vitals: { weight: 70, height: 170, bp: '118/75', pulse: 68, temp: 37.0 },
+    notes: 'Allergies au pollen. Traitement antihistaminique initié.',
+    diagnosis: [{ code: 'J30.1', label: 'Rhinite allergique due au pollen' }],
+    medications: [{ name: 'Loratadine', dosage: '10mg', frequency: '1x/jour' }],
+    status: visit_status.COMPLETED,
+    durationMinutes: 15,
+  }));
+
+  // In-progress visit for today
+  const visit6 = await visitRepo.save(visitRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient1.id,
+    doctorId: doctor1.id,
+    branchId: branch1b.id,
+    visitType: visit_type.FOLLOW_UP,
+    chiefComplaint: 'Suivi arythmie cardiaque',
+    status: visit_status.IN_PROGRESS,
+  }));
+
+  console.log('   ✅ 6 visits ready');
+
+  // ═══════════════════════════════════════════════
+  // INPATIENT ADMISSIONS (clinic 1 & 2 — CLINIC/PREMIUM plans only)
+  // ═══════════════════════════════════════════════
+  console.log('🏥 Creating Inpatient Admissions...');
+
+  const admission1 = await inpatientRepo.save(inpatientRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient2.id,
+    doctorId: doctor1.id,
+    branchId: branch1a.id,
+    visitId: visit2.id,
+    roomNumber: 'C-12',
+    bedNumber: 'B-2',
+    admissionDate: lastMonth,
+    dischargeDate: yesterday,
+    status: inpatient_status.DISCHARGED,
+    treatmentPlan: 'Monitoring tensionnel continu, ajustement du traitement antihypertenseur, régime hyposodé.',
+    medicationSchedule: [
+      { name: 'Amlodipine', dosage: '10mg', frequency: '1x matin', route: 'oral', startDate: dateStr(lastMonth) },
+      { name: 'Furosémide', dosage: '40mg', frequency: '1x matin', route: 'oral', startDate: dateStr(lastMonth) },
+    ],
+    dailyNotes: [
+      { date: dateStr(lastMonth), authorName: 'Dr. Khelifi', note: 'Admission confirmée. TA 145/90. Traitement initié.', vitals: { bp: '145/90', pulse: 78 } },
+      { date: dateStr(yesterday), authorName: 'Dr. Khelifi', note: 'TA stabilisée 125/80. Sortie autorisée.', vitals: { bp: '125/80', pulse: 72 } },
+    ],
+    dischargedById: docUser1.id,
+    dischargeSummary: 'Patient stable. TA contrôlée sous traitement. Suivi ambulatoire mensuel recommandé.',
+    auditTrail: [
+      { event: 'ADMITTED', actorId: docUser1.id, timestamp: lastMonth.toISOString() },
+      { event: 'DISCHARGED', actorId: docUser1.id, timestamp: yesterday.toISOString() },
+    ],
+  }));
+
+  const admission2 = await inpatientRepo.save(inpatientRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient4.id,
+    doctorId: doctor4.id,
+    branchId: branch1a.id,
+    visitId: visit4.id,
+    roomNumber: 'C-07',
+    bedNumber: 'B-1',
+    admissionDate: yesterday,
+    status: inpatient_status.UNDER_TREATMENT,
+    treatmentPlan: 'Surveillance cardio continue, traitement anti-arythmique, bilan cardiaque complet.',
+    medicationSchedule: [
+      { name: 'Propafénone', dosage: '150mg', frequency: '3x/jour', route: 'oral', startDate: dateStr(yesterday) },
+    ],
+    dailyNotes: [
+      { date: dateStr(yesterday), authorName: 'Dr. Hamidi', note: 'Admission après TSV réfractaire. Monotoring continu.', vitals: { bp: '100/70', pulse: 95, spo2: 97 } },
+    ],
+    auditTrail: [
+      { event: 'ADMITTED', actorId: docUser4.id, timestamp: yesterday.toISOString() },
+    ],
+  }));
+
+  const admission3 = await inpatientRepo.save(inpatientRepo.create({
+    clinicId: clinic2.id,
+    patientId: patient3.id,
+    doctorId: doctor2.id,
+    branchId: branch2a.id,
+    roomNumber: 'B-03',
+    bedNumber: 'L-1',
+    admissionDate: lastMonth,
+    dischargeDate: lastMonth,
+    status: inpatient_status.DISCHARGED,
+    treatmentPlan: 'Prothèse totale du genou. Kinésithérapie post-opératoire.',
+    dailyNotes: [
+      { date: dateStr(lastMonth), authorName: 'Dr. Benali', note: 'Chirurgie PTG réussie. Réveil sans complications.', vitals: { bp: '130/80', pulse: 82 } },
+    ],
+    dischargedById: docUser2.id,
+    dischargeSummary: 'Prothèse totale droite bien posée. Rééducation intensive 6 semaines.',
+    auditTrail: [
+      { event: 'ADMITTED', actorId: docUser2.id, timestamp: lastMonth.toISOString() },
+      { event: 'DISCHARGED', actorId: docUser2.id, timestamp: lastMonth.toISOString() },
+    ],
+  }));
+
+  console.log('   ✅ 3 inpatient admissions ready');
+
+  // ═══════════════════════════════════════════════
+  // INVOICES & PAYMENTS
+  // ═══════════════════════════════════════════════
+  console.log('💰 Creating Invoices & Payments...');
+
+  const invoice1 = await invoiceRepo.save(invoiceRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient1.id,
+    doctorId: doctor1.id,
+    branchId: branch1a.id,
+    visitId: visit1.id,
+    status: invoice_status.PAID,
+    invoiceNumber: 'INV-2025-0001',
+    subtotal: 4500,
+    discountPct: 0,
+    discountAmount: 0,
+    taxType: TaxType.EXEMPT,
+    taxRate: 0,
+    taxAmount: 0,
+    isTaxExempt: true,
+    insuranceCoverage: 1500,
+    totalAmount: 3000,
+    paidAmount: 3000,
+    currency: 'DZD',
+    dueDays: 30,
+    dueDate: nextMonth,
+    finalizedAt: yesterday,
+    notes: 'Consultation + ECG',
+  }));
+
+  const invItem1 = await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice1.id,
+    description: 'Consultation Cardiologie',
+    quantity: 1,
+    unitPrice: 3000,
+    discountPct: 0,
+    total: 3000,
+  }));
+  const invItem2 = await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice1.id,
+    description: 'ECG 12 dérivations',
+    quantity: 1,
+    unitPrice: 1500,
+    discountPct: 0,
+    total: 1500,
+  }));
+
+  await paymentRepo.save(paymentRepo.create({
+    invoiceId: invoice1.id,
+    amount: 3000,
+    method: payment_method.CASH,
+    notes: 'Paiement intégral en espèces',
+  }));
+
+  const invoice2 = await invoiceRepo.save(invoiceRepo.create({
+    clinicId: clinic1.id,
+    patientId: patient2.id,
+    doctorId: doctor1.id,
+    branchId: branch1a.id,
+    visitId: visit2.id,
+    status: invoice_status.PARTIALLY_PAID,
+    invoiceNumber: 'INV-2025-0002',
+    subtotal: 3000,
+    discountPct: 10,
+    discountAmount: 300,
+    taxType: TaxType.EXEMPT,
+    taxRate: 0,
+    taxAmount: 0,
+    isTaxExempt: true,
+    insuranceCoverage: 1000,
+    totalAmount: 1700,
+    paidAmount: 700,
+    currency: 'DZD',
+    dueDays: 30,
+    dueDate: nextMonth,
+    notes: 'Remboursement CNAS partiel attendu',
+  }));
+
+  const invItem3 = await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice2.id,
+    description: 'Consultation Cardiologie urgente',
+    quantity: 1,
+    unitPrice: 3000,
+    discountPct: 10,
+    total: 2700,
+  }));
+
+  await paymentRepo.save(paymentRepo.create({
+    invoiceId: invoice2.id,
+    amount: 700,
+    method: payment_method.CASH,
+    notes: 'Acompte patient',
+  }));
+
+  const invoice3 = await invoiceRepo.save(invoiceRepo.create({
+    clinicId: clinic2.id,
+    patientId: patient3.id,
+    doctorId: doctor2.id,
+    branchId: branch2a.id,
+    visitId: visit3.id,
+    status: invoice_status.PAID,
+    invoiceNumber: 'INV-2025-0003',
+    subtotal: 4500,
+    discountPct: 0,
+    discountAmount: 0,
+    taxType: TaxType.EXEMPT,
+    taxRate: 0,
+    taxAmount: 0,
+    isTaxExempt: true,
+    insuranceCoverage: 2000,
+    totalAmount: 2500,
+    paidAmount: 2500,
+    currency: 'DZD',
+    dueDays: 30,
+    finalizedAt: yesterday,
+    notes: 'Consultation Orthopédique + Radiographie',
+  }));
+
+  await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice3.id,
+    description: 'Consultation Orthopédique',
+    quantity: 1,
+    unitPrice: 2500,
+    discountPct: 0,
+    total: 2500,
+  }));
+  await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice3.id,
+    description: 'Radiographie numérique',
+    quantity: 1,
+    unitPrice: 2000,
+    discountPct: 0,
+    total: 2000,
+  }));
+
+  await paymentRepo.save(paymentRepo.create({
+    invoiceId: invoice3.id,
+    amount: 2500,
+    method: payment_method.CARD,
+    notes: 'CIB',
+  }));
+
+  // Draft invoice for in-progress visit
+  const invoice4 = await invoiceRepo.save(invoiceRepo.create({
+    clinicId: clinic3.id,
+    patientId: patient5.id,
+    doctorId: doctor3.id,
+    branchId: branch3a.id,
+    visitId: visit5.id,
+    status: invoice_status.DRAFT,
+    invoiceNumber: null,
+    subtotal: 1500,
+    discountPct: 0,
+    discountAmount: 0,
+    taxType: TaxType.EXEMPT,
+    taxRate: 0,
+    taxAmount: 0,
+    isTaxExempt: true,
+    insuranceCoverage: 0,
+    totalAmount: 1500,
+    paidAmount: 0,
+    currency: 'DZD',
+    dueDays: 30,
+    notes: 'Consultation médecine générale',
+  }));
+
+  await invItemRepo.save(invItemRepo.create({
+    invoiceId: invoice4.id,
+    description: 'Consultation Médecine Générale',
+    quantity: 1,
+    unitPrice: 1500,
+    discountPct: 0,
+    total: 1500,
+  }));
+
+  console.log('   ✅ 4 invoices + items + payments ready');
+
+  // ═══════════════════════════════════════════════
+  // RATINGS (doctor & branch reviews)
+  // ═══════════════════════════════════════════════
+  // ═══════════════════════════════════════════════
+  // RATINGS (doctor & branch reviews)
+  // ═══════════════════════════════════════════════
+  console.log('⭐ Creating Ratings & Reviews...');
+
+  const reviewComments = [
+    { rating: 5, comment: 'Excellent médecin, très professionnel et à l\'écoute. Je recommande vivement!' },
+    { rating: 5, comment: 'Prise en charge rapide et efficace. Le personnel est très accueillant.' },
+    { rating: 4, comment: 'Très bon accueil, médecin compétent. Un peu d\'attente en salle.' },
+    { rating: 4, comment: 'Cabinet propre et moderne. Consultation de qualité.' },
+    { rating: 5, comment: 'Je suis très satisfait de mon opération. Le suivi post-op est parfait.' },
+    { rating: 3, comment: 'Médecin correct mais beaucoup de retard sur les rendez-vous.' },
+    { rating: 5, comment: 'Une équipe formidable. Merci pour votre patience et votre gentillesse.' },
+    { rating: 4, comment: 'Bonne expérience globale. Les explications étaient claires.' },
+    { rating: 2, comment: 'Difficile de stationner et trop de monde en salle d\'attente.' },
+    { rating: 5, comment: 'Le meilleur cardiologue d\'Alger, sans hésitation.' },
+    { rating: 5, comment: 'Service impeccable du début à la fin.' },
+    { rating: 4, comment: 'Pratique et efficace. Application facile à utiliser pour prendre RDV.' },
+    { rating: 5, comment: 'Highly recommended! Professional staff and clean environment.' },
+    { rating: 5, comment: 'بارك الله فيكم، خدمة ممتازة وطاقم محترف' },
+    { rating: 4, comment: 'طبيب كفء، لكن الموعد تأخر قليلا' },
+  ];
+
+  const patientsWithAccounts = [patUser1, patUser2, patUser3, patUser4, patUser5, patUser6, patUser7, patUser8];
+  const doctors = [doctor1, doctor2, doctor3, doctor4];
+  const branches = [branch1a, branch1b, branch2a, branch2b, branch3a];
+
+  let ratingCount = 0;
+
+  // Seed Doctor Ratings
+  for (const doc of doctors) {
+    // Each doctor gets 4-6 random reviews
+    const numReviews = 4 + Math.floor(Math.random() * 3);
+    const shuffledPatients = [...patientsWithAccounts].sort(() => 0.5 - Math.random());
+    
+    for (let i = 0; i < numReviews; i++) {
+        const patient = shuffledPatients[i];
+        const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
+        
+        try {
+            await ratingRepo.save(ratingRepo.create({
+                userId: patient.id,
+                doctorId: doc.id,
+                rating: review.rating,
+                comment: review.comment,
+                createdAt: new Date(Date.now() - Math.random() * 30 * 86400000) // Random date in last 30 days
+            }));
+            ratingCount++;
+        } catch (e) {
+            // Likely unique constraint [userId, doctorId]
+        }
+    }
+  }
+
+  // Seed Branch Ratings
+  for (const br of branches) {
+    // Each branch gets 2-4 reviews
+    const numReviews = 2 + Math.floor(Math.random() * 3);
+    const shuffledPatients = [...patientsWithAccounts].sort(() => 0.5 - Math.random());
+    
+    for (let i = 0; i < numReviews; i++) {
+        const patient = shuffledPatients[i];
+        const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
+        
+        try {
+            await ratingRepo.save(ratingRepo.create({
+                userId: patient.id,
+                branchId: br.id,
+                rating: review.rating,
+                comment: review.comment,
+                createdAt: new Date(Date.now() - Math.random() * 30 * 86400000)
+            }));
+            ratingCount++;
+        } catch (e) {
+            // Likely unique constraint [userId, branchId]
+        }
+    }
+  }
+
+  console.log(`   ✅ ${ratingCount} ratings & reviews created`);
+
+  // ═══════════════════════════════════════════════
   // DONE
   // ═══════════════════════════════════════════════
   console.log('\n═══════════════════════════════════════════');
@@ -3472,10 +4116,11 @@ async function seed() {
     '   • 19 Users (2 owners, 4 doctors, 6 staff, 6 patients, 1 admin)',
   );
   console.log('   • 2 Clinic Owners');
-  console.log('   • 3 Clinics (Cardiology, Orthopedic, General)');
-  console.log('   • 5 Branches across 3 wilayas');
+  console.log('   • 3 Subscription Plans (Solo, Clinic, Premium)');
+  console.log('   • 3 Clinics with active subscriptions');
+  console.log('   • 5 Branches across 3 wilayas with 6 services each');
   console.log('   • 4 Doctors with associations & availability');
-  console.log('   • 6 Patients with clinic links');
+  console.log('   • 13 Patients (8 with accounts + 5 local clinic profiles)');
   console.log('   • 6 Staff with roles, schedules & leave');
   console.log('   • 7 Appointments (various statuses)');
   console.log('   • Queue system (priorities, sessions, 6 tickets)');
@@ -3490,6 +4135,10 @@ async function seed() {
   console.log('   • 5 Categories');
   console.log('   • 2 Clinic applications + 1 join request');
   console.log('   • 1 Recurring appointment pattern');
+  console.log('   • 6 Visit records (completed + in-progress)');
+  console.log('   • 3 Inpatient admissions (discharged + active)');
+  console.log('   • 4 Invoices + items + 3 payments (DZD)');
+  console.log(`   • ${ratingCount} Doctor & Branch ratings`);
   console.log('\n🔑 Test Accounts:');
   console.log('   Owner:   chems@shiffa.dz / 213550000001');
   console.log('   Owner2:  mohamed@shiffa.dz / 213550000002');

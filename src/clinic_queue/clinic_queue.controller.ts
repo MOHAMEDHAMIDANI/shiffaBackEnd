@@ -33,6 +33,7 @@ import { UpsertDoctorQueueScheduleDto } from './dto/upsert-doctor-queue-schedule
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { Public } from 'src/common/decorators';
 
 @ApiTags('Clinic Queue')
 @Controller('clinic-queue')

@@ -64,6 +64,9 @@ import { BillingModule } from './billing/billing.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SupabaseModule } from './supabase/supabase.module';
+import { SubscriptionGuard } from './subscription/subscription.guard';
+import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
+import { AuthGuard } from './auth/auth.guard';
 
 @Module({
   imports: [
@@ -187,6 +190,18 @@ import { SupabaseModule } from './supabase/supabase.module';
     {
       provide: APP_GUARD,
       useClass: UserThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: SubscriptionGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: SubscriptionPlanGuard,
     },
   ],
 })

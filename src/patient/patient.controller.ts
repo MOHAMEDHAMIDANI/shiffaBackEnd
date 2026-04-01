@@ -11,8 +11,10 @@ import {
   BadRequestException,
   Req,
   ParseUUIDPipe,
+  SetMetadata,
 } from '@nestjs/common';
 import { PatientService } from './patient.service';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
@@ -42,6 +44,7 @@ export class PatientController {
    * Create a clinic-specific patient record
    * POST /patient/clinic
    */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('clinic')
   async createClinicPatient(
     @Body() createClinicPatientDto: CreateClinicPatientDto,
@@ -53,6 +56,7 @@ export class PatientController {
    * Create a user and patient record simultaneously (used by clinics)
    * POST /patient/clinic/with-user
    */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('clinic/with-user')
   async createPatientWithUser(
     @Body() createPatientWithUserDto: CreatePatientWithUserDto,
@@ -87,6 +91,7 @@ export class PatientController {
    * Get patient by ID
    * GET /patient/:id
    */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Get(':id')
   async getPatientById(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<PatientEntity> {
     return this.patientService.getPatientById(patientId);
@@ -96,6 +101,7 @@ export class PatientController {
    * Get all clinic patients with pagination support
    * GET /patient/clinic/:clinicId?page=1&limit=10
    */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
   @Get('clinic/:clinicId')
   async getClinicPatients(
@@ -206,6 +212,7 @@ export class PatientController {
    * Search patients in a clinic
    * GET /patient/clinic/:clinicId/search?searchTerm=john&limit=20
    */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Get('clinic/:clinicId/search')
   async searchClinicPatients(
     @Param('clinicId') clinicId: string,

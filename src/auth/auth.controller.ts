@@ -10,12 +10,14 @@ import { AuthGuard } from './auth.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
 import { Throttle } from '@nestjs/throttler';
+import { Public } from 'src/common/decorators/public.decorator';
 
 @Controller('auth')
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
     // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
+    @Public()
     @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
     @Post('/signup')
     async signup(@Body() signUpDto: signUpDto, @Req() request: Request, @Res() response: Response) {
@@ -23,18 +25,23 @@ export class AuthController {
     }
 
     // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+    @Public()
+    @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
     @Post('/login')
     async login(@Body() LoginUserDto: LoginUserDto, @Req() request: Request, @Res() response: Response) {
         return await this.authService.login(LoginUserDto, request, response)
     }
 
     // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+    @Public()
+    @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
     @Post('/verifyOtp')
     async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Req() request: Request, @Res() response: Response) {
         return await this.authService.verifyOtp(verifyOtpDto, request, response)
     }
 
     @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
+    @Public()
     @Post('/regenerateOtp')
     async regenerateOtp(@Body() sendOtpDto: SendOtpDto, @Req() request: Request, @Res() response: Response) {
         return await this.authService.regenerateOtp(sendOtpDto, request, response)
@@ -46,6 +53,8 @@ export class AuthController {
         return await this.authService.logout(request, response)
     }
 
+    @Public()
+    @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
     @Post('/refreshToken')
     async refreshToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.refreshToken(request, response)

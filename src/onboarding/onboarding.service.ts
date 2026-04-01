@@ -5,32 +5,40 @@ import { OnboardingProgressEntity } from './entity/onboarding_progress.entity';
 import { OnboardingTrack } from 'src/common/enum/all.enum';
 
 const TRACKS: Record<OnboardingTrack, string[]> = {
-  OWNER_FULL: [
-    'CREATE_CLINIC', 'CLINIC_INFO', 'CLINIC_SUBMIT', 'NAVIGATE_DOCTORS',
-    'CREATE_DOCTOR', 'DOCTOR_INFO', 'ASSIGN_DOCTOR_BRANCH', 'DOCTOR_SUBMIT',
-    'NAVIGATE_STAFF', 'CREATE_STAFF', 'STAFF_ROLE_ASSIGN', 'STAFF_SUBMIT',
-    'NAVIGATE_PATIENTS', 'CREATE_PATIENT', 'PATIENT_ACCOUNT_CHOICE', 'PATIENT_INFO',
-    'PATIENT_SUBMIT', 'PATIENT_ATTACH_FILE', 'PATIENT_ADD_NOTE', 'PATIENT_EXPLORE',
+  OWNER: [
+    'NAVIGATE_CLINIC', 'CREATE_CLINIC', 'EDIT_CLINIC_INFO', 'MANAGE_BRANCHES', 'DELETE_CLINIC_INFO',
+    'NAVIGATE_DASHBOARD', 'SWITCH_CLINIC_DOCTOR',
+    'NAVIGATE_DOCTORS', 'ADD_DOCTOR_BTN',
+    'NAVIGATE_STAFF', 'ADD_STAFF_BTN', 'STAFF_TABS_EXPLORE',
+    'NAVIGATE_AVAILABILITY', 'AVAILABILITY_TAB_TRIGGER', 'ADD_SLOT_BTN',
+    'NAVIGATE_PATIENTS', 'PATIENT_TYPE_TABS', 'CREATE_PATIENT_BTN',
+    'NAVIGATE_APPOINTMENTS', 'APPOINTMENT_DR_SELECT', 'CALENDAR_DAY_VIEW', 'BOOK_APPOINTMENT_BTN', 'BLOCK_APPOINTMENT',
+    'NAVIGATE_QUEUE', 'QUEUE_DR_SELECT_STEP', 'OPEN_SESSION', 'ADD_WALKIN', 'QUEUE_SETTINGS', 'QUEUE_TABS_INFO',
+    'NAVIGATE_BILLING', 'BILLING_SETTINGS_BTN', 'ADD_ACT', 'ADD_INSURANCE', 'CORPORATE_MGMT_STEP', 'CREATE_INVOICE', 'INVOICE_ADD_ACT', 'INVOICE_DRAFT_INFO', 'FINANCE_REPORTS_INFO',
     'ONBOARDING_COMPLETE',
   ],
-  BRANCH_MGR: [
-    'NAVIGATE_DOCTORS', 'CREATE_DOCTOR', 'DOCTOR_INFO', 'ASSIGN_DOCTOR_BRANCH',
-    'DOCTOR_SUBMIT', 'NAVIGATE_STAFF', 'CREATE_STAFF', 'STAFF_ROLE_ASSIGN',
-    'STAFF_SUBMIT', 'NAVIGATE_PATIENTS', 'CREATE_PATIENT', 'PATIENT_INFO',
-    'PATIENT_SUBMIT', 'PATIENT_ATTACH_FILE', 'ONBOARDING_COMPLETE',
-  ],
   DOCTOR: [
-    'NAVIGATE_PATIENTS', 'CREATE_PATIENT', 'PATIENT_INFO', 'PATIENT_SUBMIT',
-    'PATIENT_ATTACH_FILE', 'PATIENT_ADD_NOTE', 'PATIENT_EXPLORE', 'ONBOARDING_COMPLETE',
+    'NAVIGATE_AVAILABILITY', 'AVAILABILITY_TAB_TRIGGER', 'ADD_SLOT_BTN',
+    'NAVIGATE_PATIENTS', 'PATIENT_TYPE_TABS', 'CREATE_PATIENT_BTN',
+    'NAVIGATE_APPOINTMENTS', 'CALENDAR_DAY_VIEW', 'BOOK_APPOINTMENT_BTN', 'BLOCK_APPOINTMENT',
+    'NAVIGATE_QUEUE', 'OPEN_SESSION', 'ADD_WALKIN', 'QUEUE_SETTINGS', 'QUEUE_TABS_INFO',
+    'ONBOARDING_COMPLETE',
   ],
   STAFF: [
-    'NAVIGATE_PATIENTS', 'CREATE_PATIENT', 'PATIENT_ACCOUNT_CHOICE', 'PATIENT_INFO',
-    'PATIENT_SUBMIT', 'PATIENT_ATTACH_FILE', 'PATIENT_EXPLORE', 'ONBOARDING_COMPLETE',
+    'NAVIGATE_PATIENTS', 'PATIENT_TYPE_TABS', 'CREATE_PATIENT_BTN',
+    'NAVIGATE_APPOINTMENTS', 'APPOINTMENT_DR_SELECT', 'CALENDAR_DAY_VIEW', 'BOOK_APPOINTMENT_BTN', 'BLOCK_APPOINTMENT',
+    'NAVIGATE_QUEUE', 'QUEUE_DR_SELECT_STEP', 'OPEN_SESSION', 'ADD_WALKIN', 'QUEUE_SETTINGS', 'QUEUE_TABS_INFO',
+    'NAVIGATE_BILLING', 'BILLING_SETTINGS_BTN', 'ADD_ACT', 'ADD_INSURANCE', 'CORPORATE_MGMT_STEP', 'CREATE_INVOICE', 'INVOICE_ADD_ACT', 'INVOICE_DRAFT_INFO', 'FINANCE_REPORTS_INFO',
+    'ONBOARDING_COMPLETE',
   ],
   SOLO: [
-    'CREATE_CLINIC', 'CLINIC_INFO', 'CLINIC_SUBMIT', 'NAVIGATE_PATIENTS',
-    'CREATE_PATIENT', 'PATIENT_INFO', 'PATIENT_SUBMIT', 'PATIENT_ATTACH_FILE',
-    'PATIENT_ADD_NOTE', 'ONBOARDING_COMPLETE',
+    'NAVIGATE_CLINIC', 'CREATE_CLINIC', 'EDIT_CLINIC_INFO', 'MANAGE_BRANCHES', 'DELETE_CLINIC_INFO',
+    'NAVIGATE_DASHBOARD', 'SWITCH_CLINIC_DOCTOR',
+    'NAVIGATE_PATIENTS', 'PATIENT_TYPE_TABS', 'CREATE_PATIENT_BTN',
+    'NAVIGATE_APPOINTMENTS', 'CALENDAR_DAY_VIEW', 'BOOK_APPOINTMENT_BTN', 'BLOCK_APPOINTMENT',
+    'NAVIGATE_QUEUE', 'OPEN_SESSION', 'ADD_WALKIN', 'QUEUE_SETTINGS', 'QUEUE_TABS_INFO',
+    'NAVIGATE_BILLING', 'BILLING_SETTINGS_BTN', 'ADD_ACT', 'ADD_INSURANCE', 'CORPORATE_MGMT_STEP', 'CREATE_INVOICE', 'INVOICE_ADD_ACT', 'INVOICE_DRAFT_INFO', 'FINANCE_REPORTS_INFO',
+    'ONBOARDING_COMPLETE',
   ],
 };
 
@@ -82,17 +90,26 @@ export class OnboardingService {
     if (completed.includes(step)) return progress; // Already done
 
     const steps = TRACKS[progress.track] || [];
+    
+    // Add to completed steps anyway to keep track
     progress.completedSteps = [...completed, step];
 
     const stepIndex = steps.indexOf(step);
-    // Find next step in the track definition
-    const nextStep = stepIndex >= 0 && stepIndex < steps.length - 1 ? steps[stepIndex + 1] : null;
     
-    progress.currentStep = nextStep;
+    // If we find the step in the track, move to the next one defined in the track
+    if (stepIndex >= 0) {
+      const nextStep = stepIndex < steps.length - 1 ? steps[stepIndex + 1] : null;
+      progress.currentStep = nextStep;
 
-    if (!nextStep) {
-      progress.isComplete = true;
-      progress.completedAt = new Date();
+      if (!nextStep) {
+        progress.isComplete = true;
+        progress.completedAt = new Date();
+      }
+    } else {
+      // If the step is NOT in the track (e.g. out of order or optional step), 
+      // we don't move the currentStep. The frontend will likely trigger the "correct" step next.
+      // This prevents "skipping" a step in the sequence if a middle-ware step is triggered.
+      console.warn(`Step ${step} not found in track ${progress.track}. Progress remains at ${progress.currentStep}`);
     }
 
     return this.progressRepo.save(progress);
