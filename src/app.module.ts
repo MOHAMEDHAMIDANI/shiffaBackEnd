@@ -199,10 +199,10 @@ import { AuthGuard } from './auth/auth.guard';
       provide: APP_GUARD,
       useClass: SubscriptionGuard,
     },
-    {
-      provide: APP_GUARD,
-      useClass: SubscriptionPlanGuard,
-    },
+    // {
+    //   provide: APP_GUARD,
+    //   useClass: SubscriptionPlanGuard,
+    // },
   ],
 })
 export class AppModule implements NestModule {
