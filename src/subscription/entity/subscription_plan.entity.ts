@@ -18,9 +18,6 @@ export class SubscriptionPlanEntity {
   @Column({ type: 'int', name: 'max_branches', default: 1 })
   maxBranches: number;
 
-  @Column({ type: 'int', name: 'max_patients_per_month', default: 100 })
-  maxPatientsPerMonth: number;
-
   /** jsonb: { inpatient: true, billing: true, analytics: true, ... } */
   @Column({ type: 'jsonb', default: {} })
   features: Record<string, boolean>;

@@ -1,16 +1,37 @@
 import { CanActivate, ExecutionContext, Injectable, ForbiddenException } from '@nestjs/common';
-import { SubscriptionPlan } from '../enum/all.enum';
+import { Reflector } from '@nestjs/core';
+import { SubscriptionPlanTier } from '../enum/all.enum';
+import { REQUIRE_PLAN_KEY } from '../decorators/require-plan.decorator';
 
 @Injectable()
 export class SubscriptionPlanGuard implements CanActivate {
-  constructor(private readonly allowedPlans: SubscriptionPlan[]) {}
+  constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
-    const clinic = request.user?.clinic || request.user;
-    if (!clinic || !this.allowedPlans.includes(clinic.subscriptionPlan)) {
-      throw new ForbiddenException('Your subscription plan does not allow access to this feature.');
+    const requiredPlans = this.reflector.getAllAndOverride<SubscriptionPlanTier[]>(REQUIRE_PLAN_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    // If no plan is required, allow access
+    if (!requiredPlans || requiredPlans.length === 0) {
+      return true;
     }
+
+    const request = context.switchToHttp().getRequest();
+    const subscription = request.subscription;
+
+    // Subscription should have been resolved by SubscriptionGuard
+    if (!subscription || !subscription.plan) {
+      throw new ForbiddenException('A valid subscription plan is required to access this feature.');
+    }
+
+    if (!requiredPlans.includes(subscription.plan.tier)) {
+      throw new ForbiddenException(
+        `This feature requires one of the following plans: ${requiredPlans.join(', ')}. Your current plan is ${subscription.plan.tier}.`
+      );
+    }
+
     return true;
   }
-} 
+}

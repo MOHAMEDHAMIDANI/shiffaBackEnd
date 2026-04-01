@@ -12,8 +12,10 @@ import {
   Req,
   UseInterceptors,
   UploadedFile,
+  SetMetadata,
 } from '@nestjs/common';
 import { ClinicService } from './clinic.service';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -31,6 +33,7 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(role_type.CLINIC_OWNER)
+@SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 export class ClinicController {
   constructor(private readonly clinicService: ClinicService , 
     private readonly supabaseService: SupabaseService
@@ -137,7 +140,10 @@ async uploadLogo(
   @UploadedFile() file: Express.Multer.File,
   @Req() req: Request,
 ) : Promise<{ publicUrl: string }> {
-  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  const {publicUrl} = await this.supabaseService.uploadFile(file, {
+    bucket: 'profile',
+    folder: 'profile',
+  });
   return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'logo');
 }
 
@@ -150,7 +156,10 @@ async uploadBanner(
   @UploadedFile() file: Express.Multer.File,
   @Req() req: Request,
 ) : Promise<{ publicUrl: string }> {
-  const {publicUrl} = await this.supabaseService.uploadFile(file);
+  const {publicUrl} = await this.supabaseService.uploadFile(file, {
+    bucket: 'profile',
+    folder: 'profile',
+  });
   return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'banner');
 }
 }

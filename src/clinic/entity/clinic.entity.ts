@@ -1,5 +1,6 @@
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
+import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import { clinic_type, ClinicMode } from 'src/common/enum/all.enum';
 import {
   Entity,
@@ -12,6 +13,7 @@ import {
   OneToMany,
   ManyToOne,
   JoinColumn,
+  OneToOne,
 } from 'typeorm';
 
 
@@ -30,6 +32,9 @@ export class ClinicEntity {
 
   @OneToMany(() => ClinicBranchEntity, branch => branch.clinic)
   branches: ClinicBranchEntity[];
+
+  @OneToOne(() => ClinicSubscriptionEntity, sub => sub.clinic)
+  subscription: ClinicSubscriptionEntity;
 
   @Column({ type: 'varchar', length: 200 })
   name: string;

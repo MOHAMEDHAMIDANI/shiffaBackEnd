@@ -23,19 +23,22 @@ export class ClinicRepository {
     async findAllWithBranches(): Promise<ClinicEntity[]> {
         return this.clinicRepository.find({
             order: { createdAt: 'DESC' },
-            relations: ['branches'],
+            relations: ['branches', 'subscription', 'subscription.plan'],
         });
     }
 
     async findByIdWithBranches(id: string): Promise<ClinicEntity | null> {
         return this.clinicRepository.findOne({
             where: { id },
-            relations: ['branches'],
+            relations: ['branches', 'subscription', 'subscription.plan'],
         });
     }
 
     async findOneById(id: string, userId: string): Promise<ClinicEntity> {
-        const found = await this.clinicRepository.findOne({ where: { id: id, ownerId: userId }, relations: ['branches'] });
+        const found = await this.clinicRepository.findOne({ 
+            where: { id: id, ownerId: userId }, 
+            relations: ['branches', 'subscription', 'subscription.plan'] 
+        });
         if (!found) throw new NotFoundException('Clinic not found ');
         return found;
     }

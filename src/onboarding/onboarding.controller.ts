@@ -1,13 +1,15 @@
-import { Controller, Get, Post, Patch, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, UseGuards, HttpCode, HttpStatus, SetMetadata } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { OnboardingService } from './onboarding.service';
 import { InitOnboardingDto, CompleteStepDto } from './dto/onboarding.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserId } from 'src/common/decorators/user.decorator';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @ApiTags('Onboarding')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
+@SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 @Controller('onboarding')
 export class OnboardingController {
   constructor(private readonly onboardingService: OnboardingService) {}

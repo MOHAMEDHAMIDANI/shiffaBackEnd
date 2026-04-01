@@ -47,6 +47,6 @@ import { PatientModule } from 'src/patient/patient.module';
   ],
   controllers: [AuthController],
   providers: [AuthService, patientRepository],
-  exports: [],
+  exports: [JwtModule],
 })
 export class AuthModule {}

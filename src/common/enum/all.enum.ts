@@ -335,7 +335,7 @@ export enum MessageType {
   SYSTEM = 'SYSTEM',
 }
 export enum SubscriptionPlan {
-  MANAGEMENT = 'MANAGEMENT', // Management only, not displayed, no online appointments
+  MANAGEMENT = 'MANAGEMENT', 
   STANDARD = 'STANDARD', // Management + online appointments, displayed in search
   PREMIUM = 'PREMIUM', // All features, promoted everywhere
 }
@@ -566,8 +566,7 @@ export enum job_execution_status {
 // ==================== Onboarding ====================
 
 export enum OnboardingTrack {
-  OWNER_FULL = 'OWNER_FULL',
-  BRANCH_MGR = 'BRANCH_MGR',
+  OWNER = 'OWNER',
   DOCTOR = 'DOCTOR',
   STAFF = 'STAFF',
   SOLO = 'SOLO',

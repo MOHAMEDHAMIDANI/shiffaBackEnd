@@ -1,7 +1,9 @@
 import {
-  Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index,
+  Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index, ManyToOne, JoinColumn, OneToOne,
 } from 'typeorm';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
+import { SubscriptionPlanEntity } from './subscription_plan.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 
 @Entity('clinic_subscription')
 @Index(['clinicId'], { unique: true })
@@ -9,11 +11,19 @@ export class ClinicSubscriptionEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @OneToOne(() => ClinicEntity, (clinic) => clinic.subscription)
+  @JoinColumn({ name: 'clinic_id' })
+  clinic: ClinicEntity;
+
   @Column({ type: 'uuid', name: 'clinic_id', unique: true })
   clinicId: string;
 
   @Column({ type: 'uuid', name: 'plan_id' })
   planId: string;
+
+  @ManyToOne(() => SubscriptionPlanEntity)
+  @JoinColumn({ name: 'plan_id' })
+  plan: SubscriptionPlanEntity;
 
   @Column({ type: 'enum', enum: SubscriptionStatus, default: SubscriptionStatus.TRIAL })
   status: SubscriptionStatus;

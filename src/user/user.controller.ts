@@ -50,7 +50,11 @@ export class UserController {
     if (!user) {
       throw new Error('User not found');
     }
-    const { message, path, publicUrl } = await this.supabaseService.uploadFile(file , user.profileImageUrl || null);
+    const { message, path, publicUrl } = await this.supabaseService.uploadFile(file , {
+      bucket: 'profile',
+      folder: 'profile',
+      previousPublicUrl: user.profileImageUrl || null,
+    });
     if(!publicUrl) {
       throw new Error('Failed to upload file');
     }

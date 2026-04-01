@@ -10,6 +10,7 @@ import {
   Query,
   Req,
   Res,
+  SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
@@ -27,6 +28,9 @@ import { DispensePrescriptionDto } from './dto/dispense-prescription.dto';
 import { CancelPrescriptionDto } from './dto/cancel-prescription.dto';
 import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-prescription_item.dto';
 import { UpdatePrescriptionItemDto } from 'src/prescription_item/dto/update-prescription_item.dto';
+import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
+import { set } from 'date-fns/set';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @Controller('prescription')
 @UseGuards(AuthGuard, RolesGuard)
@@ -34,7 +38,7 @@ export class PrescriptionController {
   constructor(
     private readonly prescriptionService: PrescriptionService,
     private readonly prescriptionItemService: PrescriptionItemService,
-  ) {}
+  ) { }
 
   @Post()
   @Roles(role_type.DOCTOR, role_type.ADMIN)
@@ -49,6 +53,8 @@ export class PrescriptionController {
   // ─── Static routes MUST come before :id routes ─────────────
 
   @Get('my-prescriptions')
+  @RequirePlan([])
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.USER, role_type.PATIENT)
   getMyPrescriptions(
     @Req() req: Request,
@@ -331,11 +337,11 @@ export class PrescriptionController {
     }
     const clinicInfo = clinicName
       ? {
-          name: clinicName,
-          specialty: clinicSpecialty,
-          address: clinicAddress,
-          phone: clinicPhone,
-        }
+        name: clinicName,
+        specialty: clinicSpecialty,
+        address: clinicAddress,
+        phone: clinicPhone,
+      }
       : undefined;
 
     const doctorInfo =

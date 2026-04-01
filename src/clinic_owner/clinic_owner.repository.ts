@@ -16,7 +16,12 @@ export class ClinicOwnerRepository {
   async findOneById(id: string): Promise<ClinicOwnerEntity> {
     return this.clinicOwnerRepository.findOne({
       where: { userId: id },
-      relations: ['clinics', 'clinics.branches'],
+      relations: [
+        'clinics', 
+        'clinics.branches', 
+        'clinics.subscription', 
+        'clinics.subscription.plan'
+      ],
     });
   }
   async createCLinicOwner(
@@ -37,7 +42,12 @@ export class ClinicOwnerRepository {
   async findByUserId(userId: string): Promise<ClinicOwnerEntity | null> {
     return this.clinicOwnerRepository.findOne({
       where: { userId },
-      relations: ['clinics', 'clinics.branches'],
+      relations: [
+        'clinics', 
+        'clinics.branches', 
+        'clinics.subscription', 
+        'clinics.subscription.plan'
+      ],
     });
   }
 

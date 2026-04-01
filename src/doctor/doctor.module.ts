@@ -17,6 +17,7 @@ import { DoctorAvailabilityModule } from 'src/doctor_availability/doctor_availab
 import { OtpModule } from 'src/otp/otp.module';
 import { RatingModule } from '../rating/rating.module';
 import { SearchModule } from 'src/search/search.module';
+import { SubscriptionModule } from 'src/subscription/subscription.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { SearchModule } from 'src/search/search.module';
     OtpModule,
     forwardRef(() => RatingModule),
     forwardRef(() => SearchModule),
+    forwardRef(() => SubscriptionModule),
   ],
   controllers: [DoctorController, PublicDoctorController],
   providers: [
