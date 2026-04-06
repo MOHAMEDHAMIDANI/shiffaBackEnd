@@ -15,10 +15,9 @@ export const REDIS_CLIENTS = {
             provide: REDIS_CLIENTS.CACHE,
             useFactory: (configService: ConfigService) =>
                 new Redis({
-                    host: configService.get<string>('REDIS_CACHE_HOST', 'localhost'),
-                    port: configService.get<number>('REDIS_CACHE_PORT', 6379),
-                    password: configService.get<string>('REDIS_CACHE_PASSWORD'),
-                    tls: configService.get('REDIS_CACHE_TLS') === 'true' ? {} : undefined,
+                    host: configService.get('REDIS_CACHE_HOST'),
+                    port: configService.get('REDIS_CACHE_PORT', 6379),
+                    password: configService.get('REDIS_CACHE_PASSWORD'),
                 }),
             inject: [ConfigService],
         },
@@ -26,10 +25,9 @@ export const REDIS_CLIENTS = {
             provide: REDIS_CLIENTS.GEO,
             useFactory: (configService: ConfigService) =>
                 new Redis({
-                    host: configService.get<string>('REDIS_GEO_HOST', 'localhost'),
-                    port: configService.get<number>('REDIS_GEO_PORT', 6380),
-                    password: configService.get<string>('REDIS_GEO_PASSWORD'),
-                    tls: configService.get('REDIS_GEO_TLS') === 'true' ? {} : undefined,
+                    host: configService.get('REDIS_GEO_HOST'),
+                    port: configService.get('REDIS_GEO_PORT', 6379),
+                    password: configService.get('REDIS_GEO_PASSWORD'),
                 }),
             inject: [ConfigService],
         },

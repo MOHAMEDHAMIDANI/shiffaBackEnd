@@ -67,6 +67,7 @@ import { SupabaseModule } from './supabase/supabase.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
 import { AuthGuard } from './auth/auth.guard';
+import Redis from 'ioredis';
 
 @Module({
   imports: [
@@ -170,12 +171,12 @@ import { AuthGuard } from './auth/auth.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        connection: {
-          host: configService.get<string>('QUEUE_REDIS_HOST', 'localhost'),
-          port: configService.get<number>('QUEUE_REDIS_PORT', 6379),
-          password: configService.get<string>('QUEUE_REDIS_PASSWORD'),
-          tls: configService.get<string>('QUEUE_REDIS_TLS') === 'true' ? {} : undefined,
-        },
+        connection: new Redis({
+          host: configService.get('QUEUE_REDIS_HOST'),
+          port: configService.get('QUEUE_REDIS_PORT', 6379),
+          password: configService.get('QUEUE_REDIS_PASSWORD'),
+          maxRetriesPerRequest: null,
+        }),
       }),
     }),
     ThrottlerModule.forRoot({
