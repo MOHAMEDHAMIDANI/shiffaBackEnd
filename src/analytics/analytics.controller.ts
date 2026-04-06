@@ -19,7 +19,6 @@ import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @Controller('analytics')
 @UseGuards(AuthGuard)
-@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
 export class AnalyticsController {
   private readonly logger = new Logger(AnalyticsController.name);
 
@@ -50,6 +49,8 @@ export class AnalyticsController {
   @Get('doctor')
   @UseGuards(RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
+  // @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
   async getDoctorAnalytics(
     @Req() req: Request,
     @Res() res: Response,
@@ -71,6 +72,8 @@ export class AnalyticsController {
   @Get('clinic-owner')
   @UseGuards(RolesGuard)
   @Roles(role_type.CLINIC_OWNER)
+  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
+
   async getClinicOwnerAnalytics(
     @Req() req: Request,
     @Res() res: Response,

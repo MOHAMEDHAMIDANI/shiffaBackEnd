@@ -19,21 +19,30 @@ export class SubscriptionGuard implements CanActivate {
     private readonly reflector: Reflector,
   ) {}
 
-  private resolveIds(request: any): { clinicId: string | null; branchId: string | null } {
+  private resolveIds(request: any): { clinicId: string | null; branchId: string | null; doctorId: string | null } {
     const clinicId = request?.user?.clinicId || 
                      request?.params?.clinicId || 
                      request?.query?.clinicId || 
+                     request?.query?.clinic_id || 
                      request?.body?.clinicId || 
                      request?.body?.clinic_id;
                      
     const branchId = request?.params?.branchId || 
                      request?.query?.branchId || 
+                     request?.query?.branch_id || 
                      request?.body?.branchId || 
                      request?.body?.branch_id;
 
+    const doctorId = request?.params?.doctorId ||
+                     request?.query?.doctorId ||
+                     request?.query?.doctor_id ||
+                     request?.body?.doctorId ||
+                     request?.body?.doctor_id;
+
     return { 
       clinicId: typeof clinicId === 'string' ? clinicId.trim() : null,
-      branchId: typeof branchId === 'string' ? branchId.trim() : null 
+      branchId: typeof branchId === 'string' ? branchId.trim() : null,
+      doctorId: typeof doctorId === 'string' ? doctorId.trim() : null
     };
   }
 
@@ -51,16 +60,13 @@ export class SubscriptionGuard implements CanActivate {
     if (skip) return true;
 
     const request = context.switchToHttp().getRequest();
-    const { clinicId: providedClinicId, branchId: providedBranchId } = this.resolveIds(request);
-    
-    // If we have neither, we assume this is not a clinic-scoped action OR 
-    // it's an action where clinicId will be determined later (e.g., login).
-    // In a "strictly secure" mode, we might want to throw if a role requires a clinicId.
-    if (!providedClinicId && !providedBranchId) return true;
+    const { clinicId: providedClinicId, branchId: providedBranchId, doctorId: providedDoctorId } = this.resolveIds(request);
 
     const { clinicId, subscription } = await this.subscriptionService.resolveClinicIdAndSubscription(
       providedClinicId,
-      providedBranchId
+      providedBranchId,
+      providedDoctorId,
+      request.user
     );
 
     if (!clinicId) return true;

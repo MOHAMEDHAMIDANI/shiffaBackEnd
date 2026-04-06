@@ -172,7 +172,9 @@ import { AuthGuard } from './auth/auth.guard';
       useFactory: (configService: ConfigService) => ({
         connection: {
           host: configService.get<string>('QUEUE_REDIS_HOST', 'localhost'),
-          port: configService.get<number>('QUEUE_REDIS_PORT', 6381),
+          port: configService.get<number>('QUEUE_REDIS_PORT', 6379),
+          password: configService.get<string>('QUEUE_REDIS_PASSWORD'),
+          tls: configService.get<string>('QUEUE_REDIS_TLS') === 'true' ? {} : undefined,
         },
       }),
     }),
@@ -199,10 +201,10 @@ import { AuthGuard } from './auth/auth.guard';
       provide: APP_GUARD,
       useClass: SubscriptionGuard,
     },
-    // {
-    //   provide: APP_GUARD,
-    //   useClass: SubscriptionPlanGuard,
-    // },
+    {
+      provide: APP_GUARD,
+      useClass: SubscriptionPlanGuard,
+    },
   ],
 })
 export class AppModule implements NestModule {

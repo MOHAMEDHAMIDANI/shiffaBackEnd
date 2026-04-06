@@ -41,6 +41,8 @@ export class PrescriptionController {
   ) { }
 
   @Post()
+  @RequirePlan([])
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.DOCTOR, role_type.ADMIN)
   create(@Req() req: Request, @Body() dto: CreatePrescriptionDto) {
     return this.prescriptionService.createPrescription(dto, {

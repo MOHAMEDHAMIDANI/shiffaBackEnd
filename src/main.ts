@@ -65,6 +65,12 @@ async function bootstrap() {
     Sentry.init({
       dsn: sentryDsn,
       environment: configService.get<string>('NODE_ENV', 'development'),
+      integrations: [
+        // Add profiling integration
+        require('@sentry/profiling-node').nodeProfilingIntegration(),
+      ],
+      tracesSampleRate: 1.0, 
+      profilesSampleRate: 1.0,
     });
   }
 

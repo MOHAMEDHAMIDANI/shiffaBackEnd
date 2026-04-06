@@ -5,7 +5,7 @@ import { Repository, LessThan, DataSource } from 'typeorm';
 import { ClinicSubscriptionEntity } from './entity/clinic_subscription.entity';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { JobExecutionLogEntity } from './entity/job_execution_log.entity';
-import { SubscriptionStatus, SubscriptionPlanTier, job_execution_status } from 'src/common/enum/all.enum';
+import { SubscriptionStatus, SubscriptionPlanTier, job_execution_status, role_type } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class SubscriptionService {
@@ -31,6 +31,8 @@ export class SubscriptionService {
   async resolveClinicIdAndSubscription(
     providedClinicId?: string | null,
     providedBranchId?: string | null,
+    providedDoctorId?: string | null,
+    user?: any | null,
   ): Promise<{ clinicId: string | null; subscription: ClinicSubscriptionEntity | null; }> {
     let clinicId = providedClinicId;
     if (!clinicId && providedBranchId) {
@@ -44,6 +46,71 @@ export class SubscriptionService {
         }
       } catch (error) {
         this.logger.warn(`Could not resolve branchId ${providedBranchId} to a clinic: ${error.message}`);
+      }
+    }
+
+    // NEW: Resolve clinicId from a provided doctorId
+    if (!clinicId && providedDoctorId) {
+      try {
+        // Try primary branch first
+        let result = await this.dataSource.query(
+          'SELECT cb.clinic_id FROM doctor d JOIN clinic_branch cb ON cb.id = d.primary_branch_id WHERE d.id = $1 LIMIT 1',
+          [providedDoctorId]
+        );
+        
+        // If not found, try any associated branch
+        if (!result || result.length === 0) {
+          result = await this.dataSource.query(
+            'SELECT cb.clinic_id FROM doctor_branch_associations dba JOIN clinic_branch cb ON cb.id = dba.branch_id WHERE dba.doctor_id = $1 LIMIT 1',
+            [providedDoctorId]
+          );
+        }
+        
+        if (result && result.length > 0) {
+          clinicId = result[0].clinic_id;
+        }
+      } catch (error) {
+        this.logger.warn(`Could not resolve doctorId ${providedDoctorId} to a clinic: ${error.message}`);
+      }
+    }
+
+    // NEW: Resolve clinicId from the user context if missing (e.g., for analytics endpoints)
+    if (!clinicId && user && user.sub && user.role) {
+      try {
+        if (user.role === role_type.CLINIC_OWNER) {
+          const result = await this.dataSource.query(
+            'SELECT c.id FROM clinic c JOIN clinic_owner co ON c.owner_id = co.id WHERE co.user_id = $1 LIMIT 1',
+            [user.sub]
+          );
+          if (result && result.length > 0) clinicId = result[0].id;
+        } else {
+          // Check if they appear in clinic_member (covers doctors, receptionists, nurses, admins, etc)
+          let result = await this.dataSource.query(
+            'SELECT clinic_id FROM clinic_member WHERE user_id = $1 LIMIT 1',
+            [user.sub]
+          );
+
+          // If not found in clinic_member, and user is a DOCTOR, try alternative mappings
+          if ((!result || result.length === 0) && user.role === role_type.DOCTOR) {
+            // Try primary branch
+            result = await this.dataSource.query(
+              'SELECT cb.clinic_id FROM doctor d JOIN clinic_branch cb ON cb.id = d.primary_branch_id WHERE d.user_id = $1 LIMIT 1',
+              [user.sub]
+            );
+            
+            // Try associations
+            if (!result || result.length === 0) {
+              result = await this.dataSource.query(
+                'SELECT cb.clinic_id FROM doctor_branch_associations dba JOIN clinic_branch cb ON cb.id = dba.branch_id JOIN doctor d ON d.id = dba.doctor_id WHERE d.user_id = $1 LIMIT 1',
+                [user.sub]
+              );
+            }
+          }
+
+          if (result && result.length > 0) clinicId = result[0].clinic_id;
+        }
+      } catch (error) {
+        this.logger.warn(`Could not resolve user ${user.sub} to a clinic: ${error.message}`);
       }
     }
 
