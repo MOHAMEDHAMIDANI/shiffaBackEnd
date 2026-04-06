@@ -170,14 +170,28 @@ import Redis from 'ioredis';
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        connection: new Redis({
+      useFactory: (configService: ConfigService) => {
+        const redis = new Redis({
           host: configService.get('QUEUE_REDIS_HOST'),
           port: configService.get('QUEUE_REDIS_PORT', 6379),
           password: configService.get('QUEUE_REDIS_PASSWORD'),
+          tls: {
+            rejectUnauthorized: false,
+          },
           maxRetriesPerRequest: null,
-        }),
-      }),
+          enableReadyCheck: false,
+          retryStrategy: (times) => {
+            if (times > 3) return null;
+            return Math.min(times * 200, 1000);
+          },
+        });
+
+        redis.on('error', (err) => {
+          console.error('Bull Queue Redis Error:', err);
+        });
+
+        return { connection: redis };
+      },
     }),
     ThrottlerModule.forRoot({
       throttlers: [

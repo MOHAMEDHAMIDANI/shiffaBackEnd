@@ -13,22 +13,54 @@ export const REDIS_CLIENTS = {
     providers: [
         {
             provide: REDIS_CLIENTS.CACHE,
-            useFactory: (configService: ConfigService) =>
-                new Redis({
+            useFactory: (configService: ConfigService) => {
+                const redis = new Redis({
                     host: configService.get('REDIS_CACHE_HOST'),
                     port: configService.get('REDIS_CACHE_PORT', 6379),
                     password: configService.get('REDIS_CACHE_PASSWORD'),
-                }),
+                    tls: {
+                        rejectUnauthorized: false,
+                    },
+                    maxRetriesPerRequest: null,
+                    enableReadyCheck: false,
+                    retryStrategy: (times) => {
+                        if (times > 3) return null;
+                        return Math.min(times * 200, 1000);
+                    },
+                });
+
+                redis.on('error', (err) => {
+                    console.error('Redis Cache Error:', err);
+                });
+
+                return redis;
+            },
             inject: [ConfigService],
         },
         {
             provide: REDIS_CLIENTS.GEO,
-            useFactory: (configService: ConfigService) =>
-                new Redis({
+            useFactory: (configService: ConfigService) => {
+                const redis = new Redis({
                     host: configService.get('REDIS_GEO_HOST'),
                     port: configService.get('REDIS_GEO_PORT', 6379),
                     password: configService.get('REDIS_GEO_PASSWORD'),
-                }),
+                    tls: {
+                        rejectUnauthorized: false,
+                    },
+                    maxRetriesPerRequest: null,
+                    enableReadyCheck: false,
+                    retryStrategy: (times) => {
+                        if (times > 3) return null;
+                        return Math.min(times * 200, 1000);
+                    },
+                });
+
+                redis.on('error', (err) => {
+                    console.error('Redis Geo Error:', err);
+                });
+
+                return redis;
+            },
             inject: [ConfigService],
         },
     ],
