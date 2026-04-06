@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shiffa}
       POSTGRES_USER: ${POSTGRES_USER:-mohamed}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shiffa}
     ports:
       - '127.0.0.1:5432:5432'
     volumes:
@@ -22,10 +22,11 @@ services:
   postgres-global:
     image: postgres:16
     container_name: postgres-global
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${GLOBAL_DB_NAME:-globaldb}
       POSTGRES_USER: ${GLOBAL_DB_USER:-mohamed}
-      POSTGRES_PASSWORD: ${GLOBAL_DB_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${GLOBAL_DB_PASSWORD:-globalpass}
     ports:
       - '127.0.0.1:5433:5432'
     volumes:
@@ -41,8 +42,8 @@ services:
   redis-cache:
     image: redis:7
     container_name: redis-cache
-    command:
-      ['redis-server', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
     ports:
       - '127.0.0.1:6379:6379'
     networks:
@@ -56,19 +57,19 @@ services:
   redis-queue:
     image: redis:7
     container_name: redis-queue
-    command: [
-        'redis-server',
-        '--appendonly',
-        'yes', # Persist to disk
-        '--appendfsync',
-        'everysec', # Balance performance/safety
-        '--maxmemory-policy',
-        'noeviction', # Never evict jobs
-      ]
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - yes
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
     ports:
       - '127.0.0.1:6381:6379'
     volumes:
-      - redis_queue_data:/data # Persist queue data
+      - redis_queue_data:/data
     networks:
       - shiffa-network
     healthcheck:
@@ -76,17 +77,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
   redis-geo:
     image: redis:7
     container_name: redis-geo
+    restart: unless-stopped
     command:
-      [
-        'redis-server',
-        '--appendonly',
-        'yes',
-        '--maxmemory-policy',
-        'noeviction',
-      ]
+      - redis-server
+      - --appendonly
+      - yes
+      - --maxmemory-policy
+      - noeviction
     ports:
       - '127.0.0.1:6380:6379'
     volumes:
@@ -102,6 +103,7 @@ services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.2
     container_name: shiffa-elasticsearch
+    restart: unless-stopped
     environment:
       - node.name=shiffa-es
       - cluster.name=shiffa-es-cluster
@@ -109,9 +111,8 @@ services:
       - xpack.security.enabled=false
       - xpack.security.enrollment.enabled=false
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
-    # Expose port 9200 temporarily for local development
     ports:
-      - '9200:9200'
+      - '127.0.0.1:9200:9200'
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     networks:
@@ -125,11 +126,9 @@ services:
   kibana:
     image: docker.elastic.co/kibana/kibana:8.15.2
     container_name: shiffa-kibana
+    restart: unless-stopped
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-    # Do not expose Kibana in production — use SSH tunnel if needed
-    # ports:
-    #   - '5601:5601'
     depends_on:
       elasticsearch:
         condition: service_healthy

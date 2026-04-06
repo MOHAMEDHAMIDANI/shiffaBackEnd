@@ -13,20 +13,78 @@ export const REDIS_CLIENTS = {
     providers: [
         {
             provide: REDIS_CLIENTS.CACHE,
-            useFactory: (configService: ConfigService) =>
-                new Redis({
-                    host: configService.get<string>('REDIS_CACHE_HOST', 'localhost'),
-                    port: configService.get<number>('REDIS_CACHE_PORT', 6379),
-                }),
+            useFactory: (configService: ConfigService) => {
+                const redisUrl = configService.get('CACHE_REDIS_URL') || configService.get('REDIS_URL');
+                const useTls = configService.get('REDIS_USE_TLS') === 'true' || 
+                              configService.get('REDIS_CACHE_TLS') === 'true' || 
+                              (redisUrl && redisUrl.startsWith('rediss://'));
+
+                const redisOptions: any = {
+                    maxRetriesPerRequest: null,
+                    enableReadyCheck: false,
+                    retryStrategy: (times) => {
+                        if (times > 3) return null;
+                        return Math.min(times * 200, 1000);
+                    },
+                };
+
+                if (useTls) {
+                    redisOptions.tls = { rejectUnauthorized: false };
+                }
+
+                const redis = redisUrl
+                    ? new Redis(redisUrl, redisOptions)
+                    : new Redis({
+                        host: configService.get('REDIS_CACHE_HOST'),
+                        port: configService.get('REDIS_CACHE_PORT', 6379),
+                        password: configService.get('REDIS_CACHE_PASSWORD'),
+                        ...redisOptions,
+                    });
+
+                redis.on('error', (err) => {
+                    console.error('Redis Cache Error:', err);
+                });
+
+                return redis;
+            },
             inject: [ConfigService],
         },
         {
             provide: REDIS_CLIENTS.GEO,
-            useFactory: (configService: ConfigService) =>
-                new Redis({
-                    host: configService.get<string>('REDIS_GEO_HOST', 'localhost'),
-                    port: configService.get<number>('REDIS_GEO_PORT', 6380),
-                }),
+            useFactory: (configService: ConfigService) => {
+                const redisUrl = configService.get('GEO_REDIS_URL') || configService.get('REDIS_URL');
+                const useTls = configService.get('REDIS_USE_TLS') === 'true' || 
+                              configService.get('REDIS_GEO_TLS') === 'true' || 
+                              (redisUrl && redisUrl.startsWith('rediss://'));
+
+                const redisOptions: any = {
+                    maxRetriesPerRequest: null,
+                    enableReadyCheck: false,
+                    retryStrategy: (times) => {
+                        if (times > 3) return null;
+                        return Math.min(times * 200, 1000);
+                    },
+                };
+
+                if (useTls) {
+                    redisOptions.tls = { rejectUnauthorized: false };
+                }
+
+                const redis = redisUrl
+                    ? new Redis(redisUrl, redisOptions)
+                    : new Redis({
+                        host: configService.get('REDIS_GEO_HOST'),
+                        port: configService.get('REDIS_GEO_PORT', 6379),
+                        password: configService.get('REDIS_GEO_PASSWORD'),
+                        ...redisOptions,
+                    });
+
+                redis.on('error', (err) => {
+                    console.error('Redis Geo Error:', err);
+                });
+
+                return redis;
+            },
             inject: [ConfigService],
         },
     ],

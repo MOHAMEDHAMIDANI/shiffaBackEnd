@@ -1,0 +1,222 @@
+{
+  "info": {
+    "name": "Shiffa Patient API",
+    "description": "Patient Management API collection",
+    "version": "1.0.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Patient Management",
+      "item": [
+        {
+          "name": "Create Patient (User Patient)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"dateOfBirth\": \"1990-05-15\",\n  \"gender\": \"MALE\",\n  \"bloodType\": \"O_POSITIVE\",\n  \"height\": 180,\n  \"weight\": 75,\n  \"allergies\": [\"Penicillin\", \"Nuts\"],\n  \"chronicConditions\": [\"Diabetes\", \"Hypertension\"],\n  \"address\": \"123 Main St, Algiers\",\n  \"longitude\": 3.0588,\n  \"latitude\": 36.7372,\n  \"emergencyContactName\": \"John Doe\",\n  \"emergencyContactPhone\": \"+213-555-1234\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient",
+              "host": ["{{base_url}}"],
+              "path": ["patient"]
+            }
+          }
+        },
+        {
+          "name": "Create Clinic Patient",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"550e8400-e29b-41d4-a716-446655440010\",\n  \"dateOfBirth\": \"1992-08-20\",\n  \"gender\": \"FEMALE\",\n  \"bloodType\": \"A_POSITIVE\",\n  \"height\": 165,\n  \"weight\": 60,\n  \"allergies\": [\"Sulfa drugs\"],\n  \"chronicConditions\": [\"Asthma\"],\n  \"address\": \"456 Oak Ave, Oran\",\n  \"longitude\": -0.6417,\n  \"latitude\": 35.7339,\n  \"emergencyContactName\": \"Jane Smith\",\n  \"emergencyContactPhone\": \"+213-555-5678\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/clinic",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient by User ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/user/550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "user", "550e8400-e29b-41d4-a716-446655440000"]
+            }
+          }
+        },
+        {
+          "name": "Get Clinic Patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/clinic/550e8400-e29b-41d4-a716-446655440010?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic", "550e8400-e29b-41d4-a716-446655440010"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Patient",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dateOfBirth\": \"1990-05-15\",\n  \"gender\": \"MALE\",\n  \"bloodType\": \"O_POSITIVE\",\n  \"height\": 182,\n  \"weight\": 78,\n  \"allergies\": [\"Penicillin\", \"Nuts\"],\n  \"chronicConditions\": [\"Diabetes\", \"Hypertension\"],\n  \"address\": \"789 Pine St, Algiers\",\n  \"emergencyContactName\": \"John Doe\",\n  \"emergencyContactPhone\": \"+213-555-1234\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Archive Patient",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Restore Patient",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/restore",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "restore"]
+            }
+          }
+        },
+        {
+          "name": "Link Patient to User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\",\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/link-to-user",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "link-to-user"]
+            }
+          }
+        },
+        {
+          "name": "Merge Clinic Patient with User",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/merge-with-user/550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "merge-with-user", "550e8400-e29b-41d4-a716-446655440000"]
+            }
+          }
+        },
+        {
+          "name": "Unlink Patient from User",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/unlink-from-user",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "unlink-from-user"]
+            }
+          }
+        },
+        {
+          "name": "Search Clinic Patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/clinic/550e8400-e29b-41d4-a716-446655440010/search?searchTerm=john&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic", "550e8400-e29b-41d4-a716-446655440010", "search"],
+              "query": [
+                {
+                  "key": "searchTerm",
+                  "value": "john"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    }
+  ]
+}

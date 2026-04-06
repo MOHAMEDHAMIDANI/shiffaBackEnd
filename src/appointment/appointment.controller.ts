@@ -13,6 +13,7 @@ import {
   UseGuards,
   Req,
   Res,
+  SetMetadata,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AppointmentService } from './appointment.service';
@@ -27,6 +28,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CalenderService } from './calender.service';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @Controller('appointment')
 export class AppointmentController {
@@ -242,6 +244,7 @@ export class AppointmentController {
 
   @Get('doctor/:doctorId/appointments')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getDoctorAppointments(
     @Param('doctorId') doctorId: string,
     @Query('startDate') startDate?: string,
@@ -263,6 +266,7 @@ export class AppointmentController {
 
   @Get('clinic/:clinicId/appointments')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getClinicAppointments(
     @Param('clinicId') clinicId: string,
     @Query('startDate') startDate?: string,
@@ -286,6 +290,7 @@ export class AppointmentController {
 
   @Get('stats/doctor/:doctorId')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getDoctorStats(
     @Param('doctorId') doctorId: string,
     @Query('startDate') startDate: string,
@@ -307,6 +312,7 @@ export class AppointmentController {
 
   @Get('calendar/month')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getCalendarMonth(
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId: string,
@@ -322,6 +328,7 @@ export class AppointmentController {
 
   @Get('calendar/week')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getCalendarWeek(
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId: string,
@@ -335,6 +342,7 @@ export class AppointmentController {
 
   @Get('calendar/day')
   @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getCalendarDay(
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId: string,

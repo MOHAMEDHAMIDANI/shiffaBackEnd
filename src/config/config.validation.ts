@@ -25,14 +25,20 @@ export const configValidationSchema = Joi.object({
   // Redis (Queue)
   QUEUE_REDIS_HOST: Joi.string().default('localhost'),
   QUEUE_REDIS_PORT: Joi.number().default(6381),
+  QUEUE_REDIS_PASSWORD: Joi.string().optional().allow(''),
+  QUEUE_REDIS_TLS: Joi.string().optional().allow(''),
 
   // Redis (Cache)
   REDIS_CACHE_HOST: Joi.string().default('localhost'),
   REDIS_CACHE_PORT: Joi.number().default(6379),
+  REDIS_CACHE_PASSWORD: Joi.string().optional().allow(''),
+  REDIS_CACHE_TLS: Joi.string().optional().allow(''),
 
   // Redis (Geo)
   REDIS_GEO_HOST: Joi.string().default('localhost'),
   REDIS_GEO_PORT: Joi.number().default(6380),
+  REDIS_GEO_PASSWORD: Joi.string().optional().allow(''),
+  REDIS_GEO_TLS: Joi.string().optional().allow(''),
   REDIS_GEO_BRANCH_KEY: Joi.string().default('geo:clinic_branch'),
 
   // JWT

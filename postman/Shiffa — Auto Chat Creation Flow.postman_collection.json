@@ -1,0 +1,721 @@
+{
+  "info": {
+    "name": "Shiffa — Auto Chat Creation Flow",
+    "description": "Complete flow for testing automatic clinic/branch chat creation and doctor auto-addition to conversations when they accept join requests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1️⃣ Authentication & Setup",
+      "item": [
+        {
+          "name": "Clinic Owner Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('owner_token', jsonData.accessToken || jsonData.token);",
+                  "    pm.environment.set('owner_id', jsonData.user.id);",
+                  "    pm.environment.set('owner_email', jsonData.user.email);",
+                  "    console.log('✓ Clinic Owner logged in:', pm.environment.get('owner_email'));",
+                  "} else {",
+                  "    console.log('Login failed');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"clinic.owner@shiffa.com\",\n  \"password\": \"SecurePassword123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Doctor Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('doctor_token', jsonData.accessToken || jsonData.token);",
+                  "    pm.environment.set('doctor_id', jsonData.user.id);",
+                  "    pm.environment.set('doctor_email', jsonData.user.email);",
+                  "    console.log('✓ Doctor logged in:', pm.environment.get('doctor_email'));",
+                  "} else {",
+                  "    console.log('Doctor login failed');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"doctor@shiffa.com\",\n  \"password\": \"DoctorPass123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2️⃣ Create Clinic (Auto-creates Clinic Staff Chat)",
+      "item": [
+        {
+          "name": "Create Clinic with First Branch",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('clinic_id', jsonData.id);",
+                  "    pm.environment.set('branch_id', jsonData.branches[0].id);",
+                  "    console.log('✓ Clinic created:', pm.environment.get('clinic_id'));",
+                  "    console.log('✓ First branch created:', pm.environment.get('branch_id'));",
+                  "    console.log('⏳ Clinic staff chat should be auto-created...');",
+                  "    console.log('⏳ Branch staff chat should be auto-created...');",
+                  "} else {",
+                  "    console.log('Clinic creation failed:', pm.response.code);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Central Medical Clinic\",\n  \"description\": \"Modern healthcare facility\",\n  \"licenseNumber\": \"LIC-2024-001\",\n  \"registrationNumber\": \"REG-2024-001\",\n  \"maxBranches\": 5,\n  \"firstBranch\": {\n    \"address\": \"123 Main Street, Downtown\",\n    \"wilaya\": \"Algiers\",\n    \"commune\": \"Ben Aknoun\",\n    \"phoneNumber\": \"021-123-4567\",\n    \"email\": \"branch@clinic.com\",\n    \"openingTime\": \"08:00\",\n    \"closingTime\": \"17:00\",\n    \"appointmentDuration\": 30,\n    \"openDays\": [\"MON\", \"TUE\", \"WED\", \"THU\", \"FRI\"],\n    \"isMainBranch\": true,\n    \"isActive\": true,\n    \"onlineBookingEnabled\": true,\n    \"latitude\": 36.7595,\n    \"longitude\": 3.0588\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Additional Branch (Auto-creates Branch Staff Chat)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('branch_2_id', jsonData.id);",
+                  "    console.log('✓ Second branch created:', pm.environment.get('branch_2_id'));",
+                  "    console.log('⏳ Branch staff chat should be auto-created...');",
+                  "} else {",
+                  "    console.log('Branch creation failed:', pm.response.code);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"456 Boulevard Street, Uptown\",\n  \"wilaya\": \"Algiers\",\n  \"commune\": \"El Biar\",\n  \"phoneNumber\": \"021-234-5678\",\n  \"email\": \"uptown@clinic.com\",\n  \"openingTime\": \"09:00\",\n  \"closingTime\": \"18:00\",\n  \"appointmentDuration\": 30,\n  \"openDays\": [\"MON\", \"TUE\", \"WED\", \"THU\", \"FRI\", \"SAT\"],\n  \"isMainBranch\": false,\n  \"isActive\": true,\n  \"onlineBookingEnabled\": true,\n  \"latitude\": 36.8,\n  \"longitude\": 3.1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic/{{clinic_id}}/branch",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic",
+                "{{clinic_id}}",
+                "branch"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3️⃣ Verify Chats Auto-Created",
+      "item": [
+        {
+          "name": "Get Clinic Owner's Conversations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    console.log('Total conversations:', jsonData.length);",
+                  "    jsonData.forEach(function(conv) {",
+                  "        console.log('- Type:', conv.type, '| ID:', conv.id, '| Name:', conv.name);",
+                  "    });",
+                  "} else {",
+                  "    console.log('Failed to fetch conversations');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/conversation/user/conversations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "conversation",
+                "user",
+                "conversations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Doctor's Conversations (Should be empty initially)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    console.log('Doctor conversations count:', jsonData.length);",
+                  "    console.log('⏳ Will increase after approving join request...');",
+                  "} else {",
+                  "    console.log('Failed to fetch doctor conversations');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/conversation/user/conversations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "conversation",
+                "user",
+                "conversations"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4️⃣ Create Join Request",
+      "item": [
+        {
+          "name": "Send Join Request to Doctor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('request_id', jsonData.id);",
+                  "    console.log('✓ Join request created:', pm.environment.get('request_id'));",
+                  "    console.log('Status:', jsonData.status);",
+                  "} else {",
+                  "    console.log('Join request creation failed:', pm.response.code);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"{{clinic_id}}\",\n  \"doctorCode\": \"{{doctor_email}}\",\n  \"branchIds\": [\"{{branch_id}}\", \"{{branch_2_id}}\"],\n  \"proposedFee\": 2500,\n  \"proposedAssociationType\": \"FULL_TIME\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5️⃣ Doctor Receives & Reviews Request",
+      "item": [
+        {
+          "name": "Get Received Join Requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": [
+                "if (pm.response.code === 200) {",
+                "    var jsonData = pm.response.json();",
+                "    console.log('Received requests count:', jsonData.length);",
+                "    if (jsonData.length > 0) {",
+                "        console.log('✓ Request found with ID:', jsonData[0].id);",
+                "        pm.environment.set('request_id', jsonData[0].id);",
+                "    }",
+                "}"
+              ],
+              "type": "text/javascript"
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request/received",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request",
+                "received"
+              ]
+            }
+          }
+        },
+        {
+          "name": "View Request Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request/{{request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request",
+                "{{request_id}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6️⃣ Doctor Approves Request (Auto-adds to Chats)",
+      "item": [
+        {
+          "name": "Approve Join Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    console.log('✓ Join request APPROVED');",
+                  "    console.log('Status:', jsonData.status);",
+                  "    console.log('⏳ Doctor is being auto-added to:');",
+                  "    console.log('   - Clinic staff chat');",
+                  "    console.log('   - Branch staff chats (' + (jsonData.branchIds ? jsonData.branchIds.length : '0') + ' branches)');",
+                  "} else {",
+                  "    console.log('Approval failed:', pm.response.code);",
+                  "    console.log(pm.response.text());",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approve\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request/{{request_id}}/respond",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request",
+                "{{request_id}}",
+                "respond"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7️⃣ Verify Doctor Auto-Added to Chats",
+      "item": [
+        {
+          "name": "Get Doctor's Conversations After Approval",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    console.log('\\n📊 Doctor conversations AFTER approval:');",
+                  "    console.log('Total conversations:', jsonData.length);",
+                  "    var clinicChats = jsonData.filter(c => c.type === 'CLINIC_STAFF');",
+                  "    var branchChats = jsonData.filter(c => c.type === 'BRANCH_STAFF');",
+                  "    console.log('  - Clinic staff chats:', clinicChats.length);",
+                  "    console.log('  - Branch staff chats:', branchChats.length);",
+                  "    ",
+                  "    if (clinicChats.length > 0) {",
+                  "        console.log('\\n✓ SUCCESS: Doctor is in clinic staff chat');",
+                  "        clinicChats.forEach(c => console.log('    • ' + c.name));",
+                  "    }",
+                  "    if (branchChats.length > 0) {",
+                  "        console.log('✓ SUCCESS: Doctor is in branch staff chats');",
+                  "        branchChats.forEach(c => console.log('    • ' + c.name));",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/conversation/user/conversations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "conversation",
+                "user",
+                "conversations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Clinic Staff Chat Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/conversation/clinic/{{clinic_id}}/staff",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "conversation",
+                "clinic",
+                "{{clinic_id}}",
+                "staff"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8️⃣ Test Rejection Flow (Optional)",
+      "item": [
+        {
+          "name": "Create Another Join Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.environment.set('request_id_reject', jsonData.id);",
+                  "    console.log('✓ Join request created for rejection test:', pm.environment.get('request_id_reject'));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{owner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"{{clinic_id}}\",\n  \"doctorCode\": \"another.doctor@shiffa.com\",\n  \"branchIds\": [\"{{branch_id}}\"],\n  \"proposedFee\": 3000,\n  \"proposedAssociationType\": \"PART_TIME\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reject Join Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    console.log('✓ Join request REJECTED');",
+                  "    console.log('Doctor NOT added to chats (as expected)');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{doctor_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approve\": false,\n  \"rejectionReason\": \"Scheduling conflict with existing commitments\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/clinic-join-request/{{request_id_reject}}/respond",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinic-join-request",
+                "{{request_id_reject}}",
+                "respond"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": []
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": []
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000/api",
+      "type": "string"
+    },
+    {
+      "key": "owner_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "doctor_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clinic_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "branch_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "branch_2_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "request_id_reject",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "owner_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "doctor_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "owner_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "doctor_email",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

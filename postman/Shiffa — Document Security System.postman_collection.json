@@ -1,0 +1,274 @@
+{
+  "info": {
+    "name": "Shiffa — Document Security System",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Endpoints for document security, permissions, access logs, emergency access, compliance, and consent."
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:3000" },
+    { "key": "permission_id", "value": "" },
+    { "key": "request_id", "value": "" },
+    { "key": "document_id", "value": "" },
+    { "key": "user_id", "value": "" },
+    { "key": "patient_id", "value": "" },
+    { "key": "event_id", "value": "" },
+    { "key": "consent_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Permission Requests",
+      "item": [
+        {
+          "name": "Request Permission",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/request", "host": ["{{base_url}}"], "path": ["permissions", "request"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"documentIds\": [\"{{document_id}}\"],\n  \"requestedBy\": \"{{user_id}}\",\n  \"granteeId\": \"{{user_id}}\",\n  \"patientId\": \"{{patient_id}}\",\n  \"requestedPermission\": \"VIEW\",\n  \"reason\": \"Consultation\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Approve Request",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/request/{{request_id}}/approve", "host": ["{{base_url}}"], "path": ["permissions", "request", "{{request_id}}", "approve"] },
+            "body": { "mode": "raw", "raw": "{\n  \"approvedBy\": \"{{user_id}}\",\n  \"responseNote\": \"Approved\"\n}" }
+          }
+        },
+        {
+          "name": "Deny Request",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/request/{{request_id}}/deny", "host": ["{{base_url}}"], "path": ["permissions", "request", "{{request_id}}", "deny"] },
+            "body": { "mode": "raw", "raw": "{\n  \"respondedBy\": \"{{user_id}}\",\n  \"responseNote\": \"Denied\"\n}" }
+          }
+        },
+        {
+          "name": "Get Pending Requests",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/requests/pending", "host": ["{{base_url}}"], "path": ["permissions", "requests", "pending"] } }
+        },
+        {
+          "name": "Get My Requests",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/requests/my-requests?userId={{user_id}}", "host": ["{{base_url}}"], "path": ["permissions", "requests", "my-requests"], "query": [{ "key": "userId", "value": "{{user_id}}" }] } }
+        }
+      ]
+    },
+    {
+      "name": "Permissions",
+      "item": [
+        {
+          "name": "Grant Permission",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/grant", "host": ["{{base_url}}"], "path": ["permissions", "grant"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"documentId\": \"{{document_id}}\",\n  \"granteeId\": \"{{user_id}}\",\n  \"granteeType\": \"USER\",\n  \"permission\": \"VIEW\",\n  \"expiresAt\": \"2030-01-01T00:00:00.000Z\",\n  \"grantedById\": \"{{user_id}}\",\n  \"patientId\": \"{{patient_id}}\",\n  \"purpose\": \"Consultation\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Bulk Grant",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/bulk-grant", "host": ["{{base_url}}"], "path": ["permissions", "bulk-grant"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grants\": [\n    {\n      \"documentId\": \"{{document_id}}\",\n      \"granteeId\": \"{{user_id}}\",\n      \"granteeType\": \"USER\",\n      \"permission\": \"VIEW\",\n      \"expiresAt\": \"2030-01-01T00:00:00.000Z\",\n      \"grantedById\": \"{{user_id}}\",\n      \"patientId\": \"{{patient_id}}\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Delegate Permission",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/delegate", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "delegate"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"granteeId\": \"{{user_id}}\",\n  \"granteeType\": \"USER\",\n  \"permission\": \"VIEW\",\n  \"delegatedById\": \"{{user_id}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Extend Permission",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/extend", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "extend"] },
+            "body": { "mode": "raw", "raw": "{\n  \"newExpiryDate\": \"2031-01-01T00:00:00.000Z\"\n}" }
+          }
+        },
+        {
+          "name": "Revoke Permission",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/revoke", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "revoke"] },
+            "body": { "mode": "raw", "raw": "{\n  \"revokedBy\": \"{{user_id}}\",\n  \"reason\": \"No longer needed\"\n}" }
+          }
+        },
+        {
+          "name": "Get User Permissions",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/user/{{user_id}}", "host": ["{{base_url}}"], "path": ["permissions", "user", "{{user_id}}"] } }
+        },
+        {
+          "name": "Get Document Permissions",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/document/{{document_id}}", "host": ["{{base_url}}"], "path": ["permissions", "document", "{{document_id}}"] } }
+        },
+        {
+          "name": "Get Permission By Id",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/{{permission_id}}", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}"] } }
+        },
+        {
+          "name": "Get Permission Chain",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/chain", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "chain"] } }
+        }
+      ]
+    },
+    {
+      "name": "Access Policies",
+      "item": [
+        {
+          "name": "Create Policy",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/policy", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "policy"] },
+            "body": { "mode": "raw", "raw": "{\n  \"createdBy\": \"{{user_id}}\",\n  \"allowedCountries\": [\"DZ\"],\n  \"maxDownloadsPerDay\": 20\n}" }
+          }
+        },
+        {
+          "name": "Update Policy",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/policy", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "policy"] },
+            "body": { "mode": "raw", "raw": "{\n  \"maxAccessesPerHour\": 50\n}" }
+          }
+        },
+        {
+          "name": "Get Policy",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/policy", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "policy"] } }
+        },
+        {
+          "name": "Deactivate Policy",
+          "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/policy", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "policy"] } }
+        }
+      ]
+    },
+    {
+      "name": "Audit Logs",
+      "item": [
+        {
+          "name": "Get Permission Audit Log",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/{{permission_id}}/audit-log", "host": ["{{base_url}}"], "path": ["permissions", "{{permission_id}}", "audit-log"] } }
+        }
+      ]
+    },
+    {
+      "name": "Emergency Access",
+      "item": [
+        {
+          "name": "Initiate Emergency Access",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/emergency-access/initiate", "host": ["{{base_url}}"], "path": ["permissions", "emergency-access", "initiate"] },
+            "body": { "mode": "raw", "raw": "{\n  \"documentIds\": [\"{{document_id}}\"],\n  \"patientId\": \"{{patient_id}}\",\n  \"accessedBy\": \"{{user_id}}\",\n  \"justification\": \"Emergency care\",\n  \"emergencyType\": \"TRAUMA\",\n  \"ipAddress\": \"127.0.0.1\"\n}" }
+          }
+        },
+        {
+          "name": "Get Pending Reviews",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/emergency-access/pending-review", "host": ["{{base_url}}"], "path": ["permissions", "emergency-access", "pending-review"] } }
+        },
+        {
+          "name": "Review Emergency Access",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/emergency-access/{{event_id}}/review", "host": ["{{base_url}}"], "path": ["permissions", "emergency-access", "{{event_id}}", "review"] },
+            "body": { "mode": "raw", "raw": "{\n  \"reviewedBy\": \"{{user_id}}\",\n  \"reviewStatus\": \"JUSTIFIED\",\n  \"reviewNotes\": \"Valid emergency\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Security",
+      "item": [
+        {
+          "name": "Get Security Events",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/security/events", "host": ["{{base_url}}"], "path": ["permissions", "security", "events"] } }
+        },
+        {
+          "name": "Get Security Event",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/security/events/{{event_id}}", "host": ["{{base_url}}"], "path": ["permissions", "security", "events", "{{event_id}}"] } }
+        },
+        {
+          "name": "Get User Risk Score",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/security/user/{{user_id}}/risk-score", "host": ["{{base_url}}"], "path": ["permissions", "security", "user", "{{user_id}}", "risk-score"] } }
+        }
+      ]
+    },
+    {
+      "name": "Compliance",
+      "item": [
+        {
+          "name": "Generate Compliance Report",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/compliance/reports/generate", "host": ["{{base_url}}"], "path": ["permissions", "compliance", "reports", "generate"] },
+            "body": { "mode": "raw", "raw": "{\n  \"reportType\": \"HIPAA\",\n  \"periodStart\": \"2025-01-01T00:00:00.000Z\",\n  \"periodEnd\": \"2025-12-31T23:59:59.000Z\",\n  \"generatedBy\": \"{{user_id}}\",\n  \"includeRecommendations\": true\n}" }
+          }
+        },
+        {
+          "name": "List Compliance Reports",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/compliance/reports", "host": ["{{base_url}}"], "path": ["permissions", "compliance", "reports"] } }
+        },
+        {
+          "name": "Get Compliance Report",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/compliance/reports/{{event_id}}", "host": ["{{base_url}}"], "path": ["permissions", "compliance", "reports", "{{event_id}}"] } }
+        }
+      ]
+    },
+    {
+      "name": "Consent",
+      "item": [
+        {
+          "name": "Record Consent",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/consent/record", "host": ["{{base_url}}"], "path": ["permissions", "consent", "record"] },
+            "body": { "mode": "raw", "raw": "{\n  \"patientId\": \"{{patient_id}}\",\n  \"consentType\": \"GENERAL_TREATMENT\",\n  \"description\": \"General treatment consent\"\n}" }
+          }
+        },
+        {
+          "name": "Get Patient Consents",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/consent/patient/{{patient_id}}", "host": ["{{base_url}}"], "path": ["permissions", "consent", "patient", "{{patient_id}}"] } }
+        },
+        {
+          "name": "Revoke Consent",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/permissions/consent/{{consent_id}}/revoke", "host": ["{{base_url}}"], "path": ["permissions", "consent", "{{consent_id}}", "revoke"] },
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"Patient revoked consent\"\n}" }
+          }
+        },
+        {
+          "name": "Verify Consent",
+          "request": { "method": "GET", "url": { "raw": "{{base_url}}/permissions/consent/verify?patientId={{patient_id}}&purpose=Consultation", "host": ["{{base_url}}"], "path": ["permissions", "consent", "verify"], "query": [{ "key": "patientId", "value": "{{patient_id}}" }, { "key": "purpose", "value": "Consultation" }] } }
+        }
+      ]
+    }
+  ]
+}

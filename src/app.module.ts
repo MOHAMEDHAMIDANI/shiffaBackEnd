@@ -67,6 +67,7 @@ import { SupabaseModule } from './supabase/supabase.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
 import { AuthGuard } from './auth/auth.guard';
+import Redis from 'ioredis';
 
 @Module({
   imports: [
@@ -169,12 +170,42 @@ import { AuthGuard } from './auth/auth.guard';
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        connection: {
-          host: configService.get<string>('QUEUE_REDIS_HOST', 'localhost'),
-          port: configService.get<number>('QUEUE_REDIS_PORT', 6381),
-        },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const redisUrl = configService.get('QUEUE_REDIS_URL') || configService.get('REDIS_URL');
+        const useTls = configService.get('REDIS_USE_TLS') === 'true' || 
+                      configService.get('QUEUE_REDIS_TLS') === 'true' || 
+                      configService.get('REDIS_CACHE_TLS') === 'true' || 
+                      configService.get('REDIS_GEO_TLS') === 'true' || 
+                      (redisUrl && redisUrl.startsWith('rediss://'));
+
+        const redisOptions: any = {
+          maxRetriesPerRequest: null,
+          enableReadyCheck: false,
+          retryStrategy: (times) => {
+            if (times > 3) return null;
+            return Math.min(times * 200, 1000);
+          },
+        };
+
+        if (useTls) {
+          redisOptions.tls = { rejectUnauthorized: false };
+        }
+
+        const redis = redisUrl
+          ? new Redis(redisUrl, redisOptions)
+          : new Redis({
+            host: configService.get('QUEUE_REDIS_HOST'),
+            port: configService.get('QUEUE_REDIS_PORT', 6379),
+            password: configService.get('QUEUE_REDIS_PASSWORD'),
+            ...redisOptions,
+          });
+
+        redis.on('error', (err) => {
+          console.error('Bull Queue Redis Error:', err);
+        });
+
+        return { connection: redis };
+      },
     }),
     ThrottlerModule.forRoot({
       throttlers: [
@@ -199,10 +230,10 @@ import { AuthGuard } from './auth/auth.guard';
       provide: APP_GUARD,
       useClass: SubscriptionGuard,
     },
-    // {
-    //   provide: APP_GUARD,
-    //   useClass: SubscriptionPlanGuard,
-    // },
+    {
+      provide: APP_GUARD,
+      useClass: SubscriptionPlanGuard,
+    },
   ],
 })
 export class AppModule implements NestModule {
