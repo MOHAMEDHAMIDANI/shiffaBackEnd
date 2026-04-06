@@ -1,0 +1,1130 @@
+{
+  "info": {
+    "name": "Shiffa Medical Records API",
+    "description": "Complete API collection for Medical Records, Documents, and Patient Management System",
+    "version": "1.0.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Medical Documents",
+      "item": [
+        {
+          "name": "Upload Document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"uploaderId\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"uploaderType\": \"DOCTOR\",\n  \"documentType\": \"prescription\",\n  \"title\": \"Patient Prescription\",\n  \"fileUrl\": \"/uploads/prescription.pdf\",\n  \"fileHash\": \"abc123def456ghi789jkl012mno345pqr678stu901vwx234yz\",\n  \"fileSize\": 25000,\n  \"fileExtension\": \"pdf\",\n  \"thumbnailUrl\": \"/uploads/thumb.png\",\n  \"description\": \"Prescription for patient treatment\",\n  \"securityLevel\": \"PRIVATE\",\n  \"tags\": [\"prescription\", \"urgent\"],\n  \"pages\": 1,\n  \"documentDate\": \"2026-02-10\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/medical-documents/upload",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "upload"]
+            }
+          }
+        },
+        {
+          "name": "Get Document by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "550e8400-e29b-41d4-a716-446655440000"]
+            }
+          }
+        },
+        {
+          "name": "Get User Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000/search?search=prescription&documentType=prescription&securityLevel=PRIVATE&page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000", "search"],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "prescription"
+                },
+                {
+                  "key": "documentType",
+                  "value": "prescription"
+                },
+                {
+                  "key": "securityLevel",
+                  "value": "PRIVATE"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Document Metadata",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Prescription\",\n  \"description\": \"Updated description\",\n  \"tags\": [\"prescription\", \"updated\"],\n  \"securityLevel\": \"CONFIDENTIAL\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/medical-documents/550e8400-e29b-41d4-a716-446655440000?userId=550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "550e8400-e29b-41d4-a716-446655440000"],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "550e8400-e29b-41d4-a716-446655440000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verify Document",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/550e8400-e29b-41d4-a716-446655440000/verify?verifiedById=550e8400-e29b-41d4-a716-446655440001",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "550e8400-e29b-41d4-a716-446655440000", "verify"],
+              "query": [
+                {
+                  "key": "verifiedById",
+                  "value": "550e8400-e29b-41d4-a716-446655440001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Archive Document",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/550e8400-e29b-41d4-a716-446655440000?userId=550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "550e8400-e29b-41d4-a716-446655440000"],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "550e8400-e29b-41d4-a716-446655440000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Documents by Appointment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000/appointment/550e8400-e29b-41d4-a716-446655440002?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000", "appointment", "550e8400-e29b-41d4-a716-446655440002"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Documents by Date Range",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000/date-range?startDate=2026-01-01&endDate=2026-12-31&page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000", "date-range"],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Documents by Tags",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000/tags?tags=prescription&tags=urgent&page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000", "tags"],
+              "query": [
+                {
+                  "key": "tags",
+                  "value": "prescription"
+                },
+                {
+                  "key": "tags",
+                  "value": "urgent"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Unverified Documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/unverified/list?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "unverified", "list"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get User Document Count",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/user/550e8400-e29b-41d4-a716-446655440000/count",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "user", "550e8400-e29b-41d4-a716-446655440000", "count"]
+            }
+          }
+        },
+        {
+          "name": "Decrypt Document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-documents/550e8400-e29b-41d4-a716-446655440000/decrypt?userId=550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["medical-documents", "550e8400-e29b-41d4-a716-446655440000", "decrypt"],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "550e8400-e29b-41d4-a716-446655440000"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Medical Records",
+      "item": [
+        {
+          "name": "Create Record",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"recordType\": \"VITAL_SIGNS\",\n  \"data\": {\n    \"bloodPressure\": \"120/80\",\n    \"heartRate\": 72,\n    \"temperature\": 36.5,\n    \"respiratoryRate\": 16\n  },\n  \"createdBy\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"createdByType\": \"DOCTOR\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/medical-records",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records"]
+            }
+          }
+        },
+        {
+          "name": "Get Record by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/550e8400-e29b-41d4-a716-446655440003",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "550e8400-e29b-41d4-a716-446655440003"]
+            }
+          }
+        },
+        {
+          "name": "Get User Records",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Record Timeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/timeline?page=1&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "timeline"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Records by Type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/type/VITAL_SIGNS?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "type", "VITAL_SIGNS"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Records by Date Range",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/date-range?startDate=2026-01-01&endDate=2026-12-31&page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "date-range"],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Records",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/search?search=blood&recordType=VITAL_SIGNS&page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "search"],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "blood"
+                },
+                {
+                  "key": "recordType",
+                  "value": "VITAL_SIGNS"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Record Types",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/types",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "types"]
+            }
+          }
+        },
+        {
+          "name": "Get Records by Creator",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/creator/550e8400-e29b-41d4-a716-446655440001?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "creator", "550e8400-e29b-41d4-a716-446655440001"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Record",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recordType\": \"VITAL_SIGNS\",\n  \"data\": {\n    \"bloodPressure\": \"125/85\",\n    \"heartRate\": 75,\n    \"temperature\": 36.6,\n    \"respiratoryRate\": 18\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/medical-records/550e8400-e29b-41d4-a716-446655440003?createdBy=550e8400-e29b-41d4-a716-446655440001",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "550e8400-e29b-41d4-a716-446655440003"],
+              "query": [
+                {
+                  "key": "createdBy",
+                  "value": "550e8400-e29b-41d4-a716-446655440001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Record",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/550e8400-e29b-41d4-a716-446655440003?createdBy=550e8400-e29b-41d4-a716-446655440001",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "550e8400-e29b-41d4-a716-446655440003"],
+              "query": [
+                {
+                  "key": "createdBy",
+                  "value": "550e8400-e29b-41d4-a716-446655440001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Record Count by Type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/medical-records/user/550e8400-e29b-41d4-a716-446655440000/type/VITAL_SIGNS/count",
+              "host": ["{{base_url}}"],
+              "path": ["medical-records", "user", "550e8400-e29b-41d4-a716-446655440000", "type", "VITAL_SIGNS", "count"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Document-Record Links",
+      "item": [
+        {
+          "name": "Create Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"documentId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"recordId\": \"550e8400-e29b-41d4-a716-446655440003\",\n  \"relationshipType\": \"SOURCE_DOCUMENT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/document-record-links",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links"]
+            }
+          }
+        },
+        {
+          "name": "Get Link",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440003",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "550e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440003"]
+            }
+          }
+        },
+        {
+          "name": "Get Documents for Record",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/record/550e8400-e29b-41d4-a716-446655440003/documents",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "record", "550e8400-e29b-41d4-a716-446655440003", "documents"]
+            }
+          }
+        },
+        {
+          "name": "Get Records for Document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/document/550e8400-e29b-41d4-a716-446655440000/records",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "document", "550e8400-e29b-41d4-a716-446655440000", "records"]
+            }
+          }
+        },
+        {
+          "name": "Delete Link",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440003",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "550e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440003"]
+            }
+          }
+        },
+        {
+          "name": "Get Links by Relationship Type",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/relationship/SOURCE_DOCUMENT?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "relationship", "SOURCE_DOCUMENT"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Link",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"relationshipType\": \"SUPPORTING_EVIDENCE\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/document-record-links/550e8400-e29b-41d4-a716-446655440000/550e8400-e29b-41d4-a716-446655440003",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "550e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440003"]
+            }
+          }
+        },
+        {
+          "name": "Count Documents for Record",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/record/550e8400-e29b-41d4-a716-446655440003/count",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "record", "550e8400-e29b-41d4-a716-446655440003", "count"]
+            }
+          }
+        },
+        {
+          "name": "Count Records for Document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/document-record-links/document/550e8400-e29b-41d4-a716-446655440000/count",
+              "host": ["{{base_url}}"],
+              "path": ["document-record-links", "document", "550e8400-e29b-41d4-a716-446655440000", "count"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Patient Management",
+      "item": [
+        {
+          "name": "Create Patient (User Patient)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"dateOfBirth\": \"1990-05-15\",\n  \"gender\": \"MALE\",\n  \"bloodType\": \"O_POSITIVE\",\n  \"height\": 180,\n  \"weight\": 75,\n  \"allergies\": [\"Penicillin\", \"Nuts\"],\n  \"chronicConditions\": [\"Diabetes\", \"Hypertension\"],\n  \"address\": \"123 Main St, Algiers\",\n  \"longitude\": 3.0588,\n  \"latitude\": 36.7372,\n  \"emergencyContactName\": \"John Doe\",\n  \"emergencyContactPhone\": \"+213-555-1234\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient",
+              "host": ["{{base_url}}"],
+              "path": ["patient"]
+            }
+          }
+        },
+        {
+          "name": "Create Clinic Patient",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clinicId\": \"550e8400-e29b-41d4-a716-446655440010\",\n  \"dateOfBirth\": \"1992-08-20\",\n  \"gender\": \"FEMALE\",\n  \"bloodType\": \"A_POSITIVE\",\n  \"height\": 165,\n  \"weight\": 60,\n  \"allergies\": [\"Sulfa drugs\"],\n  \"chronicConditions\": [\"Asthma\"],\n  \"address\": \"456 Oak Ave, Oran\",\n  \"longitude\": -0.6417,\n  \"latitude\": 35.7339,\n  \"emergencyContactName\": \"Jane Smith\",\n  \"emergencyContactPhone\": \"+213-555-5678\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/clinic",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient by User ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/user/550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "user", "550e8400-e29b-41d4-a716-446655440000"]
+            }
+          }
+        },
+        {
+          "name": "Get Clinic Patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/clinic/550e8400-e29b-41d4-a716-446655440010?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic", "550e8400-e29b-41d4-a716-446655440010"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Patient",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dateOfBirth\": \"1990-05-15\",\n  \"gender\": \"MALE\",\n  \"bloodType\": \"O_POSITIVE\",\n  \"height\": 182,\n  \"weight\": 78,\n  \"allergies\": [\"Penicillin\", \"Nuts\"],\n  \"chronicConditions\": [\"Diabetes\", \"Hypertension\"],\n  \"address\": \"789 Pine St, Algiers\",\n  \"emergencyContactName\": \"John Doe\",\n  \"emergencyContactPhone\": \"+213-555-1234\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Archive Patient",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020"]
+            }
+          }
+        },
+        {
+          "name": "Restore Patient",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/restore",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "restore"]
+            }
+          }
+        },
+        {
+          "name": "Link Patient to User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\",\n  \"userId\": \"550e8400-e29b-41d4-a716-446655440000\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/patient/link-to-user",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "link-to-user"]
+            }
+          }
+        },
+        {
+          "name": "Merge Clinic Patient with User",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/merge-with-user/550e8400-e29b-41d4-a716-446655440000",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "merge-with-user", "550e8400-e29b-41d4-a716-446655440000"]
+            }
+          }
+        },
+        {
+          "name": "Unlink Patient from User",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/550e8400-e29b-41d4-a716-446655440020/unlink-from-user",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "550e8400-e29b-41d4-a716-446655440020", "unlink-from-user"]
+            }
+          }
+        },
+        {
+          "name": "Search Clinic Patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/patient/clinic/550e8400-e29b-41d4-a716-446655440010/search?searchTerm=john&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["patient", "clinic", "550e8400-e29b-41d4-a716-446655440010", "search"],
+              "query": [
+                {
+                  "key": "searchTerm",
+                  "value": "john"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clinical Notes",
+      "item": [
+        {
+          "name": "Create Note",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\",\n  \"doctorId\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"clinicId\": \"550e8400-e29b-41d4-a716-446655440010\",\n  \"appointmentId\": \"550e8400-e29b-41d4-a716-446655440002\",\n  \"title\": \"Follow-up Consultation\",\n  \"content\": \"Patient shows improvement in blood pressure levels. Continue current medication. Recheck in 2 weeks.\",\n  \"visibility\": \"VISIBLE_TO_PATIENT\",\n  \"tags\": [\"hypertension\", \"follow-up\", \"medication\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note",
+              "host": ["{{base_url}}"],
+              "path": ["note"]
+            }
+          }
+        },
+        {
+          "name": "Get Note by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient's Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/patient/550e8400-e29b-41d4-a716-446655440020?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["note", "patient", "550e8400-e29b-41d4-a716-446655440020"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Patient Visible Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/patient/550e8400-e29b-41d4-a716-446655440020/visible",
+              "host": ["{{base_url}}"],
+              "path": ["note", "patient", "550e8400-e29b-41d4-a716-446655440020", "visible"]
+            }
+          }
+        },
+        {
+          "name": "Get Clinic Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/clinic/550e8400-e29b-41d4-a716-446655440010?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["note", "clinic", "550e8400-e29b-41d4-a716-446655440010"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Doctor's Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/doctor/550e8400-e29b-41d4-a716-446655440001?clinicId=550e8400-e29b-41d4-a716-446655440010",
+              "host": ["{{base_url}}"],
+              "path": ["note", "doctor", "550e8400-e29b-41d4-a716-446655440001"],
+              "query": [
+                {
+                  "key": "clinicId",
+                  "value": "550e8400-e29b-41d4-a716-446655440010"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Notes by Appointment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/appointment/550e8400-e29b-41d4-a716-446655440002",
+              "host": ["{{base_url}}"],
+              "path": ["note", "appointment", "550e8400-e29b-41d4-a716-446655440002"]
+            }
+          }
+        },
+        {
+          "name": "Search Clinic Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/clinic/550e8400-e29b-41d4-a716-446655440010/search?searchTerm=hypertension&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["note", "clinic", "550e8400-e29b-41d4-a716-446655440010", "search"],
+              "query": [
+                {
+                  "key": "searchTerm",
+                  "value": "hypertension"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Note",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Follow-up Consultation\",\n  \"content\": \"Patient shows continued improvement. Increase medication dosage. Recheck in 1 week.\",\n  \"tags\": [\"hypertension\", \"follow-up\", \"medication\", \"updated\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        },
+        {
+          "name": "Update Note Visibility",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visibility\": \"HIDDEN_FROM_PATIENT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030/visibility",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030", "visibility"]
+            }
+          }
+        },
+        {
+          "name": "Acknowledge Note",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030/acknowledge",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030", "acknowledge"]
+            }
+          }
+        },
+        {
+          "name": "Delete Note",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    }
+  ]
+}

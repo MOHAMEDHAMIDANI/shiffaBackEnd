@@ -1,0 +1,123 @@
+{
+  "info": {
+    "name": "Shiffa — Encryption & Key Rotation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Admin encryption and key rotation APIs. All routes are protected by AuthGuard."
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:3000" },
+    { "key": "auth_token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Encryption",
+      "item": [
+        {
+          "name": "Test Encryption",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/encryption/test", "host": ["{{base_url}}"], "path": ["admin", "encryption", "test"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"hello world\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Encrypt Text",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/encryption/encrypt", "host": ["{{base_url}}"], "path": ["admin", "encryption", "encrypt"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"secret\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Decrypt Text",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/encryption/decrypt", "host": ["{{base_url}}"], "path": ["admin", "encryption", "decrypt"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"encryptedText\": \"REPLACE_WITH_CIPHER_TEXT\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Encryption Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/encryption/status", "host": ["{{base_url}}"], "path": ["admin", "encryption", "status"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Key Rotation",
+      "item": [
+        {
+          "name": "Rotation Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/key-rotation/status", "host": ["{{base_url}}"], "path": ["admin", "key-rotation", "status"] }
+          }
+        },
+        {
+          "name": "Rotate Keys",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/key-rotation/rotate", "host": ["{{base_url}}"], "path": ["admin", "key-rotation", "rotate"] }
+          }
+        },
+        {
+          "name": "Rotate Files",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/key-rotation/rotate-files", "host": ["{{base_url}}"], "path": ["admin", "key-rotation", "rotate-files"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filePaths\": [\"/tmp/file1.enc\", \"/tmp/file2.enc\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Key Rotation Test",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{auth_token}}" }
+            ],
+            "url": { "raw": "{{base_url}}/admin/key-rotation/test", "host": ["{{base_url}}"], "path": ["admin", "key-rotation", "test"] }
+          }
+        }
+      ]
+    }
+  ]
+}

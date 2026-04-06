@@ -1,0 +1,238 @@
+{
+  "info": {
+    "name": "Shiffa Clinical Notes API",
+    "description": "Clinical Notes API collection",
+    "version": "1.0.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Clinical Notes",
+      "item": [
+        {
+          "name": "Create Note",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\",\n  \"doctorId\": \"550e8400-e29b-41d4-a716-446655440001\",\n  \"clinicId\": \"550e8400-e29b-41d4-a716-446655440010\",\n  \"appointmentId\": \"550e8400-e29b-41d4-a716-446655440002\",\n  \"title\": \"Follow-up Consultation\",\n  \"content\": \"Patient shows improvement in blood pressure levels. Continue current medication. Recheck in 2 weeks.\",\n  \"visibility\": \"VISIBLE_TO_PATIENT\",\n  \"tags\": [\"hypertension\", \"follow-up\", \"medication\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note",
+              "host": ["{{base_url}}"],
+              "path": ["note"]
+            }
+          }
+        },
+        {
+          "name": "Get Note by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        },
+        {
+          "name": "Get Patient's Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/patient/550e8400-e29b-41d4-a716-446655440020?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["note", "patient", "550e8400-e29b-41d4-a716-446655440020"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Patient Visible Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/patient/550e8400-e29b-41d4-a716-446655440020/visible",
+              "host": ["{{base_url}}"],
+              "path": ["note", "patient", "550e8400-e29b-41d4-a716-446655440020", "visible"]
+            }
+          }
+        },
+        {
+          "name": "Get Clinic Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/clinic/550e8400-e29b-41d4-a716-446655440010?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["note", "clinic", "550e8400-e29b-41d4-a716-446655440010"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Doctor's Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/doctor/550e8400-e29b-41d4-a716-446655440001?clinicId=550e8400-e29b-41d4-a716-446655440010",
+              "host": ["{{base_url}}"],
+              "path": ["note", "doctor", "550e8400-e29b-41d4-a716-446655440001"],
+              "query": [
+                {
+                  "key": "clinicId",
+                  "value": "550e8400-e29b-41d4-a716-446655440010"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Notes by Appointment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/appointment/550e8400-e29b-41d4-a716-446655440002",
+              "host": ["{{base_url}}"],
+              "path": ["note", "appointment", "550e8400-e29b-41d4-a716-446655440002"]
+            }
+          }
+        },
+        {
+          "name": "Search Clinic Notes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/clinic/550e8400-e29b-41d4-a716-446655440010/search?searchTerm=hypertension&limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["note", "clinic", "550e8400-e29b-41d4-a716-446655440010", "search"],
+              "query": [
+                {
+                  "key": "searchTerm",
+                  "value": "hypertension"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Note",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Follow-up Consultation\",\n  \"content\": \"Patient shows continued improvement. Increase medication dosage. Recheck in 1 week.\",\n  \"tags\": [\"hypertension\", \"follow-up\", \"medication\", \"updated\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        },
+        {
+          "name": "Update Note Visibility",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visibility\": \"HIDDEN_FROM_PATIENT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030/visibility",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030", "visibility"]
+            }
+          }
+        },
+        {
+          "name": "Acknowledge Note",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"550e8400-e29b-41d4-a716-446655440020\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030/acknowledge",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030", "acknowledge"]
+            }
+          }
+        },
+        {
+          "name": "Delete Note",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/note/550e8400-e29b-41d4-a716-446655440030",
+              "host": ["{{base_url}}"],
+              "path": ["note", "550e8400-e29b-41d4-a716-446655440030"]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    }
+  ]
+}

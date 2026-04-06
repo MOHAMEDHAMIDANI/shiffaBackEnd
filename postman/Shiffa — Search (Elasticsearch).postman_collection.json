@@ -1,0 +1,90 @@
+{
+  "info": {
+    "_postman_id": "3a8c2b1f-5d20-4a2e-8c8f-7f2d8f1e6a1b",
+    "name": "Shiffa — Search (Elasticsearch)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Search (GET /search)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/search?q=cardio&clinicType=GENERAL&wilaya=Algiers&latitude=36.7538&longitude=3.0588&radiusKm=10&limit=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "search"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "cardio"
+            },
+            {
+              "key": "doctorName",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "clinicName",
+              "value": "",
+              "disabled": true
+            },
+            {
+              "key": "clinicType",
+              "value": "GENERAL"
+            },
+            {
+              "key": "wilaya",
+              "value": "Algiers"
+            },
+            {
+              "key": "latitude",
+              "value": "36.7538"
+            },
+            {
+              "key": "longitude",
+              "value": "3.0588"
+            },
+            {
+              "key": "radiusKm",
+              "value": "10"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Reindex (POST /search/reindex)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/search/reindex",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "search",
+            "reindex"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
