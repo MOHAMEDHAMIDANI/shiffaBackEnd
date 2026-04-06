@@ -171,20 +171,34 @@ import Redis from 'ioredis';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        const redis = new Redis({
-          host: configService.get('QUEUE_REDIS_HOST'),
-          port: configService.get('QUEUE_REDIS_PORT', 6379),
-          password: configService.get('QUEUE_REDIS_PASSWORD'),
-          tls: {
-            rejectUnauthorized: false,
-          },
+        const redisUrl = configService.get('QUEUE_REDIS_URL') || configService.get('REDIS_URL');
+        const useTls = configService.get('REDIS_USE_TLS') === 'true' || 
+                      configService.get('QUEUE_REDIS_TLS') === 'true' || 
+                      configService.get('REDIS_CACHE_TLS') === 'true' || 
+                      configService.get('REDIS_GEO_TLS') === 'true' || 
+                      (redisUrl && redisUrl.startsWith('rediss://'));
+
+        const redisOptions: any = {
           maxRetriesPerRequest: null,
           enableReadyCheck: false,
           retryStrategy: (times) => {
             if (times > 3) return null;
             return Math.min(times * 200, 1000);
           },
-        });
+        };
+
+        if (useTls) {
+          redisOptions.tls = { rejectUnauthorized: false };
+        }
+
+        const redis = redisUrl
+          ? new Redis(redisUrl, redisOptions)
+          : new Redis({
+            host: configService.get('QUEUE_REDIS_HOST'),
+            port: configService.get('QUEUE_REDIS_PORT', 6379),
+            password: configService.get('QUEUE_REDIS_PASSWORD'),
+            ...redisOptions,
+          });
 
         redis.on('error', (err) => {
           console.error('Bull Queue Redis Error:', err);
