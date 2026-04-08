@@ -39,7 +39,16 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 @Module({
   imports: [
     ConfigModule,
-    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
+    TypeOrmModule.forFeature([
+      AppointmentEntity,
+      AppointmentSlotEntity,
+      AppointmentDayEntity,
+      UserEntity,
+      DoctorEntity,
+      RecurringAppointmentEntity,
+      RecurringPatternEntity,
+      DoctorAvailabilityEntity,
+    ]),
     BullModule.registerQueue({ name: 'appointment-generation' }),
     ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
@@ -50,7 +59,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     forwardRef(() => DoctorModule),
     forwardRef(() => ClinicBranchModule),
     forwardRef(() => PatientModule),
-    ClinicMemberModule
+    ClinicMemberModule,
   ],
   controllers: [AppointmentController],
   providers: [
@@ -77,7 +86,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     AppointmentsGateway,
     RecurringAppointmentRepository,
     AppointmentDayRepository,
-    AppointmentSlotRepository
-  ]
+    AppointmentSlotRepository,
+  ],
 })
-export class AppointmentModule { }
+export class AppointmentModule {}

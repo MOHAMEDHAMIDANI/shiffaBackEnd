@@ -25,7 +25,12 @@ interface DeliveryJobData {
   phoneNumber?: string;
 }
 
-@Processor('notification-delivery')
+@Processor('notification-delivery', {
+  stalledInterval: 60000,
+  maxStalledCount: 2,
+  lockDuration: 60000,
+  lockRenewTime: 30000,
+})
 export class NotificationDeliveryProcessor extends WorkerHost {
   private readonly logger = new Logger(NotificationDeliveryProcessor.name);
   private readonly channelMap = new Map<NotificationChannel, INotificationChannel>();

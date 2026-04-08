@@ -11,7 +11,12 @@ import { appointment_status } from 'src/common/enum/all.enum';
  * Processor for recurring appointment generation via BullMQ
  * Handles jobs on the 'appointment-generation' queue
  */
-@Processor('appointment-generation')
+@Processor('appointment-generation', {
+    stalledInterval: 60000,
+    maxStalledCount: 2,
+    lockDuration: 60000,
+    lockRenewTime: 30000,
+})
 @Injectable()
 export class RecurringGenerationProcessor extends WorkerHost {
     private readonly logger = new Logger(RecurringGenerationProcessor.name);

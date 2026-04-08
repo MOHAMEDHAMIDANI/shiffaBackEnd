@@ -29,11 +29,11 @@ Validate that the live frontend:
 
 Confirm these items before testing:
 
-- [ ] The frontend is deployed successfully on Render.
-- [ ] The backend API is reachable from the frontend.
-- [ ] `NUXT_PUBLIC_API_BASE` points to the correct backend URL.
-- [ ] Cookies are enabled in the browser.
-- [ ] You have at least one test account for each role.
+- [X] The frontend is deployed successfully on Render.
+- [X] The backend API is reachable from the frontend.
+- [X] `NUXT_PUBLIC_API_BASE` points to the correct backend URL.
+- [X] Cookies are enabled in the browser.
+- [] You have at least one test account for each role.
 
 ## 4. Recommended Test Accounts
 
@@ -113,9 +113,9 @@ A scenario is considered passed when:
 
 Use this first to verify the deployment is alive.
 
-- [ ] Open the home page.
-- [ ] Open the login page.
-- [ ] Open the signup page.
+- [X] Open the home page.
+- [X] Open the login page.
+- [X] Open the signup page.
 - [ ] Log in as a patient.
 - [ ] Log in as a doctor.
 - [ ] Log in as a clinic owner.
@@ -130,11 +130,11 @@ Use this first to verify the deployment is alive.
 
 | Step | Action             | Expected result                                 | Status            |
 | ---- | ------------------ | ----------------------------------------------- | ----------------- |
-| 1    | Open the home page | Landing page loads with branding and navigation | [ ] Pass [ ] Fail |
-| 2    | Open `/login`      | Login form appears normally                     | [ ] Pass [ ] Fail |
-| 3    | Open `/signup`     | Signup page appears normally                    | [ ] Pass [ ] Fail |
-| 4    | Open `/OurClinics` | Public clinic listing page loads                | [ ] Pass [ ] Fail |
-| 5    | Open `/joinUs`     | Clinic application page loads                   | [ ] Pass [ ] Fail |
+| 1    | Open the home page | Landing page loads with branding and navigation | [X] Pass [ ] Fail |
+| 2    | Open `/login`      | Login form appears normally                     | [X] Pass [ ] Fail |
+| 3    | Open `/signup`     | Signup page appears normally                    | [X] Pass [ ] Fail |
+| 4    | Open `/OurClinics` | Public clinic listing page loads                | [X] Pass [ ] Fail |
+| 5    | Open `/joinUs`     | Clinic application page loads                   | [X] Pass [ ] Fail |
 
 Test notes:
 

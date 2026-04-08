@@ -4,7 +4,12 @@ import { Job } from 'bullmq';
 import { QueueRepository } from './clinic_queue.repository';
 import { EventPublisher } from 'src/events/event.publisher';
 
-@Processor('queue-processing')
+@Processor('queue-processing', {
+  stalledInterval: 60000,
+  maxStalledCount: 2,
+  lockDuration: 60000,
+  lockRenewTime: 30000,
+})
 export class QueueProcessor extends WorkerHost {
   private readonly logger = new Logger(QueueProcessor.name);
 

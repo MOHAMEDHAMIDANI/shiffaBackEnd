@@ -113,6 +113,7 @@ export class NotificationOrchestrator {
     }
 
     for (const channel of channels) {
+      const stableId = event.groupKey || event.data?.appointmentId || event.data?.entityId || event.data?.prescriptionId || event.data?.ticketId || recipientId;
       await this.deliveryQueue.add(
         'deliver',
         {
@@ -129,6 +130,7 @@ export class NotificationOrchestrator {
           phoneNumber,
         },
         {
+          jobId: `notif-${recipientId}-${event.type}-${channel}-${stableId}`,
           attempts: 3,
           backoff: { type: 'exponential', delay: 1000 },
           removeOnComplete: 100,

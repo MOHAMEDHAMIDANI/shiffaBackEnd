@@ -1,7 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AppointmentRepository } from '../repositories/appointment.repository';
 import { RecurringAppointmentRepository } from '../repositories/recurringAppointment.repository';
+import { Redis } from 'ioredis';
+import { REDIS_CLIENTS } from 'src/redis/redis.module';
 
 /**
  * Scheduled maintenance for recurring appointments
@@ -14,6 +16,7 @@ export class RecurringAppointmentScheduler {
 
   constructor(
     private readonly appointmentRepository: AppointmentRepository,
+    @Inject(REDIS_CLIENTS.CACHE) private readonly redis: Redis,
   ) {}
 
   /**
@@ -25,13 +28,32 @@ export class RecurringAppointmentScheduler {
    */
   @Cron(CronExpression.EVERY_6_HOURS)
   async maintainRecurringAppointments() {
-    this.logger.log('Starting recurring appointment maintenance (7-day lookahead)');
+    // Distributed lock — prevents parallel runs across multiple instances
+    const lockKey = 'recurring-appointment-cron-lock';
+    const lockAcquired = await this.redis.set(
+      lockKey,
+      '1',
+      'EX', 3600, // lock expires in 1 hour
+      'NX',       // only set if key does not already exist
+    );
+
+    if (!lockAcquired) {
+      this.logger.warn('Cron already running on another instance — skipping');
+      return;
+    }
+
+    this.logger.log(
+      'Starting recurring appointment maintenance (7-day lookahead)',
+    );
 
     try {
       await this.appointmentRepository.maintainRecurringAppointments();
       this.logger.log('Recurring appointment maintenance completed');
     } catch (err) {
-      this.logger.error(`Error during recurring appointment maintenance: ${err.message}`, err.stack);
+      this.logger.error(
+        `Error during recurring appointment maintenance: ${err.message}`,
+        err.stack,
+      );
     }
   }
 }

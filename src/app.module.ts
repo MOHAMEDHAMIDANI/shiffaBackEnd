@@ -1,4 +1,9 @@
-import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import {
+  Module,
+  MiddlewareConsumer,
+  NestModule,
+  forwardRef,
+} from '@nestjs/common';
 import { PatientDoctorModule } from './patient/patient-doctor.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -171,12 +176,15 @@ import Redis from 'ioredis';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        const redisUrl = configService.get('QUEUE_REDIS_URL') || configService.get('REDIS_URL');
-        const useTls = configService.get('REDIS_USE_TLS') === 'true' || 
-                      configService.get('QUEUE_REDIS_TLS') === 'true' || 
-                      configService.get('REDIS_CACHE_TLS') === 'true' || 
-                      configService.get('REDIS_GEO_TLS') === 'true' || 
-                      (redisUrl && redisUrl.startsWith('rediss://'));
+        const redisUrl =
+          configService.get('QUEUE_REDIS_URL') ||
+          configService.get('REDIS_URL');
+        const useTls =
+          configService.get('REDIS_USE_TLS') === 'true' ||
+          configService.get('QUEUE_REDIS_TLS') === 'true' ||
+          configService.get('REDIS_CACHE_TLS') === 'true' ||
+          configService.get('REDIS_GEO_TLS') === 'true' ||
+          (redisUrl && redisUrl.startsWith('rediss://'));
 
         const redisOptions: any = {
           maxRetriesPerRequest: null,
@@ -194,17 +202,23 @@ import Redis from 'ioredis';
         const redis = redisUrl
           ? new Redis(redisUrl, redisOptions)
           : new Redis({
-            host: configService.get('QUEUE_REDIS_HOST'),
-            port: configService.get('QUEUE_REDIS_PORT', 6379),
-            password: configService.get('QUEUE_REDIS_PASSWORD'),
-            ...redisOptions,
-          });
+              host: configService.get('QUEUE_REDIS_HOST'),
+              port: configService.get('QUEUE_REDIS_PORT', 6379),
+              password: configService.get('QUEUE_REDIS_PASSWORD'),
+              ...redisOptions,
+            });
 
         redis.on('error', (err) => {
           console.error('Bull Queue Redis Error:', err);
         });
 
-        return { connection: redis };
+        return {
+          connection: redis,
+          defaultJobOptions: {
+            removeOnComplete: { count: 50 },
+            removeOnFail: { count: 20 },
+          },
+        };
       },
     }),
     ThrottlerModule.forRoot({
