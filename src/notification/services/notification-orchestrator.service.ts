@@ -1,14 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
+import { PgBoss } from 'pg-boss';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Redis } from 'ioredis';
 import {
   notification_category,
   NotificationChannel,
+  notification_priority,
 } from 'src/common/enum/all.enum';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationQuietHoursEntity } from '../entity/notification-quiet-hours.entity';
 import { NotificationEvent } from '../events/notification-events';
@@ -24,21 +24,18 @@ export class NotificationOrchestrator {
     private readonly quietHoursRepo: Repository<NotificationQuietHoursEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
-    @InjectQueue('notification-delivery') private readonly deliveryQueue: Queue,
-    @Inject(REDIS_CLIENTS.CACHE) private readonly redis: Redis,
+    @InjectPgBoss() private readonly boss: PgBoss,
+    private readonly redis: MemoryCacheService,
   ) {}
 
   /**
    * Main dispatch method. Called by NotificationListener for every domain event.
-   * - Loads user preferences
-   * - Checks quiet hours
-   * - Deduplicates via groupKey + Redis
-   * - Enqueues per channel to BullMQ
    */
   async dispatch(event: NotificationEvent): Promise<void> {
     this.logger.debug(
       `[ORCH] Dispatch called for event.type=${event.type}, recipients=${event.recipientIds.join(', ')}`,
     );
+
     for (const recipientId of event.recipientIds) {
       try {
         this.logger.debug(`[ORCH] Dispatching to recipientId=${recipientId}`);
@@ -56,8 +53,8 @@ export class NotificationOrchestrator {
     recipientId: string,
     event: NotificationEvent,
   ): Promise<void> {
-    // 1. Load user preferences (Redis-cached)
-    const prefs = await this.preferenceService.getForUser(
+    // 1. Load user preferences
+    const pref = await this.preferenceService.getForUser(
       recipientId,
       event.category,
     );
@@ -65,6 +62,25 @@ export class NotificationOrchestrator {
     // 2. Check quiet hours
     const quietHours = await this.getQuietHours(recipientId);
     const isQuietTime = this.isInQuietPeriod(quietHours);
+
+    // 3. Resolve channels based on prefs + quiet hours
+    const channels = this.preferenceService.resolveChannels(
+      pref,
+      event.channels,
+      isQuietTime,
+    );
+
+    if (channels.length === 0) {
+      this.logger.debug(
+        `No channels enabled for ${recipientId}, category ${event.category}`,
+      );
+      return;
+    }
+
+    if (isQuietTime && event.priority !== notification_priority.URGENT) {
+      this.logger.debug(`Quiet hours for ${recipientId}, skipping non-urgent notification`);
+      return;
+    }
 
     // 3. Dedup check using groupKey
     if (event.groupKey) {
@@ -78,30 +94,11 @@ export class NotificationOrchestrator {
       }
     }
 
-    // 4. Resolve channels based on prefs + quiet hours
-    const channels = this.preferenceService.resolveChannels(
-      prefs,
-      event.channels,
-      isQuietTime,
-    );
-
-    if (channels.length === 0) {
-      this.logger.debug(
-        `No channels enabled for ${recipientId}, category ${event.category}`,
-      );
-      return;
-    }
-
-    // 5. Enqueue one job per channel
-    // Auto-fetch user contact info for email/SMS channels
+    // 4. Resolve contact info if needed
     let email = event.data?.email;
     let phoneNumber = event.data?.phoneNumber;
 
-    if (
-      (!email || !phoneNumber) &&
-      (channels.includes(NotificationChannel.EMAIL) ||
-        channels.includes(NotificationChannel.SMS))
-    ) {
+    if (!email || !phoneNumber) {
       const user = await this.userRepo.findOne({
         where: { id: recipientId },
         select: ['id', 'email', 'phoneNumber'],
@@ -112,30 +109,28 @@ export class NotificationOrchestrator {
       }
     }
 
+    // 5. Enqueue one job per channel
     for (const channel of channels) {
-      await this.deliveryQueue.add(
-        'deliver',
-        {
-          channel,
-          recipientId,
-          type: event.type,
-          category: event.category,
-          title: event.title,
-          message: event.message,
-          data: event.data,
-          groupKey: event.groupKey,
-          priority: event.priority,
-          email,
-          phoneNumber,
-        },
-        {
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 1000 },
-          removeOnComplete: 100,
-          removeOnFail: 50,
-          priority: this.getJobPriority(event.priority),
-        },
-      );
+      const jobData = {
+        channel,
+        recipientId,
+        type: event.type,
+        category: event.category,
+        title: event.title,
+        message: event.message,
+        data: event.data,
+        groupKey: event.groupKey,
+        priority: event.priority,
+        email,
+        phoneNumber,
+      };
+
+      // Send job to pg-boss queue
+      await this.boss.send('notification-delivery', jobData, {
+        priority: event.priority === notification_priority.HIGH ? 10 : 1,
+        retryLimit: 3,
+        retryDelay: 300,
+      });
     }
 
     this.logger.debug(
@@ -150,7 +145,11 @@ export class NotificationOrchestrator {
     const cached = await this.redis.get(cacheKey);
 
     if (cached) {
-      return JSON.parse(cached);
+      try {
+        return JSON.parse(cached);
+      } catch (e) {
+        this.logger.warn(`Failed to parse quiet hours cache for ${userId}`);
+      }
     }
 
     const qh = await this.quietHoursRepo.findOne({ where: { userId } });
@@ -185,25 +184,12 @@ export class NotificationOrchestrator {
     const start = quietHours.startTime; // e.g., '22:00'
     const end = quietHours.endTime; // e.g., '07:00'
 
+    if (!start || !end) return false;
+
     // Handle overnight ranges (e.g., 22:00 → 07:00)
     if (start > end) {
       return currentTime >= start || currentTime < end;
     }
     return currentTime >= start && currentTime < end;
-  }
-
-  private getJobPriority(priority?: string): number {
-    switch (priority) {
-      case 'URGENT':
-        return 1;
-      case 'HIGH':
-        return 2;
-      case 'NORMAL':
-        return 3;
-      case 'LOW':
-        return 4;
-      default:
-        return 3;
-    }
   }
 }

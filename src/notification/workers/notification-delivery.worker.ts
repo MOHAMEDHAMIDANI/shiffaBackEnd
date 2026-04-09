@@ -1,6 +1,4 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NotificationChannel, NotificationStatus } from 'src/common/enum/all.enum';
@@ -9,6 +7,8 @@ import { InAppChannel } from '../channels/in-app.channel';
 import { EmailChannel } from '../channels/email.channel';
 import { SmsChannel } from '../channels/sms.channel';
 import { INotificationChannel, ChannelPayload } from '../channels/notification-channel.interface';
+import { PgBoss } from 'pg-boss';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
 
 interface DeliveryJobData {
   channel: NotificationChannel;
@@ -20,14 +20,13 @@ interface DeliveryJobData {
   data?: Record<string, any>;
   groupKey?: string;
   priority?: string;
-  // Resolved by orchestrator or fetched here
   email?: string;
   phoneNumber?: string;
 }
 
-@Processor('notification-delivery')
-export class NotificationDeliveryProcessor extends WorkerHost {
-  private readonly logger = new Logger(NotificationDeliveryProcessor.name);
+@Injectable()
+export class NotificationDeliveryWorker implements OnModuleInit {
+  private readonly logger = new Logger(NotificationDeliveryWorker.name);
   private readonly channelMap = new Map<NotificationChannel, INotificationChannel>();
 
   constructor(
@@ -36,18 +35,27 @@ export class NotificationDeliveryProcessor extends WorkerHost {
     private readonly smsChannel: SmsChannel,
     @InjectRepository(NotificationEntity)
     private readonly notificationRepo: Repository<NotificationEntity>,
+    @InjectPgBoss() private readonly boss: PgBoss,
   ) {
-    super();
     this.channelMap.set(NotificationChannel.IN_APP, this.inAppChannel);
     this.channelMap.set(NotificationChannel.EMAIL, this.emailChannel);
     this.channelMap.set(NotificationChannel.SMS, this.smsChannel);
   }
 
-  async process(job: Job<DeliveryJobData>): Promise<void> {
+  async onModuleInit() {
+    this.logger.log('Registering pg-boss worker for notification-delivery');
+    await this.boss.work('notification-delivery', async (jobs: any[]) => {
+      for (const job of jobs) {
+        await this.process(job);
+      }
+    });
+  }
+
+  private async process(job: { id: string; data: DeliveryJobData }): Promise<void> {
     const { channel, recipientId } = job.data;
 
     this.logger.debug(
-      `Processing ${channel} delivery for ${recipientId} (attempt ${job.attemptsMade + 1})`,
+      `Processing ${channel} delivery for ${recipientId} (pg-boss job ID: ${job.id})`,
     );
 
     const channelService = this.channelMap.get(channel);
@@ -56,9 +64,8 @@ export class NotificationDeliveryProcessor extends WorkerHost {
       return;
     }
 
-    // Build the payload
     const payload: ChannelPayload = {
-      notificationId: job.id || `${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      notificationId: job.id,
       userId: recipientId,
       title: job.data.title,
       message: job.data.message,
@@ -68,11 +75,9 @@ export class NotificationDeliveryProcessor extends WorkerHost {
       phoneNumber: job.data.phoneNumber,
     };
 
-    // Send through the channel
     const result = await channelService.send(payload);
 
     if (result.success) {
-      // Update notification status if it exists
       if (channel === NotificationChannel.IN_APP) {
         await this.notificationRepo.update(
           { id: payload.notificationId },
@@ -82,30 +87,11 @@ export class NotificationDeliveryProcessor extends WorkerHost {
           },
         );
       }
-
-      this.logger.debug(
-        `${channel} delivery succeeded for ${recipientId}`,
-      );
+      this.logger.debug(`${channel} delivery succeeded for ${recipientId}`);
     } else {
-      this.logger.warn(
-        `${channel} delivery failed for ${recipientId}: ${result.error}`,
-      );
-
-      // If it's the final attempt, mark as failed
-      if (job.attemptsMade + 1 >= (job.opts?.attempts || 3)) {
-        if (channel === NotificationChannel.IN_APP) {
-          await this.notificationRepo.update(
-            { id: payload.notificationId },
-            {
-              status: NotificationStatus.FAILED,
-              failedReason: result.error,
-              retryCount: job.attemptsMade + 1,
-            },
-          );
-        }
-      }
-
-      // Throw to trigger retry
+      this.logger.warn(`${channel} delivery failed for ${recipientId}: ${result.error}`);
+      
+      // pg-boss handles retries based on the throw, so we throw if failed
       throw new Error(result.error || 'Delivery failed');
     }
   }

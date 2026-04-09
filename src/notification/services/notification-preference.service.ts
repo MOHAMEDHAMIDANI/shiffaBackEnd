@@ -3,8 +3,9 @@ import { notification_category, NotificationChannel } from 'src/common/enum/all.
 import { NotificationPreferenceRepository } from '../repositories/notification-preference.repository';
 import { NotificationPreferenceEntity } from '../entity/notification-preference.entity';
 import { UpdatePreferenceItemDto } from '../dto/notification-preference.dto';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
-import { Redis } from 'ioredis';
+// import { REDIS_CLIENTS } from 'src/redis/redis.module'; // COMMENTED OUT
+// import { Redis } from 'ioredis'; // COMMENTED OUT
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 
 const CACHE_TTL = 300; // 5 minutes
 const CACHE_PREFIX = 'notif:prefs:';
@@ -15,7 +16,7 @@ export class NotificationPreferenceService {
 
   constructor(
     private readonly prefRepo: NotificationPreferenceRepository,
-    @Inject(REDIS_CLIENTS.CACHE) private readonly redis: Redis,
+    private readonly redis: MemoryCacheService,
   ) {}
 
   /**

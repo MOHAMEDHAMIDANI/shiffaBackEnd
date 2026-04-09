@@ -1,6 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BullModule } from '@nestjs/bullmq';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule } from '@nestjs/config';
 import { QueueSessionEntity } from './entity/queue_session.entity';
@@ -19,7 +18,7 @@ import { QueueAnalyticsService } from './queue_analytics.service';
 import { QueueRepository } from './clinic_queue.repository';
 import { QueueGateway } from './queue.gateway';
 import { QueueScheduler } from './queue.scheduler';
-import { QueueProcessor } from './queue.processor';
+import { QueueWorker } from './workers/queue.worker';
 import { SmsService } from './sms.service';
 import { EventPublisher } from 'src/events/event.publisher';
 import { RealtimeModule } from 'src/realtime/realtime.module';
@@ -38,7 +37,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
       DoctorQueueScheduleEntity,
       UserEntity,
     ]),
-    BullModule.registerQueue({ name: 'queue-processing' }),
+
     forwardRef(() => RealtimeModule),
     forwardRef(() => PrescriptionModule),
   ],
@@ -50,7 +49,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
     QueueRepository,
     QueueGateway,
     QueueScheduler,
-    QueueProcessor,
+    QueueWorker,
     SmsService,
     EventPublisher,
   ],

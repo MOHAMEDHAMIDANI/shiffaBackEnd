@@ -13,15 +13,12 @@ import { CreateAppointmentDayDto } from '../dto/create-appointment_day.dto';
 import { AppointmentRepository } from './appointment.repository';
 import { AppointmentSlotRepository } from './appointmentSlot.repository';
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 @Injectable()
 export class AppointmentDayRepository {
     private readonly logger = new Logger(AppointmentDayRepository.name);
     constructor(
         @InjectRepository(AppointmentDayEntity) private readonly appointmentDayRepository: Repository<AppointmentDayEntity>,
-        @InjectQueue('appointment-generation') private queue: Queue,
         @InjectRepository(AppointmentSlotEntity) private readonly appointmentSlotRepository: Repository<AppointmentSlotEntity>,
         private readonly clinicBranchRepository: ClinicBranchRepository,
         private readonly dataSource: DataSource,

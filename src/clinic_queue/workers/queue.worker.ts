@@ -1,28 +1,38 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
-import { QueueRepository } from './clinic_queue.repository';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { QueueRepository } from '../clinic_queue.repository';
 import { EventPublisher } from 'src/events/event.publisher';
+import { PgBoss } from 'pg-boss';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
 
-@Processor('queue-processing')
-export class QueueProcessor extends WorkerHost {
-  private readonly logger = new Logger(QueueProcessor.name);
+@Injectable()
+export class QueueWorker implements OnModuleInit {
+  private readonly logger = new Logger(QueueWorker.name);
 
   constructor(
     private readonly queueRepo: QueueRepository,
     private readonly eventPublisher: EventPublisher,
-  ) {
-    super();
+    @InjectPgBoss() private readonly boss: PgBoss,
+  ) {}
+
+  async onModuleInit() {
+    this.logger.log('Registering pg-boss worker for queue-processing');
+    await this.boss.work('queue-processing', async (jobs: any[]) => {
+      for (const job of jobs) {
+        await this.process(job);
+      }
+    });
   }
 
-  async process(job: Job<any>): Promise<any> {
-    switch (job.name) {
+  private async process(job: { id: string; name: string; data: any }): Promise<any> {
+    const jobKey = job.name || (job.data && job.data.jobName);
+    
+    switch (jobKey) {
       case 'recalculate-positions':
         return this.handleRecalculatePositions(job.data);
       case 'send-approaching-notification':
         return this.handleApproachingNotification(job.data);
       default:
-        this.logger.warn(`Unknown job name: ${job.name}`);
+        this.logger.warn(`Unknown job name: ${jobKey}`);
     }
   }
 
@@ -47,22 +57,13 @@ export class QueueProcessor extends WorkerHost {
     try {
       const ticket = await this.queueRepo.getTicket(data.ticketId);
       if (!ticket || ticket.status !== 'WAITING') {
-        return; // Skip if ticket is no longer waiting
+        return; 
       }
 
       const position = await this.queueRepo.getQueuePosition(data.ticketId);
 
       if (position <= 2) {
-        // TODO: replace with SMS
-        // Patient is 1st or 2nd in line
-        // await this.eventPublisher.publishQueue('queue:turnApproaching', {
-        //   sessionId: data.sessionId,
-        //   ticketId: data.ticketId,
-        //   ticketDisplay: ticket.ticketDisplay,
-        //   userId: data.userId,
-        //   position,
-        // });
-
+        // Log for now, implement notification logic if needed
         this.logger.debug(
           `Approaching notification sent for ticket ${ticket.ticketDisplay} (position: ${position})`,
         );

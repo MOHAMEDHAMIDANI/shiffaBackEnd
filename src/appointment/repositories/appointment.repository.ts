@@ -9,8 +9,8 @@ import { RecurringPatternEntity } from '../entity/recurring-pattern.entity';
 import { CreateAppointmentDto } from '../dto/create-appointment.dto';
 import { UpdateAppointmentDto } from '../dto/update-appointment.dto';
 import { appointment_status } from 'src/common/enum/all.enum';
-import { Queue } from 'bullmq';
-import { InjectQueue } from '@nestjs/bullmq';
+import { PgBoss } from 'pg-boss';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
 import { v4 as uuid } from 'uuid'
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
 import { AppointmentDayRepository } from './appointmentDay.repository';
@@ -19,7 +19,7 @@ import { AppointmentSlotRepository } from './appointmentSlot.repository';
 export class AppointmentRepository {
     constructor(
         @InjectRepository(AppointmentEntity) private readonly appointmentRepository: Repository<AppointmentEntity>,
-        @InjectQueue('appointment-generation') private queue: Queue,
+        @InjectPgBoss() private boss: PgBoss,
     ) { }
 
     private formatTime(d: Date): string {
@@ -127,7 +127,7 @@ export class AppointmentRepository {
 
             // Maintain 3 future appointments
             if (futureCount < 3) {
-                await this.queue.add('generate-recurring', {
+                await this.boss.send('generate-recurring', {
                     recurringPatternId: apt.recurringPatternId,
                     count: 3 - futureCount,
                 });

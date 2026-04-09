@@ -9,8 +9,7 @@ import { appointment_status } from 'src/common/enum/all.enum';
 import { AppointmentSlotRepository } from './repositories/appointmentSlot.repository';
 import { AppointmentDayRepository } from './repositories/appointmentDay.repository';
 import { AppointmentRepository } from './repositories/appointment.repository';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
-import Redis from 'ioredis';
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 interface CalendarSlot {
@@ -88,7 +87,7 @@ interface CalendarMonth {
 export class CalenderService {
     constructor(
         private readonly appointmentSlotRepository: AppointmentSlotRepository,
-        @Inject(REDIS_CLIENTS.CACHE) private redis: Redis,
+        private readonly redis: MemoryCacheService,
         private readonly appointmentDayRepository: AppointmentDayRepository,
         private readonly appointmentRepository: AppointmentRepository,
         private readonly clinicBranchRepository: ClinicBranchRepository,

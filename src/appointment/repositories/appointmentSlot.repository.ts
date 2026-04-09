@@ -12,13 +12,10 @@ import { appointment_status } from 'src/common/enum/all.enum';
 import { AppointmentRepository } from './appointment.repository';
 import { AppointmentDayRepository } from './appointmentDay.repository';
 import { RecurringAppointmentRepository } from './recurringAppointment.repository';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 @Injectable()
 export class AppointmentSlotRepository {
     constructor(
         @InjectRepository(AppointmentSlotEntity) private readonly appointmentSlotRepository: Repository<AppointmentSlotEntity>,
-        @InjectQueue('appointment-generation') private queue: Queue,
     ) { }
     // ==================== APPOINTMENT SLOT CRUD ====================
     logger = new Logger(AppointmentSlotRepository.name);

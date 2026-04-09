@@ -1,6 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BullModule } from '@nestjs/bullmq';
+
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import { AppointmentController } from './appointment.controller';
@@ -29,7 +29,8 @@ import { CalenderService } from './calender.service';
 import { DoctorModule } from 'src/doctor/doctor.module';
 import { PatientModule } from 'src/patient/patient.module';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
-import { RecurringGenerationProcessor } from './processors/recurring-generation.processor';
+// Worker
+import { RecurringGenerationWorker } from './workers/recurring-generation.worker';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
 import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
@@ -40,7 +41,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
   imports: [
     ConfigModule,
     TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
-    BullModule.registerQueue({ name: 'appointment-generation' }),
+
     ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
     forwardRef(() => DoctorAvailabilityModule),
@@ -65,7 +66,8 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     RecurringAppointmentRepository,
     AppointmentDayRepository,
     AppointmentSlotRepository,
-    RecurringGenerationProcessor,
+    // Worker
+    RecurringGenerationWorker,
     RecurringAppointmentScheduler,
     AppointmentReminderScheduler,
   ],

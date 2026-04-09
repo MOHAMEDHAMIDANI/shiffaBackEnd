@@ -3,8 +3,9 @@ import { Injectable, Logger, BadRequestException, Inject } from '@nestjs/common'
 import { AppointmentDayRepository } from '../repositories/appointmentDay.repository';
 import { AppointmentSlotRepository } from '../repositories/appointmentSlot.repository';
 import { RecurringAppointmentRepository } from '../repositories/recurringAppointment.repository';
-import Redis from 'ioredis';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
+// import Redis from 'ioredis'; // COMMENTED OUT
+// import { REDIS_CLIENTS } from 'src/redis/redis.module'; // COMMENTED OUT
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 
 interface GenerationRequest {
   doctorId: string;
@@ -25,7 +26,7 @@ export class AppointmentAvailabilityService {
     private appointmentDayRepository: AppointmentDayRepository,
     private appointmentSlotRepository: AppointmentSlotRepository,
     private recurringAppointmentRepository: RecurringAppointmentRepository,
-    @Inject(REDIS_CLIENTS.CACHE) private redisCache: Redis,
+    private redisCache: MemoryCacheService,
   ) {}
 
   /**

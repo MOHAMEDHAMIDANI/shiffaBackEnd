@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import Redis from 'ioredis';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
+// import Redis from 'ioredis'; // COMMENTED OUT
+// import { REDIS_CLIENTS } from 'src/redis/redis.module'; // COMMENTED OUT
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 
 export enum SecurityEventType {
   LOGIN_ATTEMPT = 'LOGIN_ATTEMPT',
@@ -34,7 +35,7 @@ export class SecurityAuditService {
   private readonly logger = new Logger(SecurityAuditService.name);
 
   constructor(
-    @Inject(REDIS_CLIENTS.CACHE) private readonly redisCache: Redis,
+    private readonly redisCache: MemoryCacheService,
   ) {}
 
   /**

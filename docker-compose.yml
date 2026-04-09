@@ -1,6 +1,7 @@
+
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgis/postgis:15-3.3-alpine
     container_name: shiffa-postgres
     restart: unless-stopped
     environment:
@@ -39,108 +40,9 @@ services:
       timeout: 5s
       retries: 10
 
-  redis-cache:
-    image: redis:7
-    container_name: redis-cache
-    restart: unless-stopped
-    command: ['redis-server', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
-    ports:
-      - '127.0.0.1:6379:6379'
-    networks:
-      - shiffa-network
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  redis-queue:
-    image: redis:7
-    container_name: redis-queue
-    restart: unless-stopped
-    command:
-      - redis-server
-      - --appendonly
-      - yes
-      - --appendfsync
-      - everysec
-      - --maxmemory-policy
-      - noeviction
-    ports:
-      - '127.0.0.1:6381:6379'
-    volumes:
-      - redis_queue_data:/data
-    networks:
-      - shiffa-network
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  redis-geo:
-    image: redis:7
-    container_name: redis-geo
-    restart: unless-stopped
-    command:
-      - redis-server
-      - --appendonly
-      - yes
-      - --maxmemory-policy
-      - noeviction
-    ports:
-      - '127.0.0.1:6380:6379'
-    volumes:
-      - redis_geo_data:/data
-    networks:
-      - shiffa-network
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.2
-    container_name: shiffa-elasticsearch
-    restart: unless-stopped
-    environment:
-      - node.name=shiffa-es
-      - cluster.name=shiffa-es-cluster
-      - discovery.type=single-node
-      - xpack.security.enabled=false
-      - xpack.security.enrollment.enabled=false
-      - ES_JAVA_OPTS=-Xms512m -Xmx512m
-    ports:
-      - '127.0.0.1:9200:9200'
-    volumes:
-      - elasticsearch_data:/usr/share/elasticsearch/data
-    networks:
-      - shiffa-network
-    healthcheck:
-      test: ['CMD-SHELL', 'curl -fsSL http://localhost:9200/_cluster/health || exit 1']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  kibana:
-    image: docker.elastic.co/kibana/kibana:8.15.2
-    container_name: shiffa-kibana
-    restart: unless-stopped
-    environment:
-      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-    networks:
-      - shiffa-network
-
 volumes:
   postgres_data:
   postgres_global_data:
-  redis_queue_data:
-  redis_geo_data:
-  elasticsearch_data:
 
 networks:
   shiffa-network:
