@@ -30,14 +30,14 @@ const FILES = [
   },
 ];
 
-// DataSource for medicationDB (global catalog)
+// DataSource for medicationDB (global catalog now merged into primary DB)
 const medicationDB = new DataSource({
   type: 'postgres',
-  host: process.env.GLOBAL_DB_HOST,
-  port: parseInt(process.env.GLOBAL_DB_PORT || '5433', 10),
-  username: process.env.GLOBAL_DB_USERNAME,
-  password: process.env.GLOBAL_DB_PASSWORD,
-  database: process.env.GLOBAL_DB_NAME,
+  host: process.env.DB_HOST,
+  port: parseInt(process.env.DB_PORT || '5432', 10),
+  username: process.env.DB_USERNAME,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
   entities: [MedicationCatalogEntity],
   synchronize: true, // Enable for schema updates
   logging: false,

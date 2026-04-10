@@ -20,29 +20,9 @@ services:
       timeout: 5s
       retries: 10
 
-  postgres-global:
-    image: postgres:16
-    container_name: postgres-global
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${GLOBAL_DB_NAME:-globaldb}
-      POSTGRES_USER: ${GLOBAL_DB_USER:-mohamed}
-      POSTGRES_PASSWORD: ${GLOBAL_DB_PASSWORD:-globalpass}
-    ports:
-      - '127.0.0.1:5433:5432'
-    volumes:
-      - postgres_global_data:/var/lib/postgresql/data
-    networks:
-      - shiffa-network
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${GLOBAL_DB_USER:-mohamed} -d ${GLOBAL_DB_NAME:-globaldb}']
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
 volumes:
   postgres_data:
-  postgres_global_data:
 
 networks:
   shiffa-network:

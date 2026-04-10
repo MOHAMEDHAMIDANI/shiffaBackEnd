@@ -571,9 +571,7 @@ export class AppointmentService {
         recurringAppointmentId: recurringAppointment.id,
         count: 2,
       }, {
-        jobId: `recurring-init-${recurringAppointment.id}`,
-        removeOnComplete: true,
-        removeOnFail: false,
+        singletonKey: `recurring-init-${recurringAppointment.id}`,
       });
 
       return res.send({
@@ -1023,9 +1021,7 @@ export class AppointmentService {
       await this.boss.send('regenerate-recurring', {
         recurringAppointmentId: id,
       }, {
-        jobId: `regenerate-${id}`,
-        removeOnComplete: true,
-        removeOnFail: false,
+        singletonKey: `regenerate-${id}`,
       });
 
       return res.send({

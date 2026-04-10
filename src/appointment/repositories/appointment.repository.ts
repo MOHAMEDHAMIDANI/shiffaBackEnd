@@ -131,9 +131,7 @@ export class AppointmentRepository {
                     recurringPatternId: apt.recurringPatternId,
                     count: 3 - futureCount,
                 }, {
-                    jobId: `recurring-${apt.recurringPatternId}`,
-                    removeOnComplete: true,
-                    removeOnFail: false,
+                    singletonKey: `recurring-${apt.recurringPatternId}`,
                 });
             }
         }

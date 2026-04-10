@@ -15,13 +15,6 @@ export const configValidationSchema = Joi.object({
   DB_PASSWORD: Joi.string().required(),
   DB_NAME: Joi.string().required(),
 
-  // Global Database
-  GLOBAL_DB_HOST: Joi.string().required(),
-  GLOBAL_DB_PORT: Joi.number().default(5433),
-  GLOBAL_DB_USERNAME: Joi.string().required(),
-  GLOBAL_DB_PASSWORD: Joi.string().required(),
-  GLOBAL_DB_NAME: Joi.string().required(),
-
   // Redis (Queue)
   QUEUE_REDIS_HOST: Joi.string().default('localhost'),
   QUEUE_REDIS_PORT: Joi.number().default(6381),
