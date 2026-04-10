@@ -14,6 +14,7 @@ export const configValidationSchema = Joi.object({
   DB_USERNAME: Joi.string().required(),
   DB_PASSWORD: Joi.string().required(),
   DB_NAME: Joi.string().required(),
+  DB_SSL: Joi.boolean().default(false),
 
   // Redis (Queue)
   QUEUE_REDIS_HOST: Joi.string().default('localhost'),
