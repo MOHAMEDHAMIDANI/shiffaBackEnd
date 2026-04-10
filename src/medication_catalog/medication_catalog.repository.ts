@@ -9,9 +9,9 @@ import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto'
 @Injectable()
 export class MedicationCatalogRepository {
   constructor(
-    @InjectRepository(MedicationCatalogEntity, 'medicationDB')
+    @InjectRepository(MedicationCatalogEntity)
     private readonly repository: Repository<MedicationCatalogEntity>,
-    @InjectRepository(ClinicMedicationEntity, 'medicationDB')
+    @InjectRepository(ClinicMedicationEntity)
     private readonly clinicMedicationRepo: Repository<ClinicMedicationEntity>,
   ) {}
 
@@ -85,12 +85,12 @@ export class MedicationCatalogRepository {
         q: searchTerm,
       })
       .orderBy(
-        `CASE 
-          WHEN med.nom_de_marque ILIKE :exact THEN 0 
-          WHEN med.dci ILIKE :exact THEN 1 
-          WHEN med.nom_de_marque ILIKE :prefix THEN 2 
-          WHEN med.dci ILIKE :prefix THEN 3 
-          ELSE 4 
+        `CASE
+          WHEN med.nom_de_marque ILIKE :exact THEN 0
+          WHEN med.dci ILIKE :exact THEN 1
+          WHEN med.nom_de_marque ILIKE :prefix THEN 2
+          WHEN med.dci ILIKE :prefix THEN 3
+          ELSE 4
         END`,
         'ASC',
       )

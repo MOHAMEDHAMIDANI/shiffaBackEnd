@@ -124,23 +124,6 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
         retryDelay: 3000,
       }),
     }),
-    TypeOrmModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      name: 'medicationDB',
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get('GLOBAL_DB_HOST'),
-        port: parseInt(config.get('GLOBAL_DB_PORT'), 10),
-        username: config.get('GLOBAL_DB_USERNAME'),
-        password: config.get('GLOBAL_DB_PASSWORD'),
-        database: config.get('GLOBAL_DB_NAME'),
-        autoLoadEntities: true,
-        synchronize: true, // TEMP: enable to auto-create tables
-        retryAttempts: 10,
-        retryDelay: 3000,
-      }),
-    }),
     SearchModule,
     AuthModule,
     UserModule,
