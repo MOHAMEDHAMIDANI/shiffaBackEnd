@@ -51,7 +51,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     forwardRef(() => DoctorModule),
     forwardRef(() => ClinicBranchModule),
     forwardRef(() => PatientModule),
-    ClinicMemberModule
+    ClinicMemberModule,
   ],
   controllers: [AppointmentController],
   providers: [
@@ -79,7 +79,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     AppointmentsGateway,
     RecurringAppointmentRepository,
     AppointmentDayRepository,
-    AppointmentSlotRepository
-  ]
+    AppointmentSlotRepository,
+  ],
 })
-export class AppointmentModule { }
+export class AppointmentModule {}

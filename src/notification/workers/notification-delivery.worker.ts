@@ -90,7 +90,7 @@ export class NotificationDeliveryWorker implements OnModuleInit {
       this.logger.debug(`${channel} delivery succeeded for ${recipientId}`);
     } else {
       this.logger.warn(`${channel} delivery failed for ${recipientId}: ${result.error}`);
-      
+
       // pg-boss handles retries based on the throw, so we throw if failed
       throw new Error(result.error || 'Delivery failed');
     }

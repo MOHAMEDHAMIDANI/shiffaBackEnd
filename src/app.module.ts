@@ -1,4 +1,9 @@
-import { Module, MiddlewareConsumer, NestModule, forwardRef } from '@nestjs/common';
+import {
+  Module,
+  MiddlewareConsumer,
+  NestModule,
+  forwardRef,
+} from '@nestjs/common';
 import { PatientDoctorModule } from './patient/patient-doctor.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';

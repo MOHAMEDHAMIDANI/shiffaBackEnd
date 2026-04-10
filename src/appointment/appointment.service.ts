@@ -570,6 +570,10 @@ export class AppointmentService {
       await this.boss.send('generate-recurring-initial', {
         recurringAppointmentId: recurringAppointment.id,
         count: 2,
+      }, {
+        jobId: `recurring-init-${recurringAppointment.id}`,
+        removeOnComplete: true,
+        removeOnFail: false,
       });
 
       return res.send({
@@ -1018,6 +1022,10 @@ export class AppointmentService {
       // Regenerate future appointments
       await this.boss.send('regenerate-recurring', {
         recurringAppointmentId: id,
+      }, {
+        jobId: `regenerate-${id}`,
+        removeOnComplete: true,
+        removeOnFail: false,
       });
 
       return res.send({

@@ -130,6 +130,10 @@ export class AppointmentRepository {
                 await this.boss.send('generate-recurring', {
                     recurringPatternId: apt.recurringPatternId,
                     count: 3 - futureCount,
+                }, {
+                    jobId: `recurring-${apt.recurringPatternId}`,
+                    removeOnComplete: true,
+                    removeOnFail: false,
                 });
             }
         }

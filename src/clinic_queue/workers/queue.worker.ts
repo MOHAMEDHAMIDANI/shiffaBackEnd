@@ -25,7 +25,7 @@ export class QueueWorker implements OnModuleInit {
 
   private async process(job: { id: string; name: string; data: any }): Promise<any> {
     const jobKey = job.name || (job.data && job.data.jobName);
-    
+
     switch (jobKey) {
       case 'recalculate-positions':
         return this.handleRecalculatePositions(job.data);
@@ -57,7 +57,7 @@ export class QueueWorker implements OnModuleInit {
     try {
       const ticket = await this.queueRepo.getTicket(data.ticketId);
       if (!ticket || ticket.status !== 'WAITING') {
-        return; 
+        return;
       }
 
       const position = await this.queueRepo.getQueuePosition(data.ticketId);
