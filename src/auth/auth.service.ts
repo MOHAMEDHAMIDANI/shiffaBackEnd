@@ -23,8 +23,9 @@ import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 import { patientRepository } from 'src/patient/patient.repository';
 import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.dto';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
-import Redis from 'ioredis';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
+// import Redis from 'ioredis'; // COMMENTED OUT — replaced by MemoryCacheService
+// import { REDIS_CLIENTS } from 'src/redis/redis.module'; // COMMENTED OUT
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import {
   SecurityAuditService,
   SecurityEventType,
@@ -52,7 +53,7 @@ export class AuthService {
     private readonly patientRepository: patientRepository,
     private readonly OtpService: OtpService,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
-    @Inject(REDIS_CLIENTS.CACHE) private readonly redisCache: Redis,
+    private readonly redisCache: MemoryCacheService,
     private readonly securityAuditService: SecurityAuditService,
     @InjectRepository(ClinicStaffEntity)
     private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,

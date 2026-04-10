@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { SecurityAuditService } from './security-audit.service';
-import { RedisModule } from 'src/redis/redis.module';
+import { MemoryCacheModule } from 'src/cache/memory-cache.module';
 
 @Module({
-  imports: [RedisModule],
+  imports: [MemoryCacheModule],
   providers: [SecurityAuditService],
   exports: [SecurityAuditService],
 })

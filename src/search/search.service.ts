@@ -1,324 +1,194 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Client } from '@elastic/elasticsearch';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Brackets } from 'typeorm';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SearchDto } from './dto/search.dto';
-
-export const ELASTIC_CLIENT = 'ELASTIC_CLIENT';
 
 @Injectable()
 export class SearchService {
-	private readonly logger = new Logger(SearchService.name);
-	private readonly clinicIndex: string;
-	private readonly doctorIndex: string;
-	private readonly branchIndex: string;
+  private readonly logger = new Logger(SearchService.name);
 
-	constructor(
-		@Inject(ELASTIC_CLIENT) private readonly elastic: Client,
-		private readonly configService: ConfigService,
-	) {
-		this.clinicIndex = this.configService.get<string>('ELASTICSEARCH_CLINIC_INDEX', 'clinics');
-		this.doctorIndex = this.configService.get<string>('ELASTICSEARCH_DOCTOR_INDEX', 'doctors');
-		this.branchIndex = this.configService.get<string>('ELASTICSEARCH_BRANCH_INDEX', 'branches');
-	}
+  constructor(
+    @InjectRepository(DoctorEntity)
+    private readonly doctorRepo: Repository<DoctorEntity>,
+    @InjectRepository(ClinicEntity)
+    private readonly clinicRepo: Repository<ClinicEntity>,
+    @InjectRepository(ClinicBranchEntity)
+    private readonly branchRepo: Repository<ClinicBranchEntity>,
+  ) {}
 
-	/**
-	 * Returns a dynamic minimum_should_match based on word count:
-	 * 1 word  -> '1'   (must match)
-	 * 2 words -> '1'   (at least 1 must match — flexible)
-	 * 3+ words -> '75%' (most words must match — precise)
-	 */
-	private getMinimumShouldMatch(text: string): string {
-		const wordCount = text.trim().split(/\s+/).length;
-		if (wordCount <= 2) return '1';
-		return '75%';
-	}
+  async search(params: SearchDto) {
+    const limit = params.limit ? Number(params.limit) : 20;
+    const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
+    const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
+    const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
 
-	async search(params: SearchDto) {
-		const limit = params.limit ? Number(params.limit) : 20;
-		const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
-		const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
-		const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
+    // 1. Search Branches (with Geo if provided)
+    const branchResults = await this.searchBranches(params, latitude, longitude, radiusKm, limit);
+    const nearbyBranchIds = branchResults.map(b => b.branchId);
 
-		// Wrap branch search in try/catch — a missing index shouldn't kill doctor/clinic queries
-		let branchSearch: { branches: any[]; branchIds: string[] } = { branches: [], branchIds: [] };
-		try {
-			branchSearch = await this.searchBranches(
-				params,
-				latitude,
-				longitude,
-				radiusKm,
-				limit,
-			);
-		} catch (err) {
-			// Branch index may not exist yet — log and continue
-			this.logger.warn(`Branch search failed (index may not exist): ${err?.message}`);
-		}
+    // 2. Search Doctors
+    const doctors = await this.searchDoctors(params, nearbyBranchIds, limit);
 
-		const nearbyBranchIds = branchSearch.branchIds;
+    // 3. Search Clinics
+    const clinics = await this.searchClinics(params, nearbyBranchIds, limit);
 
-		// Only use branch IDs to filter doctors/clinics when geo search is active.
-		// Without geo, the terms filter on UUID fields (auto-mapped as text) fails silently.
-		const hasGeo = latitude !== undefined && longitude !== undefined;
-		const branchIdsForFilter = hasGeo ? nearbyBranchIds : [];
+    return {
+      doctors,
+      clinics,
+      branches: branchResults,
+      nearbyBranchIds,
+    };
+  }
 
-		const doctorQuery = this.buildDoctorQuery(params, branchIdsForFilter);
-		const clinicQuery = this.buildClinicQuery(params, branchIdsForFilter);
+  private async searchDoctors(params: SearchDto, branchIds: string[], limit: number) {
+    const query = this.doctorRepo.createQueryBuilder('doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
+      .leftJoin('primaryBranch.clinic', 'clinic')
+      .addSelect(['clinic.name', 'clinic.type'])
+      .where('doctor.isAvailable = :isAvailable', { isAvailable: true });
 
-		// Search doctors and clinics independently — one missing index shouldn't break the other
-		const [doctorsResult, clinicsResult] = await Promise.allSettled([
-			this.elastic.search({
-				index: this.doctorIndex,
-				size: limit,
-				query: doctorQuery,
-			}),
-			this.elastic.search({
-				index: this.clinicIndex,
-				size: limit,
-				query: clinicQuery,
-			}),
-		]);
+    const searchText = params.doctorName || params.q;
+    if (searchText) {
+      query.andWhere(new Brackets(qb => {
+        qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('doctor.specialization ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
+      }));
+    }
 
-		const doctors = doctorsResult.status === 'fulfilled' ? doctorsResult.value : null;
-		const clinics = clinicsResult.status === 'fulfilled' ? clinicsResult.value : null;
+    if (params.clinicType) {
+      query.andWhere('clinic.type = :type', { type: params.clinicType });
+    }
 
-		return {
-			doctors: (doctors?.hits?.hits ?? []).map((hit) => {
-				const s = hit._source && typeof hit._source === 'object' ? hit._source as any : {} as any;
-				return {
-					id: hit._id,
-					score: hit._score,
-					doctorId: s.doctorId,
-					doctorName: s.doctorName,
-					name: s.name,
-					specialization: s.specialization,
-					clinicName: s.clinicName,
-					clinicType: s.clinicType,
-					branchWilayas: s.branchWilayas,
-					primaryBranchId: s.primaryBranchId ?? null,
-					primaryBranchSubdomain: s.primaryBranchSubdomain ?? null,
-					isVerified: s.isVerified,
-					isAvailable: s.isAvailable,
-				};
-			}),
-			clinics: (clinics?.hits?.hits ?? []).map((hit) => {
-				const s = hit._source && typeof hit._source === 'object' ? hit._source as any : {} as any;
-				return {
-					id: hit._id,
-					score: hit._score,
-					clinicId: s.clinicId,
-					clinicName: s.clinicName,
-					name: s.name,
-					subdomain: s.subdomain,
-					description: s.description,
-					type: s.type,
-					services: s.services,
-					branchWilayas: s.branchWilayas,
-					isActive: s.isActive,
-				};
-			}),
-			branches: branchSearch.branches.map((b: any) => ({
-				id: b.id,
-				score: b.score,
-				branchId: b.branchId,
-				clinicId: b.clinicId,
-				clinicName: b.clinicName,
-				clinicType: b.clinicType,
-				clinicSubdomain: b.clinicSubdomain,
-				address: b.address,
-				wilaya: b.wilaya,
-				commune: b.commune,
-				phoneNumber: b.phoneNumber,
-				email: b.email,
-				isActive: b.isActive,
-				rating: b.rating,
-				ratingCount: b.ratingCount,
-				openDays: b.openDays,
-				closedDays: b.closedDays,
-				openingTime: b.openingTime,
-				closingTime: b.closingTime,
-				openState: b.openState,
-				openStatus: b.openStatus,
-				onlineBookingEnabled: b.onlineBookingEnabled,
-			})),
-			nearbyBranchIds,
-		};
-	}
+    if (params.wilaya) {
+      // Join with branches to check wilaya if needed, or check primary branch
+      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+    }
 
-	private buildDoctorQuery(params: SearchDto, branchIds: string[]) {
-		const must: any[] = [];
-		const filter: any[] = [];
+    if (branchIds.length > 0) {
+      // If we have nearby branches, we could filter by them. 
+      // For now, let's keep it simple or join with associations.
+    }
 
-		const searchText = params.doctorName || params.q;
-		if (searchText) {
-			must.push({
-				multi_match: {
-					query: searchText,
-					fields: [
-						'doctorName^3',
-						'name^3',
-						'specialization^2',
-						'clinicName',
-						'clinicType',
-						'branchName',
-						'branchWilayas',
-					],
-					type: 'best_fields',
-					operator: 'or',
-					minimum_should_match: this.getMinimumShouldMatch(searchText),
-					fuzziness: 'AUTO',
-				},
-			});
-		}
+    const results = await query.take(limit).getMany();
 
-		if (params.clinicType) {
-			filter.push({ term: { 'clinicType.keyword': params.clinicType } });
-		}
+    return results.map(d => ({
+      id: d.id,
+      score: 1, // SQL doesn't give ES-style score easily without complex FTS
+      doctorId: d.id,
+      doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+      name: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+      specialization: d.specialization,
+      clinicName: (d.primaryBranch as any)?.clinic?.name || 'Independent',
+      clinicType: (d.primaryBranch as any)?.clinic?.type,
+      branchWilayas: d.primaryBranch?.wilaya ? [d.primaryBranch.wilaya] : [],
+      primaryBranchId: d.primaryBranchId,
+      primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
+      isVerified: d.isVerified,
+      isAvailable: d.isAvailable,
+    }));
+  }
 
-		if (params.wilaya) {
-			filter.push({ match: { branchWilayas: { query: params.wilaya, fuzziness: 'AUTO' } } });
-		}
+  private async searchClinics(params: SearchDto, branchIds: string[], limit: number) {
+    const query = this.clinicRepo.createQueryBuilder('clinic')
+      .where('clinic.isActive = :isActive', { isActive: true });
 
-		if (branchIds.length > 0) {
-			filter.push({ terms: { clinicBranchId: branchIds } });
-		}
+    const searchText = params.clinicName || params.q;
+    if (searchText) {
+      query.andWhere(new Brackets(qb => {
+        qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('clinic.description ILIKE :text', { text: `%${searchText}%` });
+      }));
+    }
 
-		return {
-			bool: {
-				must: must.length ? must : [{ match_all: {} }],
-				filter,
-			},
-		};
-	}
+    if (params.clinicType) {
+      query.andWhere('clinic.type = :type', { type: params.clinicType });
+    }
 
-	private buildClinicQuery(params: SearchDto, branchIds: string[]) {
-		const must: any[] = [];
-		const filter: any[] = [];
+    const results = await query.take(limit).getMany();
 
-		const searchText = params.clinicName || params.q;
-		if (searchText) {
-			must.push({
-				multi_match: {
-					query: searchText,
-					fields: [
-						'clinicName^3',
-						'name^3',
-						'description',
-						'type^2',
-						'services',
-						'branchWilayas',
-					],
-					type: 'best_fields',
-					operator: 'or',
-					minimum_should_match: this.getMinimumShouldMatch(searchText),
-					fuzziness: 'AUTO',
-				},
-			});
-		}
+    return results.map(c => ({
+      id: c.id,
+      score: 1,
+      clinicId: c.id,
+      clinicName: c.name,
+      name: c.name,
+      subdomain: c.subdomain,
+      description: c.description,
+      type: c.type,
+      services: [], // Services are on branches
+      branchWilayas: [], // Would need join
+      isActive: c.isActive,
+    }));
+  }
 
-		if (params.clinicType) {
-			filter.push({ term: { 'type.keyword': params.clinicType } });
-		}
+  private async searchBranches(
+    params: SearchDto,
+    latitude?: number,
+    longitude?: number,
+    radiusKm: number = 5,
+    limit: number = 20
+  ) {
+    const query = this.branchRepo.createQueryBuilder('branch')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
+      .where('branch.isActive = :isActive', { isActive: true });
 
-		if (params.wilaya) {
-			filter.push({ match: { branchWilayas: { query: params.wilaya, fuzziness: 'AUTO' } } });
-		}
+    const searchText = params.q || params.clinicName;
+    if (searchText) {
+      query.andWhere(new Brackets(qb => {
+        qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
+      }));
+    }
 
-		if (branchIds.length > 0) {
-			filter.push({ terms: { branchIds } });
-		}
+    if (params.wilaya) {
+      query.andWhere('branch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+    }
 
-		return {
-			bool: {
-				must: must.length ? must : [{ match_all: {} }],
-				filter,
-			},
-		};
-	}
+    if (params.clinicType) {
+      query.andWhere('clinic.type = :type', { type: params.clinicType });
+    }
 
-	private buildBranchQuery(
-		params: SearchDto,
-		latitude?: number,
-		longitude?: number,
-		radiusKm: number = 5,
-	) {
-		const must: any[] = [];
-		const filter: any[] = [];
+    // Haversine formula for distance
+    if (latitude !== undefined && longitude !== undefined) {
+      const distanceSql = `(6371 * acos(cos(radians(${latitude})) * cos(radians(branch.latitude)) * cos(radians(branch.longitude) - radians(${longitude})) + sin(radians(${latitude})) * sin(radians(branch.latitude))))`;
+      query.andWhere(`${distanceSql} <= :radius`, { radius: radiusKm });
+      query.addSelect(distanceSql, 'distance');
+      query.orderBy('distance', 'ASC');
+    }
 
-		const searchText = params.q || params.clinicName;
-		if (searchText) {
-			must.push({
-				multi_match: {
-					query: searchText,
-					fields: [
-						'clinicName^3',
-						'clinicType',
-						'address^2',
-						'wilaya^2',
-						'commune',
-					],
-					type: 'best_fields',
-					operator: 'or',
-					minimum_should_match: this.getMinimumShouldMatch(searchText),
-					fuzziness: 'AUTO',
-				},
-			});
-		}
+    const results = await query.take(limit).getMany();
 
-		if (params.wilaya) {
-			filter.push({ match: { wilaya: { query: params.wilaya, fuzziness: 'AUTO' } } });
-		}
-
-		if (params.clinicType) {
-			filter.push({ term: { 'clinicType.keyword': params.clinicType } });
-		}
-
-		if (latitude !== undefined && longitude !== undefined) {
-			filter.push({
-				geo_distance: {
-					distance: `${radiusKm}km`,
-					location: {
-						lat: latitude,
-						lon: longitude,
-					},
-				},
-			});
-		}
-
-		return {
-			bool: {
-				must: must.length ? must : [{ match_all: {} }],
-				filter,
-			},
-		};
-	}
-
-	private async searchBranches(
-		params: SearchDto,
-		latitude?: number,
-		longitude?: number,
-		radiusKm: number = 5,
-		limit: number = 20,
-	) {
-		const query = this.buildBranchQuery(params, latitude, longitude, radiusKm);
-		const hasSearchQuery = !!(params.q || params.clinicName);
-		const size = hasSearchQuery ? limit : Math.max(limit, 200);
-
-		const results = await this.elastic.search({
-			index: this.branchIndex,
-			size,
-			query,
-		});
-
-		const branches = results.hits.hits.map((hit) => {
-			const source = hit._source && typeof hit._source === 'object' ? hit._source : {};
-			return {
-				id: hit._id,
-				score: hit._score,
-				...source,
-			};
-		});
-
-		const branchIds = branches.map((b) => String(b.id));
-		return { branches, branchIds };
-	}
+    return results.map(b => ({
+      id: b.id,
+      score: 1,
+      branchId: b.id,
+      clinicId: b.clinicId,
+      clinicName: b.clinic.name,
+      clinicType: b.clinic.type,
+      clinicSubdomain: b.clinic.subdomain,
+      address: b.address,
+      wilaya: b.wilaya,
+      commune: b.commune,
+      phoneNumber: b.phoneNumber,
+      email: b.email,
+      isActive: b.isActive,
+      rating: b.rating,
+      ratingCount: b.ratingCount,
+      openDays: b.openDays,
+      closedDays: b.closedDays,
+      openingTime: b.openingTime,
+      closingTime: b.closingTime,
+      openState: b.openState,
+      openStatus: b.openStatus,
+      onlineBookingEnabled: b.appointmentPreferences?.onlineBookingEnabled ?? false,
+    }));
+  }
 }

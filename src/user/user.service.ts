@@ -14,9 +14,9 @@ import {
   UpdateDoctorProfileDto,
   UpdateOwnerProfileDto,
 } from './dto/user.dto';
-import Redis from 'ioredis';
-import { Inject } from '@nestjs/common';
-import { REDIS_CLIENTS } from 'src/redis/redis.module';
+// import Redis from 'ioredis'; // COMMENTED OUT — replaced by MemoryCacheService
+// import { REDIS_CLIENTS } from 'src/redis/redis.module'; // COMMENTED OUT
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
@@ -33,7 +33,7 @@ export class UserService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly otpService: OtpService,
-    @Inject(REDIS_CLIENTS.CACHE) private readonly redisCache: Redis,
+    private readonly redisCache: MemoryCacheService,
     @InjectRepository(DoctorEntity)
     private readonly doctorRepo: Repository<DoctorEntity>,
     @InjectRepository(ClinicOwnerEntity)

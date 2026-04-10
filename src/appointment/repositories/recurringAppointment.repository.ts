@@ -3,9 +3,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, Not } from 'typeorm';
 import { RecurringAppointmentEntity } from '../entity/recurring-appointment.entity';
 import { RecurringPatternEntity } from '../entity/recurring-pattern.entity';
-;
-import { Queue } from 'bullmq';
-import { InjectQueue } from '@nestjs/bullmq';
 import { AppointmentRepository } from './appointment.repository';
 import { AppointmentSlotRepository } from './appointmentSlot.repository';
 import { AppointmentDayRepository } from './appointmentDay.repository';
@@ -18,7 +15,6 @@ export class RecurringAppointmentRepository {
         private readonly recurringAppointmentRepository: Repository<RecurringAppointmentEntity>,
         @InjectRepository(RecurringPatternEntity)
         private readonly recurringPatternRepository: Repository<RecurringPatternEntity>,
-        @InjectQueue('appointment-generation') private queue: Queue,
         private appointmentRepository: AppointmentRepository,
     ) { }
     // ==================== RECURRING PATTERN CRUD ====================

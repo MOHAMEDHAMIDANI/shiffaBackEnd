@@ -40,10 +40,11 @@ import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
 import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
-import { BullModule } from '@nestjs/bullmq';
+
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
 import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
+import { DatabaseInitializerService } from './common/database-initializer.service';
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
@@ -72,10 +73,13 @@ import { SupabaseModule } from './supabase/supabase.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
 import { AuthGuard } from './auth/auth.guard';
-import Redis from 'ioredis';
+// import Redis from 'ioredis'; // COMMENTED OUT
+import { MemoryCacheModule } from './cache/memory-cache.module';
+import { PgBossModule } from './common/pg-boss/pg-boss.module';
 
 @Module({
   imports: [
+    PgBossModule,
     SupabaseModule,
     CommonModule,
     DoctorBranchAssociationModule,
@@ -91,6 +95,7 @@ import Redis from 'ioredis';
     PatientDoctorModule,
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
+    MemoryCacheModule,
     RedisModule,
     ConfigModule.forRoot({
       isGlobal: true,
@@ -172,55 +177,7 @@ import Redis from 'ioredis';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
-    BullModule.forRootAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
-        const redisUrl =
-          configService.get('QUEUE_REDIS_URL') ||
-          configService.get('REDIS_URL');
-        const useTls =
-          configService.get('REDIS_USE_TLS') === 'true' ||
-          configService.get('QUEUE_REDIS_TLS') === 'true' ||
-          configService.get('REDIS_CACHE_TLS') === 'true' ||
-          configService.get('REDIS_GEO_TLS') === 'true' ||
-          (redisUrl && redisUrl.startsWith('rediss://'));
 
-        const redisOptions: any = {
-          maxRetriesPerRequest: null,
-          enableReadyCheck: false,
-          retryStrategy: (times) => {
-            if (times > 3) return null;
-            return Math.min(times * 200, 1000);
-          },
-        };
-
-        if (useTls) {
-          redisOptions.tls = { rejectUnauthorized: false };
-        }
-
-        const redis = redisUrl
-          ? new Redis(redisUrl, redisOptions)
-          : new Redis({
-              host: configService.get('QUEUE_REDIS_HOST'),
-              port: configService.get('QUEUE_REDIS_PORT', 6379),
-              password: configService.get('QUEUE_REDIS_PASSWORD'),
-              ...redisOptions,
-            });
-
-        redis.on('error', (err) => {
-          console.error('Bull Queue Redis Error:', err);
-        });
-
-        return {
-          connection: redis,
-          defaultJobOptions: {
-            removeOnComplete: { count: 50 },
-            removeOnFail: { count: 20 },
-          },
-        };
-      },
-    }),
     ThrottlerModule.forRoot({
       throttlers: [
         {
@@ -248,6 +205,7 @@ import Redis from 'ioredis';
       provide: APP_GUARD,
       useClass: SubscriptionPlanGuard,
     },
+    DatabaseInitializerService,
   ],
 })
 export class AppModule implements NestModule {

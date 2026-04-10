@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BullModule } from '@nestjs/bullmq';
+
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
@@ -27,8 +27,8 @@ import { SmsChannel } from './channels/sms.channel';
 // Repositories
 import { NotificationPreferenceRepository } from './repositories/notification-preference.repository';
 
-// Processor
-import { NotificationDeliveryProcessor } from './processors/notification-delivery.processor';
+// Worker
+import { NotificationDeliveryWorker } from './workers/notification-delivery.worker';
 
 // Gateway & Controllers
 import { NotificationGateway } from './notification.gateway';
@@ -53,9 +53,7 @@ import { NotificationListener } from './listeners/notification.listener';
       AppointmentEntity,
       PrescriptionEntity,
     ]),
-    BullModule.registerQueue({
-      name: 'notification-delivery',
-    }),
+
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -80,8 +78,8 @@ import { NotificationListener } from './listeners/notification.listener';
     // Repositories
     NotificationPreferenceRepository,
 
-    // Processor
-    NotificationDeliveryProcessor,
+    // Worker
+    NotificationDeliveryWorker,
 
     // Gateway
     NotificationGateway,

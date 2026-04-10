@@ -11,9 +11,8 @@ import { NotificationChannel } from 'src/common/enum/all.enum';
 import { AppointmentRepository } from './repositories/appointment.repository';
 import { DoctorAvailabilityService } from 'src/doctor_availability/doctor_availability.service';
 import { DoctorAvailabilityRepository } from 'src/doctor_availability/doctor_availability.repository';
-import { Redis } from 'ioredis';
-import { Queue } from 'bullmq';
-import { InjectQueue } from '@nestjs/bullmq';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
+import { PgBoss } from 'pg-boss';
 import { REDIS_CLIENTS } from 'src/redis/redis.module';
 import { AppointmentSlotRepository } from './repositories/appointmentSlot.repository';
 import { AppointmentDayRepository } from './repositories/appointmentDay.repository';
@@ -110,7 +109,7 @@ export class AppointmentService {
     private readonly patientRepository: patientRepository,
     private readonly clinicMemberService: ClinicMemberService,
 
-    @InjectQueue('appointment-generation') private queue: Queue,
+    @InjectPgBoss() private boss: PgBoss,
     private readonly dataSource: DataSource,
     private readonly eventEmitter: EventEmitter2,
   ) {}
@@ -568,7 +567,7 @@ export class AppointmentService {
         });
 
       // Generate first two occurrences immediately
-      await this.queue.add('generate-recurring-initial', {
+      await this.boss.send('generate-recurring-initial', {
         recurringAppointmentId: recurringAppointment.id,
         count: 2,
       }, {
@@ -1021,7 +1020,7 @@ export class AppointmentService {
       });
 
       // Regenerate future appointments
-      await this.queue.add('regenerate-recurring', {
+      await this.boss.send('regenerate-recurring', {
         recurringAppointmentId: id,
       }, {
         jobId: `regenerate-${id}`,
