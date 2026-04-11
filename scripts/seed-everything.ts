@@ -9,6 +9,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { DataSource } from 'typeorm';
+import * as crypto from 'crypto';
 
 import { UserEntity } from '../src/user/entity/user.entity';
 import { DoctorEntity } from '../src/doctor/entity/doctor.entity';
@@ -259,7 +260,7 @@ async function seed() {
   console.log('🌱 Starting database seed...')
   
   // Verify encryption key
-  const encryptionKey = process.env.ENCRYPTION_KEY;
+  const encryptionKey = process.env.ENCRYPTION_KEY?.trim();
   if (!encryptionKey) {
     console.error('❌ ENCRYPTION_KEY not found in environment variables!');
     process.exit(1);

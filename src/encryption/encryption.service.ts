@@ -40,7 +40,8 @@ export class EncryptionService {
             throw new Error('ENCRYPTION_KEY must be set in environment variables');
         }
 
-        const key = Buffer.from(keyString, 'base64');
+        const trimmedKey = keyString.trim();
+        const key = Buffer.from(trimmedKey, 'base64');
 
         if (key.length !== this.keyLength) {
             throw new Error(`Encryption key must be ${this.keyLength} bytes (256 bits)`);
@@ -59,7 +60,7 @@ export class EncryptionService {
         this.loadOldKeys();
 
         // Log key hash (first 8 chars of SHA256) for verification across environments
-        const keyHash = crypto.createHash('sha256').update(keyString).digest('hex').substring(0, 8);
+        const keyHash = crypto.createHash('sha256').update(trimmedKey).digest('hex').substring(0, 8);
         this.logger.log(`Encryption service initialized. Key version: ${keyVersion}. Key Hash: [${keyHash}]`);
     }
 
