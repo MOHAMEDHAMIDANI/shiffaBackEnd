@@ -67,6 +67,12 @@ import { InvoiceEntity } from '../src/billing/entity/invoice.entity';
 import { InvoiceItemEntity } from '../src/billing/entity/invoice_item.entity';
 import { Rating as RatingEntity } from '../src/rating/rating.entity';
 import { BillingPaymentEntity } from '../src/billing/entity/payment.entity';
+import { MedicationCatalogEntity } from '../src/medication_catalog/entity/medication_catalog.entity';
+import { ClinicMedicationEntity } from '../src/medication_catalog/entity/clinic_medication.entity';
+import { DoctorMedicationEntity } from '../src/medication_catalog/entity/doctor_medication.entity';
+import { OnboardingProgressEntity } from '../src/onboarding/entity/onboarding_progress.entity';
+import { PermissionAuditLogEntity } from '../src/permission_audit_log/entity/permission_audit_log.entity';
+import { JobExecutionLogEntity } from '../src/subscription/entity/job_execution_log.entity';
 
 import {
   role_type,
@@ -112,6 +118,9 @@ import {
   invoice_status,
   payment_method,
   TaxType,
+  ClinicMode,
+  OnboardingTrack,
+  job_execution_status,
 } from '../src/common/enum/all.enum';
 
 // ──────────────────────────────────────────────
@@ -141,6 +150,40 @@ function dateStr(d: Date) {
 async function seed() {
   const app = await NestFactory.createApplicationContext(AppModule);
   const ds = app.get(DataSource);
+
+  // --- RELIABILITY HELPERS ---
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const withRetry = async <T>(
+    operation: () => Promise<T>,
+    name: string,
+    maxRetries = 5,
+  ): Promise<T> => {
+    let lastError: any;
+    for (let i = 0; i < maxRetries; i++) {
+      try {
+        return await operation();
+      } catch (err: any) {
+        lastError = err;
+        // Check for common connection errors
+        const isConnError = 
+          err.message?.toLowerCase().includes('connection terminated') ||
+          err.message?.toLowerCase().includes('timeout') ||
+          err.message?.toLowerCase().includes('econnreset') ||
+          err.code === '57P01' || // admin_shutdown
+          err.code === '57P03';   // cannot_connect_now
+          
+        if (isConnError && i < maxRetries - 1) {
+          const delay = (i + 1) * 1000;
+          console.log(`   ⚠️ [${name}] Connection issue, retrying in ${delay}ms... (Attempt ${i + 1}/${maxRetries})`);
+          await sleep(delay);
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  };
 
   const userRepo = ds.getRepository(UserEntity);
   const ownerRepo = ds.getRepository(ClinicOwnerEntity);
@@ -199,6 +242,12 @@ async function seed() {
   const invItemRepo = ds.getRepository(InvoiceItemEntity);
   const ratingRepo = ds.getRepository(RatingEntity);
   const paymentRepo = ds.getRepository(BillingPaymentEntity);
+  const medCatalogRepo = ds.getRepository(MedicationCatalogEntity);
+  const clinicMedRepo = ds.getRepository(ClinicMedicationEntity);
+  const doctorMedRepo = ds.getRepository(DoctorMedicationEntity);
+  const onboardingRepo = ds.getRepository(OnboardingProgressEntity);
+  const auditRepo = ds.getRepository(PermissionAuditLogEntity);
+  const jobLogRepo = ds.getRepository(JobExecutionLogEntity);
 
   console.log('\n🌱 ═══════════════════════════════════════════');
   console.log('   SHIFFA — FULL DATABASE SEED');
@@ -207,17 +256,38 @@ async function seed() {
   // ═══════════════════════════════════════════════
   // CLEAR DATABASE
   // ═══════════════════════════════════════════════
-  console.log('🧹 Clearing database...');
+  console.log('🌱 Starting database seed...')
+  
+  // Verify encryption key
+  const encryptionKey = process.env.ENCRYPTION_KEY;
+  if (!encryptionKey) {
+    console.error('❌ ENCRYPTION_KEY not found in environment variables!');
+    process.exit(1);
+  }
+  const keyHash = crypto.createHash('sha256').update(encryptionKey).digest('hex').substring(0, 8);
+  console.log(`🛡️  Encryption Key Verified. Hash: [${keyHash}]`);
+  console.log('   (Ensure this matches the [Key Hash] in your backend startup logs)');
 
   const tableNames = [
+    'medication_catalog',
+    'clinic_medication',
+    'doctor_medication',
+    'onboarding_progress',
+    'permission_audit_log',
+    'job_execution_log',
     'recurring_appointment',
     'recurring_pattern',
     'clinic_join_request',
-    'clinic_application',
+    'clinic_applications',
     'doctor_leave_branch',
     'doctor_leave_request',
+    'leave_credit_transactions',
+    'leave_appointment_conflicts',
     'video_consultation',
     'message',
+    'typing_indicator',
+    'message_read_receipt',
+    'file_attachment',
     'conversation_participant',
     'conversation',
     'patient_doctor',
@@ -229,7 +299,13 @@ async function seed() {
     'document_record_link',
     'medical_record',
     'medical_document',
-    'user_device',
+    'emergency_access',
+    'compliance_report',
+    'document_access_log',
+    'access_policy',
+    'security_event',
+    'patient_consent',
+    'permission_request',
     'notification_quiet_hours',
     'notification_preference',
     'notification',
@@ -247,37 +323,41 @@ async function seed() {
     'appointment_day',
     'staff_leave',
     'staff_schedule',
+    'clinic_staff_audit_log',
     'clinic_role',
     'clinic_staff',
     'clinic_member',
-    'patient_clinic',
     'patient',
+    'patient_insurance',
     'appointment',
     'doctor_clinic',
-    'doctor_branch_association',
+    'doctor_branch_associations',
     'doctor_availability',
     'doctor',
     'clinic_branch',
     'clinic_owner',
     'clinic',
-    'patient_doctor',
-    'payment',
-    'invoice_item',
-    'invoice',
+    'billing_refund',
+    'billing_price_list',
+    'billing_payment',
+    'billing_invoice_sequence',
+    'billing_invoice_item',
+    'billing_invoice',
+    'billing_corporate_account',
+    'insurance_provider',
+    'insurance_plan',
     'visit',
     'inpatient_admission',
     'clinic_subscription',
     'subscription_plan',
-    'rating',
+    'ratings',
     '"user"',
   ];
 
   for (const tableName of tableNames) {
-    try {
+    await withRetry(async () => {
       await ds.query(`TRUNCATE TABLE ${tableName} CASCADE;`);
-    } catch (err) {
-      // Ignore errors for non-existent tables
-    }
+    }, `Truncate ${tableName}`);
   }
 
   console.log('   ✅ Database cleared');
@@ -287,7 +367,7 @@ async function seed() {
   // ═══════════════════════════════════════════════
   console.log('💎 Creating Subscription Plans...');
   
-  const soloPlan = await subPlanRepo.save(subPlanRepo.create({
+  const soloPlan = await withRetry(() => subPlanRepo.save(subPlanRepo.create({
     name: 'Plan Solo',
     tier: SubscriptionPlanTier.SOLO,
     maxDoctors: 1,
@@ -299,9 +379,9 @@ async function seed() {
       analytics: false,
       inpatient: false,
     },
-  }));
+  })), 'Solo Plan');
 
-  const clinicPlan = await subPlanRepo.save(subPlanRepo.create({
+  const clinicPlan = await withRetry(() => subPlanRepo.save(subPlanRepo.create({
     name: 'Plan Clinique',
     tier: SubscriptionPlanTier.CLINIC,
     maxDoctors: 10,
@@ -313,9 +393,9 @@ async function seed() {
       analytics: true,
       inpatient: true,
     },
-  }));
+  })), 'Clinic Plan');
 
-  const premiumPlan = await subPlanRepo.save(subPlanRepo.create({
+  const premiumPlan = await withRetry(() => subPlanRepo.save(subPlanRepo.create({
     name: 'Plan Premium',
     tier: SubscriptionPlanTier.PREMIUM,
     maxDoctors: 100,
@@ -328,30 +408,34 @@ async function seed() {
       inpatient: true,
       priority_support: true,
     },
-  }));
+  })), 'Premium Plan');
 
   console.log('   ✅ 3 subscription plans ready');
+  await sleep(500);
   // 1. USERS
   // ═══════════════════════════════════════════════
   console.log('👤 Creating Users...');
+  await sleep(200);
 
   const makeUser = async (data: Partial<UserEntity>) => {
-    let u = await userRepo.findOne({
-      where: [
-        ...(data.email ? [{ email: data.email }] : []),
-        ...(data.phoneNumber ? [{ phoneNumber: data.phoneNumber }] : []),
-      ],
-    });
-    if (!u)
-      u = (await userRepo.save(
-        userRepo.create({
-          isActive: true,
-          isPhoneVerified: true,
-          isEmailVerified: true,
-          ...data,
-        } as any),
-      )) as any;
-    return u!;
+    return withRetry(async () => {
+      let u = await userRepo.findOne({
+        where: [
+          ...(data.email ? [{ email: data.email }] : []),
+          ...(data.phoneNumber ? [{ phoneNumber: data.phoneNumber }] : []),
+        ],
+      });
+      if (!u)
+        u = (await userRepo.save(
+          userRepo.create({
+            isActive: true,
+            isPhoneVerified: true,
+            isEmailVerified: true,
+            ...data,
+          } as any),
+        )) as any;
+      return u!;
+    }, `User ${data.email || data.phoneNumber}`);
   };
 
   // Clinic owners
@@ -371,6 +455,14 @@ async function seed() {
     role: role_type.CLINIC_OWNER,
     preferredLanguage: 'ar',
   });
+  const ownerUser3 = await makeUser({
+    firstName: 'Chems Eddine',
+    lastName: 'Bourabia',
+    email: 'bourabiachemseddine@gmail.com',
+    phoneNumber: '0553081189',
+    role: role_type.CLINIC_OWNER,
+    preferredLanguage: 'fr',
+  });
 
   // Doctor users
   const docUser1 = await makeUser({
@@ -378,6 +470,13 @@ async function seed() {
     lastName: 'Khelifi',
     email: 'dr.sarah@shiffa.dz',
     phoneNumber: '213551111001',
+    role: role_type.DOCTOR,
+  });
+  const docUser5 = await makeUser({
+    firstName: 'Lydia',
+    lastName: 'Djeghlaf',
+    email: 'djeghlaf.habiba@gmail.com',
+    phoneNumber: '0672571181',
     role: role_type.DOCTOR,
   });
   const docUser2 = await makeUser({
@@ -475,6 +574,13 @@ async function seed() {
     phoneNumber: '213553333004',
     role: role_type.PATIENT,
   });
+  const patUser9 = await makeUser({
+    firstName: 'Mohammed',
+    lastName: 'Hamidani',
+    email: 'mohamidani1@gmail.com',
+    phoneNumber: '0781075189',
+    role: role_type.PATIENT,
+  });
   const patUser5 = await makeUser({
     firstName: 'Bilal',
     lastName: 'Hadj',
@@ -514,6 +620,7 @@ async function seed() {
   });
 
   console.log(`   ✅ ${19} users ready`);
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 2. CLINIC OWNERS
@@ -521,27 +628,34 @@ async function seed() {
   console.log('🏢 Creating Clinic Owners...');
 
   const makeOwner = async (userId: string, maxClinics = 5) => {
-    let o = await ownerRepo.findOne({ where: { userId } });
-    if (!o)
-      o = await ownerRepo.save(
-        ownerRepo.create({ userId, isVerified: true, maxClinics }),
-      );
-    return o;
+    return withRetry(async () => {
+      let o = await ownerRepo.findOne({ where: { userId } });
+      if (!o)
+        o = await ownerRepo.save(
+          ownerRepo.create({ userId, isVerified: true, maxClinics }),
+        );
+      return o;
+    }, `Owner ${userId}`);
   };
 
   const owner1 = await makeOwner(ownerUser1.id, 1);
   const owner2 = await makeOwner(ownerUser2.id, 3);
-  console.log('   ✅ 2 clinic owners ready');
+  const owner3 = await makeOwner(ownerUser3.id, 10);
+  console.log('   ✅ 3 clinic owners ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 3. CLINICS
   // ═══════════════════════════════════════════════
   console.log('🏥 Creating Clinics...');
+  await sleep(200);
 
   const makeClinic = async (data: any) => {
-    let c = await clinicRepo.findOne({ where: { subdomain: data.subdomain } });
-    if (!c) c = (await clinicRepo.save(clinicRepo.create(data))) as any;
-    return c!;
+    return withRetry(async () => {
+      let c = await clinicRepo.findOne({ where: { subdomain: data.subdomain } });
+      if (!c) c = (await clinicRepo.save(clinicRepo.create(data))) as any;
+      return c!;
+    }, `Clinic ${data.subdomain}`);
   };
 
   const clinic1 = await makeClinic({
@@ -551,6 +665,7 @@ async function seed() {
     description:
       'Centre spécialisé en cardiologie et médecine vasculaire à Alger.',
     type: clinic_type.CARDIOLOGY,
+    mode: ClinicMode.FULL,
     isActive: true,
     isVerified: true,
     verifiedAt: lastMonth,
@@ -577,6 +692,7 @@ async function seed() {
     ownerId: owner2.id,
     description: 'Clinique spécialisée en orthopédie et traumatologie.',
     type: clinic_type.ORTHOPEDIC,
+    mode: ClinicMode.FULL,
     isActive: true,
     isVerified: true,
     verifiedAt: lastMonth,
@@ -602,6 +718,7 @@ async function seed() {
     ownerId: owner1.id,
     description: 'Cabinet de médecine générale et consultations familiales.',
     type: clinic_type.GENERAL,
+    mode: ClinicMode.FULL,
     isActive: true,
     isVerified: true,
     verifiedAt: lastMonth,
@@ -620,51 +737,121 @@ async function seed() {
     ],
   });
 
-  console.log('   ✅ 3 clinics ready');
+  const clinic4 = await makeClinic({
+    name: 'Cabinet de Dermatologie Dr. Hamidi',
+    subdomain: 'dr-hamidi',
+    ownerId: owner1.id, // Solo doctor can be their own owner or linked to one
+    description: 'Cabinet spécialisé en dermatologie et soins de la peau.',
+    type: clinic_type.DERMATOLOGY,
+    mode: ClinicMode.SOLO,
+    soloDoctorUserId: docUser4.id,
+    isActive: true,
+    isVerified: true,
+    verifiedAt: lastMonth,
+    maxBranches: 1,
+    subscriptionPlan: 'SOLO',
+    status: 'ACTIVE',
+    faqs: [
+      {
+        question: 'Faites-vous du laser?',
+        answer: 'Oui, nous disposons d\'un plateau technique laser complet.',
+      },
+    ],
+  });
+
+  const clinicShiffa = await makeClinic({
+    name: 'Shiffa Premium Medical Center',
+    subdomain: 'shiffa',
+    ownerId: owner3.id,
+    description: 'Centre médical d\'excellence offrant des soins premium et personnalisés.',
+    type: clinic_type.SPECIALIZED,
+    mode: ClinicMode.FULL,
+    isActive: true,
+    isVerified: true,
+    verifiedAt: today,
+    maxBranches: 10,
+    subscriptionPlan: 'PREMIUM',
+    status: 'ACTIVE',
+    documentUploadEnabled: true,
+    biography: 'Shiffa est une plateforme de santé innovante visant à moderniser les soins en Algérie.',
+    faqs: [
+      {
+        question: 'Comment prendre RDV?',
+        answer: 'Via notre application mobile ou directement sur le site web.',
+      },
+      {
+        question: 'Quelles sont les spécialités disponibles?',
+        answer: 'Cardiologie, Dermatologie, Gynécologie, et plus encore.',
+      },
+    ],
+  });
+
+  console.log('   ✅ 5 clinics ready (including Shiffa)');
+
+  console.log('   ✅ 5 clinics ready (including Shiffa)');
 
   // ═══════════════════════════════════════════════
   // 3b. CLINIC SUBSCRIPTIONS
   // ═══════════════════════════════════════════════
   console.log('🎫 Creating Clinic Subscriptions...');
 
-  const sub1 = await subRepo.save(subRepo.create({
+  const subShiffa = await withRetry(() => subRepo.save(subRepo.create({
+    clinicId: clinicShiffa.id,
+    planId: premiumPlan.id,
+    status: SubscriptionStatus.ACTIVE,
+    startDate: lastMonth,
+    endDate: nextYear,
+  })), 'Sub Shiffa');
+
+  const sub1 = await withRetry(() => subRepo.save(subRepo.create({
     clinicId: clinic1.id,
     planId: premiumPlan.id,
     status: SubscriptionStatus.ACTIVE,
     startDate: lastMonth,
     endDate: nextYear,
-  }));
+  })), 'Sub 1');
 
-  const sub2 = await subRepo.save(subRepo.create({
+  const sub2 = await withRetry(() => subRepo.save(subRepo.create({
     clinicId: clinic2.id,
     planId: clinicPlan.id,
     status: SubscriptionStatus.ACTIVE,
     startDate: lastMonth,
     endDate: nextYear,
-  }));
+  })), 'Sub 2');
 
-  const sub3 = await subRepo.save(subRepo.create({
+  const sub3 = await withRetry(() => subRepo.save(subRepo.create({
     clinicId: clinic3.id,
     planId: soloPlan.id,
     status: SubscriptionStatus.ACTIVE,
     startDate: lastMonth,
     endDate: nextYear,
-  }));
+  })), 'Sub 3');
 
-  console.log('   ✅ 3 clinic subscriptions ready');
+  const sub4 = await withRetry(() => subRepo.save(subRepo.create({
+    clinicId: clinic4.id,
+    planId: soloPlan.id,
+    status: SubscriptionStatus.ACTIVE,
+    startDate: lastMonth,
+    endDate: nextYear,
+  })), 'Sub 4');
+
+  console.log('   ✅ 4 clinic subscriptions ready');
 
   // ═══════════════════════════════════════════════
   // 4. BRANCHES
   // ═══════════════════════════════════════════════
   console.log('🏗️  Creating Branches...');
+  await sleep(200);
   const makeBranch = async (data: any, label: string) => {
-    console.log(`   - Creating branch: ${label}...`);
-    let b = await branchRepo.findOne({
-      where: { phoneNumber: data.phoneNumber },
-    });
-    if (!b) b = (await branchRepo.save(branchRepo.create(data))) as any;
-    console.log(`   - Branch ${label} ready`);
-    return b!;
+    return withRetry(async () => {
+      console.log(`   - Creating branch: ${label}...`);
+      let b = await branchRepo.findOne({
+        where: { phoneNumber: data.phoneNumber },
+      });
+      if (!b) b = (await branchRepo.save(branchRepo.create(data))) as any;
+      console.log(`   - Branch ${label} ready`);
+      return b!;
+    }, `Branch ${label}`);
   };
 
   // Clinic 1 branches (Cardiology Algiers)
@@ -811,7 +998,60 @@ async function seed() {
     appointmentDuration: '20 minutes',
   }, 'Branch 3a');
 
-  console.log('   ✅ 5 branches ready');
+  // Clinic 4 branch (Solo Dermatology)
+  const branch4a = await makeBranch({
+    clinicId: clinic4.id,
+    address: '10 Rue des Frères Bouadou, Bir Mourad Rais',
+    wilaya: 'Alger',
+    commune: 'Bir Mourad Rais',
+    phoneNumber: '213021555001',
+    email: 'reda.hamidi@dermato.dz',
+    isMainBranch: true,
+    isActive: true,
+    latitude: 36.7333,
+    longitude: 3.0500,
+    openingTime: '09:00:00',
+    closingTime: '16:00:00',
+    openState: true,
+    openStatus: true,
+    acceptedInsurance: ['CNAS'],
+    maxDoctors: 1,
+    services: [
+      { name: 'Consultation Dermatologique', price: 2500, duration: 20 },
+      { name: 'Séance Laser', price: 8000, duration: 45 },
+      { name: 'Cryothérapie', price: 3000, duration: 15 },
+    ],
+    appointmentDuration: '20 minutes',
+  }, 'Branch 4a');
+
+  // Shiffa Branch
+  const branchShiffa = await makeBranch({
+    clinicId: clinicShiffa.id,
+    address: 'Lotissement El Feth, El Biar, Alger',
+    wilaya: 'Alger',
+    commune: 'El Biar',
+    phoneNumber: '023456789',
+    email: 'contact@shiffa.dz',
+    isMainBranch: true,
+    isActive: true,
+    latitude: 36.7667,
+    longitude: 3.0333,
+    openingTime: '08:00:00',
+    closingTime: '18:00:00',
+    openState: true,
+    openStatus: true,
+    acceptedInsurance: ['CNAS', 'CASNOS', 'SAA'],
+    maxDoctors: 20,
+    services: [
+      { name: 'Consultation Spécialisée', price: 4000, duration: 30 },
+      { name: 'Bilan de Santé Premium', price: 15000, duration: 120 },
+      { name: 'Échographie de Point', price: 6000, duration: 45 },
+    ],
+    appointmentDuration: '30 minutes',
+  }, 'Shiffa Main Branch');
+
+  console.log('   ✅ 7 branches ready (including Shiffa)');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 5. DOCTORS
@@ -869,18 +1109,29 @@ async function seed() {
   });
 
   const doctor4 = await makeDoctor(docUser4.id, {
-    specialization: 'Cardiology',
-    subSpecializations: ['Pediatric Cardiology'],
+    specialization: 'Dermatology',
     languages: ['fr', 'ar', 'en'],
-    bio: 'Cardiologue pédiatrique.',
+    bio: 'Dermatologue spécialisé en laser et dermato-cosmétique.',
     education: "Faculté de Médecine d'Alger",
     yearsOfExperience: 10,
-    primaryBranchId: branch1a.id,
+    primaryBranchId: branch4a.id,
     rating: 4.7,
     ratingCount: 60,
   });
 
-  console.log('   ✅ 4 doctors ready');
+  const doctor5 = await makeDoctor(docUser5.id, {
+    specialization: 'Gynécologie-Obstétrique',
+    languages: ['fr', 'ar', 'en'],
+    bio: 'Spécialiste en fertilité et suivi de grossesse à haut risque.',
+    education: "Faculté de Médecine d'Alger",
+    yearsOfExperience: 12,
+    primaryBranchId: branchShiffa.id,
+    rating: 5.0,
+    ratingCount: 15,
+  });
+
+  console.log('   ✅ 5 doctors ready (including Dr. Djeghlaf)');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 6. DOCTOR-CLINIC + DOCTOR-BRANCH ASSOCIATIONS
@@ -959,6 +1210,32 @@ async function seed() {
     isActive: true,
     consultationFee: 4000,
     appointmentDuration: 45,
+  });
+
+  // Doctor5 (Gyno) → Clinic Shiffa branchShiffa
+  await makeDoctorClinic({
+    doctorId: doctor5.id,
+    clinicId: clinicShiffa.id,
+    clinicBranchId: branchShiffa.id,
+    consultationFee: 4000,
+    isActive: true,
+    startDate: dateStr(yesterday),
+  });
+  await makeBranchAssoc({
+    doctorId: doctor5.id,
+    branchId: branchShiffa.id,
+    associationType: 'PRIMARY',
+    employmentType: 'FULL_TIME',
+    isActive: true,
+    consultationFee: 4000,
+    appointmentDuration: 30,
+    workingHours: {
+      0: { start: '08:00', end: '16:00' },
+      1: { start: '08:00', end: '16:00' },
+      2: { start: '08:00', end: '16:00' },
+      3: { start: '08:00', end: '16:00' },
+      4: { start: '08:00', end: '16:00' },
+    },
   });
 
   // Doctor2 (Ortho) → Clinic2 branch2a
@@ -1045,15 +1322,17 @@ async function seed() {
   console.log('📅 Creating Doctor Availability...');
 
   const makeAvail = async (data: any) => {
-    let a = await availRepo.findOne({
-      where: {
-        doctorId: data.doctorId,
-        branchId: data.branchId,
-        dayOfWeek: data.dayOfWeek,
-      },
-    });
-    if (!a) a = (await availRepo.save(availRepo.create(data))) as any;
-    return a;
+    return withRetry(async () => {
+      let a = await availRepo.findOne({
+        where: {
+          doctorId: data.doctorId,
+          branchId: data.branchId,
+          dayOfWeek: data.dayOfWeek,
+        },
+      });
+      if (!a) a = (await availRepo.save(availRepo.create(data))) as any;
+      return a;
+    }, `Avail ${data.doctorId}-${data.dayOfWeek}`);
   };
 
   // Doctor1 availability at branch1a: Sun-Thu 8-17
@@ -1123,14 +1402,17 @@ async function seed() {
   // 8. PATIENTS
   // ═══════════════════════════════════════════════
   console.log('🤒 Creating Patients...');
+  await sleep(200);
 
   const makePatient = async (userId: string, data: any) => {
-    let p = await patientRepo.findOne({ where: { userId } });
-    if (!p)
-      p = (await patientRepo.save(
-        patientRepo.create({ userId, ...data }),
-      )) as any;
-    return p!;
+    return withRetry(async () => {
+      let p = await patientRepo.findOne({ where: { userId } });
+      if (!p)
+        p = (await patientRepo.save(
+          patientRepo.create({ userId, ...data }),
+        )) as any;
+      return p!;
+    }, `Patient ${userId}`);
   };
 
   const patient1 = await makePatient(patUser1.id, {
@@ -1232,14 +1514,21 @@ async function seed() {
     documentConsent: true,
   });
   const patient8 = await makePatient(patUser8.id, {
-    firstName: 'Omar',
-    lastName: 'Kader',
-    dateOfBirth: new Date('1975-05-15'),
-    gender: gender_type.MALE,
-    bloodType: blood_type.O_POSITIVE,
-    height: 180,
-    weight: 85,
     address: 'Quartier Nord, Blida',
+    documentConsent: true,
+  });
+  const patientHamidani = await makePatient(patUser9.id, {
+    firstName: 'Mohammed',
+    lastName: 'Hamidani',
+    dateOfBirth: new Date('1980-05-15'),
+    gender: gender_type.MALE,
+    bloodType: blood_type.A_POSITIVE,
+    height: 178,
+    weight: 75,
+    address: '15 Rue de Palestine, Kouba, Alger',
+    emergencyContactName: 'Fatma Hamidani',
+    emergencyContactPhone: '0770112233',
+    emergencyContactRelation: 'Épouse',
     documentConsent: true,
   });
   const patient9 = await makePatient(null, {
@@ -1292,6 +1581,7 @@ async function seed() {
   });
 
   console.log('   ✅ 13 patients ready (8 with accounts, 5 local)');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 9. PATIENT-CLINIC ASSOCIATIONS
@@ -1299,33 +1589,37 @@ async function seed() {
   console.log('🔗 Linking Patients to Clinics...');
 
   const makePatientClinic = async (patientId: string, branchId: string) => {
-    let pc = await patientClinicRepo.findOne({
-      where: { patientId, branchId },
-    });
-    if (!pc) {
-      pc = await patientClinicRepo.save(
-        patientClinicRepo.create({ patientId, branchId, isActive: true }),
-      );
-    }
-    return pc;
+    return withRetry(async () => {
+      let pc = await patientClinicRepo.findOne({
+        where: { patientId, branchId },
+      });
+      if (!pc) {
+        pc = await patientClinicRepo.save(
+          patientClinicRepo.create({ patientId, branchId, isActive: true }),
+        );
+      }
+      return pc;
+    }, `PatientClinic ${patientId}-${branchId}`);
   };
 
   const makePatientDoctor = async (patientId: string, doctorId: string, branchId?: string) => {
-    let pd = await patientDoctorRepo.findOne({
-      where: { patientId, doctorId, branchId: branchId || null },
-    });
-    if (!pd) {
-      pd = await patientDoctorRepo.save(
-        patientDoctorRepo.create({
-          patientId,
-          doctorId,
-          branchId,
-          relationship: PatientDoctorRelationship.PRIMARY,
-          isActive: true
-        }),
-      );
-    }
-    return pd;
+    return withRetry(async () => {
+      let pd = await patientDoctorRepo.findOne({
+        where: { patientId, doctorId, branchId: branchId || null },
+      });
+      if (!pd) {
+        pd = await patientDoctorRepo.save(
+          patientDoctorRepo.create({
+            patientId,
+            doctorId,
+            branchId,
+            relationship: PatientDoctorRelationship.PRIMARY,
+            isActive: true
+          }),
+        );
+      }
+      return pd;
+    }, `PatientDoctor ${patientId}-${doctorId}`);
   };
 
   await makePatientClinic(patient1.id, branch1a.id);
@@ -1342,8 +1636,10 @@ async function seed() {
   await makePatientClinic(patient5.id, branch1b.id); // Patient 5 visits clinic 1 and 2
   await makePatientClinic(patient6.id, branch3a.id);
   await makePatientClinic(patient6.id, branch2b.id); // Patient 6 visits clinic 3 and 2
+  await makePatientClinic(patientHamidani.id, branchShiffa.id);
 
   console.log('   ✅ Patient-clinic links ready');
+  await sleep(500);
 
   console.log('🔗 Linking Patients to Doctors...');
   await makePatientDoctor(patient1.id, doctor1.id, branch1a.id);
@@ -1375,25 +1671,30 @@ async function seed() {
   await makePatientClinic(patient11.id, branch1b.id);
   await makePatientClinic(patient12.id, branch2a.id);
   await makePatientClinic(patient13.id, branch3a.id);
+  await makePatientDoctor(patientHamidani.id, doctor5.id, branchShiffa.id);
 
   console.log('   ✅ Patient-doctor links ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 10. CLINIC MEMBERS
   // ═══════════════════════════════════════════════
   console.log('👥 Creating Clinic Members...');
+  await sleep(200);
 
   const makeMember = async (
     clinicId: string,
     userId: string,
     sourceType: clinic_member_source,
   ) => {
-    let m = await memberRepo.findOne({ where: { clinicId, userId } });
-    if (!m)
-      m = await memberRepo.save(
-        memberRepo.create({ clinicId, userId, sourceType }),
-      );
-    return m;
+    return withRetry(async () => {
+      let m = await memberRepo.findOne({ where: { clinicId, userId } });
+      if (!m)
+        m = await memberRepo.save(
+          memberRepo.create({ clinicId, userId, sourceType }),
+        );
+      return m;
+    }, `Member ${clinicId}-${userId}`);
   };
 
   await makeMember(clinic1.id, patUser1.id, clinic_member_source.APPOINTMENT);
@@ -1403,13 +1704,16 @@ async function seed() {
   await makeMember(clinic2.id, patUser5.id, clinic_member_source.APPOINTMENT);
   await makeMember(clinic3.id, patUser6.id, clinic_member_source.APPOINTMENT);
   await makeMember(clinic3.id, patUser2.id, clinic_member_source.PRESCRIPTION);
+  await makeMember(clinicShiffa.id, patUser9.id, clinic_member_source.APPOINTMENT);
 
   console.log('   ✅ Clinic members ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 11. CLINIC STAFF + CUSTOM ROLES
   // ═══════════════════════════════════════════════
   console.log('🧑‍💼 Creating Staff & Custom Roles...');
+  await sleep(200);
 
   // Custom roles
   const makeRole = async (data: any) => {
@@ -1552,6 +1856,7 @@ async function seed() {
   });
 
   console.log('   ✅ 6 staff + 3 custom roles ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 12. STAFF SCHEDULES
@@ -1603,11 +1908,13 @@ async function seed() {
   }
 
   console.log('   ✅ Staff schedules ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 13. STAFF LEAVE
   // ═══════════════════════════════════════════════
   console.log('🏖️  Creating Staff Leave Requests...');
+  await sleep(200);
 
   const makeStaffLeave = async (data: any) => {
     const existing = await staffLeaveRepo.find({
@@ -1637,18 +1944,22 @@ async function seed() {
   });
 
   console.log('   ✅ Staff leave requests ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 14. CATEGORIES
   // ═══════════════════════════════════════════════
   console.log('📂 Creating Categories...');
+  await sleep(200);
 
   const makeCat = async (data: any) => {
-    let c = await categoryRepo.findOne({
-      where: { clinicId: data.clinicId, name: data.name },
-    });
-    if (!c) c = (await categoryRepo.save(categoryRepo.create(data))) as any;
-    return c;
+    return withRetry(async () => {
+      let c = await categoryRepo.findOne({
+        where: { clinicId: data.clinicId, name: data.name },
+      });
+      if (!c) c = (await categoryRepo.save(categoryRepo.create(data))) as any;
+      return c;
+    }, `Category ${data.name}`);
   };
 
   const catMed1 = await makeCat({
@@ -1683,6 +1994,7 @@ async function seed() {
   });
 
   console.log('   ✅ Categories ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 15. CLINIC STOCK
@@ -1690,12 +2002,14 @@ async function seed() {
   console.log('📦 Creating Clinic Stock...');
 
   const makeStock = async (data: any) => {
-    const existing = await stockRepo.find({
-      where: { clinicId: data.clinicId, itemName: data.itemName },
-    });
-    if (existing.length === 0)
-      return await stockRepo.save(stockRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await stockRepo.find({
+        where: { clinicId: data.clinicId, itemName: data.itemName },
+      });
+      if (existing.length === 0)
+        return await stockRepo.save(stockRepo.create(data));
+      return existing[0];
+    }, `Stock ${data.itemName}`);
   };
 
   await makeStock({
@@ -1766,22 +2080,26 @@ async function seed() {
   });
 
   console.log('   ✅ Clinic stock ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 16. MEDICATION STOCK
   // ═══════════════════════════════════════════════
   console.log('💊 Creating Medication Stock...');
+  await sleep(200);
 
   const makeMedStock = async (data: any) => {
-    const existing = await medStockRepo.find({
-      where: {
-        clinicId: data.clinicId,
-        customMedicationName: data.customMedicationName,
-      },
-    });
-    if (existing.length === 0)
-      return await medStockRepo.save(medStockRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await medStockRepo.find({
+        where: {
+          clinicId: data.clinicId,
+          customMedicationName: data.customMedicationName,
+        },
+      });
+      if (existing.length === 0)
+        return await medStockRepo.save(medStockRepo.create(data));
+      return existing[0];
+    }, `MedStock ${data.customMedicationName}`);
   };
 
   await makeMedStock({
@@ -1862,24 +2180,28 @@ async function seed() {
   });
 
   console.log('   ✅ Medication stock ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 17. APPOINTMENT DAYS + SLOTS + APPOINTMENTS
   // ═══════════════════════════════════════════════
   console.log('📋 Creating Appointments...');
+  await sleep(200);
 
   // Create appointment days for today and tomorrow for doctor1 at branch1a
   const makeDay = async (data: any) => {
-    let d = await dayRepo.findOne({
-      where: {
-        doctorId: data.doctorId,
-        clinicId: data.clinicId,
-        branchId: data.branchId,
-        date: data.date,
-      },
-    });
-    if (!d) d = (await dayRepo.save(dayRepo.create(data))) as any;
-    return d;
+    return withRetry(async () => {
+      let d = await dayRepo.findOne({
+        where: {
+          doctorId: data.doctorId,
+          clinicId: data.clinicId,
+          branchId: data.branchId,
+          date: data.date,
+        },
+      });
+      if (!d) d = (await dayRepo.save(dayRepo.create(data))) as any;
+      return d;
+    }, `Day ${data.date}-${data.doctorId}`);
   };
 
   const day1 = await makeDay({
@@ -1927,16 +2249,30 @@ async function seed() {
     breaks: [{ start: '12:00', end: '13:00' }],
   });
 
+  const dayShiffa = await makeDay({
+    clinicId: clinicShiffa.id,
+    branchId: branchShiffa.id,
+    doctorId: doctor5.id,
+    date: todayStr,
+    startTime: '08:00',
+    endTime: '17:00',
+    slotDuration: '30 minutes',
+    isActive: true,
+    breaks: [{ start: '12:00', end: '13:00' }],
+  });
+
   // Create slots
   const makeSlot = async (data: any) => {
-    let s = await slotRepo.findOne({
-      where: {
-        appointmentDayId: data.appointmentDayId,
-        startTime: data.startTime,
-      },
-    });
-    if (!s) s = (await slotRepo.save(slotRepo.create(data))) as any;
-    return s;
+    return withRetry(async () => {
+      let s = await slotRepo.findOne({
+        where: {
+          appointmentDayId: data.appointmentDayId,
+          startTime: data.startTime,
+        },
+      });
+      if (!s) s = (await slotRepo.save(slotRepo.create(data))) as any;
+      return s;
+    }, `Slot ${data.startTime}`);
   };
 
   const slotsForDay1: any[] = [];
@@ -2008,11 +2344,30 @@ async function seed() {
     slotsForDay3.push(s);
   }
 
+  // Slots for dayShiffa (doctor5 @ Shiffa)
+  const slotsForShiffa: any[] = [];
+  for (let i = 0; i < times30.length; i++) {
+    const endT = times30[i + 1] || '17:00';
+    const s = await makeSlot({
+      appointmentDayId: dayShiffa.id,
+      clinicId: clinicShiffa.id,
+      branchId: branchShiffa.id,
+      doctorId: doctor5.id,
+      startTime: times30[i] + ':00',
+      endTime: endT + ':00',
+      status: appointment_status.AVAILABLE,
+      slotNumber: i + 1,
+    });
+    slotsForShiffa.push(s);
+  }
+
   // Create actual appointments
   const makeAppt = async (data: any) => {
-    let a = await apptRepo.findOne({ where: { slotId: data.slotId } });
-    if (!a) a = (await apptRepo.save(apptRepo.create(data))) as any;
-    return a;
+    return withRetry(async () => {
+      let a = await apptRepo.findOne({ where: { slotId: data.slotId } });
+      if (!a) a = (await apptRepo.save(apptRepo.create(data))) as any;
+      return a;
+    }, `Appt ${data.userId || data.guestName}`);
   };
 
   // Patient1 → Doctor1 today 09:00 (CONFIRMED)
@@ -2142,6 +2497,25 @@ async function seed() {
     userId: patient5.id,
   });
 
+  // Hamidani Mohammed @ Shiffa — COMPLETED
+  const apptShiffa = await makeAppt({
+    slotId: slotsForShiffa[4].id,
+    userId: patUser9.id,
+    clinicId: clinicShiffa.id,
+    doctorId: doctor5.id,
+    status: appointment_status.COMPLETED,
+    appointmentType: 'Consultation Obstétrique',
+    price: 4500,
+    bookingSource: 'MOBILE',
+    hasNotes: true,
+    queueNumber: 1,
+  });
+  await slotRepo.update(slotsForShiffa[4].id, {
+    isBooked: true,
+    status: appointment_status.COMPLETED,
+    userId: patientHamidani.id,
+  });
+
   // Walk-in guest appointment
   const appt7 = await makeAppt({
     slotId: slotsForDay1[6].id,
@@ -2161,20 +2535,24 @@ async function seed() {
   });
 
   console.log('   ✅ 7 appointments (+ slots/days) ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 18. QUEUE SYSTEM
   // ═══════════════════════════════════════════════
   console.log('🎫 Creating Queue System...');
+  await sleep(200);
 
   // Priority categories
   const makePriority = async (data: any) => {
-    let p = await queuePriorityRepo.findOne({
-      where: { clinicId: data.clinicId, code: data.code },
-    });
-    if (!p)
-      p = (await queuePriorityRepo.save(queuePriorityRepo.create(data))) as any;
-    return p;
+    return withRetry(async () => {
+      let p = await queuePriorityRepo.findOne({
+        where: { clinicId: data.clinicId, code: data.code },
+      });
+      if (!p)
+        p = (await queuePriorityRepo.save(queuePriorityRepo.create(data))) as any;
+      return p;
+    }, `Priority ${data.code}`);
   };
 
   const prioNormal1 = await makePriority({
@@ -2229,12 +2607,14 @@ async function seed() {
 
   // Doctor queue schedules
   const makeDqSched = async (data: any) => {
-    let d = await doctorQueueRepo.findOne({
-      where: { doctorId: data.doctorId, branchId: data.branchId },
-    });
-    if (!d)
-      d = (await doctorQueueRepo.save(doctorQueueRepo.create(data))) as any;
-    return d;
+    return withRetry(async () => {
+      let d = await doctorQueueRepo.findOne({
+        where: { doctorId: data.doctorId, branchId: data.branchId },
+      });
+      if (!d)
+        d = (await doctorQueueRepo.save(doctorQueueRepo.create(data))) as any;
+      return d;
+    }, `DqSched ${data.doctorId}-${data.branchId}`);
   };
 
   await makeDqSched({
@@ -2264,12 +2644,14 @@ async function seed() {
 
   // Branch queues
   const makeBranchQueue = async (data: any) => {
-    let b = await branchQueueRepo.findOne({
-      where: { branchId: data.branchId, date: data.date },
-    });
-    if (!b)
-      b = (await branchQueueRepo.save(branchQueueRepo.create(data))) as any;
-    return b;
+    return withRetry(async () => {
+      let b = await branchQueueRepo.findOne({
+        where: { branchId: data.branchId, date: data.date },
+      });
+      if (!b)
+        b = (await branchQueueRepo.save(branchQueueRepo.create(data))) as any;
+      return b;
+    }, `BranchQueue ${data.branchId}-${data.date}`);
   };
 
   await makeBranchQueue({
@@ -2291,16 +2673,18 @@ async function seed() {
 
   // Queue sessions
   const makeSession = async (data: any) => {
-    let s = await queueSessionRepo.findOne({
-      where: {
-        doctorId: data.doctorId,
-        branchId: data.branchId,
-        date: data.date,
-      },
-    });
-    if (!s)
-      s = (await queueSessionRepo.save(queueSessionRepo.create(data))) as any;
-    return s;
+    return withRetry(async () => {
+      let s = await queueSessionRepo.findOne({
+        where: {
+          doctorId: data.doctorId,
+          branchId: data.branchId,
+          date: data.date,
+        },
+      });
+      if (!s)
+        s = (await queueSessionRepo.save(queueSessionRepo.create(data))) as any;
+      return s;
+    }, `QueueSession ${data.doctorId}-${data.date}`);
   };
 
   const session1 = await makeSession({
@@ -2327,15 +2711,17 @@ async function seed() {
 
   // Queue tickets
   const makeTicket = async (data: any) => {
-    const existing = await queueTicketRepo.find({
-      where: {
-        queueSessionId: data.queueSessionId,
-        ticketNumber: data.ticketNumber,
-      },
-    });
-    if (existing.length === 0)
-      return await queueTicketRepo.save(queueTicketRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await queueTicketRepo.find({
+        where: {
+          queueSessionId: data.queueSessionId,
+          ticketNumber: data.ticketNumber,
+        },
+      });
+      if (existing.length === 0)
+        return await queueTicketRepo.save(queueTicketRepo.create(data));
+      return existing[0];
+    }, `Ticket ${data.ticketNumber}`);
   };
 
   const ticket1 = await makeTicket({
@@ -2438,19 +2824,23 @@ async function seed() {
   });
 
   console.log('   ✅ Queue system (priorities + sessions + tickets) ready');
+  await sleep(500);
 
   // ═══════════════════════════════════════════════
   // 19. PRESCRIPTIONS
   // ═══════════════════════════════════════════════
   console.log('📝 Creating Prescriptions...');
+  await sleep(200);
 
   // Prescription for completed appointment (appt4 - yesterday)
   const makeRx = async (data: any) => {
-    let rx = await rxRepo.findOne({
-      where: { prescriptionNumber: data.prescriptionNumber },
-    });
-    if (!rx) rx = (await rxRepo.save(rxRepo.create(data))) as any;
-    return rx;
+    return withRetry(async () => {
+      let rx = await rxRepo.findOne({
+        where: { prescriptionNumber: data.prescriptionNumber },
+      });
+      if (!rx) rx = (await rxRepo.save(rxRepo.create(data))) as any;
+      return rx;
+    }, `Rx ${data.prescriptionNumber}`);
   };
 
   const rx1 = await makeRx({
@@ -2507,17 +2897,35 @@ async function seed() {
     isElectronic: true,
   });
 
+  const rxShiffa = await makeRx({
+    userId: patUser9.id,
+    doctorId: doctor5.id,
+    clinicId: clinicShiffa.id,
+    prescriptionNumber: 'RX-SHIFFA-0001',
+    prescriptionType: prescription_type.SIMPLE,
+    prescriptionDate: dateStr(today),
+    expiryDate: dateStr(nextMonth),
+    status: prescription_status.ACTIVE,
+    diagnosis: 'Suivi de grossesse - Hypertension gravidique légère',
+    notes: 'Repos conseillé. Régime désodé léger. À revoir dans 15 jours.',
+    isRenewable: false,
+    validityPeriodDays: 30,
+    isElectronic: true,
+  });
+
   // Prescription items
   const makeRxItem = async (data: any) => {
-    const existing = await rxItemRepo.find({
-      where: {
-        prescriptionId: data.prescriptionId,
-        medicationName: data.medicationName,
-      },
-    });
-    if (existing.length === 0)
-      return await rxItemRepo.save(rxItemRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await rxItemRepo.find({
+        where: {
+          prescriptionId: data.prescriptionId,
+          medicationName: data.medicationName,
+        },
+      });
+      if (existing.length === 0)
+        return await rxItemRepo.save(rxItemRepo.create(data));
+      return existing[0];
+    }, `RxItem ${data.medicationName}`);
   };
 
   // Rx1 items (cardiac)
@@ -2635,6 +3043,36 @@ async function seed() {
     sequenceNumber: 2,
     unitPrice: 20,
     totalPrice: 600,
+  });
+
+  // rxShiffa items (Prenatal)
+  await makeRxItem({
+    prescriptionId: rxShiffa.id,
+    medicationName: 'Acide Folique',
+    dosage: '5mg',
+    dosageForm: dosage_form.COMP,
+    frequency: '1 comprimé par jour',
+    route: 'Voie orale',
+    quantity: 30,
+    unit: 'comprimés',
+    durationDays: 30,
+    instructions: 'Prendre le matin avant le petit déjeuner',
+    isGenericAllowed: true,
+    sequenceNumber: 1,
+  });
+  await makeRxItem({
+    prescriptionId: rxShiffa.id,
+    medicationName: 'Spasfon',
+    dosage: '80mg',
+    dosageForm: dosage_form.COMP,
+    frequency: '2 comprimés si douleurs',
+    route: 'Voie orale',
+    quantity: 20,
+    unit: 'comprimés',
+    durationDays: 10,
+    instructions: 'Ne pas dépasser 6 comprimés par jour',
+    isGenericAllowed: true,
+    sequenceNumber: 2,
   });
 
   console.log('   ✅ 3 prescriptions + 7 items ready');
@@ -2915,18 +3353,20 @@ async function seed() {
 
   // Quiet hours
   const makeQuiet = async (userId: string) => {
-    let q = await quietRepo.findOne({ where: { userId } });
-    if (!q)
-      q = await quietRepo.save(
-        quietRepo.create({
-          userId,
-          enabled: true,
-          startTime: '22:00',
-          endTime: '07:00',
-          timezone: 'Africa/Algiers',
-        }),
-      );
-    return q;
+    return withRetry(async () => {
+      let q = await quietRepo.findOne({ where: { userId } });
+      if (!q)
+        q = await quietRepo.save(
+          quietRepo.create({
+            userId,
+            enabled: true,
+            startTime: '22:00',
+            endTime: '07:00',
+            timezone: 'Africa/Algiers',
+          }),
+        );
+      return q;
+    }, `QuietHours ${userId}`);
   };
 
   await makeQuiet(patUser1.id);
@@ -2938,14 +3378,17 @@ async function seed() {
   // 24. MEDICAL DOCUMENTS
   // ═══════════════════════════════════════════════
   console.log('📄 Creating Medical Documents...');
+  await sleep(200);
 
   const makeDoc = async (data: any) => {
-    const existing = await medDocRepo.find({
-      where: { title: data.title, patientId: data.patientId },
-    });
-    if (existing.length === 0)
-      return (await medDocRepo.save(medDocRepo.create(data))) as any;
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await medDocRepo.find({
+        where: { title: data.title, patientId: data.patientId },
+      });
+      if (existing.length === 0)
+        return (await medDocRepo.save(medDocRepo.create(data))) as any;
+      return existing[0];
+    }, `Doc ${data.title}`);
   };
 
   const doc1 = await makeDoc({
@@ -3015,14 +3458,17 @@ async function seed() {
   // 25. MEDICAL RECORDS
   // ═══════════════════════════════════════════════
   console.log('📋 Creating Medical Records...');
+  await sleep(200);
 
   const makeRecord = async (data: any) => {
-    const existing = await medRecRepo.find({
-      where: { patientId: data.patientId, recordType: data.recordType },
-    });
-    if (existing.length === 0)
-      return (await medRecRepo.save(medRecRepo.create(data))) as any;
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await medRecRepo.find({
+        where: { patientId: data.patientId, recordType: data.recordType },
+      });
+      if (existing.length === 0)
+        return (await medRecRepo.save(medRecRepo.create(data))) as any;
+      return existing[0];
+    }, `Record ${data.recordType}`);
   };
 
   const rec1 = await makeRecord({
@@ -3154,20 +3600,39 @@ async function seed() {
     createdByType: 'DOCTOR',
   });
 
+  // Record for Hamidani Mohammed @ Shiffa
+  await makeRecord({
+    userId: patUser9.id,
+    patientId: patientHamidani.id,
+    branchId: branchShiffa.id,
+    recordType: 'consultation',
+    data: {
+      chiefComplaint: 'Première consultation de suivi de grossesse',
+      diagnosis: 'Grossesse évolutive 12 SA',
+      treatment: 'Repos, Acide folique 5mg',
+      notes: 'Premier examen prénatal. Tension artérielle 13/8. Patiente en bonne santé.',
+      followUp: 'Bilan biologique du premier trimestre à faire',
+    },
+    createdBy: docUser5.id,
+    createdByType: 'DOCTOR',
+  });
+
   // Link documents to records
   const makeDocLink = async (documentId: string, recordId: string) => {
-    const existing = await docRecLinkRepo.find({
-      where: { documentId, recordId },
-    });
-    if (existing.length === 0)
-      return await docRecLinkRepo.save(
-        docRecLinkRepo.create({
-          documentId,
-          recordId,
-          relationshipType: 'ATTACHMENT',
-        } as any),
-      );
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await docRecLinkRepo.find({
+        where: { documentId, recordId },
+      });
+      if (existing.length === 0)
+        return await docRecLinkRepo.save(
+          docRecLinkRepo.create({
+            documentId,
+            recordId,
+            relationshipType: 'ATTACHMENT',
+          } as any),
+        );
+      return existing[0];
+    }, `DocLink ${documentId}-${recordId}`);
   };
 
   await makeDocLink(doc1.id, rec1.id);
@@ -3180,14 +3645,17 @@ async function seed() {
   // 26. NOTES
   // ═══════════════════════════════════════════════
   console.log('📝 Creating Notes...');
+  await sleep(200);
 
   const makeNote = async (data: any) => {
-    const existing = await noteRepo.find({
-      where: { patientId: data.patientId, title: data.title },
-    });
-    if (existing.length === 0)
-      return await noteRepo.save(noteRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await noteRepo.find({
+        where: { patientId: data.patientId, title: data.title },
+      });
+      if (existing.length === 0)
+        return await noteRepo.save(noteRepo.create(data));
+      return existing[0];
+    }, `Note ${data.title}`);
   };
 
   await makeNote({
@@ -3241,18 +3709,21 @@ async function seed() {
   // 27. DOCTOR LEAVE REQUESTS
   // ═══════════════════════════════════════════════
   console.log('🏖️  Creating Doctor Leave Requests...');
+  await sleep(200);
 
   const makeDoctorLeave = async (data: any) => {
-    const existing = await doctorLeaveRepo.find({
-      where: { doctorId: data.doctorId, startDate: data.startDate },
-    });
-    if (existing.length === 0) {
-      const leave = (await doctorLeaveRepo.save(
-        doctorLeaveRepo.create(data),
-      )) as any;
-      return leave;
-    }
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await doctorLeaveRepo.find({
+        where: { doctorId: data.doctorId, startDate: data.startDate },
+      });
+      if (existing.length === 0) {
+        const leave = (await doctorLeaveRepo.save(
+          doctorLeaveRepo.create(data),
+        )) as any;
+        return leave;
+      }
+      return existing[0];
+    }, `DoctorLeave ${data.doctorId}-${data.startDate}`);
   };
 
   const docLeave1 = await makeDoctorLeave({
@@ -3278,14 +3749,16 @@ async function seed() {
 
   // Leave-branch entries
   const makeLeaveBranch = async (leaveId: string, clinicBranchId: string) => {
-    const existing = await leaveBranchRepo.find({
-      where: { leaveId, clinicBranchId },
-    });
-    if (existing.length === 0)
-      return await leaveBranchRepo.save(
-        leaveBranchRepo.create({ leaveId, clinicBranchId }),
-      );
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await leaveBranchRepo.find({
+        where: { leaveId, clinicBranchId },
+      });
+      if (existing.length === 0)
+        return await leaveBranchRepo.save(
+          leaveBranchRepo.create({ leaveId, clinicBranchId }),
+        );
+      return existing[0];
+    }, `LeaveBranch ${leaveId}-${clinicBranchId}`);
   };
 
   await makeLeaveBranch(docLeave1.id, branch1a.id);
@@ -3298,15 +3771,18 @@ async function seed() {
   // 28. CONVERSATIONS & MESSAGES
   // ═══════════════════════════════════════════════
   console.log('💬 Creating Conversations & Messages...');
+  await sleep(200);
 
   const makeConvo = async (data: any) => {
-    // Try to find by type + clinic + name
-    const where: any = { type: data.type, clinicId: data.clinicId };
-    if (data.name) where.name = data.name;
-    if (data.patientId) where.patientId = data.patientId;
-    let c = await convoRepo.findOne({ where });
-    if (!c) c = (await convoRepo.save(convoRepo.create(data))) as any;
-    return c;
+    return withRetry(async () => {
+      // Try to find by type + clinic + name
+      const where: any = { type: data.type, clinicId: data.clinicId };
+      if (data.name) where.name = data.name;
+      if (data.patientId) where.patientId = data.patientId;
+      let c = await convoRepo.findOne({ where });
+      if (!c) c = (await convoRepo.save(convoRepo.create(data))) as any;
+      return c;
+    }, `Convo ${data.name || data.type}`);
   };
 
   // Clinic staff group chat
@@ -3369,16 +3845,18 @@ async function seed() {
 
   // Add participants
   const makeParticipant = async (data: any) => {
-    let p = await participantRepo.findOne({
-      where: {
-        conversationId: data.conversationId,
-        participantId: data.participantId,
-        participantType: data.participantType,
-      },
-    });
-    if (!p)
-      p = (await participantRepo.save(participantRepo.create(data))) as any;
-    return p;
+    return withRetry(async () => {
+      let p = await participantRepo.findOne({
+        where: {
+          conversationId: data.conversationId,
+          participantId: data.participantId,
+          participantType: data.participantType,
+        },
+      });
+      if (!p)
+        p = (await participantRepo.save(participantRepo.create(data))) as any;
+      return p;
+    }, `Participant ${data.participantId}`);
   };
 
   // Convo1 participants (clinic staff group)
@@ -3447,11 +3925,13 @@ async function seed() {
 
   // Messages
   const makeMsg = async (data: any) => {
-    const existing = await messageRepo.count({
-      where: { conversationId: data.conversationId },
-    });
-    if (existing < 5) return await messageRepo.save(messageRepo.create(data));
-    return null;
+    return withRetry(async () => {
+      const existing = await messageRepo.count({
+        where: { conversationId: data.conversationId },
+      });
+      if (existing < 5) return await messageRepo.save(messageRepo.create(data));
+      return null;
+    }, `Msg ${data.conversationId}`);
   };
 
   await makeMsg({
@@ -3508,18 +3988,21 @@ async function seed() {
   // 29. VIDEO CONSULTATIONS
   // ═══════════════════════════════════════════════
   console.log('🎥 Creating Video Consultations...');
+  await sleep(200);
 
   const makeVideo = async (data: any) => {
-    const existing = await videoRepo.find({
-      where: {
-        userId: data.userId,
-        doctorId: data.doctorId,
-        scheduledAt: data.scheduledAt,
-      },
-    });
-    if (existing.length === 0)
-      return await videoRepo.save(videoRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await videoRepo.find({
+        where: {
+          userId: data.userId,
+          doctorId: data.doctorId,
+          scheduledAt: data.scheduledAt,
+        },
+      });
+      if (existing.length === 0)
+        return await videoRepo.save(videoRepo.create(data));
+      return existing[0];
+    }, `Video ${data.userId}-${data.scheduledAt}`);
   };
 
   await makeVideo({
@@ -3559,14 +4042,17 @@ async function seed() {
   // 30. CLINIC APPLICATIONS
   // ═══════════════════════════════════════════════
   console.log('📝 Creating Clinic Applications...');
+  await sleep(200);
 
   const makeClinicApp = async (data: any) => {
-    const existing = await clinicAppRepo.find({
-      where: { clinicName: data.clinicName },
-    });
-    if (existing.length === 0)
-      return await clinicAppRepo.save(clinicAppRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await clinicAppRepo.find({
+        where: { clinicName: data.clinicName },
+      });
+      if (existing.length === 0)
+        return await clinicAppRepo.save(clinicAppRepo.create(data));
+      return existing[0];
+    }, `ClinicApp ${data.clinicName}`);
   };
 
   await makeClinicApp({
@@ -3602,14 +4088,17 @@ async function seed() {
   // 31. CLINIC JOIN REQUESTS
   // ═══════════════════════════════════════════════
   console.log('🤝 Creating Clinic Join Requests...');
+  await sleep(200);
 
   const makeJoinReq = async (data: any) => {
-    const existing = await joinReqRepo.find({
-      where: { clinicId: data.clinicId, doctorCode: data.doctorCode },
-    });
-    if (existing.length === 0)
-      return await joinReqRepo.save(joinReqRepo.create(data));
-    return existing[0];
+    return withRetry(async () => {
+      const existing = await joinReqRepo.find({
+        where: { clinicId: data.clinicId, doctorCode: data.doctorCode },
+      });
+      if (existing.length === 0)
+        return await joinReqRepo.save(joinReqRepo.create(data));
+      return existing[0];
+    }, `JoinReq ${data.doctorCode}`);
   };
 
   await makeJoinReq({
@@ -3631,10 +4120,12 @@ async function seed() {
   // 32. RECURRING PATTERNS + APPOINTMENTS
   // ═══════════════════════════════════════════════
   console.log('🔄 Creating Recurring Appointments...');
+  await sleep(200);
 
   const makeRecurPattern = async (data: any) => {
-    // Create new one
-    return (await recurPatternRepo.save(recurPatternRepo.create(data))) as any;
+    return withRetry(async () => {
+      return (await recurPatternRepo.save(recurPatternRepo.create(data))) as any;
+    }, `RecurPattern ${data.frequency}`);
   };
 
   const existingPatterns = await recurPatternRepo.count();
@@ -3649,7 +4140,7 @@ async function seed() {
       isActive: true,
     });
 
-    const recurAppt1 = await recurApptRepo.save(
+    const recurAppt1 = await withRetry(() => recurApptRepo.save(
       recurApptRepo.create({
         userId: patUser2.id,
         doctorId: doctor3.id,
@@ -3665,7 +4156,7 @@ async function seed() {
         totalOccurrences: 12,
         isActive: true,
       }),
-    );
+    ), 'RecurAppt 1');
   }
 
   console.log('   ✅ Recurring appointments ready');
@@ -3674,8 +4165,9 @@ async function seed() {
   // VISITS (clinical visit records)
   // ═══════════════════════════════════════════════
   console.log('🩺 Creating Visit records...');
+  await sleep(200);
 
-  const visit1 = await visitRepo.save(visitRepo.create({
+  const visit1 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic1.id,
     patientId: patient1.id,
     doctorId: doctor1.id,
@@ -3690,9 +4182,9 @@ async function seed() {
     status: visit_status.COMPLETED,
     durationMinutes: 30,
     followUpDate: nextMonth,
-  }));
+  })), 'Visit 1');
 
-  const visit2 = await visitRepo.save(visitRepo.create({
+  const visit2 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic1.id,
     patientId: patient2.id,
     doctorId: doctor1.id,
@@ -3705,9 +4197,9 @@ async function seed() {
     medications: [{ name: 'Amlodipine', dosage: '10mg', frequency: '1x/jour' }],
     status: visit_status.COMPLETED,
     durationMinutes: 25,
-  }));
+  })), 'Visit 2');
 
-  const visit3 = await visitRepo.save(visitRepo.create({
+  const visit3 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic2.id,
     patientId: patient3.id,
     doctorId: doctor2.id,
@@ -3720,9 +4212,9 @@ async function seed() {
     procedures: [{ name: 'Radiographie genou', code: 'RAD002' }],
     status: visit_status.COMPLETED,
     durationMinutes: 20,
-  }));
+  })), 'Visit 3');
 
-  const visit4 = await visitRepo.save(visitRepo.create({
+  const visit4 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic1.id,
     patientId: patient4.id,
     doctorId: doctor4.id,
@@ -3735,9 +4227,9 @@ async function seed() {
     medications: [{ name: 'Adénosine', dosage: '6mg IV', frequency: 'dose unique' }],
     status: visit_status.COMPLETED,
     durationMinutes: 45,
-  }));
+  })), 'Visit 4');
 
-  const visit5 = await visitRepo.save(visitRepo.create({
+  const visit5 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic3.id,
     patientId: patient5.id,
     doctorId: doctor3.id,
@@ -3750,10 +4242,10 @@ async function seed() {
     medications: [{ name: 'Loratadine', dosage: '10mg', frequency: '1x/jour' }],
     status: visit_status.COMPLETED,
     durationMinutes: 15,
-  }));
+  })), 'Visit 5');
 
   // In-progress visit for today
-  const visit6 = await visitRepo.save(visitRepo.create({
+  const visit6 = await withRetry(() => visitRepo.save(visitRepo.create({
     clinicId: clinic1.id,
     patientId: patient1.id,
     doctorId: doctor1.id,
@@ -3761,7 +4253,7 @@ async function seed() {
     visitType: visit_type.FOLLOW_UP,
     chiefComplaint: 'Suivi arythmie cardiaque',
     status: visit_status.IN_PROGRESS,
-  }));
+  })), 'Visit 6');
 
   console.log('   ✅ 6 visits ready');
 
@@ -3769,8 +4261,9 @@ async function seed() {
   // INPATIENT ADMISSIONS (clinic 1 & 2 — CLINIC/PREMIUM plans only)
   // ═══════════════════════════════════════════════
   console.log('🏥 Creating Inpatient Admissions...');
+  await sleep(200);
 
-  const admission1 = await inpatientRepo.save(inpatientRepo.create({
+  const admission1 = await withRetry(() => inpatientRepo.save(inpatientRepo.create({
     clinicId: clinic1.id,
     patientId: patient2.id,
     doctorId: doctor1.id,
@@ -3796,9 +4289,9 @@ async function seed() {
       { event: 'ADMITTED', actorId: docUser1.id, timestamp: lastMonth.toISOString() },
       { event: 'DISCHARGED', actorId: docUser1.id, timestamp: yesterday.toISOString() },
     ],
-  }));
+  })), 'Admission 1');
 
-  const admission2 = await inpatientRepo.save(inpatientRepo.create({
+  const admission2 = await withRetry(() => inpatientRepo.save(inpatientRepo.create({
     clinicId: clinic1.id,
     patientId: patient4.id,
     doctorId: doctor4.id,
@@ -3818,9 +4311,9 @@ async function seed() {
     auditTrail: [
       { event: 'ADMITTED', actorId: docUser4.id, timestamp: yesterday.toISOString() },
     ],
-  }));
+  })), 'Admission 2');
 
-  const admission3 = await inpatientRepo.save(inpatientRepo.create({
+  const admission3 = await withRetry(() => inpatientRepo.save(inpatientRepo.create({
     clinicId: clinic2.id,
     patientId: patient3.id,
     doctorId: doctor2.id,
@@ -3840,7 +4333,7 @@ async function seed() {
       { event: 'ADMITTED', actorId: docUser2.id, timestamp: lastMonth.toISOString() },
       { event: 'DISCHARGED', actorId: docUser2.id, timestamp: lastMonth.toISOString() },
     ],
-  }));
+  })), 'Admission 3');
 
   console.log('   ✅ 3 inpatient admissions ready');
 
@@ -3848,8 +4341,9 @@ async function seed() {
   // INVOICES & PAYMENTS
   // ═══════════════════════════════════════════════
   console.log('💰 Creating Invoices & Payments...');
+  await sleep(200);
 
-  const invoice1 = await invoiceRepo.save(invoiceRepo.create({
+  const invoice1 = await withRetry(() => invoiceRepo.save(invoiceRepo.create({
     clinicId: clinic1.id,
     patientId: patient1.id,
     doctorId: doctor1.id,
@@ -3872,33 +4366,33 @@ async function seed() {
     dueDate: nextMonth,
     finalizedAt: yesterday,
     notes: 'Consultation + ECG',
-  }));
+  })), 'Invoice 1');
 
-  const invItem1 = await invItemRepo.save(invItemRepo.create({
+  const invItem1 = await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice1.id,
     description: 'Consultation Cardiologie',
     quantity: 1,
     unitPrice: 3000,
     discountPct: 0,
     total: 3000,
-  }));
-  const invItem2 = await invItemRepo.save(invItemRepo.create({
+  })), 'InvItem 1');
+  const invItem2 = await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice1.id,
     description: 'ECG 12 dérivations',
     quantity: 1,
     unitPrice: 1500,
     discountPct: 0,
     total: 1500,
-  }));
+  })), 'InvItem 2');
 
-  await paymentRepo.save(paymentRepo.create({
+  await withRetry(() => paymentRepo.save(paymentRepo.create({
     invoiceId: invoice1.id,
     amount: 3000,
     method: payment_method.CASH,
     notes: 'Paiement intégral en espèces',
-  }));
+  })), 'Payment 1');
 
-  const invoice2 = await invoiceRepo.save(invoiceRepo.create({
+  const invoice2 = await withRetry(() => invoiceRepo.save(invoiceRepo.create({
     clinicId: clinic1.id,
     patientId: patient2.id,
     doctorId: doctor1.id,
@@ -3920,25 +4414,25 @@ async function seed() {
     dueDays: 30,
     dueDate: nextMonth,
     notes: 'Remboursement CNAS partiel attendu',
-  }));
+  })), 'Invoice 2');
 
-  const invItem3 = await invItemRepo.save(invItemRepo.create({
+  const invItem3 = await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice2.id,
     description: 'Consultation Cardiologie urgente',
     quantity: 1,
     unitPrice: 3000,
     discountPct: 10,
     total: 2700,
-  }));
+  })), 'InvItem 3');
 
-  await paymentRepo.save(paymentRepo.create({
+  await withRetry(() => paymentRepo.save(paymentRepo.create({
     invoiceId: invoice2.id,
     amount: 700,
     method: payment_method.CASH,
     notes: 'Acompte patient',
-  }));
+  })), 'Payment 2');
 
-  const invoice3 = await invoiceRepo.save(invoiceRepo.create({
+  const invoice3 = await withRetry(() => invoiceRepo.save(invoiceRepo.create({
     clinicId: clinic2.id,
     patientId: patient3.id,
     doctorId: doctor2.id,
@@ -3960,34 +4454,34 @@ async function seed() {
     dueDays: 30,
     finalizedAt: yesterday,
     notes: 'Consultation Orthopédique + Radiographie',
-  }));
+  })), 'Invoice 3');
 
-  await invItemRepo.save(invItemRepo.create({
+  await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice3.id,
     description: 'Consultation Orthopédique',
     quantity: 1,
     unitPrice: 2500,
     discountPct: 0,
     total: 2500,
-  }));
-  await invItemRepo.save(invItemRepo.create({
+  })), 'InvItem 3a');
+  await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice3.id,
     description: 'Radiographie numérique',
     quantity: 1,
     unitPrice: 2000,
     discountPct: 0,
     total: 2000,
-  }));
+  })), 'InvItem 3b');
 
-  await paymentRepo.save(paymentRepo.create({
+  await withRetry(() => paymentRepo.save(paymentRepo.create({
     invoiceId: invoice3.id,
     amount: 2500,
     method: payment_method.CARD,
     notes: 'CIB',
-  }));
+  })), 'Payment 3');
 
   // Draft invoice for in-progress visit
-  const invoice4 = await invoiceRepo.save(invoiceRepo.create({
+  const invoice4 = await withRetry(() => invoiceRepo.save(invoiceRepo.create({
     clinicId: clinic3.id,
     patientId: patient5.id,
     doctorId: doctor3.id,
@@ -4008,26 +4502,24 @@ async function seed() {
     currency: 'DZD',
     dueDays: 30,
     notes: 'Consultation médecine générale',
-  }));
+  })), 'Invoice 4');
 
-  await invItemRepo.save(invItemRepo.create({
+  await withRetry(() => invItemRepo.save(invItemRepo.create({
     invoiceId: invoice4.id,
     description: 'Consultation Médecine Générale',
     quantity: 1,
     unitPrice: 1500,
     discountPct: 0,
     total: 1500,
-  }));
+  })), 'InvItem 4');
 
   console.log('   ✅ 4 invoices + items + payments ready');
 
   // ═══════════════════════════════════════════════
   // RATINGS (doctor & branch reviews)
   // ═══════════════════════════════════════════════
-  // ═══════════════════════════════════════════════
-  // RATINGS (doctor & branch reviews)
-  // ═══════════════════════════════════════════════
   console.log('⭐ Creating Ratings & Reviews...');
+  await sleep(200);
 
   const reviewComments = [
     { rating: 5, comment: 'Excellent médecin, très professionnel et à l\'écoute. Je recommande vivement!' },
@@ -4047,9 +4539,9 @@ async function seed() {
     { rating: 4, comment: 'طبيب كفء، لكن الموعد تأخر قليلا' },
   ];
 
-  const patientsWithAccounts = [patUser1, patUser2, patUser3, patUser4, patUser5, patUser6, patUser7, patUser8];
-  const doctors = [doctor1, doctor2, doctor3, doctor4];
-  const branches = [branch1a, branch1b, branch2a, branch2b, branch3a];
+  const patientsWithAccounts = [patUser1, patUser2, patUser3, patUser4, patUser5, patUser6, patUser7, patUser8, patUser9];
+  const doctors = [doctor1, doctor2, doctor3, doctor4, doctor5];
+  const branches = [branch1a, branch1b, branch2a, branch2b, branch3a, branchShiffa];
 
   let ratingCount = 0;
 
@@ -4064,13 +4556,13 @@ async function seed() {
         const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
         
         try {
-            await ratingRepo.save(ratingRepo.create({
+            await withRetry(() => ratingRepo.save(ratingRepo.create({
                 userId: patient.id,
                 doctorId: doc.id,
                 rating: review.rating,
                 comment: review.comment,
                 createdAt: new Date(Date.now() - Math.random() * 30 * 86400000) // Random date in last 30 days
-            }));
+            })), `Rating doc ${doc.id}`);
             ratingCount++;
         } catch (e) {
             // Likely unique constraint [userId, doctorId]
@@ -4089,13 +4581,13 @@ async function seed() {
         const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
         
         try {
-            await ratingRepo.save(ratingRepo.create({
+            await withRetry(() => ratingRepo.save(ratingRepo.create({
                 userId: patient.id,
                 branchId: br.id,
                 rating: review.rating,
                 comment: review.comment,
                 createdAt: new Date(Date.now() - Math.random() * 30 * 86400000)
-            }));
+            })), `Rating branch ${br.id}`);
             ratingCount++;
         } catch (e) {
             // Likely unique constraint [userId, branchId]
@@ -4106,6 +4598,84 @@ async function seed() {
   console.log(`   ✅ ${ratingCount} ratings & reviews created`);
 
   // ═══════════════════════════════════════════════
+  // MEDICATION CATALOG
+  // ═══════════════════════════════════════════════
+  console.log('💊 Seeding Medication Catalog...');
+  const medications = [
+    { dci: 'Paracétamol', nom_de_marque: 'Doliprane', forme: 'Gélule', dosage: '500mg', laboratoire: 'Sanofi-Aventis Al Djazaïr', pays: 'Algérie' },
+    { dci: 'Paracétamol', nom_de_marque: 'Doliprane', forme: 'Comprimé', dosage: '1g', laboratoire: 'Sanofi-Aventis Al Djazaïr', pays: 'Algérie' },
+    { dci: 'Amoxicilline', nom_de_marque: 'Clamoxyl', forme: 'Gélule', dosage: '500mg', laboratoire: 'GSK', pays: 'Algérie' },
+    { dci: 'Ibuprofène', nom_de_marque: 'Advil', forme: 'Gélule', dosage: '200mg', laboratoire: 'Pfizer', pays: 'Algérie' },
+    { dci: 'Metformine', nom_de_marque: 'Glucophage', forme: 'Comprimé', dosage: '850mg', laboratoire: 'Merck', pays: 'Algérie' },
+    { dci: 'Amlodipine', nom_de_marque: 'Amlor', forme: 'Gélule', dosage: '5mg', laboratoire: 'Pfizer', pays: 'Algérie' },
+    { dci: 'Salbutamol', nom_de_marque: 'Ventoline', forme: 'Aérosol', dosage: '100µg', laboratoire: 'GSK', pays: 'Algérie' },
+    { dci: 'Oméprazole', nom_de_marque: 'Mopral', forme: 'Gélule', dosage: '200mg', laboratoire: 'AstraZeneca', pays: 'Algérie' },
+  ];
+
+  const catalogEntries = [];
+  for (const med of medications) {
+    catalogEntries.push(await withRetry(() => medCatalogRepo.save(medCatalogRepo.create({
+      ...med,
+      status: 'ACTIVE',
+      isActive: true,
+    })), `MedCatalog ${med.nom_de_marque}`));
+  }
+  console.log(`   ✅ ${catalogEntries.length} medication catalog items ready`);
+
+  // ═══════════════════════════════════════════════
+  // CLINIC & DOCTOR MEDICATIONS
+  // ═══════════════════════════════════════════════
+  console.log('🏥 Linking medications to clinics/doctors...');
+  await withRetry(() => clinicMedRepo.save(clinicMedRepo.create({
+    clinicId: clinic1.id,
+    ...medications[0],
+    isActive: true,
+  })), 'Clinic Medication');
+  await withRetry(() => doctorMedRepo.save(doctorMedRepo.create({
+    doctorId: doctor1.id,
+    ...medications[2],
+    isActive: true,
+  })), 'Doctor Medication');
+  console.log('   ✅ Clinic & Doctor medications ready');
+
+  // ═══════════════════════════════════════════════
+  // ONBOARDING PROGRESS
+  // ═══════════════════════════════════════════════
+  console.log('🚀 Seeding Onboarding Progress...');
+  await withRetry(() => onboardingRepo.save(onboardingRepo.create({
+    userId: ownerUser1.id,
+    track: OnboardingTrack.OWNER,
+    currentStep: 'branch_setup',
+    completedSteps: ['profile_creation', 'clinic_creation'],
+    isComplete: false,
+  })), 'Onboarding Owner');
+  await withRetry(() => onboardingRepo.save(onboardingRepo.create({
+    userId: docUser4.id,
+    track: OnboardingTrack.SOLO,
+    currentStep: 'verification',
+    completedSteps: ['profile_creation', 'clinic_creation', 'branch_setup'],
+    isComplete: false,
+  })), 'Onboarding Solo');
+  console.log('   ✅ Onboarding progress ready');
+
+  // ═══════════════════════════════════════════════
+  // PERMISSION AUDIT LOG & JOB LOG
+  // ═══════════════════════════════════════════════
+  console.log('📋 Seeding Audit Logs & Job Logs...');
+  await sleep(200);
+  await withRetry(() => auditRepo.save(auditRepo.create({
+    action: 'PERMISSION_UPDATE',
+    changedById: ownerUser1.id,
+    newValues: { role: 'admin' },
+  })), 'Audit Log');
+  await withRetry(() => jobLogRepo.save(jobLogRepo.create({
+    jobName: 'subscription_expiry_check',
+    status: job_execution_status.SUCCESS,
+    recordsProcessed: 42,
+  })), 'Job Log');
+  console.log('   ✅ Audit & Job logs ready');
+
+  // ═══════════════════════════════════════════════
   // DONE
   // ═══════════════════════════════════════════════
   console.log('\n═══════════════════════════════════════════');
@@ -4113,28 +4683,30 @@ async function seed() {
   console.log('═══════════════════════════════════════════');
   console.log('\n📊 Summary:');
   console.log(
-    '   • 19 Users (2 owners, 4 doctors, 6 staff, 6 patients, 1 admin)',
+    '   • 22 Users (3 owners, 5 doctors, 6 staff, 7 patients, 1 admin)',
   );
-  console.log('   • 2 Clinic Owners');
+  console.log('   • 3 Clinic Owners');
   console.log('   • 3 Subscription Plans (Solo, Clinic, Premium)');
-  console.log('   • 3 Clinics with active subscriptions');
-  console.log('   • 5 Branches across 3 wilayas with 6 services each');
-  console.log('   • 4 Doctors with associations & availability');
-  console.log('   • 13 Patients (8 with accounts + 5 local clinic profiles)');
+  console.log('   • 5 Clinics with active subscriptions (including 1 SOLO + 1 Premium Shiffa)');
+  console.log('   • 6 Branches across 4 wilayas with realistic services each');
+  console.log('   • 5 Doctors with associations & availability');
+  console.log('   • 14 Patients (9 with accounts + 5 local clinic profiles)');
   console.log('   • 6 Staff with roles, schedules & leave');
-  console.log('   • 7 Appointments (various statuses)');
+  console.log('   • 8 Appointments (various statuses)');
   console.log('   • Queue system (priorities, sessions, 6 tickets)');
-  console.log('   • 3 Prescriptions + 7 items + 2 templates');
+  console.log('   • 4 Prescriptions + 10 items + 2 templates');
   console.log('   • 7 Notifications + preferences + devices');
-  console.log('   • 3 Medical documents + 3 records + links');
-  console.log('   • 3 Clinical notes');
+  console.log('   • 3 Medical documents + 4 records + links');
+  console.log('   • 4 Clinical notes');
   console.log('   • Doctor leave requests');
   console.log('   • 3 Conversations + messages');
   console.log('   • 2 Video consultations');
   console.log('   • 6 Stock items + 5 medication stock entries');
+  console.log('   • 8 Medication catalog items + 2 clinic/doctor links');
   console.log('   • 5 Categories');
   console.log('   • 2 Clinic applications + 1 join request');
   console.log('   • 1 Recurring appointment pattern');
+  console.log('   • 2 Onboarding progress entries');
   console.log('   • 6 Visit records (completed + in-progress)');
   console.log('   • 3 Inpatient admissions (discharged + active)');
   console.log('   • 4 Invoices + items + 3 payments (DZD)');

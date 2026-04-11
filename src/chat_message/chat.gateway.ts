@@ -134,18 +134,21 @@ export class ChatGateway {
   }
 
   private handleMessageSent(data: { message: any; conversationId: string }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('new_message', { message: data.message });
   }
 
   private handleMessageEdited(data: { message: any; conversationId: string }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('message_edited', { message: data.message });
   }
 
   private handleMessageDeleted(data: { messageId: string; conversationId: string }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('message_deleted', { messageId: data.messageId });
@@ -156,6 +159,7 @@ export class ChatGateway {
     userId: string;
     messageIds: string[];
   }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('messages_read', {
@@ -165,6 +169,7 @@ export class ChatGateway {
   }
 
   private handleTypingStarted(data: { conversationId: string; userId: string; userName?: string }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('typing_started', {
@@ -174,6 +179,7 @@ export class ChatGateway {
   }
 
   private handleTypingStopped(data: { conversationId: string; userId: string }) {
+    if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('typing_stopped', { userId: data.userId });

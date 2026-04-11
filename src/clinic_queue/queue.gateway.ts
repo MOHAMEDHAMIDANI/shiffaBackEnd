@@ -153,6 +153,8 @@ export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   emitQueueEvent(event: string, payload: any) {
+    if (!this.server) return;
+
     // Route to appropriate rooms based on payload
     if (payload.sessionId) {
       this.server.to(`queue:${payload.sessionId}`).emit(event, payload);

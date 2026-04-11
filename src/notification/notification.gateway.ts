@@ -81,6 +81,7 @@ export class NotificationGateway
    * Emit a notification event to a specific user via WebSocket.
    */
   emitToUser(userId: string, event: string, data: any) {
+    if (!this.server) return;
     this.server.to(`user:${userId}`).emit(event, data);
   }
 
@@ -88,6 +89,7 @@ export class NotificationGateway
    * Emit unread count update to a user.
    */
   emitUnreadCount(userId: string, count: number) {
+    if (!this.server) return;
     this.server.to(`user:${userId}`).emit('notification:count', { count });
   }
 

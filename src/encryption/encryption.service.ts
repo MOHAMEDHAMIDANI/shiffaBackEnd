@@ -10,6 +10,11 @@ interface KeyVersion {
     active: boolean;
 }
 
+/**
+ * Service providing AES-256-GCM encryption/decryption for sensitive database fields.
+ * Includes key versioning support for rotation.
+ */
+
 @Injectable()
 export class EncryptionService {
     private readonly logger = new Logger(EncryptionService.name);
@@ -53,7 +58,9 @@ export class EncryptionService {
         // Load old keys for decryption of old data
         this.loadOldKeys();
 
-        this.logger.log(`Encryption service initialized with key version ${keyVersion}`);
+        // Log key hash (first 8 chars of SHA256) for verification across environments
+        const keyHash = crypto.createHash('sha256').update(keyString).digest('hex').substring(0, 8);
+        this.logger.log(`Encryption service initialized. Key version: ${keyVersion}. Key Hash: [${keyHash}]`);
     }
 
     private loadOldKeys() {
@@ -162,10 +169,14 @@ export class EncryptionService {
         decipher.setAuthTag(authTag);
 
         // Decrypt
-        let decrypted = decipher.update(encrypted, 'base64', 'utf8');
-        decrypted += decipher.final('utf8');
-
-        return decrypted;
+        try {
+            let decrypted = decipher.update(encrypted, 'base64', 'utf8');
+            decrypted += decipher.final('utf8');
+            return decrypted;
+        } catch (error) {
+            this.logger.error(`Decryption failed for key version ${version}. The ENCRYPTION_KEY might be incorrect for this data.`);
+            throw error;
+        }
     }
 
     /**

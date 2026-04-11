@@ -86,17 +86,18 @@ export class AuthService {
    * Get cookie options with explicit path and security settings
    */
   private getCookieOptions(maxAge: number) {
-    const isProduction =
-      this.configService.get<string>('NODE_ENV') === 'production';
-
-    // For cross-origin cookies to work in development (different ports),
-    // we need sameSite: 'none' with secure: true, but browsers require HTTPS for this.
-    // Since we're on HTTP in development, we'll use 'lax' which works for same-site requests.
-    // If frontend and backend are on different ports, consider using a proxy or HTTPS.
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+    const isRender = !!this.configService.get<string>('RENDER'); // Check if running on Render
+    
+    // In production (Render/Vercel/etc.), we always want Secure and potentially SameSite=None
+    // for cross-domain API access (e.g., local frontend -> Render backend).
+    const secure = isProduction || isRender || this.configService.get<boolean>('DB_SSL', false);
+    
     return {
       httpOnly: true,
-      secure: isProduction,
-      sameSite: (isProduction ? 'strict' : 'lax') as 'strict' | 'lax',
+      secure: secure,
+      // If secure is true, we can use 'none' for cross-domain support in dev
+      sameSite: (secure ? 'none' : 'lax') as 'strict' | 'lax' | 'none',
       path: '/',
       maxAge,
     };

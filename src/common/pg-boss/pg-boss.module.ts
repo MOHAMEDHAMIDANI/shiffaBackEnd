@@ -16,10 +16,13 @@ export const PG_BOSS = 'PG_BOSS';
         const password = configService.get<string>('DB_PASSWORD');
         const database = configService.get<string>('DB_NAME');
 
+        const ssl = configService.get<boolean>('DB_SSL');
+
         const boss = new PgBoss({
           connectionString: `postgres://${user}:${password}@${host}:${port}/${database}`,
           schema: 'pgboss',
           application_name: 'shiffa-boss',
+          ssl: ssl ? { rejectUnauthorized: false } : false,
         });
 
         // Add error listeners to prevent unhandled error crashes
