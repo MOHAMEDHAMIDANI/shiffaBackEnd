@@ -302,11 +302,9 @@ export class AuthService {
       otp: hashedOtp,
       verificationExpiresAt: expirationTime,
     });
-    const userName = user.firstName || user.lastName || 'User';
-    await this.OtpService.sendEmailOtp(
-      user.email,
+    await this.OtpService.sendOtpToAllChannels(
+      user,
       otp,
-      userName,
       expirationTime,
     );
 
@@ -363,8 +361,7 @@ export class AuthService {
       'EX',
       Math.floor(this.OTP_EXPIRY_MS / 1000),
     );
-    const userName = firstName || lastName || 'User';
-    await this.OtpService.sendEmailOtp(email, otp, userName, expirationTime);
+    await this.OtpService.sendOtpToAllChannels(pendingPayload, otp, expirationTime);
 
     this.logSecurityEvent({
       eventType: SecurityEventType.OTP_SENT,
@@ -699,7 +696,7 @@ export class AuthService {
     pending.otpHash = hashedOtp;
     pending.expiresAt = Date.now() + this.OTP_EXPIRY_MS;
     await this.redisCache.set(this.getSignupOtpKey(email.toLowerCase()), JSON.stringify(pending), 'EX', Math.floor(this.OTP_EXPIRY_MS / 1000));
-    await this.OtpService.sendEmailOtp(email.toLowerCase(), otp, pending.firstName || 'User', new Date(pending.expiresAt));
+    await this.OtpService.sendOtpToAllChannels(pending, otp, new Date(pending.expiresAt));
 
     return res.send({ message: 'A new OTP has been sent.', email: email.toLowerCase() });
   }
@@ -710,7 +707,7 @@ export class AuthService {
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const pendingPayload = { firstName, lastName, email: email.toLowerCase(), phoneNumber, role: role_type.ADMIN, otpHash: hashedOtp, expiresAt: Date.now() + this.OTP_EXPIRY_MS };
     await this.redisCache.set(this.getSignupOtpKey(email), JSON.stringify(pendingPayload), 'EX', Math.floor(this.OTP_EXPIRY_MS / 1000));
-    await this.OtpService.sendEmailOtp(email, otp, firstName || 'User', new Date(pendingPayload.expiresAt));
+    await this.OtpService.sendOtpToAllChannels(pendingPayload, otp, new Date(pendingPayload.expiresAt));
     return res.send({ message: 'OTP sent to your email', email });
   }
 

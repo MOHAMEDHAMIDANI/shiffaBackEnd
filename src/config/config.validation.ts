@@ -39,22 +39,41 @@ export const configValidationSchema = Joi.object({
   ACCESS_TOKEN_SECRET: Joi.string().required(),
   REFRESH_TOKEN_SECRET: Joi.string().required(),
 
-  // EmailJS (optional in dev)
-  EMAILJS_SERVICE_ID: Joi.string().optional().allow(''),
-  EMAILJS_TEMPLATE_ID: Joi.string().optional().allow(''),
-  EMAILJS_PUBLIC_KEY: Joi.string().optional().allow(''),
-  EMAILJS_PRIVATE_KEY: Joi.string().optional().allow(''),
 
-  // SMTP (optional in dev)
-  SMTP_HOST: Joi.string().optional().allow(''),
+  // SMTP (required in production)
+  SMTP_HOST: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
   SMTP_PORT: Joi.number().optional().default(587),
-  SMTP_USER: Joi.string().optional().allow(''),
-  SMTP_PASS: Joi.string().optional().allow(''),
+  SMTP_USER: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  SMTP_PASS: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
 
-  // Twilio (optional in dev)
-  TWILIO_ACCOUNT_SID: Joi.string().optional().allow(''),
-  TWILIO_AUTH_TOKEN: Joi.string().optional().allow(''),
-  TWILIO_PHONE_NUMBER: Joi.string().optional().allow(''),
+  // Twilio (required in production)
+  TWILIO_ACCOUNT_SID: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  TWILIO_AUTH_TOKEN: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  TWILIO_PHONE_NUMBER: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
 
   // Firebase (optional in dev)
   FIREBASE_PROJECT_ID: Joi.string().optional().allow(''),

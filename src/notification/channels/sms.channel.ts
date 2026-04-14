@@ -27,16 +27,23 @@ export class SmsChannel implements INotificationChannel {
       try {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const twilio = require('twilio');
-        this.twilioClient = twilio(accountSid, authToken);
+        this.twilioClient = twilio(
+          accountSid.replace(/^["']|["']$/g, ''), 
+          authToken.replace(/^["']|["']$/g, '')
+        );
         this.logger.log('Twilio SMS client initialized');
       } catch (error) {
-        this.logger.warn(
-          `Twilio SDK not installed — run: npm install twilio. Error: ${error.message}`,
+        this.logger.error(
+          `Failed to initialize Twilio client: ${error.message}`,
         );
       }
     } else {
+      const missing = [];
+      if (!accountSid) missing.push('TWILIO_ACCOUNT_SID');
+      if (!authToken) missing.push('TWILIO_AUTH_TOKEN');
+      if (!this.fromNumber) missing.push('TWILIO_PHONE_NUMBER');
       this.logger.warn(
-        'Twilio credentials not configured — SMS notifications disabled',
+        `Twilio credentials incomplete (${missing.join(', ')}) — SMS notifications disabled`,
       );
     }
   }

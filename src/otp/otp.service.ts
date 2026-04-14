@@ -18,6 +18,9 @@ import { UserRepository } from 'src/user/user.repository';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { Response } from 'express';
+import { EmailChannel } from 'src/notification/channels/email.channel';
+import { SmsChannel } from 'src/notification/channels/sms.channel';
+import { notification_category } from 'src/common/enum/all.enum';
 //TODO add twilio to send otp to user's phone number
 //TODO ann notifications service to handle sending otp via sms or in the app notification
 @Injectable()
@@ -25,63 +28,15 @@ export class OtpService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly configService: ConfigService,
+    private readonly emailChannel: EmailChannel,
+    private readonly smsChannel: SmsChannel,
   ) {}
   private readonly logger = new Logger(OtpService.name);
-
-  // ==================== Generic EmailJS sender ====================
-
-  private async sendEmailJS(
-    templateId: string,
-    templateParams: Record<string, string>,
-  ): Promise<void> {
-    const serviceId = this.configService.get<string>('EMAILJS_SERVICE_ID');
-    const publicKey = this.configService.get<string>('EMAILJS_PUBLIC_KEY');
-    const privateKey = this.configService.get<string>('EMAILJS_PRIVATE_KEY');
-
-    if (!serviceId || !templateId || !publicKey || !privateKey) {
-      this.logger.warn(
-        'EmailJS configuration incomplete — skipping email send',
-      );
-      return;
-    }
-
-    const payload = {
-      service_id: serviceId,
-      template_id: templateId,
-      user_id: publicKey,
-      accessToken: privateKey,
-      template_params: templateParams,
-    };
-
-    try {
-      const response = await fetch(
-        'https://api.emailjs.com/api/v1.0/email/send',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-      );
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        this.logger.error(`EmailJS send failed: ${response.status} ${errorText}`);
-        // Fallback for dev: don't crash the whole process
-        this.logger.warn('Email sending failed, but continuing for development convenience.');
-      }
-    } catch (error) {
-      this.logger.error('Network error while calling EmailJS:', error.message);
-      this.logger.warn('NOTE: Check your internet connection or EmailJS credentials.');
-      this.logger.warn('DEVELOPMENT FALLBACK: Read the OTP from the console log above.');
-    }
-  }
 
   // ==================== Invitation Email ====================
 
   /**
    * Send a staff invitation email with a link to claim the account.
-   * Uses EMAILJS_INVITATION_TEMPLATE_ID template.
-   * Template variables: to_name, email, invitation_link, clinic_name, expires_in
    */
   async sendInvitationEmail(
     email: string,
@@ -89,17 +44,6 @@ export class OtpService {
     invitationToken: string,
     clinicName?: string,
   ): Promise<void> {
-    const templateId = this.configService.get<string>(
-      'EMAILJS_INVITATION_TEMPLATE_ID',
-    );
-    if (!templateId) {
-      this.logger.warn(
-        'EMAILJS_INVITATION_TEMPLATE_ID not configured — invitation email NOT sent. ' +
-          `Token for ${email}: ${invitationToken}`,
-      );
-      return;
-    }
-
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') ||
       this.configService.get<string>('CORS_ORIGIN') ||
@@ -109,12 +53,19 @@ export class OtpService {
 
     this.logger.log(`Sending invitation email to ${email}`);
 
-    await this.sendEmailJS(templateId, {
-      to_name: toName,
+    await this.emailChannel.send({
+      userId: 'system', // System-level notification
+      notificationId: `invit-${invitationToken.slice(0, 8)}`,
       email,
-      invitation_link: invitationLink,
-      clinic_name: clinicName || 'Shiffa Clinic',
-      expires_in: '7 jours',
+      title: 'Invitation à rejoindre Shiffa',
+      message: `Bonjour ${toName}, vous avez été invité à rejoindre la clinique ${clinicName || 'Shiffa Clinic'}.`,
+      category: notification_category.GENERAL_ALERT,
+      data: {
+        to_name: toName,
+        invitation_link: invitationLink,
+        clinic_name: clinicName || 'Shiffa Clinic',
+        expires_in: '7 jours',
+      },
     });
 
     this.logger.log(`Invitation email sent successfully to ${email}`);
@@ -129,23 +80,67 @@ export class OtpService {
     toName: string,
     expirationTime: Date,
   ): Promise<void> {
-    const templateId = this.configService.get<string>('EMAILJS_TEMPLATE_ID');
-    if (!templateId) {
-      throw new BadRequestException('EMAILJS_TEMPLATE_ID is not configured.');
-    }
-
     const formattedTime = expirationTime.toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
     });
 
-    await this.sendEmailJS(templateId, {
-      to_name: toName,
+    await this.emailChannel.send({
+      userId: 'system',
+      notificationId: `otp-email-${Date.now()}`,
       email,
-      otp,
-      time: formattedTime,
+      title: 'Votre code de vérification Shiffa',
+      message: `Votre code OTP est : ${otp}. Il expirera à ${formattedTime}.`,
+      category: notification_category.SECURITY_ALERT,
+      data: {
+        to_name: toName,
+        otp,
+        time: formattedTime,
+      },
     });
+  }
+
+  async sendSmsOtp(
+    phoneNumber: string,
+    otp: string,
+  ): Promise<void> {
+    await this.smsChannel.send({
+      userId: 'system',
+      notificationId: `otp-sms-${Date.now()}`,
+      phoneNumber,
+      title: 'Shiffa OTP',
+      message: `Votre code de verification Shiffa est : ${otp}`,
+      category: notification_category.SECURITY_ALERT,
+    });
+  }
+
+  /**
+   * Universal OTP sender - attempts to send via all available channels for the user
+   */
+  async sendOtpToAllChannels(
+    user: { email: string; phoneNumber?: string; firstName?: string; lastName?: string },
+    otp: string,
+    expirationTime: Date,
+  ): Promise<void> {
+    const userName = user.firstName || user.lastName || 'User';
+
+    // 1. Always send via Email
+    try {
+      await this.sendEmailOtp(user.email, otp, userName, expirationTime);
+    } catch (error) {
+      this.logger.error(`Failed to send email OTP to ${user.email}: ${error.message}`);
+    }
+
+    // 2. Send via SMS if phoneNumber exists
+    if (user.phoneNumber) {
+      try {
+        await this.sendSmsOtp(user.phoneNumber, otp);
+        this.logger.log(`SMS OTP sent to ${user.phoneNumber}`);
+      } catch (error) {
+        this.logger.warn(`Failed to send SMS OTP to ${user.phoneNumber}: ${error.message}`);
+      }
+    }
   }
 
   async regenerateOtp(regenerateOtpDto: SendOtpDto): Promise<string> {
@@ -161,10 +156,11 @@ export class OtpService {
       const expirationTime = new Date(Date.now() + 15 * 60 * 1000);
       user.verificationExpiresAt = expirationTime;
       await this.userRepository.save(user);
-      const userName = user.firstName || user.lastName || 'User';
-      await this.sendEmailOtp(email, otp, userName, expirationTime);
+      
+      await this.sendOtpToAllChannels(user, otp, expirationTime);
+
       this.logger.log(`OTP regenerated for ${email}: ${otp}`);
-      return 'A new OTP has been sent to your email.';
+      return 'A new OTP has been sent to your email and/or phone.';
     } catch (error) {
       if (
         error instanceof UserNotFoundException ||

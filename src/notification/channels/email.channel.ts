@@ -32,13 +32,20 @@ export class EmailChannel implements INotificationChannel {
       this.transporter = nodemailer.createTransport({
         host,
         port: port || 587,
-        secure: port === 465,
-        auth: { user, pass },
+        secure: port === 465, // true for 465, false for other ports
+        auth: {
+          user,
+          pass: pass.replace(/^["']|["']$/g, ''), // Strip possible quotes from env
+        },
       });
-      this.logger.log('Email transporter initialized');
+      this.logger.log(`Email transporter initialized for host: ${host}`);
     } else {
+      const missing = [];
+      if (!host) missing.push('SMTP_HOST');
+      if (!user) missing.push('SMTP_USER');
+      if (!pass) missing.push('SMTP_PASS');
       this.logger.warn(
-        'SMTP credentials not configured — email notifications disabled',
+        `SMTP credentials incomplete (${missing.join(', ')}) — email notifications disabled`,
       );
     }
   }
@@ -65,11 +72,11 @@ export class EmailChannel implements INotificationChannel {
 
       const fromAddress = this.configService.get<string>(
         'EMAIL_NOTIFICATION_FROM',
-        'notifications@shiffa.dz',
+        '"Shiffa" <notifications@shiffa.dz>',
       );
 
       const info = await this.transporter.sendMail({
-        from: `"Shiffa" <${fromAddress}>`,
+        from: fromAddress,
         to: payload.email,
         subject: payload.title,
         text: payload.message,

@@ -91,11 +91,16 @@ import { NotificationListener } from './listeners/notification.listener';
     // Listener
     NotificationListener,
   ],
-  controllers: [NotificationController, NotificationSseController],
+  controllers: [
+    NotificationController, 
+    NotificationSseController
+  ],
   exports: [
     NotificationService,
     NotificationOrchestrator,
     NotificationPreferenceService,
+    EmailChannel,
+    SmsChannel,
   ],
 })
 export class NotificationModule {}
