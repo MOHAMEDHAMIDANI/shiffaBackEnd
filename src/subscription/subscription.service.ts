@@ -334,7 +334,28 @@ export class SubscriptionService {
       return { clinicId: null, subscription: null };
     }
 
-    const subscription = await this.getSubscription(clinicId);
+    let subscription = await this.getSubscription(clinicId);
+
+    // Resilience: If no subscription found, the provided clinicId might actually be a branchId
+    if (!subscription && clinicId) {
+      try {
+        const branchResult = await this.dataSource.query(
+          'SELECT "clinic_id" FROM "clinic_branch" WHERE "id" = $1 LIMIT 1',
+          [clinicId],
+        );
+        if (branchResult && branchResult.length > 0) {
+          const resolvedClinicId = branchResult[0].clinic_id;
+          const resolvedSub = await this.getSubscription(resolvedClinicId);
+          if (resolvedSub) {
+            clinicId = resolvedClinicId;
+            subscription = resolvedSub;
+          }
+        }
+      } catch (error) {
+        this.logger.warn(`Secondary branch-to-clinic resolution failed for ${clinicId}: ${error.message}`);
+      }
+    }
+
     return { clinicId, subscription };
   }
 

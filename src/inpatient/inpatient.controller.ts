@@ -12,7 +12,7 @@ import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
 @ApiTags('Inpatient')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
-@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
+@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
 @Controller('inpatient')
 export class InpatientController {
   constructor(private readonly inpatientService: InpatientService) {}
