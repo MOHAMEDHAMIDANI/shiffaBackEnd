@@ -257,8 +257,6 @@ export class AppointmentDayRepository {
         await queryRunner.startTransaction();
 
         try {
-            const createdDays: AppointmentDayEntity[] = [];
-
             // Normalize start and end dates
             const start = new Date(startDate);
             start.setHours(0, 0, 0, 0);
@@ -317,9 +315,6 @@ export class AppointmentDayRepository {
 
             this.logger.debug(`Found ${existingDays.length} existing days in range`);
 
-            // Add existing days to return array
-            createdDays.push(...existingDays);
-
             const current = new Date(start);
             const daysToCreate: Partial<AppointmentDayEntity>[] = [];
 
@@ -354,6 +349,8 @@ export class AppointmentDayRepository {
             }
 
             // 3. Batch create all new days if any WITHIN TRANSACTION
+            let allDaysInRange: AppointmentDayEntity[] = [];
+
             if (daysToCreate.length > 0) {
                 try {
                     this.logger.debug(`Creating ${daysToCreate.length} new days in batch`);
@@ -368,7 +365,7 @@ export class AppointmentDayRepository {
                         .execute();
 
                     // Re-fetch all days in range to include both existing and newly created
-                    const allDaysInRange = await queryRunner.manager
+                    allDaysInRange = await queryRunner.manager
                         .createQueryBuilder(AppointmentDayEntity, 'day')
                         .where('day.doctorId = :doctorId', { doctorId })
                         .andWhere('day.clinicId = :clinicId', { clinicId })
@@ -377,26 +374,26 @@ export class AppointmentDayRepository {
                         .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
                         .andWhere('day.isActive = :isActive', { isActive: true })
                         .getMany();
-
-                    createdDays.length = 0;
-                    createdDays.push(...allDaysInRange);
                 } catch (err) {
                     this.logger.error(`Failed to batch create days: ${err.message}`);
                     throw err;
                 }
+            } else {
+                // No new days to create, use existing days
+                allDaysInRange = existingDays;
             }
 
             // 4. Batch generate and insert slots for ALL days in range that are missing them
             // First, find which day IDs already have slots
-            if (createdDays.length > 0) {
+            if (allDaysInRange.length > 0) {
                 const daysWithSlotsRaw = await queryRunner.manager
                     .createQueryBuilder(AppointmentSlotEntity, 'slot')
                     .select('DISTINCT slot.appointmentDayId', 'dayId')
-                    .where('slot.appointmentDayId IN (:...dayIds)', { dayIds: createdDays.map(d => d.id) })
+                    .where('slot.appointmentDayId IN (:...dayIds)', { dayIds: allDaysInRange.map(d => d.id) })
                     .getRawMany();
                 
                 const dayIdsWithSlots = new Set(daysWithSlotsRaw.map(r => r.dayId));
-                const daysNeedingSlots = createdDays.filter(d => !dayIdsWithSlots.has(d.id));
+                const daysNeedingSlots = allDaysInRange.filter(d => !dayIdsWithSlots.has(d.id));
 
                 if (daysNeedingSlots.length > 0) {
                     this.logger.debug(`Generating slots for ${daysNeedingSlots.length} days in batch`);
@@ -426,8 +423,8 @@ export class AppointmentDayRepository {
             }
 
             await queryRunner.commitTransaction();
-            this.logger.log(`Generated/ensured ${createdDays.length} appointment days with slots`);
-            return createdDays;
+            this.logger.log(`Generated/ensured ${allDaysInRange.length} appointment days with slots`);
+            return allDaysInRange;
         } catch (err) {
             await queryRunner.rollbackTransaction();
             this.logger.error(`generateDaysForDateRange transaction failed: ${err?.message || err}`);
