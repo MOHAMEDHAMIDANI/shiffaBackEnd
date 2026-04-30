@@ -9,6 +9,7 @@ import {
   isString,
 } from 'class-validator';
 import { role_type } from 'src/common/enum/all.enum';
+import { normalizeAlgerianPhone } from 'src/common/utils/phone.util';
 import {
   IsAlgerianPhoneNumber,
   NormalizeAlgerianPhone,

@@ -75,6 +75,20 @@ export class SubscriptionGuard implements CanActivate {
     request.subscription = subscription;
     request.clinicId = clinicId;
 
+    // Resolve the effective plan (base + any clinic-specific overrides)
+    // and attach it so SubscriptionPlanGuard can use it
+    if (subscription && subscription.plan) {
+      try {
+        const effectivePlan = await this.subscriptionService.resolveEffectivePlan(clinicId, true);
+        if (effectivePlan) {
+          // Attach effective plan data onto the subscription's plan for downstream guards
+          request.subscription.effectivePlan = effectivePlan;
+        }
+      } catch (_) {
+        // Non-critical: if override resolution fails, continue with base plan
+      }
+    }
+
     if (!subscription || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(subscription.status)) {
       throw new HttpException(
         {

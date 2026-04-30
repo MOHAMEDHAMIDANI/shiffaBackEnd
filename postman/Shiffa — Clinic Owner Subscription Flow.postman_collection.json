@@ -1,0 +1,192 @@
+{
+  "info": {
+    "name": "Shiffa — Clinic Owner Subscription Flow",
+    "description": "End-to-end flow: admin bootstrap, clinic owner onboarding, plan CRUD (admin-only), clinic-specific overrides, and subscription management.\n\nRun requests in order. OTP values must be supplied manually.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 - Admin Bootstrap",
+      "item": [
+        {
+          "name": "1.1 Admin Login",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Login request accepted', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const responseBody = pm.response.json();","if (responseBody && responseBody.user && responseBody.user.email) { pm.collectionVariables.set('admin_email', responseBody.user.email); }","const cookies = pm.response.headers.all().filter((h) => h.key.toLowerCase() === 'set-cookie').map((h) => h.value);","const ac = cookies.find((v) => v.includes('access_token='));","if (ac) { const m = ac.match(/access_token=([^;]+)/); if (m) { pm.collectionVariables.set('admin_token', decodeURIComponent(m[1])); } }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"phoneNumber\":\"{{admin_phone}}\",\"firstName\":\"{{admin_first_name}}\",\"lastName\":\"{{admin_last_name}}\"}"},"url":{"raw":"{{base_url}}/auth/login","host":["{{base_url}}"],"path":["auth","login"]}}
+        },
+        {
+          "name": "1.2 Admin Verify OTP",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('OTP verification succeeded', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const rb = pm.response.json();","if (rb && rb.user && rb.user.id) { pm.collectionVariables.set('admin_user_id', rb.user.id); }","const cookies = pm.response.headers.all().filter((h) => h.key.toLowerCase() === 'set-cookie').map((h) => h.value);","const ac = cookies.find((v) => v.includes('access_token='));","if (ac) { const m = ac.match(/access_token=([^;]+)/); if (m) { pm.collectionVariables.set('admin_token', decodeURIComponent(m[1])); } }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{admin_email}}\",\"otp\":\"{{admin_otp}}\"}"},"url":{"raw":"{{base_url}}/auth/verifyOtp","host":["{{base_url}}"],"path":["auth","verifyOtp"]}}
+        }
+      ]
+    },
+    {
+      "name": "2 - Clinic Owner Onboarding",
+      "item": [
+        {
+          "name": "2.1 Create Clinic Owner User",
+          "event": [
+            {"listen":"prerequest","script":{"type":"text/javascript","exec":["const rand = Math.floor(Math.random() * 90000) + 10000;","pm.collectionVariables.set('owner_email', `clinic.owner.${rand}@example.com`);","pm.collectionVariables.set('owner_phone', `+2137${Math.floor(Math.random()*90000000)+10000000}`);","pm.collectionVariables.set('owner_first_name', 'Clinic');","pm.collectionVariables.set('owner_last_name', 'Owner');","pm.collectionVariables.set('business_license', `BL-${rand}`);","pm.collectionVariables.set('clinic_subdomain', `clinic-owner-${rand}`);"]}},
+            {"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Clinic owner creation accepted', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"]}}
+          ],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\"businessLicense\":\"{{business_license}}\",\"user\":{\"firstName\":\"{{owner_first_name}}\",\"lastName\":\"{{owner_last_name}}\",\"email\":\"{{owner_email}}\",\"phoneNumber\":\"{{owner_phone}}\",\"role\":\"CLINIC_OWNER\"}}"},"url":{"raw":"{{base_url}}/auth/createClinicOwnerUser","host":["{{base_url}}"],"path":["auth","createClinicOwnerUser"]}}
+        },
+        {
+          "name": "2.2 Clinic Owner Login",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Owner login accepted', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const cookies = pm.response.headers.all().filter((h) => h.key.toLowerCase() === 'set-cookie').map((h) => h.value);","const ac = cookies.find((v) => v.includes('access_token='));","if (ac) { const m = ac.match(/access_token=([^;]+)/); if (m) { pm.collectionVariables.set('owner_token', decodeURIComponent(m[1])); } }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"phoneNumber\":\"{{owner_phone}}\",\"firstName\":\"{{owner_first_name}}\",\"lastName\":\"{{owner_last_name}}\"}"},"url":{"raw":"{{base_url}}/auth/login","host":["{{base_url}}"],"path":["auth","login"]}}
+        },
+        {
+          "name": "2.3 Clinic Owner Verify OTP",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Owner OTP succeeded', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const rb = pm.response.json();","if (rb && rb.user) { if (rb.user.id) pm.collectionVariables.set('owner_user_id', rb.user.id); if (rb.user.email) pm.collectionVariables.set('owner_email', rb.user.email); }","const cookies = pm.response.headers.all().filter((h) => h.key.toLowerCase() === 'set-cookie').map((h) => h.value);","const ac = cookies.find((v) => v.includes('access_token='));","if (ac) { const m = ac.match(/access_token=([^;]+)/); if (m) { pm.collectionVariables.set('owner_token', decodeURIComponent(m[1])); } }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{owner_email}}\",\"otp\":\"{{owner_otp}}\"}"},"url":{"raw":"{{base_url}}/auth/verifyOtp","host":["{{base_url}}"],"path":["auth","verifyOtp"]}}
+        }
+      ]
+    },
+    {
+      "name": "3 - Plan CRUD (Admin Only)",
+      "item": [
+        {
+          "name": "3.1 Create Plan — Enterprise",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Plan created', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const plan = pm.response.json();","if (plan && plan.id) { pm.collectionVariables.set('created_plan_id', plan.id); console.log('Created plan:', plan.id); }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\n  \"name\": \"Enterprise Hospital\",\n  \"tier\": \"ENTERPRISE\",\n  \"maxDoctors\": 100,\n  \"maxBranches\": 20,\n  \"features\": {\"billing\":true,\"visit\":true,\"inpatient\":true,\"analytics\":true,\"multiDepartment\":true,\"advancedReporting\":true},\n  \"monthlyPriceUSD\": 199.99,\n  \"isActive\": true\n}"},"url":{"raw":"{{base_url}}/subscription/plans","host":["{{base_url}}"],"path":["subscription","plans"]}}
+        },
+        {
+          "name": "3.2 Create Plan — Premium",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Plan created', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const plan = pm.response.json();","if (plan && plan.id) { pm.collectionVariables.set('premium_plan_id', plan.id); }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\n  \"name\": \"Premium Clinic\",\n  \"tier\": \"PREMIUM\",\n  \"maxDoctors\": 30,\n  \"maxBranches\": 10,\n  \"features\": {\"billing\":true,\"visit\":true,\"inpatient\":true,\"analytics\":true,\"videoConsultation\":true},\n  \"monthlyPriceUSD\": 99.99,\n  \"isActive\": true\n}"},"url":{"raw":"{{base_url}}/subscription/plans","host":["{{base_url}}"],"path":["subscription","plans"]}}
+        },
+        {
+          "name": "3.3 List All Plans (Admin)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('All plans fetched', () => { pm.response.to.have.status(200); });","const plans = pm.response.json();","pm.test('Is an array', () => { pm.expect(plans).to.be.an('array'); });","console.log('Total plans:', plans.length, 'Tiers:', plans.map(p => p.tier).join(', '));"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/plans/all","host":["{{base_url}}"],"path":["subscription","plans","all"]}}
+        },
+        {
+          "name": "3.4 Get Single Plan",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Plan fetched', () => { pm.response.to.have.status(200); });","const plan = pm.response.json();","pm.test('Has correct id', () => { pm.expect(plan.id).to.eql(pm.collectionVariables.get('created_plan_id')); });"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/plans/{{created_plan_id}}","host":["{{base_url}}"],"path":["subscription","plans","{{created_plan_id}}"]}}
+        },
+        {
+          "name": "3.5 Update Plan",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Plan updated', () => { pm.response.to.have.status(200); });","const plan = pm.response.json();","pm.test('Price updated', () => { pm.expect(Number(plan.monthlyPriceUSD)).to.eql(249.99); });"]}}],
+          "request": {"method":"PATCH","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\n  \"monthlyPriceUSD\": 249.99,\n  \"maxDoctors\": 150\n}"},"url":{"raw":"{{base_url}}/subscription/plans/{{created_plan_id}}","host":["{{base_url}}"],"path":["subscription","plans","{{created_plan_id}}"]}}
+        },
+        {
+          "name": "3.6 List Active Plans (Any User)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Active plans fetched', () => { pm.response.to.have.status(200); });","const plans = pm.response.json();","pm.test('Only active plans', () => { plans.forEach(p => pm.expect(p.isActive).to.be.true); });"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{owner_token}}"}],"url":{"raw":"{{base_url}}/subscription/plans","host":["{{base_url}}"],"path":["subscription","plans"]}}
+        }
+      ]
+    },
+    {
+      "name": "4 - Clinic + Subscription Flow",
+      "item": [
+        {
+          "name": "4.1 Create Clinic with First Branch",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Clinic created', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const clinic = pm.response.json();","if (clinic && clinic.id) { pm.collectionVariables.set('clinic_id', clinic.id); console.log('clinic_id:', clinic.id); }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{owner_token}}"}],"body":{"mode":"raw","raw":"{\n  \"name\": \"{{clinic_name}}\",\n  \"description\": \"{{clinic_description}}\",\n  \"type\": \"GENERAL\",\n  \"subdomain\": \"{{clinic_subdomain}}\",\n  \"documentUploadEnabled\": true,\n  \"biography\": \"Primary clinic created from the Postman onboarding flow.\",\n  \"notes\": \"Created by clinic owner onboarding flow\",\n  \"firstBranch\": {\n    \"address\": \"{{clinic_branch_address}}\",\n    \"wilaya\": \"{{clinic_branch_wilaya}}\",\n    \"commune\": \"{{clinic_branch_commune}}\",\n    \"latitude\": 36.7538,\n    \"longitude\": 3.0588,\n    \"phoneNumber\": \"{{clinic_branch_phone}}\",\n    \"email\": \"{{clinic_branch_email}}\",\n    \"isActive\": true,\n    \"isMainBranch\": true,\n    \"openDays\": [\"MONDAY\",\"TUESDAY\",\"WEDNESDAY\",\"THURSDAY\",\"FRIDAY\"],\n    \"appointmentDuration\": \"30 minutes\",\n    \"openingTime\": \"08:00\",\n    \"closingTime\": \"17:00\",\n    \"onlineBookingEnabled\": true,\n    \"acceptedInsurance\": [\"CNAS\",\"CASNOS\"]\n  }\n}"},"url":{"raw":"{{base_url}}/clinic/createClinicWithFirstBranch","host":["{{base_url}}"],"path":["clinic","createClinicWithFirstBranch"]}}
+        },
+        {
+          "name": "4.2 Check Subscription Status",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Subscription exists', () => { pm.response.to.have.status(200); });","const sub = pm.response.json();","pm.test('Has status', () => { pm.expect(sub).to.have.property('status'); });","if (sub.plan) console.log('Current tier:', sub.plan.tier);"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{owner_token}}"}],"url":{"raw":"{{base_url}}/subscription/status?clinicId={{clinic_id}}","host":["{{base_url}}"],"path":["subscription","status"],"query":[{"key":"clinicId","value":"{{clinic_id}}"}]}}
+        },
+        {
+          "name": "4.3 Assign Enterprise Plan to Clinic (Admin)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Plan assigned', () => { pm.response.to.have.status(200) || pm.response.to.have.status(201); });","const sub = pm.response.json();","console.log('Assigned plan:', sub.planId);"]}}],
+          "request": {"method":"POST","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/assign-plan/{{clinic_id}}/{{created_plan_id}}","host":["{{base_url}}"],"path":["subscription","assign-plan","{{clinic_id}}","{{created_plan_id}}"]}}
+        },
+        {
+          "name": "4.4 Mark Paid For One Year (Admin)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Mark-paid succeeded', () => { pm.response.to.have.status(200); });","const sub = pm.response.json();","pm.test('Is ACTIVE', () => { pm.expect(sub.status).to.eql('ACTIVE'); });"]}}],
+          "request": {"method":"POST","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/mark-paid/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","mark-paid","{{clinic_id}}"]}}
+        },
+        {
+          "name": "4.5 Get Effective Plan (Owner — no price)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Effective plan fetched', () => { pm.response.to.have.status(200); });","const ep = pm.response.json();","pm.test('No price for non-admin', () => { pm.expect(ep.monthlyPriceUSD).to.be.undefined; });","console.log('Effective plan:', ep.name, '| maxDoctors:', ep.maxDoctors);"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{owner_token}}"}],"url":{"raw":"{{base_url}}/subscription/effective-plan/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","effective-plan","{{clinic_id}}"]}}
+        },
+        {
+          "name": "4.6 Get Effective Plan (Admin — with price)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Effective plan fetched', () => { pm.response.to.have.status(200); });","const ep = pm.response.json();","pm.test('Price visible for admin', () => { pm.expect(ep.monthlyPriceUSD).to.not.be.undefined; });","console.log('Effective plan:', ep.name, '| price:', ep.monthlyPriceUSD);"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/effective-plan/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","effective-plan","{{clinic_id}}"]}}
+        }
+      ]
+    },
+    {
+      "name": "5 - Clinic Plan Overrides (Admin Only)",
+      "item": [
+        {
+          "name": "5.1 Create Clinic Override",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Override created', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });","const ov = pm.response.json();","if (ov && ov.id) { pm.collectionVariables.set('override_id', ov.id); console.log('Override ID:', ov.id); }"]}}],
+          "request": {"method":"POST","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\n  \"clinicId\": \"{{clinic_id}}\",\n  \"planId\": \"{{created_plan_id}}\",\n  \"maxDoctors\": 200,\n  \"maxBranches\": 50,\n  \"features\": {\"advancedReporting\": true, \"customBranding\": true},\n  \"monthlyPriceUSD\": 149.99,\n  \"notes\": \"Special pricing for early-adopter hospital\"\n}"},"url":{"raw":"{{base_url}}/subscription/clinic-overrides","host":["{{base_url}}"],"path":["subscription","clinic-overrides"]}}
+        },
+        {
+          "name": "5.2 Get Clinic Overrides",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Overrides fetched', () => { pm.response.to.have.status(200); });","const ovs = pm.response.json();","pm.test('Has at least one override', () => { pm.expect(ovs).to.be.an('array').with.length.greaterThan(0); });"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/clinic-overrides/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","clinic-overrides","{{clinic_id}}"]}}
+        },
+        {
+          "name": "5.3 Get Effective Plan After Override",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Effective plan fetched', () => { pm.response.to.have.status(200); });","const ep = pm.response.json();","pm.test('Has override applied', () => { pm.expect(ep.hasOverride).to.be.true; });","pm.test('maxDoctors is overridden to 200', () => { pm.expect(ep.maxDoctors).to.eql(200); });","console.log('Override price:', ep.monthlyPriceUSD);"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/effective-plan/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","effective-plan","{{clinic_id}}"]}}
+        },
+        {
+          "name": "5.4 Update Clinic Override",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Override updated', () => { pm.response.to.have.status(200); });","const ov = pm.response.json();","pm.test('maxDoctors changed', () => { pm.expect(ov.maxDoctors).to.eql(250); });"]}}],
+          "request": {"method":"PATCH","header":[{"key":"Content-Type","value":"application/json"},{"key":"Authorization","value":"Bearer {{admin_token}}"}],"body":{"mode":"raw","raw":"{\n  \"maxDoctors\": 250,\n  \"monthlyPriceUSD\": 129.99,\n  \"notes\": \"Updated after contract renegotiation\"\n}"},"url":{"raw":"{{base_url}}/subscription/clinic-overrides/{{override_id}}","host":["{{base_url}}"],"path":["subscription","clinic-overrides","{{override_id}}"]}}
+        },
+        {
+          "name": "5.5 Delete Clinic Override",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Override deleted', () => { pm.response.to.have.status(200); });","const res = pm.response.json();","pm.test('Has message', () => { pm.expect(res).to.have.property('message'); });","console.log(res.message);"]}}],
+          "request": {"method":"DELETE","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/clinic-overrides/{{override_id}}","host":["{{base_url}}"],"path":["subscription","clinic-overrides","{{override_id}}"]}}
+        },
+        {
+          "name": "5.6 Verify Override Removed",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Effective plan fetched', () => { pm.response.to.have.status(200); });","const ep = pm.response.json();","pm.test('No override', () => { pm.expect(ep.hasOverride).to.be.false; });","console.log('Back to base plan. maxDoctors:', ep.maxDoctors);"]}}],
+          "request": {"method":"GET","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/effective-plan/{{clinic_id}}","host":["{{base_url}}"],"path":["subscription","effective-plan","{{clinic_id}}"]}}
+        }
+      ]
+    },
+    {
+      "name": "6 - Plan Deletion (Admin Only)",
+      "item": [
+        {
+          "name": "6.1 Delete Plan (soft-delete if in use)",
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Delete request accepted', () => { pm.response.to.have.status(200); });","const res = pm.response.json();","console.log('Delete result:', res.message);"]}}],
+          "request": {"method":"DELETE","header":[{"key":"Authorization","value":"Bearer {{admin_token}}"}],"url":{"raw":"{{base_url}}/subscription/plans/{{premium_plan_id}}","host":["{{base_url}}"],"path":["subscription","plans","{{premium_plan_id}}"]}}
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {"key":"base_url","value":"http://localhost:3000","type":"string"},
+    {"key":"admin_email","value":"admin@shiffa.com","type":"string"},
+    {"key":"admin_phone","value":"+213555000000","type":"string"},
+    {"key":"admin_first_name","value":"System","type":"string"},
+    {"key":"admin_last_name","value":"Admin","type":"string"},
+    {"key":"admin_otp","value":"123456","type":"string"},
+    {"key":"admin_token","value":"","type":"string"},
+    {"key":"admin_user_id","value":"","type":"string"},
+    {"key":"owner_email","value":"","type":"string"},
+    {"key":"owner_phone","value":"","type":"string"},
+    {"key":"owner_first_name","value":"Clinic","type":"string"},
+    {"key":"owner_last_name","value":"Owner","type":"string"},
+    {"key":"owner_otp","value":"123456","type":"string"},
+    {"key":"owner_token","value":"","type":"string"},
+    {"key":"owner_user_id","value":"","type":"string"},
+    {"key":"business_license","value":"","type":"string"},
+    {"key":"clinic_name","value":"Shiffa Demo Clinic","type":"string"},
+    {"key":"clinic_description","value":"A demo clinic created from the full onboarding flow.","type":"string"},
+    {"key":"clinic_subdomain","value":"","type":"string"},
+    {"key":"clinic_id","value":"","type":"string"},
+    {"key":"clinic_branch_address","value":"123 Main Street, Algiers","type":"string"},
+    {"key":"clinic_branch_wilaya","value":"Alger","type":"string"},
+    {"key":"clinic_branch_commune","value":"Hydra","type":"string"},
+    {"key":"clinic_branch_phone","value":"+213555111222","type":"string"},
+    {"key":"clinic_branch_email","value":"branch@shiffa.com","type":"string"},
+    {"key":"created_plan_id","value":"","type":"string"},
+    {"key":"premium_plan_id","value":"","type":"string"},
+    {"key":"override_id","value":"","type":"string"}
+  ]
+}

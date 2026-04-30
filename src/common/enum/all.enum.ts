@@ -555,6 +555,7 @@ export enum SubscriptionPlanTier {
   SOLO = 'SOLO',
   CLINIC = 'CLINIC',
   PREMIUM = 'PREMIUM',
+  ENTERPRISE = 'ENTERPRISE',
 }
 
 export enum job_execution_status {
