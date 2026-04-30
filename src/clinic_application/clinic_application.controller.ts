@@ -7,13 +7,15 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { role_type } from '../common/enum/all.enum';
+import { Public } from 'src/common/decorators';
 
 @Controller('clinic-applications')
 @UseGuards(ThrottlerGuard)
 export class ClinicApplicationController {
     constructor(private readonly service: ClinicApplicationService) { }
 
-    @Post()
+    @Post() 
+    @Public()
     async createApplication(@Body() dto: CreateClinicApplicationDto) {
         const application = await this.service.createApplication(dto);
         return {
