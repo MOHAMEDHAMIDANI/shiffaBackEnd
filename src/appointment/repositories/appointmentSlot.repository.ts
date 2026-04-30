@@ -320,4 +320,8 @@ export class AppointmentSlotRepository {
     createQueryBuilder(alias: string) {
         return this.appointmentSlotRepository.createQueryBuilder(alias);
     }
+
+    async find(options: any) {
+        return this.appointmentSlotRepository.find(options);
+    }
 }

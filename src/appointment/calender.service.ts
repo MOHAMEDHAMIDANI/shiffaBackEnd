@@ -11,6 +11,8 @@ import { AppointmentDayRepository } from './repositories/appointmentDay.reposito
 import { AppointmentRepository } from './repositories/appointment.repository';
 import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+import { In } from 'typeorm';
+import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
 
 interface CalendarSlot {
     id: string;
@@ -226,17 +228,22 @@ export class CalenderService {
                 .map((d) => [this.formatDateLocal(new Date(d.date)), d]),
         );
 
-        // Fetch slots for all days in parallel for better performance
+        // Fetch slot counts for all days in a single query
         const slotsByDayId = new Map<string, number>();
-        await Promise.all(
-            appointmentDays
-                .filter((d) => d && d.id)
-                .map(async (day) => {
-                    const slots = await this.appointmentSlotRepository.findSlotsByDay(day.id);
-                    const availableCount = slots.filter((s) => !s.isBooked && !s.isBlocked).length;
-                    slotsByDayId.set(day.id, availableCount);
-                })
-        );
+        if (appointmentDays.length > 0) {
+            const dayIds = appointmentDays.map(d => d.id);
+            const slotStats = await this.appointmentSlotRepository.createQueryBuilder('slot')
+                .select('slot.appointmentDayId', 'dayId')
+                .addSelect('COUNT(*)', 'total')
+                .addSelect("SUM(CASE WHEN slot.isBooked = false AND slot.isBlocked = false THEN 1 ELSE 0 END)", 'available')
+                .where('slot.appointmentDayId IN (:...dayIds)', { dayIds })
+                .groupBy('slot.appointmentDayId')
+                .getRawMany();
+
+            slotStats.forEach(stat => {
+                slotsByDayId.set(stat.dayId, parseInt(stat.available) || 0);
+            });
+        }
 
         const days = [];
         let currentDate = new Date(startDate);
@@ -360,16 +367,14 @@ export class CalenderService {
         doctorId: string,
         startDate: Date,
     ): Promise<CalendarDay[]> {
-        // CRITICAL FIX: Calculate proper end date (6 days after start = 7 days total)
         const endDate = new Date(startDate);
         endDate.setDate(endDate.getDate() + 6);
         endDate.setHours(23, 59, 59, 999);
 
         this.logger.debug(`Generating week view from ${startDate.toISOString()} to ${endDate.toISOString()}`);
 
-        // CRITICAL FIX: Generate days with slots for the entire week upfront (only future dates)
-        // The repository will automatically skip past dates
-        await this.appointmentDayRepository.generateDaysForDateRange(
+        // 1. Ensure days and slots exist
+        const appointmentDays = await this.appointmentDayRepository.generateDaysForDateRange(
             doctorId,
             clinicId,
             startDate,
@@ -380,21 +385,109 @@ export class CalenderService {
             branchId
         );
 
-        const weekDays: CalendarDay[] = [];
+        // 2. Fetch all slots for all days in one query
+        const dayIds = appointmentDays.map(d => d.id);
+        const allSlots = dayIds.length > 0 
+            ? await this.appointmentSlotRepository.find({
+                where: { appointmentDayId: In(dayIds) },
+                order: { slotNumber: 'ASC' }
+            })
+            : [];
 
-        // CRITICAL FIX: Use a proper loop that doesn't mutate the loop variable incorrectly
+        // 3. Fetch all appointments and related data in bulk
+        const allSlotIds = allSlots.map(s => s.id);
+        const apResult = allSlotIds.length > 0
+            ? await this.appointmentRepository.createQueryBuilder('apt')
+                .where('apt.slotId IN (:...allSlotIds)', { allSlotIds })
+                .leftJoinAndSelect('apt.user', 'user')
+                .leftJoin('prescription', 'rx', 'rx.appointment_id = apt.id')
+                .addSelect(['rx.id', 'apt.guestName', 'apt.guestPhone', 'apt.bookingSource', 'user.phoneNumber'])
+                .getRawAndEntities()
+            : { entities: [], raw: [] };
+
+        const appointmentsBySlot = new Map(apResult.entities.map(apt => [apt.slotId, apt]));
+        const prescriptionMap = new Set(apResult.raw.filter((r: any) => r.rx_id).map((r: any) => r.apt_id));
+
+        // 4. Group slots by dayId
+        const slotsByDayId = new Map<string, AppointmentSlotEntity[]>();
+        allSlots.forEach(slot => {
+            if (!slotsByDayId.has(slot.appointmentDayId)) {
+                slotsByDayId.set(slot.appointmentDayId, []);
+            }
+            slotsByDayId.get(slot.appointmentDayId).push(slot);
+        });
+
+        // 5. Assemble week view
+        const weekDays: CalendarDay[] = [];
+        const appointmentDaysByDate = new Map(
+            appointmentDays.map(d => [this.formatDateLocal(new Date(d.date)), d])
+        );
+
         for (let i = 0; i < 7; i++) {
             const currentDate = new Date(startDate);
             currentDate.setDate(startDate.getDate() + i);
             currentDate.setHours(0, 0, 0, 0);
+            const dateKey = this.formatDateLocal(currentDate);
+            
+            const appointmentDay = appointmentDaysByDate.get(dateKey);
+            
+            if (!appointmentDay) {
+                weekDays.push({
+                    date: dateKey,
+                    dayOfWeek: currentDate.getDay(),
+                    dayName: this.getDayName(currentDate.getDay()),
+                    isToday: this.isToday(currentDate),
+                    isPast: this.isPastDate(currentDate),
+                    isWeekend: currentDate.getDay() === 0 || currentDate.getDay() === 6,
+                    slots: [],
+                    stats: { totalSlots: 0, availableSlots: 0, bookedSlots: 0, blockedSlots: 0 }
+                });
+                continue;
+            }
 
-            this.logger.debug(`Generating day ${i + 1}/7: ${this.formatDateLocal(currentDate)}`);
+            const daySlots = slotsByDayId.get(appointmentDay.id) || [];
+            const calendarSlots: CalendarSlot[] = daySlots.map(slot => {
+                const appointment = appointmentsBySlot.get(slot.id);
+                return {
+                    id: slot.id,
+                    startTime: slot.startTime,
+                    endTime: slot.endTime,
+                    status: slot.isBlocked ? 'blocked' : slot.isBooked ? 'booked' : 'available',
+                    isBooked: slot.isBooked,
+                    appointment: appointment ? {
+                        id: appointment.id,
+                        patientName: appointment.user 
+                            ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
+                            : appointment.guestName || 'Unknown',
+                        patientId: appointment.userId,
+                        appointmentType: appointment.appointmentType,
+                        notes: appointment.notes,
+                        status: appointment.status,
+                        hasPrescription: prescriptionMap.has(appointment.id),
+                        guestName: appointment.guestName,
+                        guestPhone: appointment.guestPhone,
+                        bookingSource: appointment.bookingSource,
+                        phoneNumber: appointment.user?.phoneNumber || null,
+                    } : undefined
+                };
+            });
 
-            const dayData = await this.generateDayData(clinicId, branchId, doctorId, currentDate);
-            weekDays.push(dayData);
+            weekDays.push({
+                date: dateKey,
+                dayOfWeek: currentDate.getDay(),
+                dayName: this.getDayName(currentDate.getDay()),
+                isToday: this.isToday(currentDate),
+                isPast: this.isPastDate(currentDate),
+                isWeekend: currentDate.getDay() === 0 || currentDate.getDay() === 6,
+                slots: calendarSlots,
+                stats: {
+                    totalSlots: calendarSlots.length,
+                    availableSlots: calendarSlots.filter(s => s.status === 'available').length,
+                    bookedSlots: calendarSlots.filter(s => s.status === 'booked').length,
+                    blockedSlots: calendarSlots.filter(s => s.status === 'blocked').length,
+                }
+            });
         }
-
-        this.logger.debug(`Generated ${weekDays.length} days for week view`);
 
         return weekDays;
     }

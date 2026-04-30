@@ -353,7 +353,7 @@ export class AppointmentDayRepository {
                 current.setDate(current.getDate() + 1);
             }
 
-            // Batch create all new days if any WITHIN TRANSACTION
+            // 3. Batch create all new days if any WITHIN TRANSACTION
             if (daysToCreate.length > 0) {
                 try {
                     this.logger.debug(`Creating ${daysToCreate.length} new days in batch`);
@@ -367,7 +367,7 @@ export class AppointmentDayRepository {
                         .orIgnore()
                         .execute();
 
-                    // Fetch the newly created days (and any that already existed)
+                    // Re-fetch all days in range to include both existing and newly created
                     const allDaysInRange = await queryRunner.manager
                         .createQueryBuilder(AppointmentDayEntity, 'day')
                         .where('day.doctorId = :doctorId', { doctorId })
@@ -378,80 +378,49 @@ export class AppointmentDayRepository {
                         .andWhere('day.isActive = :isActive', { isActive: true })
                         .getMany();
 
-                    // Find newly created days (those not in existingDays)
-                    const existingDayIds = new Set(existingDays.map(d => d.id));
-                    const newlyCreatedDays = allDaysInRange.filter(d => !existingDayIds.has(d.id));
-
+                    createdDays.length = 0;
                     createdDays.push(...allDaysInRange);
-                    this.logger.debug(`Successfully created ${newlyCreatedDays.length} new days, total ${allDaysInRange.length} days in range`);
-                    
-                    // CRITICAL: Generate slots for ALL days in range that don't have slots (within transaction)
-                    for (const day of allDaysInRange) {
-                        try {
-                            const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
-                                where: { appointmentDayId: day.id }
-                            });
-                            
-                            if (slotCount === 0) {
-                                await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
-                                this.logger.debug(`Generated slots for day ${day.id} (date: ${day.date})`);
-                            }
-                        } catch (slotErr) {
-                            this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
-                            // Don't throw - day exists even if slots failed
-                        }
-                    }
                 } catch (err) {
-                    // If unique constraint violation, that's okay - days already exist
-                    if (err.code === '23505') { // PostgreSQL unique violation
-                        this.logger.warn(`Duplicate days detected (race condition), fetching existing...`);
-                        // Re-fetch all days to return complete list
-                        const allDays = await queryRunner.manager
-                            .createQueryBuilder(AppointmentDayEntity, 'day')
-                            .where('day.doctorId = :doctorId', { doctorId })
-                            .andWhere('day.clinicId = :clinicId', { clinicId })
-                            .andWhere('day.branchId = :branchId', { branchId })
-                            .andWhere('CAST(day.date AS DATE) >= CAST(:start AS DATE)', { start })
-                            .andWhere('CAST(day.date AS DATE) <= CAST(:end AS DATE)', { end })
-                            .andWhere('day.isActive = :isActive', { isActive: true })
-                            .getMany();
-                        
-                        // Ensure slots exist for all days
-                        for (const day of allDays) {
-                            try {
-                                const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
-                                    where: { appointmentDayId: day.id }
-                                });
-                                
-                                if (slotCount === 0) {
-                                    await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
-                                    this.logger.debug(`Generated slots for day ${day.id}`);
-                                }
-                            } catch (slotErr) {
-                                this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
-                            }
-                        }
-                        
-                        return allDays;
-                    }
+                    this.logger.error(`Failed to batch create days: ${err.message}`);
                     throw err;
                 }
-            } else {
-                // No new days to create, but ensure slots exist for existing days
-                for (const day of existingDays) {
-                    try {
-                        const slotCount = await queryRunner.manager.count(AppointmentSlotEntity, {
-                            where: { appointmentDayId: day.id }
-                        });
-                        
-                            if (slotCount === 0) {
-                                this.logger.log(`Day ${day.id} (date: ${day.date}) exists but has 0 slots. Triggering generation...`);
-                                await this.generateSlotsForDayInTransaction(day, queryRunner.manager);
-                                this.logger.debug(`Generated slots for existing day ${day.id} that was missing slots`);
-                            }
-                    } catch (slotErr) {
-                        this.logger.error(`Failed to generate slots for day ${day.id}: ${slotErr?.message || slotErr}`);
-                        // Don't throw - continue with other days
+            }
+
+            // 4. Batch generate and insert slots for ALL days in range that are missing them
+            // First, find which day IDs already have slots
+            if (createdDays.length > 0) {
+                const daysWithSlotsRaw = await queryRunner.manager
+                    .createQueryBuilder(AppointmentSlotEntity, 'slot')
+                    .select('DISTINCT slot.appointmentDayId', 'dayId')
+                    .where('slot.appointmentDayId IN (:...dayIds)', { dayIds: createdDays.map(d => d.id) })
+                    .getRawMany();
+                
+                const dayIdsWithSlots = new Set(daysWithSlotsRaw.map(r => r.dayId));
+                const daysNeedingSlots = createdDays.filter(d => !dayIdsWithSlots.has(d.id));
+
+                if (daysNeedingSlots.length > 0) {
+                    this.logger.debug(`Generating slots for ${daysNeedingSlots.length} days in batch`);
+                    const allNewSlots: Partial<AppointmentSlotEntity>[] = [];
+
+                    for (const day of daysNeedingSlots) {
+                        const daySlots = this.prepareSlotsForDay(day);
+                        allNewSlots.push(...daySlots);
+                    }
+
+                    if (allNewSlots.length > 0) {
+                        // Split into chunks if there are too many slots to prevent database limits
+                        const chunkSize = 500;
+                        for (let i = 0; i < allNewSlots.length; i += chunkSize) {
+                            const chunk = allNewSlots.slice(i, i + chunkSize);
+                            await queryRunner.manager
+                                .createQueryBuilder()
+                                .insert()
+                                .into(AppointmentSlotEntity)
+                                .values(chunk)
+                                .orIgnore()
+                                .execute();
+                        }
+                        this.logger.debug(`Successfully generated ${allNewSlots.length} total slots for ${daysNeedingSlots.length} days`);
                     }
                 }
             }
@@ -469,24 +438,10 @@ export class AppointmentDayRepository {
     }
 
     /**
-     * Generate appointment slots for a given day based on its configuration
-     * IDEMPOTENT: Won't create duplicate slots if they already exist
-     * Transaction-safe version for use within existing transactions
+     * Prepare a list of appointment slots for a given day based on its configuration
+     * This is a helper for batch generation - it DOES NOT save to database
      */
-    private async generateSlotsForDayInTransaction(
-        day: AppointmentDayEntity,
-        manager: EntityManager
-    ): Promise<AppointmentSlotEntity[]> {
-        // Early exit: if slots already exist for this day, don't generate again
-        const existingCount = await manager.count(AppointmentSlotEntity, {
-            where: { appointmentDayId: day.id }
-        });
-
-        if (existingCount > 0) {
-            this.logger.debug(`Slots already exist for day ${day.id}. Skipping generation.`);
-            return [];
-        }
-
+    private prepareSlotsForDay(day: AppointmentDayEntity): Partial<AppointmentSlotEntity>[] {
         const slots: Partial<AppointmentSlotEntity>[] = [];
 
         try {
@@ -562,9 +517,33 @@ export class AppointmentDayRepository {
                 slotNumber++;
             }
         } catch (err) {
-            this.logger.error('generateSlotsForDayInTransaction error: ' + (err?.message || err));
+            this.logger.error('prepareSlotsForDay error: ' + (err?.message || err));
             throw err;
         }
+
+        return slots;
+    }
+
+    /**
+     * Generate appointment slots for a given day based on its configuration
+     * IDEMPOTENT: Won't create duplicate slots if they already exist
+     * Transaction-safe version for use within existing transactions
+     */
+    private async generateSlotsForDayInTransaction(
+        day: AppointmentDayEntity,
+        manager: EntityManager
+    ): Promise<AppointmentSlotEntity[]> {
+        // Early exit: if slots already exist for this day, don't generate again
+        const existingCount = await manager.count(AppointmentSlotEntity, {
+            where: { appointmentDayId: day.id }
+        });
+
+        if (existingCount > 0) {
+            this.logger.debug(`Slots already exist for day ${day.id}. Skipping generation.`);
+            return [];
+        }
+
+        const slots = this.prepareSlotsForDay(day);
 
         if (slots.length > 0) {
             try {
