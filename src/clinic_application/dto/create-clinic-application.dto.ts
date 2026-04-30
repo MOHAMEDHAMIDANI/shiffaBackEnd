@@ -9,6 +9,7 @@ import {
     Max,
     Min,
 } from 'class-validator';
+import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicApplicationDto {
     @IsString()
@@ -40,7 +41,7 @@ export class CreateClinicApplicationDto {
     contactName: string;
 
     @IsString()
-    @Matches(/^[1-9][0-9]{8}$/, { message: 'Phone number must be exactly 9 digits and not start with 0' })
+    @IsAlgerianPhoneNumber()
     @IsNotEmpty()
     phone: string;
 
