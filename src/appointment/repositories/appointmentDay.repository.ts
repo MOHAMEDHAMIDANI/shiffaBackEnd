@@ -457,25 +457,44 @@ export class AppointmentDayRepository {
             const startMinutes = parseTimeToMinutes(day.startTime) ?? 8 * 60;
             const endMinutes = parseTimeToMinutes(day.endTime) ?? 17 * 60;
 
+            if (startMinutes >= endMinutes) {
+                this.logger.warn(`Skipping slot generation for day ${day.id} (${day.date}): startTime (${day.startTime} = ${startMinutes}m) is after or equal to endTime (${day.endTime} = ${endMinutes}m). Check branch clinic settings!`);
+                return [];
+            }
+
             // Determine slot duration in minutes
             let slotDurationMinutes = 30;
-            const sd = (day.slotDuration || '').toString().trim();
-
-            const minutesMatch = sd.match(/(\d+)\s*(minute|minutes)/i);
-            const hoursMatch = sd.match(/(\d+)\s*(hour|hours)/i);
-            const timeLikeMatch = sd.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-
-            if (minutesMatch) {
-                slotDurationMinutes = parseInt(minutesMatch[1], 10);
-            } else if (hoursMatch) {
-                slotDurationMinutes = parseInt(hoursMatch[1], 10) * 60;
-            } else if (timeLikeMatch) {
-                const parts = sd.split(':').map(Number);
-                if (parts.length >= 2) {
-                    slotDurationMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
+            
+            // Handle TypeORM Postgres interval objects
+            if (typeof day.slotDuration === 'object' && day.slotDuration !== null) {
+                const sdObj = day.slotDuration as any;
+                let calculatedMinutes = 0;
+                if (sdObj.hours) calculatedMinutes += sdObj.hours * 60;
+                if (sdObj.minutes) calculatedMinutes += sdObj.minutes;
+                if (calculatedMinutes > 0) slotDurationMinutes = calculatedMinutes;
+            } else {
+                const sd = (day.slotDuration || '').toString().trim();
+                
+                // First check standard time format HH:MM:SS
+                const timeLikeMatch = sd.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+                if (timeLikeMatch) {
+                    const parts = sd.split(':').map(Number);
+                    if (parts.length >= 2) {
+                        slotDurationMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
+                    }
+                } else if (/^\d+$/.test(sd)) {
+                    slotDurationMinutes = parseInt(sd, 10);
+                } else {
+                    // Extract hours and minutes if present in text
+                    const minutesMatch = sd.match(/(\d+)\s*(minute|minutes|mins|min)/i);
+                    const hoursMatch = sd.match(/(\d+)\s*(hour|hours|hr|hrs)/i);
+                    
+                    let calcMins = 0;
+                    if (hoursMatch) calcMins += parseInt(hoursMatch[1], 10) * 60;
+                    if (minutesMatch) calcMins += parseInt(minutesMatch[1], 10);
+                    
+                    if (calcMins > 0) slotDurationMinutes = calcMins;
                 }
-            } else if (/^\d+$/.test(sd)) {
-                slotDurationMinutes = parseInt(sd, 10);
             }
 
             if (!slotDurationMinutes || slotDurationMinutes <= 0) {
