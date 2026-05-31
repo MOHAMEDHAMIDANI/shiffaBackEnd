@@ -2,8 +2,20 @@ import { IsBoolean, IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID, MaxL
 
 export class CreateRecurringAppointmentDto {
     @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+    @IsOptional()
+    userId?: string;
+
+    @IsString()
+    @IsOptional()
+    guestName?: string;
+
+    @IsString()
+    @IsOptional()
+    guestPhone?: string;
+
+    @IsString()
+    @IsOptional()
+    reason?: string;
 
     @IsUUID()
     @IsNotEmpty()

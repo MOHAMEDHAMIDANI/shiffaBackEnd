@@ -481,6 +481,48 @@ export class PatientService {
   }
 
   /**
+   * Link an existing user (found globally) to a clinic.
+   * Creates a patient profile if they don't have one
+   */
+  async linkExistingUserToClinic(
+    userId: string,
+    clinicId?: string,
+    doctorId?: string,
+  ): Promise<PatientEntity> {
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    let patient = await this.patientRepository.findPatientByUserId(userId);
+
+    if (!patient) {
+      patient = await this.patientRepository.createPatient({
+        userId: user.id,
+        clinicId: clinicId || null,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      });
+    }
+
+    if (clinicId) {
+      const branchId = await this.resolveToBranchId(clinicId);
+      if (branchId) {
+        await this.patientRepository.addClinicAssociation(patient.id, branchId);
+        if (doctorId) {
+          await this.patientRepository.addDoctorAssociation(patient.id, doctorId, branchId);
+        }
+      }
+    } else if (doctorId) {
+      // Standalone doctor (no clinic) — still create the doctor↔patient link
+      await this.patientRepository.addDoctorAssociation(patient.id, doctorId);
+    }
+
+    return this.patientRepository.findPatientById(patient.id);
+  }
+
+
+  /**
    * Create a new user account for an existing clinic patient and link them.
    * Also migrates any existing documents/records from patientId to the new user.
    */

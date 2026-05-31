@@ -363,4 +363,79 @@ export class AppointmentRepository {
 
         return query.getCount();
     }
+
+    async findAppointmentsByDoctorAndStatus(
+        doctorId: string,
+        status: appointment_status,
+        skip: number,
+        limit: number,
+    ): Promise<AppointmentEntity[]> {
+        return this.appointmentRepository
+            .createQueryBuilder('apt')
+            .leftJoinAndSelect('apt.user', 'user')
+            .leftJoinAndSelect('apt.doctor', 'doctor')
+            .leftJoinAndSelect('apt.slot', 'slot')
+            .leftJoinAndSelect('slot.appointmentDay', 'day')
+            .where('apt.doctorId = :doctorId', { doctorId })
+            .andWhere('apt.status = :status', { status })
+            .skip(skip)
+            .take(limit)
+            .orderBy('apt.createdAt', 'DESC')
+            .getMany();
+    }
+
+    async countAppointmentsByDoctorAndStatus(
+        doctorId: string,
+        status: appointment_status,
+    ): Promise<number> {
+        return this.appointmentRepository
+            .createQueryBuilder('apt')
+            .where('apt.doctorId = :doctorId', { doctorId })
+            .andWhere('apt.status = :status', { status })
+            .getCount();
+    }
+
+    async findAppointmentsByClinicAndStatus(
+        clinicId: string,
+        status: appointment_status,
+        skip: number,
+        limit: number,
+        userId?: string,
+    ): Promise<AppointmentEntity[]> {
+        const query = this.appointmentRepository
+            .createQueryBuilder('apt')
+            .leftJoinAndSelect('apt.user', 'user')
+            .leftJoinAndSelect('apt.doctor', 'doctor')
+            .leftJoinAndSelect('apt.slot', 'slot')
+            .leftJoinAndSelect('slot.appointmentDay', 'day')
+            .where('apt.clinicId = :clinicId', { clinicId })
+            .andWhere('apt.status = :status', { status });
+
+        if (userId) {
+            query.andWhere('apt.userId = :userId', { userId });
+        }
+
+        return query
+            .skip(skip)
+            .take(limit)
+            .orderBy('apt.createdAt', 'DESC')
+            .getMany();
+    }
+
+    async countAppointmentsByClinicAndStatus(
+        clinicId: string,
+        status: appointment_status,
+        userId?: string,
+    ): Promise<number> {
+        const query = this.appointmentRepository
+            .createQueryBuilder('apt')
+            .where('apt.clinicId = :clinicId', { clinicId })
+            .andWhere('apt.status = :status', { status });
+
+        if (userId) {
+            query.andWhere('apt.userId = :userId', { userId });
+        }
+
+        return query.getCount();
+    }
 }

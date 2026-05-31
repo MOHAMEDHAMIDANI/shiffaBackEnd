@@ -137,6 +137,17 @@ export class ClinicStaffController {
     return this.staffService.getRolesByClinic(clinicId);
   }
 
+  @Get('staff-roles/:clinicId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  // No strict permission required - read-only endpoint for task routing UI
+  @ApiOperation({ summary: 'Get all system and custom roles with active staff counts' })
+  async getStaffRolesWithCounts(
+    @Param('clinicId') clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.staffService.getStaffRolesWithCounts(clinicId, branchId);
+  }
+
   @Put('roles/:id')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -285,6 +296,21 @@ export class ClinicStaffController {
   }
 
   // ==================== Top-level Parameterized Routes (at bottom to avoid collisions) ====================
+
+  @Get('clinic/:clinicId/assignable-permissions')
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({
+    summary:
+      'List staff permissions that can be assigned based on the clinic subscription plan',
+  })
+  async getAssignablePermissions(
+    @Param('clinicId') clinicId: string,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getAssignablePermissions(clinicId, userId);
+  }
 
   @Get('clinic/:clinicId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)

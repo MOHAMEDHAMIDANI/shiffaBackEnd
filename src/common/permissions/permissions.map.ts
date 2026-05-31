@@ -129,4 +129,21 @@ export const RolePermissions: Record<role_type, Permission[]> = {
 
   [role_type.USER]: [],
   [role_type.OTHER]: [],
+
+  [role_type.PHARMACY_OWNER]: [
+    Permission.READ_PATIENTS,
+    Permission.READ_BILLING,
+    Permission.MANAGE_STOCK,
+    Permission.WRITE_PRESCRIPTIONS,
+    Permission.MANAGE_SETTINGS,
+    Permission.MANAGE_STAFF,
+  ],
+
+  [role_type.LAB_OWNER]: [
+    Permission.READ_PATIENTS,
+    Permission.READ_MEDICAL_RECORDS, Permission.WRITE_MEDICAL_RECORDS,
+    Permission.MANAGE_SETTINGS,
+    Permission.MANAGE_STAFF,
+    Permission.MANAGE_QUEUE,
+  ],
 };

@@ -568,4 +568,51 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       body: 'Your account password has been successfully changed',
     },
   },
+
+  // ==================== Calendar Events ====================
+  'calendar.event.reminder': {
+    ar: {
+      title: 'تذكير بالحدث: {{eventTitle}}',
+      body: 'الحدث "{{eventTitle}}" يبدأ بعد {{timeLeft}}',
+    },
+    fr: {
+      title: 'Rappel: {{eventTitle}}',
+      body: 'L\'événement "{{eventTitle}}" commence dans {{timeLeft}}',
+    },
+    en: {
+      title: 'Reminder: {{eventTitle}}',
+      body: 'Event "{{eventTitle}}" starts in {{timeLeft}}',
+    },
+  },
+
+  // ==================== Community Requests ====================
+  'community.request.nearby': {
+    ar: {
+      title: 'طلب مساعدة قريب منك',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+    fr: {
+      title: 'Demande d\'aide à proximité',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+    en: {
+      title: 'Help request nearby',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+  },
+
+  'community.request.response': {
+    ar: {
+      title: 'رد جديد على طلبك',
+      body: '{{responderName}} رد على طلبك "{{requestTitle}}"',
+    },
+    fr: {
+      title: 'Nouvelle réponse à votre demande',
+      body: '{{responderName}} a répondu à votre demande "{{requestTitle}}"',
+    },
+    en: {
+      title: 'New response to your request',
+      body: '{{responderName}} responded to your request "{{requestTitle}}"',
+    },
+  },
 };

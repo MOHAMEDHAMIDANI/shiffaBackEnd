@@ -5,6 +5,9 @@ import { StaffScheduleEntity } from './entity/staff_schedule.entity';
 import { StaffLeaveEntity } from './entity/staff_leave.entity';
 import { ClinicRoleEntity } from './entity/clinic_role.entity';
 import { ClinicStaffAuditLogEntity } from './entity/clinic_staff_audit_log.entity';
+import { StaffBranchAssociationEntity } from './entity/staff_branch_association.entity';
+import { StaffBranchAssociationRepository } from './staff_branch_association.repository';
+import { SubscriptionModule } from 'src/subscription/subscription.module';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 import { StaffScheduleRepository } from './staff_schedule.repository';
 import { StaffLeaveRepository } from './staff_leave.repository';
@@ -29,7 +32,9 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
       StaffLeaveEntity,
       ClinicRoleEntity,
       ClinicStaffAuditLogEntity,
+      StaffBranchAssociationEntity,
     ]),
+    forwardRef(() => SubscriptionModule),
     forwardRef(() => UserModule),
     forwardRef(() => ClinicModule),
     forwardRef(() => ClinicBranchModule),
@@ -46,11 +51,13 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
     StaffLeaveRepository,
     ClinicRoleRepository,
     ClinicStaffAuditLogRepository,
+    StaffBranchAssociationRepository,
     StaffLeaveScheduler,
   ],
   exports: [
     ClinicStaffService,
     ClinicStaffRepository,
+    StaffBranchAssociationRepository,
     StaffScheduleRepository,
     ClinicRoleRepository,
     ClinicStaffAuditLogRepository,

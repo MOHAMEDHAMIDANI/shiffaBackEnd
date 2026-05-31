@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards, Query } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
@@ -67,8 +67,8 @@ export class AuthController {
     }
     @UseGuards(AuthGuard)
     @Post('/getUserFromToken')
-    async getUserFromToken(@Res() response: Response, @Req() request: Request) {
-        return await this.authService.getUserFromToken(request.user.sub)
+    async getUserFromToken(@Res() response: Response, @Req() request: Request, @Query('branchId') branchId?: string) {
+        return await this.authService.getUserFromToken(request.user.sub, branchId)
     }
     @UseGuards(AuthGuard, RolesGuard)
     @Roles(role_type.ADMIN)
@@ -84,9 +84,23 @@ export class AuthController {
         return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
     }
 
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/createPharmacyOwnerUser')
+    async createPharmacyOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
+        return await this.authService.createOwnerUser(signUpDto, role_type.PHARMACY_OWNER, response)
+    }
+
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/createLabOwnerUser')
+    async createLabOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
+        return await this.authService.createOwnerUser(signUpDto, role_type.LAB_OWNER, response)
+    }
+
     @Get('/myProfile')
     @UseGuards(AuthGuard)
-    async myProfile(@Req() req: Request) {
-        return await this.authService.getUserFromToken(req?.user.sub!)
+    async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
+        return await this.authService.getUserFromToken(req?.user.sub!, branchId)
     }
 }

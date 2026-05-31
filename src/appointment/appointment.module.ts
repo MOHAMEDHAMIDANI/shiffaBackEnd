@@ -1,7 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import { AppointmentController } from './appointment.controller';
 import { AppointmentService } from './appointment.service';
@@ -32,17 +31,20 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 // Worker
 import { RecurringGenerationWorker } from './workers/recurring-generation.worker';
 import { RecurringAppointmentScheduler } from './schedulers/recurring-appointment.scheduler';
-import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
+import { AppointmentReminderWorker } from './workers/appointment-reminder.worker';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { ScheduleResetWorker } from './workers/schedule-reset.worker';
+import { ScheduleResetService } from './services/schedule-reset.service';
+import { RecurringGenerationService } from './services/recurring-generation.service';
+import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doctor-branch-association.module';
 
 @Module({
   imports: [
     ConfigModule,
     TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
 
-    ScheduleModule.forRoot(),
     forwardRef(() => RealtimeModule),
     forwardRef(() => DoctorAvailabilityModule),
     RedisModule,
@@ -52,6 +54,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     forwardRef(() => ClinicBranchModule),
     forwardRef(() => PatientModule),
     ClinicMemberModule,
+    forwardRef(() => DoctorBranchAssociationModule),
   ],
   controllers: [AppointmentController],
   providers: [
@@ -69,7 +72,10 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
     // Worker
     RecurringGenerationWorker,
     RecurringAppointmentScheduler,
-    AppointmentReminderScheduler,
+    AppointmentReminderWorker,
+    ScheduleResetService,
+    RecurringGenerationService,
+    ScheduleResetWorker,
   ],
   exports: [
     AppointmentService,

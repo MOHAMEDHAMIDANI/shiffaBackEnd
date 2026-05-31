@@ -49,8 +49,7 @@ export class AnalyticsController {
   @Get('doctor')
   @UseGuards(RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
-  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
-  // @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
+  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
   async getDoctorAnalytics(
     @Req() req: Request,
     @Res() res: Response,
@@ -72,7 +71,7 @@ export class AnalyticsController {
   @Get('clinic-owner')
   @UseGuards(RolesGuard)
   @Roles(role_type.CLINIC_OWNER)
-  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM])
+  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
 
   async getClinicOwnerAnalytics(
     @Req() req: Request,

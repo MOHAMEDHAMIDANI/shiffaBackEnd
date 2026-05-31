@@ -140,6 +140,15 @@ export class PrescriptionItemEntity {
   @Column({ type: 'int', default: 1 })
   sequenceNumber: number;
 
+  @Column({ type: 'boolean', default: false })
+  isDispensed: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  dispensedQty: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  dispensedAt: Date;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

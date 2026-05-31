@@ -7,8 +7,16 @@ export class CreateAppointmentDto {
     slotId: string;
 
     @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+    @IsOptional()
+    userId?: string | null;
+
+    @IsString()
+    @IsOptional()
+    guestName?: string | null;
+
+    @IsString()
+    @IsOptional()
+    guestPhone?: string | null;
 
     @IsUUID()
     @IsNotEmpty()

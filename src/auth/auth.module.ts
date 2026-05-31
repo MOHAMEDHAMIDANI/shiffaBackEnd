@@ -19,6 +19,7 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 import { SecurityAuditModule } from 'src/common/services/security-audit.module';
 import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 import { PatientModule } from 'src/patient/patient.module';
+import { SubscriptionModule } from 'src/subscription/subscription.module';
 
 @Module({
   imports: [
@@ -32,9 +33,10 @@ import { PatientModule } from 'src/patient/patient.module';
       PatientClinicEntity,
     ]),
     JwtModule.registerAsync({
+      global: true,
       imports: [ConfigModule],
-      useFactory: async (ConfigService: ConfigService) => ({
-        secret: ConfigService.get<string>('ACCESS_TOKEN_SECRET'),
+      useFactory: async (configService: ConfigService) => ({
+        secret: configService.get<string>('ACCESS_TOKEN_SECRET'),
         signOptions: { expiresIn: '15m' },
       }),
       inject: [ConfigService],
@@ -44,6 +46,7 @@ import { PatientModule } from 'src/patient/patient.module';
     ClinicOwnerModule,
     SecurityAuditModule,
     PatientModule,
+    SubscriptionModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, patientRepository],

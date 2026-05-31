@@ -22,10 +22,12 @@ import { PrescriptionEntity } from './entity/prescription.entity';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import {
   prescription_status,
+  dispensing_status,
   NotificationChannel,
   clinic_member_source,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
+import { isPrescriptionDispensable } from './prescription-status.util';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
 
@@ -717,12 +719,9 @@ export class PrescriptionService {
   ): Promise<PrescriptionEntity> {
     const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (
-      prescription.status !== prescription_status.ACTIVE &&
-      prescription.status !== prescription_status.REFILLED
-    ) {
+    if (!isPrescriptionDispensable(prescription.status)) {
       throw new BadRequestException(
-        'Can only dispense active or refilled prescriptions',
+        'Can only dispense active, finalized, refilled or partially filled prescriptions',
       );
     }
 
@@ -750,16 +749,23 @@ export class PrescriptionService {
               );
           }
 
-          if (stockEntry) {
+          const dispensedQty = Number(item.quantity ?? 0);
+          if (stockEntry && dispensedQty > 0) {
             await this.stockRepository.deductStock(
               stockEntry.id,
-              item.quantity,
+              dispensedQty,
             );
-          } else {
+          } else if (!stockEntry) {
             this.logger.warn(
               `No stock entry found for medication "${item.medicationName}" in clinic ${prescription.clinicId}. Skipping stock deduction.`,
             );
           }
+
+          await queryRunner.manager.update(PrescriptionItemEntity, item.id, {
+            isDispensed: true,
+            dispensedQty: dispensedQty > 0 ? dispensedQty : 0,
+            dispensedAt: new Date(),
+          });
         } catch (error) {
           this.logger.warn(
             `Failed to deduct stock for medication "${item.medicationName}": ${error.message}`,
@@ -771,7 +777,14 @@ export class PrescriptionService {
       prescription.dispensedAt = new Date();
       prescription.dispensedBy = dispensedBy;
       prescription.status = prescription_status.FILLED;
-      await queryRunner.manager.save(prescription);
+      prescription.dispensingStatus = dispensing_status.DISPENSED;
+      await queryRunner.manager.update(PrescriptionEntity, id, {
+        isDispensed: true,
+        dispensedAt: prescription.dispensedAt,
+        dispensedBy: dispensedBy,
+        status: prescription_status.FILLED,
+        dispensingStatus: dispensing_status.DISPENSED,
+      });
 
       await queryRunner.commitTransaction();
     } catch (error) {

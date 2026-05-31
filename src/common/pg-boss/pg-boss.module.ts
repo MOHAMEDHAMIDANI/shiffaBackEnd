@@ -1,8 +1,11 @@
 import { Global, Module, OnModuleDestroy, OnModuleInit, Provider, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
+import { CentralCronScheduler } from './central-cron.scheduler';
+import { CentralCronWorker } from './central-cron.worker';
 
 export const PG_BOSS = 'PG_BOSS';
+export const InjectPgBoss = () => Inject(PG_BOSS);
 
 @Global()
 @Module({
@@ -38,6 +41,8 @@ export const PG_BOSS = 'PG_BOSS';
       },
       inject: [ConfigService],
     },
+    CentralCronScheduler,
+    CentralCronWorker,
   ],
   exports: [PG_BOSS],
 })
@@ -58,6 +63,14 @@ export class PgBossModule implements OnModuleInit, OnModuleDestroy {
         'generate-availability-lookahead',
         'generate-recurring',
         'regenerate-recurring',
+        // Scheduled Jobs Queues
+        'calendar-reminder',
+        'appointment-reminder-1h',
+        'appointment-reminder-24h',
+        'schedule-reset-job',
+        'service-request-reminder',
+        'service-request-escalation',
+        'medication-dose-alert',
       ];
 
       for (const queue of queues) {
@@ -73,5 +86,3 @@ export class PgBossModule implements OnModuleInit, OnModuleDestroy {
     await this.boss.stop();
   }
 }
-
-export const InjectPgBoss = () => Inject(PG_BOSS);

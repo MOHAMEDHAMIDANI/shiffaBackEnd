@@ -250,6 +250,7 @@ export class SubscriptionService {
     providedDoctorId?: string | null,
     user?: any | null,
   ): Promise<{ clinicId: string | null; subscription: ClinicSubscriptionEntity | null; }> {
+    this.logger.debug(`[subscription] Resolving clinic for clinicId=${providedClinicId}, branchId=${providedBranchId}, doctorId=${providedDoctorId}`);
     let clinicId = providedClinicId;
     if (!clinicId && providedBranchId) {
       try {
@@ -291,42 +292,57 @@ export class SubscriptionService {
     }
 
     // NEW: Resolve clinicId from the user context if missing (e.g., for analytics endpoints)
-    if (!clinicId && user && user.sub && user.role) {
+    if (!clinicId && user && (user.sub || user.id) && user.role) {
+      const userId = user.sub || user.id;
       try {
         if (user.role === role_type.CLINIC_OWNER) {
           const result = await this.dataSource.query(
             'SELECT c.id FROM clinic c JOIN clinic_owner co ON c.owner_id = co.id WHERE co.user_id = $1 LIMIT 1',
-            [user.sub]
+            [userId]
           );
           if (result && result.length > 0) clinicId = result[0].id;
         } else {
-          // Check if they appear in clinic_member (covers doctors, receptionists, nurses, admins, etc)
+          // 1. Check clinic_staff (Standard mapping for most employees)
           let result = await this.dataSource.query(
-            'SELECT clinic_id FROM clinic_member WHERE user_id = $1 LIMIT 1',
-            [user.sub]
+            'SELECT clinic_id FROM clinic_staff WHERE user_id = $1 LIMIT 1',
+            [userId]
           );
+          
+          // 2. Check clinic_member (Fallback / legacy mapping)
+          if (!result || result.length === 0) {
+             result = await this.dataSource.query(
+              'SELECT clinic_id FROM clinic_member WHERE user_id = $1 LIMIT 1',
+              [userId]
+            );
+          }
 
-          // If not found in clinic_member, and user is a DOCTOR, try alternative mappings
+          // 3. DOCTOR-specific alternative mappings
           if ((!result || result.length === 0) && user.role === role_type.DOCTOR) {
+            this.logger.debug(`[subscription] User ${userId} is DOCTOR, trying branch mappings...`);
             // Try primary branch
             result = await this.dataSource.query(
               'SELECT cb.clinic_id FROM doctor d JOIN clinic_branch cb ON cb.id = d.primary_branch_id WHERE d.user_id = $1 LIMIT 1',
-              [user.sub]
+              [userId]
             );
             
             // Try associations
             if (!result || result.length === 0) {
               result = await this.dataSource.query(
                 'SELECT cb.clinic_id FROM doctor_branch_associations dba JOIN clinic_branch cb ON cb.id = dba.branch_id JOIN doctor d ON d.id = dba.doctor_id WHERE d.user_id = $1 LIMIT 1',
-                [user.sub]
+                [userId]
               );
             }
           }
 
-          if (result && result.length > 0) clinicId = result[0].clinic_id;
+          if (result && result.length > 0) {
+            clinicId = result[0].clinic_id;
+            this.logger.debug(`[subscription] Resolved clinicId ${clinicId} for user ${userId}`);
+          } else {
+            this.logger.warn(`[subscription] Failed to resolve clinicId for user ${userId} (Role: ${user.role})`);
+          }
         }
       } catch (error) {
-        this.logger.warn(`Could not resolve user ${user.sub} to a clinic: ${error.message}`);
+        this.logger.warn(`Could not resolve user ${userId} to a clinic: ${error.message}`);
       }
     }
 
@@ -576,7 +592,22 @@ export class SubscriptionService {
       tier: SubscriptionPlanTier.SOLO,
       maxDoctors: 1,
       maxBranches: 0,
-      features: { billing: true, visit: true, inpatient: false, analytics: false },
+      features: {
+        billing: true,
+        visit: true,
+        inpatient: false,
+        analytics: false,
+        patient_management: true,
+        appointments: true,
+        queue_management: true,
+        medical_records: true,
+        doctor_management: false,
+        schedule_management: true,
+        staff_management: false,
+        inventory: false,
+        catalog: true,
+        online_consultancy: false,
+      },
       monthlyPriceUSD: 9.99,
       isActive: true,
     });
@@ -589,7 +620,22 @@ export class SubscriptionService {
       tier: SubscriptionPlanTier.CLINIC,
       maxDoctors: 10,
       maxBranches: 3,
-      features: { billing: true, visit: true, inpatient: true, analytics: true },
+      features: {
+        billing: true,
+        visit: true,
+        inpatient: true,
+        analytics: true,
+        patient_management: true,
+        appointments: true,
+        queue_management: true,
+        medical_records: true,
+        doctor_management: true,
+        schedule_management: true,
+        staff_management: true,
+        inventory: true,
+        catalog: true,
+        online_consultancy: true,
+      },
       monthlyPriceUSD: 49.99,
       isActive: true,
     });

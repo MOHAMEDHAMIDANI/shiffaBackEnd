@@ -4,6 +4,7 @@ import { QueueTicketEntity } from 'src/clinic_queue/entity/queue_ticket.entity';
 import {
   prescription_status,
   prescription_type,
+  dispensing_status,
 } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
@@ -171,10 +172,13 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
 
+  @Column({ type: 'enum', enum: dispensing_status, default: dispensing_status.NOT_DISPENSED })
+  dispensingStatus: dispensing_status;
+
   @Column({ type: 'uuid', nullable: true, name: 'template_id' })
   templateId: string;
 
-  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
+  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription, { cascade: true })
   items: PrescriptionItemEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

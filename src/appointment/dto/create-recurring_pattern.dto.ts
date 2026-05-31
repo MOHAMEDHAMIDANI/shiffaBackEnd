@@ -59,6 +59,39 @@ export class CreateRecurringPatternDto {
     @IsDateString()
     @IsOptional()
     endDate?: Date;
+
+    @IsUUID()
+    @IsOptional()
+    patientId?: string;
+
+    @IsString()
+    @IsOptional()
+    nom?: string;
+
+    @IsString()
+    @IsOptional()
+    prenom?: string;
+
+    @IsString()
+    @IsOptional()
+    phone?: string;
+
+    @IsString()
+    @IsOptional()
+    type?: string;
+
+    @IsString()
+    @IsOptional()
+    reason?: string;
+
+    @IsUUID()
+    @IsOptional()
+    doctorId?: string;
+
+    /** When booking from a calendar slot, book this slot as the first occurrence immediately. */
+    @IsUUID()
+    @IsOptional()
+    slotId?: string;
 }
 
 

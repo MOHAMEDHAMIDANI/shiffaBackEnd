@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SubscriptionService } from './subscription.service';
 import { job_execution_status } from 'src/common/enum/all.enum';
@@ -14,12 +14,12 @@ export class SubscriptionCronService {
   ) {}
 
   /**
-   * Runs at midnight every day.
+   * Triggered by pg-boss cron at midnight every day.
    * - Moves ACTIVE subscriptions past endDate into GRACE or EXPIRED
    * - Sends warning notifications 7 days before expiry
    * - Logs execution result; captures failures to Sentry
    */
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @OnEvent('cron.subscription.expiry')
   async checkSubscriptionExpiry(): Promise<void> {
     const jobName = 'subscription.expiry.check';
     this.logger.log(`[${jobName}] Starting...`);
@@ -67,6 +67,8 @@ export class SubscriptionCronService {
         0,
         error.message,
       );
+      throw error;
     }
   }
 }
+

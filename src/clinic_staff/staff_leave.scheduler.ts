@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { ClinicStaffService } from './clinic_staff.service';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 
@@ -13,21 +13,26 @@ export class StaffLeaveScheduler {
   ) {}
 
   /**
-   * Every day at 1am: revert staff status to ACTIVE if leave ended
+   * Triggered by pg-boss cron every day at 1am: revert staff status to ACTIVE if leave ended
    */
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
+  @OnEvent('cron.staff.leave-reset')
   async handleLeaveEndStatusReset() {
     this.logger.log('Running daily leave status reset...');
-    const allStaff = await this.staffRepository.findAll();
-    let changed = 0;
-    for (const staff of allStaff) {
-      if (staff.status === 'ON_LEAVE') {
-        await this.staffService.revertStaffStatusIfLeaveEnded(staff.id);
-        changed++;
+    try {
+      const allStaff = await this.staffRepository.findAll();
+      let changed = 0;
+      for (const staff of allStaff) {
+        if (staff.status === 'ON_LEAVE') {
+          await this.staffService.revertStaffStatusIfLeaveEnded(staff.id);
+          changed++;
+        }
       }
+      this.logger.log(
+        `Checked ${allStaff.length} staff, processed ${changed} ON_LEAVE statuses.`,
+      );
+    } catch (error) {
+      this.logger.error(`Leave status reset failed: ${error.message}`, error.stack);
+      throw error;
     }
-    this.logger.log(
-      `Checked ${allStaff.length} staff, processed ${changed} ON_LEAVE statuses.`,
-    );
   }
 }

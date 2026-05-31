@@ -97,8 +97,8 @@ const medicationDB = new DataSource({
 async function seed() {
   await medicationDB.initialize();
   const repo = medicationDB.getRepository(MedicationCatalogEntity);
-  console.log('🧹 Clearing medication_catalog table...');
-  await repo.clear();
+  console.log('🧹 Clearing medication_catalog table (with CASCADE)...');
+  await medicationDB.query('TRUNCATE TABLE "medication_catalog" RESTART IDENTITY CASCADE');
   console.log(`🌱 Inserting ${medications.length} medications...`);
   await repo.save(medications);
   console.log('✅ Done!');

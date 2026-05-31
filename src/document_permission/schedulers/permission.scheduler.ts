@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { DocumentPermissionService } from '../document_permission.service';
 
 @Injectable()
@@ -8,11 +8,16 @@ export class PermissionScheduler {
 
   constructor(private readonly permissionService: DocumentPermissionService) {}
 
-  @Cron('*/5 * * * *')
+  @OnEvent('cron.permission.cleanup')
   async cleanupExpiredPermissions(): Promise<void> {
-    const count = await this.permissionService.cleanupExpiredPermissions();
-    if (count > 0) {
-      this.logger.log(`Cleaned up ${count} expired permissions`);
+    try {
+      const count = await this.permissionService.cleanupExpiredPermissions();
+      if (count > 0) {
+        this.logger.log(`Cleaned up ${count} expired permissions`);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to cleanup expired permissions: ${error.message}`, error.stack);
+      throw error;
     }
   }
 }

@@ -17,17 +17,26 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { DoctorModule } from 'src/doctor/doctor.module';
 
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
+import { PharmacyBranchEntity } from 'src/pharmacy/entity/pharmacy_branch.entity';
+import { PharmacyMedicationStockEntity } from 'src/pharmacy/entity/pharmacy_medication_stock.entity';
+import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
+import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.entity';
 
 @Module({
   imports: [
     ConfigModule,
-    JwtModule.register({}),
     TypeOrmModule.forFeature([
       SearchEntity,
       ClinicEntity,
       ClinicBranchEntity,
       DoctorEntity,
       DoctorBranchAssociationEntity,
+      PharmacyEntity,
+      PharmacyBranchEntity,
+      PharmacyMedicationStockEntity,
+      LaboratoryEntity,
+      LaboratoryBranchEntity,
     ]),
     DoctorBranchAssociationModule,
     forwardRef(() => ClinicModule),

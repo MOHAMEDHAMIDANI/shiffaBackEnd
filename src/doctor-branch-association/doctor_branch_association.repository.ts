@@ -50,6 +50,9 @@ export class DoctorBranchAssociationRepository {
     branchId: string,
     updates: Partial<DoctorBranchAssociationEntity>,
   ): Promise<DoctorBranchAssociationEntity | null> {
+    if (updates.workingHours !== undefined || updates.appointmentDuration !== undefined) {
+      updates.scheduleNeedsReset = true;
+    }
     await this.repository.update({ doctorId, branchId }, updates);
     return this.findByDoctorAndBranch(doctorId, branchId);
   }

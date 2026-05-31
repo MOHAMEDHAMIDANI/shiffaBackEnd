@@ -31,7 +31,14 @@ export class DoctorRepository {
   async findAll(): Promise<DoctorEntity[]> {
     return this.repository.find({
       order: { createdAt: 'DESC' },
-      relations: ['primaryBranch', 'primaryBranch.clinic', 'user'],
+      relations: [
+        'primaryBranch', 
+        'primaryBranch.clinic', 
+        'user',
+        'associations',
+        'associations.branch',
+        'associations.branch.clinic',
+      ],
     });
   }
   async findOne(id: string): Promise<DoctorEntity> {
@@ -70,6 +77,13 @@ export class DoctorRepository {
     const existing = await this.findOneByUserId(id);
     Object.assign(existing, dto);
     return this.repository.save(existing);
+  }
+
+  async updateByDoctorId(
+    doctorId: string,
+    attrs: Partial<DoctorEntity>,
+  ): Promise<void> {
+    await this.repository.update({ id: doctorId }, attrs);
   }
 
   async remove(id: string): Promise<void> {

@@ -232,17 +232,39 @@ export class patientRepository {
       .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
       .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
       .where('patient.isArchived = false')
-      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids })
-      .andWhere(
-        '(LOWER(user.firstName) LIKE LOWER(:searchTerm) OR LOWER(user.lastName) LIKE LOWER(:searchTerm) OR LOWER(user.phoneNumber) LIKE LOWER(:searchTerm) OR LOWER(patient.firstName) LIKE LOWER(:searchTerm) OR LOWER(patient.lastName) LIKE LOWER(:searchTerm))',
-        { searchTerm: `%${searchTerm}%` },
-      );
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids });
 
     if (doctorId) {
       qb.andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId });
     }
 
-    return qb.take(limit).getMany();
+    qb.orderBy('patient.createdAt', 'DESC');
+
+    // Fetch all relevant patients for this clinic/branch
+    // This is required because patient.firstName is encrypted in the DB
+    // and cannot be searched using a SQL LIKE clause.
+    const allPatients = await qb.getMany();
+
+    const term = searchTerm.toLowerCase();
+
+    // Perform in-memory filtering
+    const filtered = allPatients.filter((p) => {
+      const uFirst = p.user?.firstName?.toLowerCase() || '';
+      const uLast = p.user?.lastName?.toLowerCase() || '';
+      const uPhone = p.user?.phoneNumber?.toLowerCase() || '';
+      const pFirst = p.firstName?.toLowerCase() || '';
+      const pLast = p.lastName?.toLowerCase() || '';
+
+      return (
+        uFirst.includes(term) ||
+        uLast.includes(term) ||
+        uPhone.includes(term) ||
+        pFirst.includes(term) ||
+        pLast.includes(term)
+      );
+    });
+
+    return filtered.slice(0, limit);
   }
 
   /**

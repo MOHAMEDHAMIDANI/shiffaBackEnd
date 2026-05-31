@@ -1,10 +1,10 @@
-// src/encryption/key-rotation.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { EncryptionService } from './encryption.service';
 import { FileEncryptionService } from './file-encryption.service';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
+import { PgBoss } from 'pg-boss';
 
 interface ColumnToRotate {
     table: string;
@@ -13,7 +13,7 @@ interface ColumnToRotate {
 }
 
 @Injectable()
-export class KeyRotationService {
+export class KeyRotationService implements OnApplicationBootstrap {
     private readonly logger = new Logger(KeyRotationService.name);
     
     // Define which columns need encryption in your database
@@ -109,6 +109,7 @@ export class KeyRotationService {
         private dataSource: DataSource,
         private encryptionService: EncryptionService,
         private fileEncryptionService: FileEncryptionService,
+        @InjectPgBoss() private readonly boss: PgBoss,
     ) {}
 
     /**
@@ -267,11 +268,41 @@ export class KeyRotationService {
         return result;
     }
 
+    async onApplicationBootstrap() {
+        await this.boss.createQueue('cron-key-rotation-check');
+        await this.boss.createQueue('cron-key-rotation-check__state__failed');
+
+        await this.boss.work(
+            'cron-key-rotation-check',
+            async (jobs: any) => {
+                const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+                for (const job of jobArray) {
+                    try {
+                        await this.scheduledRotationCheck();
+                    } catch (error) {
+                        this.logger.error(`Key rotation check failed: ${error.message}`, error.stack);
+                        throw error;
+                    }
+                }
+            }
+        );
+
+        // Observability for dead-letter/failed jobs
+        await this.boss.work('cron-key-rotation-check__state__failed', async (jobs: any) => {
+            const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+            for (const job of jobArray) {
+                this.logger.error(
+                    `[CRON DEAD-LETTER] Key rotation check permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
+                    job,
+                );
+            }
+        });
+    }
+
     /**
      * Optional: Schedule automatic rotation check (run monthly)
-     * Remove @Cron decorator if you prefer manual rotation
+     * Now triggered by pg-boss direct worker
      */
-    @Cron(CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_MIDNIGHT)
     async scheduledRotationCheck() {
         this.logger.log('Running scheduled key rotation check...');
         const status = await this.checkRotationStatus();

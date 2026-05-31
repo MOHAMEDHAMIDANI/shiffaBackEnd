@@ -118,9 +118,9 @@ export class PrescriptionPdfService {
     doctorInfo: DoctorInfo,
     isPsychotropic = false,
   ): Promise<Buffer> {
-    if (prescription.status !== 'FINALIZED') {
+    if (prescription.status !== 'FINALIZED' && prescription.status !== 'DRAFT') {
       throw new BadRequestException(
-        'Seules les ordonnances finalisées peuvent être imprimées.',
+        'Seules les ordonnances finalisées ou en brouillon peuvent être imprimées.',
       );
     }
 

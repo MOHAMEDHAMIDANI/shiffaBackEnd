@@ -17,6 +17,7 @@ export class PublicDoctorBranchDto {
     associationType: string;
     consultationFee: number | null;
     workingHours: any;
+    scheduleNeedsReset: boolean;
 }
 
 export class PublicDoctorProfileDto {

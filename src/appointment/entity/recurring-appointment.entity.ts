@@ -20,12 +20,21 @@ export class RecurringAppointmentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => UserEntity)
+  @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: UserEntity;
 
-  @Column({ name: 'user_id' })
+  @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  guestName: string;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  guestPhone: string;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  reason: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })

@@ -25,10 +25,12 @@ import {
   BillingNotificationPayload,
   InpatientNotificationPayload,
   SubscriptionNotificationPayload,
+  NotificationEvent,
   EVENT_CATEGORY_MAP,
 } from '../events/notification-events';
 import { QueueSessionEntity } from 'src/clinic_queue/entity/queue_session.entity';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
+import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 
 @Injectable()
 export class NotificationListener {
@@ -39,6 +41,8 @@ export class NotificationListener {
     private readonly templateService: NotificationTemplateService,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    @InjectRepository(ClinicStaffEntity)
+    private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,
     @Inject(QueueRepository)
     private readonly queueRepo: QueueRepository,
   ) {}
@@ -727,6 +731,134 @@ export class NotificationListener {
         },
         groupKey: `subscription:${event.clinicId}:${event.eventName}`,
         priority: notification_priority.URGENT,
+      });
+    }
+  }
+
+  // ==================== Service Requests / Tasks ====================
+
+  @OnEvent('service-request.*')
+  async handleServiceRequestEvent(event: any) {
+    if (!event?.eventName) return;
+    this.logger.debug(`Handling ${event.eventName}`);
+
+    // Resolve recipients based on systemRoles (or legacy notifiedRoles) and assigneeId
+    let recipientIds: string[] = [];
+
+    if (event.assigneeId) {
+      recipientIds.push(event.assigneeId);
+    }
+    
+    // Read from systemRoles (current) or notifiedRoles (legacy fallback)
+    const roles = event.systemRoles || event.notifiedRoles || [];
+
+    // Scope role lookup to staff within the specific clinic
+    if (roles.length > 0 && event.clinicId) {
+      const staffMembers = await this.clinicStaffRepo
+        .createQueryBuilder('staff')
+        .where('staff.clinicId = :clinicId', { clinicId: event.clinicId })
+        .andWhere('staff.role IN (:...roles)', { roles })
+        .andWhere('staff.status = :status', { status: 'ACTIVE' })
+        .getMany();
+      recipientIds.push(...staffMembers.map(s => s.userId));
+    }
+
+    recipientIds = [...new Set(recipientIds)]; // deduplicate
+
+    if (recipientIds.length === 0) {
+      this.logger.warn(
+        `[SERVICE-REQUEST] No recipients resolved for ${event.eventName} (clinicId=${event.clinicId}, roles=${roles.join(',')})`,
+      );
+      return;
+    }
+
+    for (const recipientId of recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+
+      if (!user) continue;
+
+      const lang = user.preferredLanguage || 'ar';
+      
+      // Fallback message if template doesn't exist yet
+      const messageBody = `Task due in ${event.minutesAway || 0} min — ${event.title}, Patient: ${event.patientName}`;
+      const title = event.priority === 'URGENT' ? 'URGENT TASK REMINDER' : 'Task Reminder';
+
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: notification_category.GENERAL_ALERT,
+        recipientIds: [recipientId],
+        channels: [NotificationChannel.IN_APP],
+        title,
+        message: messageBody,
+        data: {
+          requestId: event.requestId,
+          clinicId: event.clinicId,
+          email: user.email,
+        },
+        groupKey: `service-request:${event.requestId}:${event.occurrenceIndex}`,
+        priority: event.priority === 'URGENT' ? notification_priority.URGENT : notification_priority.HIGH,
+      });
+    }
+  }
+
+  // ==================== Generic Dispatch (Community, etc.) ====================
+
+  @OnEvent('notification.dispatch')
+  async handleGenericDispatch(event: NotificationEvent) {
+    if (!event?.type || !event?.recipientIds || event.recipientIds.length === 0) {
+      this.logger.warn('[GENERIC-DISPATCH] Invalid event received, missing type or recipientIds');
+      return;
+    }
+    this.logger.debug(
+      `[GENERIC-DISPATCH] Handling type=${event.type} for ${event.recipientIds.length} recipient(s)`,
+    );
+
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+
+      if (!user) {
+        this.logger.warn(`[GENERIC-DISPATCH] User ${recipientId} not found, skipping`);
+        continue;
+      }
+
+      // Try to render a template if one exists for this event type
+      let title = event.title || event.type;
+      let message = event.message || '';
+
+      if (this.templateService.hasTemplate(event.type)) {
+        const lang = user.preferredLanguage || 'fr';
+        const rendered = this.templateService.render(
+          event.type,
+          lang,
+          event.templateContext || event.data || {},
+        );
+        title = rendered.title;
+        message = rendered.body;
+      }
+
+      const category =
+        event.category || EVENT_CATEGORY_MAP[event.type] || notification_category.GENERAL_ALERT;
+
+      await this.orchestrator.dispatch({
+        type: event.type,
+        category,
+        recipientIds: [recipientId],
+        channels: event.channels || [NotificationChannel.IN_APP],
+        title,
+        message,
+        data: {
+          ...event.data,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: event.groupKey || `dispatch:${event.type}:${recipientId}`,
+        priority: event.priority || notification_priority.NORMAL,
       });
     }
   }

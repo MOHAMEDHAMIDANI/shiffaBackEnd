@@ -1,0 +1,161 @@
+{
+	"info": {
+		"_postman_id": "f5f5f5f5-f5f5-4f5f-9f9f-f5f5f5f5f5f5",
+		"name": "Shiffa Owner Management",
+		"description": "Requests for managing different types of owners in the Shiffa system.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Auth",
+			"item": [
+				{
+					"name": "Login (Admin)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"firstName\": \"Admin\",\n    \"lastName\": \"User\",\n    \"phoneNumber\": \"213000000000\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/auth/login",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"auth",
+								"login"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Verify OTP",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"email\": \"admin@shiffa.dz\",\n    \"otp\": \"123456\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/auth/verifyOtp",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"auth",
+								"verifyOtp"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Owner Creation (Admin Only)",
+			"item": [
+				{
+					"name": "Create Clinic Owner",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"businessLicense\": \"LIC-123456\",\n    \"user\": {\n        \"firstName\": \"Clinic\",\n        \"lastName\": \"Owner\",\n        \"email\": \"owner@clinic.dz\",\n        \"phoneNumber\": \"213021000111\"\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/auth/createClinicOwnerUser",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"auth",
+								"createClinicOwnerUser"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Create Pharmacy Owner",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"firstName\": \"Pharmacy\",\n    \"lastName\": \"Owner\",\n    \"email\": \"owner@pharmacy.dz\",\n    \"phoneNumber\": \"213021000222\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/auth/createPharmacyOwnerUser",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"auth",
+								"createPharmacyOwnerUser"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Create Lab Owner",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"firstName\": \"Lab\",\n    \"lastName\": \"Owner\",\n    \"email\": \"owner@lab.dz\",\n    \"phoneNumber\": \"213021000333\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/auth/createLabOwnerUser",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"auth",
+								"createLabOwnerUser"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:3000"
+		}
+	]
+}

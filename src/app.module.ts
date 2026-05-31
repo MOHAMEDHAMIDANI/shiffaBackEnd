@@ -5,7 +5,6 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { PatientDoctorModule } from './patient/patient-doctor.module';
-import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from './redis/redis.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -28,6 +27,7 @@ import { DoctorLeaveModule } from './doctor_leave/doctor_leave.module';
 import { ChatSystemModule } from './chat_message/chat_system.module';
 import { DoctorAvailabilityModule } from './doctor_availability/doctor_availability.module';
 import { NoteModule } from './note/note.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { MedicationCatalogModule } from './medication_catalog/medication_catalog.module';
 import { VideoConsultationModule } from './video_consultation/video_consultation.module';
 import { PrescriptionModule } from './prescription/prescription.module';
@@ -77,6 +77,14 @@ import { AuthGuard } from './auth/auth.guard';
 import { MemoryCacheModule } from './cache/memory-cache.module';
 import { PgBossModule } from './common/pg-boss/pg-boss.module';
 
+// Healthcare Ecosystem Modules
+import { PharmacyModule } from './pharmacy/pharmacy.module';
+import { LaboratoryModule } from './laboratory/laboratory.module';
+import { HospitalModule } from './hospital/hospital.module';
+import { ServiceRequestModule } from './service_request/service_request.module';
+import { VitalsModule } from './vitals/vitals.module';
+import { CommunityRequestModule } from './community_request/community-request.module';
+
 @Module({
   imports: [
     PgBossModule,
@@ -93,7 +101,6 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
     HealthModule,
     RatingModule,
     PatientDoctorModule,
-    ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     MemoryCacheModule,
     RedisModule,
@@ -145,6 +152,7 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
     ChatSystemModule,
     DoctorAvailabilityModule,
     NoteModule,
+    CalendarModule,
     MedicationCatalogModule,
     VideoConsultationModule,
     PrescriptionModule,
@@ -163,6 +171,12 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
+    PharmacyModule,
+    LaboratoryModule,
+    HospitalModule,
+    ServiceRequestModule,
+    VitalsModule,
+    CommunityRequestModule,
 
     ThrottlerModule.forRoot({
       throttlers: [
@@ -199,3 +213,5 @@ export class AppModule implements NestModule {
     consumer.apply(CsrfMiddleware).forRoutes('*');
   }
 }
+
+

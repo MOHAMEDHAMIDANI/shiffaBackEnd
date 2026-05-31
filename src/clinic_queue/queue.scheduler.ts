@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { QueueRepository } from './clinic_queue.repository';
 import { ClinicQueueService } from './clinic_queue.service';
 import { queue_session_status } from 'src/common/enum/all.enum';
@@ -29,7 +29,7 @@ export class QueueScheduler implements OnApplicationBootstrap {
   /**
    * Midnight: Close all OPEN sessions for past dates
    */
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @OnEvent('cron.queue.midnight-reset')
   async handleMidnightReset() {
     await this.runMidnightReset();
   }
@@ -75,13 +75,14 @@ export class QueueScheduler implements OnApplicationBootstrap {
       }
     } catch (error) {
       this.logger.error('Midnight reset failed:', error);
+      throw error;
     }
   }
 
   /**
    * Every 5 minutes: Mark CALLED tickets older than 10 minutes as NO_SHOW
    */
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @OnEvent('cron.queue.noshow-expiry')
   async handleNoShowExpiry() {
     const NO_SHOW_THRESHOLD_MINUTES = 10;
 
@@ -125,13 +126,14 @@ export class QueueScheduler implements OnApplicationBootstrap {
       }
     } catch (error) {
       this.logger.error('No-show expiry check failed:', error);
+      throw error;
     }
   }
 
   /**
    * Every minute: Recalculate estimated wait times for all active sessions
    */
-  @Cron(CronExpression.EVERY_MINUTE)
+  @OnEvent('cron.queue.wait-time-recalc')
   async handleWaitTimeRecalculation() {
     try {
       // Local date instead of UTC
@@ -172,13 +174,14 @@ export class QueueScheduler implements OnApplicationBootstrap {
       }
     } catch (error) {
       this.logger.error('Wait time recalculation failed:', error);
+      throw error;
     }
   }
 
   /**
    * 7:00 AM: Auto-open queue sessions for doctors working today
    */
-  @Cron('0 0 7 * * *')
+  @OnEvent('cron.queue.morning-auto-open')
   async handleMorningAutoOpen() {
     this.logger.log('Running 7 AM auto-open for scheduled doctors...');
     const todayDay = new Date().getDay(); // 0=Sun … 6=Sat
@@ -220,6 +223,7 @@ export class QueueScheduler implements OnApplicationBootstrap {
       );
     } catch (error) {
       this.logger.error('Morning auto-open failed:', error);
+      throw error;
     }
   }
 
@@ -227,7 +231,7 @@ export class QueueScheduler implements OnApplicationBootstrap {
    * Every minute: Check DoctorQueueSchedule for auto open/close times.
    * All time comparisons use Africa/Algiers (UTC+1, no DST).
    */
-  @Cron(CronExpression.EVERY_MINUTE)
+  @OnEvent('cron.queue.schedule-auto-open')
   async handleScheduledAutoOpenClose() {
     try {
       const schedules = await this.queueRepo.findAllSchedulesWithTimes();
@@ -338,6 +342,7 @@ export class QueueScheduler implements OnApplicationBootstrap {
       }
     } catch (error) {
       this.logger.error('Scheduled auto open/close check failed:', error);
+      throw error;
     }
   }
 }

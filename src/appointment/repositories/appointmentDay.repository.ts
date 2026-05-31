@@ -35,6 +35,60 @@ export class AppointmentDayRepository {
         return `${year}-${month}-${day}`;
     }
 
+    /** Normalize Postgres time / string values to HH:mm:ss without timezone drift. */
+    private normalizeTimeInput(value: unknown, fallback = '08:00:00'): string {
+        if (value == null) return fallback;
+        if (value instanceof Date) {
+            const h = value.getUTCHours();
+            const m = value.getUTCMinutes();
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+        }
+        const str = String(value).trim();
+        const match = str.match(/(\d{1,2}):(\d{2})/);
+        if (match) {
+            return `${match[1].padStart(2, '0')}:${match[2]}:00`;
+        }
+        return fallback;
+    }
+
+    private parseDurationToMinutes(value: unknown): number {
+        if (value == null) return 30;
+        if (typeof value === 'object') {
+            const sdObj = value as { hours?: number; minutes?: number };
+            let minutes = 0;
+            if (sdObj.hours) minutes += sdObj.hours * 60;
+            if (sdObj.minutes) minutes += sdObj.minutes;
+            if (minutes > 0) return minutes;
+        }
+        const sd = String(value).trim();
+        const timeLikeMatch = sd.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+        if (timeLikeMatch) {
+            const parts = sd.split(':').map(Number);
+            return (parts[0] || 0) * 60 + (parts[1] || 0);
+        }
+        if (/^\d+$/.test(sd)) return parseInt(sd, 10);
+        const minutesMatch = sd.match(/(\d+)\s*(minute|minutes|mins|min)/i);
+        const hoursMatch = sd.match(/(\d+)\s*(hour|hours|hr|hrs|heure|heures)/i);
+        let calcMins = 0;
+        if (hoursMatch) calcMins += parseInt(hoursMatch[1], 10) * 60;
+        if (minutesMatch) calcMins += parseInt(minutesMatch[1], 10);
+        return calcMins > 0 ? calcMins : 30;
+    }
+
+    private parseTimeToMinutes(t: unknown): number | null {
+        const normalized = this.normalizeTimeInput(t, '');
+        if (!normalized) return null;
+        const m = normalized.match(/^(\d{1,2}):(\d{2})/);
+        if (!m) return null;
+        return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    }
+
+    private minutesToTimeString(totalMinutes: number): string {
+        const h = Math.floor(totalMinutes / 60);
+        const m = totalMinutes % 60;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+    }
+
     /**
      * Generate or ensure appointment day exists with slots for a given date
      * This method creates an appointment day if it doesn't exist
@@ -277,11 +331,17 @@ export class AppointmentDayRepository {
                     const branches = await this.clinicBranchRepository.findByIds([branchId]);
                     const branch = branches && branches.length ? branches[0] : null;
                     if (branch) {
-                        defaultStartTime = branch.openingTime || defaultStartTime;
-                        defaultEndTime = branch.closingTime || defaultEndTime;
+                        defaultStartTime = this.normalizeTimeInput(
+                            branch.openingTime,
+                            defaultStartTime,
+                        );
+                        defaultEndTime = this.normalizeTimeInput(
+                            branch.closingTime,
+                            defaultEndTime,
+                        );
 
                         if (branch.appointmentDuration) {
-                            defaultSlotDuration = branch.appointmentDuration;
+                            defaultSlotDuration = `${this.parseDurationToMinutes(branch.appointmentDuration)} minutes`;
                         } else if (branch.appointmentPreferences?.defaultSlotDuration) {
                             defaultSlotDuration = `${branch.appointmentPreferences.defaultSlotDuration} minutes`;
                         }
@@ -442,60 +502,15 @@ export class AppointmentDayRepository {
         const slots: Partial<AppointmentSlotEntity>[] = [];
 
         try {
-            // Helper: parse time string like HH:MM or HH:MM:SS into total minutes since midnight
-            const parseTimeToMinutes = (t: string) => {
-                if (!t) return null;
-                const m = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-                if (!m) return null;
-                const h = parseInt(m[1], 10);
-                const mm = parseInt(m[2], 10);
-                const ss = m[3] ? parseInt(m[3], 10) : 0;
-                const fractionalMinutes = ss / 60;
-                return Math.round(h * 60 + mm + fractionalMinutes);
-            };
-
-            const startMinutes = parseTimeToMinutes(day.startTime) ?? 8 * 60;
-            const endMinutes = parseTimeToMinutes(day.endTime) ?? 17 * 60;
+            const startMinutes = this.parseTimeToMinutes(day.startTime) ?? 8 * 60;
+            const endMinutes = this.parseTimeToMinutes(day.endTime) ?? 17 * 60;
 
             if (startMinutes >= endMinutes) {
                 this.logger.warn(`Skipping slot generation for day ${day.id} (${day.date}): startTime (${day.startTime} = ${startMinutes}m) is after or equal to endTime (${day.endTime} = ${endMinutes}m). Check branch clinic settings!`);
                 return [];
             }
 
-            // Determine slot duration in minutes
-            let slotDurationMinutes = 30;
-            
-            // Handle TypeORM Postgres interval objects
-            if (typeof day.slotDuration === 'object' && day.slotDuration !== null) {
-                const sdObj = day.slotDuration as any;
-                let calculatedMinutes = 0;
-                if (sdObj.hours) calculatedMinutes += sdObj.hours * 60;
-                if (sdObj.minutes) calculatedMinutes += sdObj.minutes;
-                if (calculatedMinutes > 0) slotDurationMinutes = calculatedMinutes;
-            } else {
-                const sd = (day.slotDuration || '').toString().trim();
-                
-                // First check standard time format HH:MM:SS
-                const timeLikeMatch = sd.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-                if (timeLikeMatch) {
-                    const parts = sd.split(':').map(Number);
-                    if (parts.length >= 2) {
-                        slotDurationMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
-                    }
-                } else if (/^\d+$/.test(sd)) {
-                    slotDurationMinutes = parseInt(sd, 10);
-                } else {
-                    // Extract hours and minutes if present in text
-                    const minutesMatch = sd.match(/(\d+)\s*(minute|minutes|mins|min)/i);
-                    const hoursMatch = sd.match(/(\d+)\s*(hour|hours|hr|hrs)/i);
-                    
-                    let calcMins = 0;
-                    if (hoursMatch) calcMins += parseInt(hoursMatch[1], 10) * 60;
-                    if (minutesMatch) calcMins += parseInt(minutesMatch[1], 10);
-                    
-                    if (calcMins > 0) slotDurationMinutes = calcMins;
-                }
-            }
+            let slotDurationMinutes = this.parseDurationToMinutes(day.slotDuration);
 
             if (!slotDurationMinutes || slotDurationMinutes <= 0) {
                 slotDurationMinutes = 30;
@@ -505,16 +520,10 @@ export class AppointmentDayRepository {
             let slotNumber = 1;
 
             while (currentTotalMinutes + slotDurationMinutes <= endMinutes) {
-                const slotStart = new Date(day.date);
-                const sh = Math.floor(currentTotalMinutes / 60);
-                const sm = currentTotalMinutes % 60;
-                slotStart.setHours(sh, sm, 0, 0);
-
-                const slotEnd = new Date(slotStart);
-                slotEnd.setMinutes(slotEnd.getMinutes() + slotDurationMinutes);
-
-                const startTimeStr = `${String(slotStart.getHours()).padStart(2, '0')}:${String(slotStart.getMinutes()).padStart(2, '0')}:00`;
-                const endTimeStr = `${String(slotEnd.getHours()).padStart(2, '0')}:${String(slotEnd.getMinutes()).padStart(2, '0')}:00`;
+                const startTimeStr = this.minutesToTimeString(currentTotalMinutes);
+                const endTimeStr = this.minutesToTimeString(
+                    currentTotalMinutes + slotDurationMinutes,
+                );
 
                 slots.push({
                     appointmentDayId: day.id,

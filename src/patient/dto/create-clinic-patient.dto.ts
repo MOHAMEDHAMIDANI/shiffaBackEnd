@@ -93,4 +93,17 @@ export class CreateClinicPatientDto {
   @IsUUID()
   @IsOptional()
   doctorId?: string;
+
+  @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  phoneNumber?: string;
+
+  @IsString()
+  @IsOptional()
+  civilId?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  requiresFullRegistration?: boolean;
 }

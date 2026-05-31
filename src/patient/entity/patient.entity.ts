@@ -63,6 +63,20 @@ export class PatientEntity {
   })
   lastName: string;
 
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  phoneNumber: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  civilId: string;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  requiresFullRegistration: boolean;
+
   @Index()
   @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;

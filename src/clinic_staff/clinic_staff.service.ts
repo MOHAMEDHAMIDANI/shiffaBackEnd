@@ -28,9 +28,18 @@ import {
   role_type,
   ParticipantType,
   leave_request_status,
+  staff_permission,
 } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
+import { StaffBranchAssociationRepository } from './staff_branch_association.repository';
+import { SubscriptionService } from 'src/subscription/subscription.service';
+import {
+  STAFF_PERMISSION_CATALOG,
+  filterPermissionsByPlan,
+  getAssignablePermissionsForPlan,
+} from 'src/common/permissions/staff-permission-catalog';
+import { ClinicStaffEntity } from './entity/clinic_staff.entity';
 
 @Injectable()
 export class ClinicStaffService {
@@ -47,7 +56,163 @@ export class ClinicStaffService {
     private readonly otpService: OtpService,
     private readonly auditRepository: ClinicStaffAuditLogRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
+    private readonly staffBranchAssociationRepository: StaffBranchAssociationRepository,
+    private readonly subscriptionService: SubscriptionService,
   ) {}
+
+  private async getPlanFeatures(
+    clinicId: string,
+  ): Promise<Record<string, boolean>> {
+    const plan = await this.subscriptionService.resolveEffectivePlan(clinicId);
+    return plan?.features ?? {};
+  }
+
+  private async sanitizePermissions(
+    clinicId: string,
+    permissions?: staff_permission[],
+  ): Promise<staff_permission[]> {
+    const features = await this.getPlanFeatures(clinicId);
+    return filterPermissionsByPlan(permissions, features);
+  }
+
+  /**
+   * Branches the admin may assign (owner: all owned branches; staff admin: their clinic branches).
+   */
+  private async resolveAdminBranchMap(
+    adminId: string,
+  ): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+
+    const owner = await this.clinicOwnerRepository.findOneById(adminId);
+    if (owner?.clinics?.length) {
+      for (const clinic of owner.clinics) {
+        for (const branch of clinic.branches ?? []) {
+          map.set(branch.id, clinic.id);
+        }
+      }
+      return map;
+    }
+
+    const staffRecords = await this.staffRepository.findByUser(adminId);
+    for (const record of staffRecords) {
+      if (record.status !== staff_status.ACTIVE) continue;
+      const branches = await this.branchRepository.findActiveByClinicId(
+        record.clinicId,
+      );
+      for (const branch of branches) {
+        map.set(branch.id, record.clinicId);
+      }
+    }
+    return map;
+  }
+
+  private async resolveBranchAssignment(
+    adminId: string,
+    dto: {
+      branchId?: string;
+      branchIds?: string[];
+      allBranches?: boolean;
+      homeClinicId: string;
+    },
+  ): Promise<{
+    primaryBranchId: string | null;
+    branchIds: string[];
+    allBranches: boolean;
+    homeClinicId: string;
+  }> {
+    if (dto.allBranches) {
+      return {
+        primaryBranchId: null,
+        branchIds: [],
+        allBranches: true,
+        homeClinicId: dto.homeClinicId,
+      };
+    }
+
+    let branchIds: string[];
+    if (dto.branchIds !== undefined) {
+      branchIds = [...new Set(dto.branchIds)];
+    } else if (dto.branchId) {
+      branchIds = [dto.branchId];
+    } else {
+      branchIds = [];
+    }
+
+    const allowedBranches = await this.resolveAdminBranchMap(adminId);
+
+    for (const id of branchIds) {
+      if (!allowedBranches.has(id)) {
+        throw new BadRequestException(
+          'Selected branch is not available for assignment',
+        );
+      }
+    }
+
+    let homeClinicId = dto.homeClinicId;
+    const primaryBranchId = branchIds[0] ?? null;
+    if (primaryBranchId) {
+      const primaryClinicId = allowedBranches.get(primaryBranchId);
+      if (primaryClinicId) {
+        homeClinicId = primaryClinicId;
+      }
+    }
+
+    return {
+      primaryBranchId,
+      branchIds,
+      allBranches: false,
+      homeClinicId,
+    };
+  }
+
+  private async syncStaffBranchAssociations(
+    staffId: string,
+    branchIds: string[],
+    allBranches: boolean,
+  ): Promise<void> {
+    if (allBranches) {
+      await this.staffBranchAssociationRepository.replaceStaffAssociations(
+        staffId,
+        [],
+      );
+      return;
+    }
+    await this.staffBranchAssociationRepository.replaceStaffAssociations(
+      staffId,
+      branchIds,
+    );
+  }
+
+  private async enrichStaffRecord(staff: ClinicStaffEntity): Promise<any> {
+    const associations =
+      await this.staffBranchAssociationRepository.findByStaffId(staff.id);
+    const branchIds = [
+      ...new Set([
+        ...(staff.branchId ? [staff.branchId] : []),
+        ...associations.map((a) => a.branchId).filter(Boolean),
+      ]),
+    ];
+    const isClinicWide = !staff.branchId && associations.length === 0;
+    return {
+      ...staff,
+      branchIds,
+      associations,
+      isClinicWide,
+    };
+  }
+
+  async getAssignablePermissions(clinicId: string, requestingUserId: string) {
+    await this.verifyClinicAccess(requestingUserId, clinicId);
+    const features = await this.getPlanFeatures(clinicId);
+    const permissions = getAssignablePermissionsForPlan(features);
+    return {
+      permissions,
+      catalog: STAFF_PERMISSION_CATALOG.filter((entry) =>
+        permissions.includes(entry.permission),
+      ),
+      planFeatures: features,
+    };
+  }
 
   // ==================== Multi-Tenant Isolation Helper ====================
 
@@ -102,13 +267,16 @@ export class ClinicStaffService {
     // 0. Verify the admin belongs to this clinic
     await this.verifyClinicAccess(adminId, dto.clinicId);
 
-    // 1. Verify branch if provided
-    if (dto.branchId) {
-      const branch = await this.branchRepository.findById(dto.branchId);
-      if (!branch || branch.clinicId !== dto.clinicId) {
-        throw new BadRequestException('Invalid branch for this clinic');
-      }
-    }
+    const branchAssignment = await this.resolveBranchAssignment(adminId, {
+      branchId: dto.branchId,
+      branchIds: dto.branchIds,
+      allBranches: dto.allBranches,
+      homeClinicId: dto.clinicId,
+    });
+    const sanitizedPermissions = await this.sanitizePermissions(
+      dto.clinicId,
+      dto.permissions,
+    );
 
     // 1b. Verify custom role if provided
     if (dto.customRoleId) {
@@ -181,18 +349,26 @@ export class ClinicStaffService {
 
     // 4. Create Staff Record
     const staff = await this.staffRepository.create({
-      clinicId: dto.clinicId,
+      clinicId: branchAssignment.homeClinicId,
       userId: user.id,
-      branchId: dto.branchId,
+      branchId: branchAssignment.allBranches
+        ? null
+        : branchAssignment.primaryBranchId,
       customRoleId: dto.customRoleId,
       role: dto.role,
-      permissions: dto.permissions || [],
+      permissions: sanitizedPermissions,
       employmentType: dto.employmentType,
       baseSalary: dto.baseSalary,
       hourlyRate: dto.hourlyRate,
       status: staff_status.ACTIVE,
       hiredAt: new Date(),
     });
+
+    await this.syncStaffBranchAssociations(
+      staff.id,
+      branchAssignment.branchIds,
+      branchAssignment.allBranches,
+    );
 
     // 5. Audit Log (Staff Created)
     if (adminId) {
@@ -223,11 +399,18 @@ export class ClinicStaffService {
         participantType,
         dto.clinicId,
       );
-      if (dto.branchId) {
+      const chatBranchIds = branchAssignment.allBranches
+        ? []
+        : branchAssignment.branchIds.length
+          ? branchAssignment.branchIds
+          : branchAssignment.primaryBranchId
+            ? [branchAssignment.primaryBranchId]
+            : [];
+      for (const bId of chatBranchIds) {
         await this.conversationService.addStaffToBranchChat(
           user.id,
           participantType,
-          dto.branchId,
+          bId,
         );
       }
     } catch (err) {
@@ -235,7 +418,7 @@ export class ClinicStaffService {
     }
 
     return {
-      ...result,
+      ...(await this.enrichStaffRecord(result)),
       invitationToken: result.user.invitationToken,
     };
   }
@@ -290,12 +473,34 @@ export class ClinicStaffService {
       userIsActive: staff.user?.isActive,
     };
 
-    // Validate branch if changing
-    if (dto.branchId && dto.branchId !== staff.branchId) {
-      const branch = await this.branchRepository.findById(dto.branchId);
-      if (!branch || branch.clinicId !== staff.clinicId) {
-        throw new BadRequestException('Invalid branch for this clinic');
-      }
+    let branchAssignment: {
+      primaryBranchId: string | null;
+      branchIds: string[];
+      allBranches: boolean;
+      homeClinicId: string;
+    } | null = null;
+    if (
+      dto.branchId !== undefined ||
+      dto.branchIds !== undefined ||
+      dto.allBranches !== undefined
+    ) {
+      branchAssignment = await this.resolveBranchAssignment(adminId, {
+        branchId:
+          dto.branchIds !== undefined ? undefined : dto.branchId ?? staff.branchId,
+        branchIds: dto.branchIds,
+        allBranches: dto.allBranches,
+        homeClinicId: staff.clinicId,
+      });
+      dto.branchId = branchAssignment.allBranches
+        ? null
+        : branchAssignment.primaryBranchId;
+    }
+
+    if (dto.permissions !== undefined) {
+      dto.permissions = await this.sanitizePermissions(
+        staff.clinicId,
+        dto.permissions,
+      );
     }
 
     // Validate custom role if changing
@@ -322,7 +527,34 @@ export class ClinicStaffService {
       }
     }
 
-    const updatedStaff = await this.staffRepository.update(id, dto);
+    const { branchIds: _branchIds, allBranches: _allBranches, ...staffUpdate } =
+      dto as UpdateClinicStaffDto & {
+        branchIds?: string[];
+        allBranches?: boolean;
+      };
+
+    if (
+      branchAssignment &&
+      branchAssignment.homeClinicId !== staff.clinicId
+    ) {
+      staffUpdate.clinicId = branchAssignment.homeClinicId;
+      if (staff.customRoleId) {
+        const role = await this.roleRepository.findById(staff.customRoleId);
+        if (!role || role.clinicId !== branchAssignment.homeClinicId) {
+          staffUpdate.customRoleId = null;
+        }
+      }
+    }
+
+    const updatedStaff = await this.staffRepository.update(id, staffUpdate);
+
+    if (branchAssignment) {
+      await this.syncStaffBranchAssociations(
+        id,
+        branchAssignment.branchIds,
+        branchAssignment.allBranches,
+      );
+    }
 
     // Audit Log (Staff Updated) - Only if sensitive fields changed or admin provided
     if (adminId) {
@@ -349,7 +581,7 @@ export class ClinicStaffService {
       }
     }
 
-    return updatedStaff;
+    return this.enrichStaffRecord(updatedStaff);
   }
 
   async findAllByClinic(
@@ -362,7 +594,16 @@ export class ClinicStaffService {
     if (requestingUserId) {
       await this.verifyClinicAccess(requestingUserId, clinicId);
     }
-    return this.staffRepository.findByClinic(clinicId, page, limit, branchId);
+    const result = await this.staffRepository.findByClinic(
+      clinicId,
+      page,
+      limit,
+      branchId,
+    );
+    result.data = await Promise.all(
+      result.data.map((s) => this.enrichStaffRecord(s)),
+    );
+    return result;
   }
 
   async findOne(id: string): Promise<any> {
@@ -371,7 +612,7 @@ export class ClinicStaffService {
       relations: ['user', 'branch'],
     });
     if (!staff) throw new NotFoundException('Staff not found');
-    return staff;
+    return this.enrichStaffRecord(staff);
   }
 
   // ==================== Staff Schedule Methods ====================
@@ -444,14 +685,40 @@ export class ClinicStaffService {
   }
 
   async findMyStaffRecord(userId: string, clinicId: string): Promise<any> {
+    this.logger.debug(`Finding staff record for user ${userId} in clinic ${clinicId}`);
+    
     const staff = await this.staffRepository.findOne({
       where: { userId, clinicId },
       relations: ['user', 'customRole'],
     });
-    if (!staff) {
-      throw new NotFoundException('Staff record not found for this clinic');
+
+    if (staff) {
+      this.logger.debug(`Found staff record: ${staff.id}`);
+      return staff;
     }
-    return staff;
+
+    // If not found, check if this user is the clinic owner
+    const isOwner = await this.clinicOwnerRepository.findByUserAndClinic(userId, clinicId);
+
+    if (isOwner) {
+      this.logger.debug(`User ${userId} identified as clinic owner for ${clinicId}`);
+      return {
+        id: 'owner',
+        userId,
+        clinicId,
+        role: role_type.CLINIC_OWNER,
+        isOwner: true,
+        user: isOwner.user || { id: userId }, 
+        customRole: {
+          name: 'Clinic Owner',
+          permissions: Object.values(staff_permission),
+        },
+      };
+    }
+
+    this.logger.warn(`No staff or owner record found for user ${userId} in clinic ${clinicId}`);
+    // Still nothing? Return null instead of throwing to avoid frontend crashes
+    return null;
   }
 
   // ==================== Staff Leave Methods ====================
@@ -867,10 +1134,14 @@ export class ClinicStaffService {
   ): Promise<any> {
     // Multi-tenant: verify admin belongs to this clinic
     await this.verifyClinicAccess(adminId, clinicId);
+    const permissions = await this.sanitizePermissions(
+      clinicId,
+      dto.permissions,
+    );
     const role = await this.roleRepository.create({
       clinicId,
       name: dto.name,
-      permissions: dto.permissions || [],
+      permissions,
     });
 
     if (adminId) {
@@ -884,6 +1155,36 @@ export class ClinicStaffService {
 
   async getRolesByClinic(clinicId: string): Promise<any[]> {
     return this.roleRepository.findAllByClinic(clinicId);
+  }
+
+  async getStaffRolesWithCounts(clinicId: string, branchId?: string) {
+    // 1. Count active staff grouped by system role
+    const systemRoleCounts = await this.staffRepository.getStaffRoleCounts(clinicId, branchId);
+
+    // 2. Get custom roles for this clinic
+    const customRoles = await this.roleRepository.findAllByClinic(clinicId);
+
+    // 3. Count active staff per custom role
+    const customRoleCounts = await this.staffRepository.getCustomRoleCounts(clinicId, branchId);
+
+    // 4. Merge into unified response
+    return [
+      ...systemRoleCounts.map(r => ({
+        role: r.role,
+        label: r.role.replace(/_/g, ' '),
+        activeCount: parseInt(r.count, 10),
+        isCustom: false,
+      })),
+      ...customRoles.map(cr => ({
+        role: cr.id,
+        label: cr.name,
+        activeCount: parseInt(
+          customRoleCounts.find(c => c.customRoleId === cr.id)?.count || '0',
+          10
+        ),
+        isCustom: true,
+      })),
+    ];
   }
 
   async getRoleById(id: string): Promise<any> {
@@ -904,6 +1205,13 @@ export class ClinicStaffService {
     // Multi-tenant: verify admin belongs to same clinic as the role
     await this.verifyClinicAccess(adminId, role.clinicId);
     const oldValues = { name: role.name, permissions: role.permissions };
+
+    if (dto.permissions !== undefined) {
+      dto.permissions = await this.sanitizePermissions(
+        role.clinicId,
+        dto.permissions,
+      );
+    }
 
     const updatedRole = await this.roleRepository.update(id, dto);
 

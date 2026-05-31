@@ -2,6 +2,9 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { fromEvent, Observable } from 'rxjs';
+import { map, filter } from 'rxjs/operators';
+import { MessageEvent } from '@nestjs/common';
 import { InpatientAdmissionEntity } from './entity/inpatient_admission.entity';
 import { AdmitPatientDto, UpdateInpatientDto, AddDailyNoteDto } from './dto/inpatient.dto';
 import { inpatient_status, NotificationChannel } from 'src/common/enum/all.enum';
@@ -170,5 +173,25 @@ export class InpatientService {
     };
     this.eventEmitter.emit('inpatient.discharge.ready', payload);
     return saved;
+  }
+
+  getLiveEvents(clinicId: string, branchId?: string): Observable<MessageEvent> {
+    return fromEvent(this.eventEmitter, 'inpatient.*').pipe(
+      filter((payload: any) => {
+        if (payload.clinicId !== clinicId) return false;
+        if (branchId && payload.branchId && payload.branchId !== branchId) return false;
+        return true;
+      }),
+      map((payload: any) => ({
+        data: {
+          type: payload.eventName.split('.').pop().toUpperCase(),
+          bedId: payload.bedId,
+          patientName: payload.patientName,
+          roomId: payload.roomId,
+          status: payload.status,
+          timestamp: new Date().toISOString(),
+        }
+      } as MessageEvent))
+    );
   }
 }

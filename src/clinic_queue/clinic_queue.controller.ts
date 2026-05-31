@@ -288,6 +288,7 @@ export class ClinicQueueController {
   // ==================== Display Endpoints (Public) ====================
 
   @Get('branch/:branchId/display')
+  @Public()
   @ApiOperation({
     summary: 'Branch TV display — all active sessions with full context',
   })
@@ -296,12 +297,14 @@ export class ClinicQueueController {
   }
 
   @Get('display/:branchId')
+  @Public()
   @ApiOperation({ summary: 'TV/display screen data — current + next N' })
   getDisplay(@Param('branchId') branchId: string) {
     return this.queueService.getDisplayData(branchId);
   }
 
   @Get('display/:branchId/:doctorId')
+  @Public()
   @ApiOperation({ summary: 'Display for specific doctor' })
   getDisplayForDoctor(
     @Param('branchId') branchId: string,

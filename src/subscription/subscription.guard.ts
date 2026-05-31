@@ -8,7 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { SubscriptionService } from './subscription.service';
 import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
-import { SubscriptionStatus } from 'src/common/enum/all.enum';
+import { SubscriptionStatus, role_type } from 'src/common/enum/all.enum';
 
 export const SKIP_SUBSCRIPTION_CHECK = 'skipSubscriptionCheck';
 
@@ -60,6 +60,18 @@ export class SubscriptionGuard implements CanActivate {
     if (skip) return true;
 
     const request = context.switchToHttp().getRequest();
+    const userRole = request?.user?.role;
+
+    // Pharmacy and Lab roles operate outside the Clinic subscription model
+    const isBypassedRole = [
+      role_type.PHARMACY_OWNER,
+      role_type.PHARMACIST,
+      role_type.LAB_OWNER,
+      role_type.LAB_TECHNICIAN,
+    ].includes(userRole);
+
+    if (isBypassedRole) return true;
+
     const { clinicId: providedClinicId, branchId: providedBranchId, doctorId: providedDoctorId } = this.resolveIds(request);
 
     const { clinicId, subscription } = await this.subscriptionService.resolveClinicIdAndSubscription(
