@@ -4,7 +4,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
-import { SubscriptionService } from './subscription.service';
+import { PlanService } from './plan.service';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
 import { GetUserClinicId } from 'src/common/decorators/user.decorator';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -22,7 +23,10 @@ import { UpdateClinicOverrideDto } from './dto/update-clinic-override.dto';
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 @Controller('subscription')
 export class SubscriptionController {
-  constructor(private readonly subscriptionService: SubscriptionService) {}
+  constructor(
+    private readonly planService: PlanService,
+    private readonly lifecycleService: SubscriptionLifecycleService,
+  ) {}
 
   // ─── Clinic Subscription Status ─────────────────────────────────────────
 
@@ -34,7 +38,7 @@ export class SubscriptionController {
   ) {
     const clinicId = clinicIdFromToken || clinicIdFromQuery;
     if (!clinicId) throw new BadRequestException('clinicId is required');
-    return this.subscriptionService.getSubscription(clinicId);
+    return this.lifecycleService.getSubscription(clinicId);
   }
 
   // ─── Plan CRUD (Admin only) ─────────────────────────────────────────────
@@ -42,7 +46,7 @@ export class SubscriptionController {
   @Get('plans')
   @ApiOperation({ summary: 'List all active subscription plans' })
   getPlans() {
-    return this.subscriptionService.listActivePlans();
+    return this.lifecycleService.listActivePlans();
   }
 
   @Get('plans/all')
@@ -50,13 +54,13 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] List all plans including inactive ones' })
   getAllPlans() {
-    return this.subscriptionService.listAllPlans();
+    return this.planService.listAllPlans();
   }
 
   @Get('plans/:id')
   @ApiOperation({ summary: 'Get a single subscription plan by ID' })
   getPlan(@Param('id') id: string) {
-    return this.subscriptionService.getPlanById(id);
+    return this.planService.getPlanById(id);
   }
 
   @Post('plans')
@@ -64,7 +68,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Create a new subscription plan' })
   createPlan(@Body() dto: CreatePlanDto) {
-    return this.subscriptionService.createPlan(dto);
+    return this.planService.createPlan(dto);
   }
 
   @Patch('plans/:id')
@@ -72,7 +76,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Update a subscription plan' })
   updatePlan(@Param('id') id: string, @Body() dto: UpdatePlanDto) {
-    return this.subscriptionService.updatePlan(id, dto);
+    return this.planService.updatePlan(id, dto);
   }
 
   @Delete('plans/:id')
@@ -80,7 +84,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Soft-delete or remove a subscription plan' })
   deletePlan(@Param('id') id: string) {
-    return this.subscriptionService.deletePlan(id);
+    return this.lifecycleService.deletePlan(id);
   }
 
   // ─── Clinic Plan Overrides (Admin only) ─────────────────────────────────
@@ -90,7 +94,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Create a clinic-specific plan override' })
   createClinicOverride(@Body() dto: CreateClinicOverrideDto) {
-    return this.subscriptionService.createClinicOverride(dto);
+    return this.planService.createClinicOverride(dto);
   }
 
   @Get('clinic-overrides/detail/:id')
@@ -98,7 +102,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Get a single override by ID' })
   getOverrideById(@Param('id') id: string) {
-    return this.subscriptionService.getOverrideById(id);
+    return this.planService.getOverrideById(id);
   }
 
   @Get('clinic-overrides/:clinicId')
@@ -106,7 +110,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] List all overrides for a clinic' })
   getClinicOverrides(@Param('clinicId') clinicId: string) {
-    return this.subscriptionService.getClinicOverrides(clinicId);
+    return this.planService.getClinicOverrides(clinicId);
   }
 
   @Patch('clinic-overrides/:id')
@@ -114,7 +118,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Update a clinic plan override' })
   updateClinicOverride(@Param('id') id: string, @Body() dto: UpdateClinicOverrideDto) {
-    return this.subscriptionService.updateClinicOverride(id, dto);
+    return this.planService.updateClinicOverride(id, dto);
   }
 
   @Delete('clinic-overrides/:id')
@@ -122,7 +126,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Remove a clinic plan override (reverts to base plan)' })
   deleteClinicOverride(@Param('id') id: string) {
-    return this.subscriptionService.deleteClinicOverride(id);
+    return this.planService.deleteClinicOverride(id);
   }
 
   // ─── Effective Plan (resolved base + overrides) ─────────────────────────
@@ -131,7 +135,7 @@ export class SubscriptionController {
   @ApiOperation({ summary: 'Get the effective (resolved) plan for a clinic. Price hidden for non-admins.' })
   getEffectivePlan(@Param('clinicId') clinicId: string, @Req() req: any) {
     const isAdmin = req.user?.role === role_type.ADMIN;
-    return this.subscriptionService.resolveEffectivePlan(clinicId, isAdmin);
+    return this.lifecycleService.resolveEffectivePlan(clinicId, isAdmin);
   }
 
   // ─── Admin Actions ──────────────────────────────────────────────────────
@@ -145,7 +149,7 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Mark a clinic subscription as paid for one year' })
   markPaid(@Param('clinicId') clinicId: string) {
-    return this.subscriptionService.markPaidForOneYear(clinicId);
+    return this.lifecycleService.markPaidForOneYear(clinicId);
   }
 
   /**
@@ -156,6 +160,6 @@ export class SubscriptionController {
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Assign a specific plan to a clinic' })
   assignPlan(@Param('clinicId') clinicId: string, @Param('planId') planId: string) {
-    return this.subscriptionService.assignPlanToClinic(clinicId, planId);
+    return this.lifecycleService.assignPlanToClinic(clinicId, planId);
   }
 }

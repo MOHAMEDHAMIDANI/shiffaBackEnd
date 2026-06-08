@@ -101,7 +101,7 @@ import { CommunityRequestModule } from './community_request/community-request.mo
     HealthModule,
     RatingModule,
     PatientDoctorModule,
-    EventEmitterModule.forRoot(),
+    EventEmitterModule.forRoot({ wildcard: true, delimiter: '.' }),
     MemoryCacheModule,
     RedisModule,
     ConfigModule.forRoot({

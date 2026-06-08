@@ -750,16 +750,38 @@ export class NotificationListener {
     }
     
     // Read from systemRoles (current) or notifiedRoles (legacy fallback)
-    const roles = event.systemRoles || event.notifiedRoles || [];
+    const systemRoles = event.systemRoles?.length ? event.systemRoles : (event.notifiedRoles || []);
+    const customRoleIds = event.customRoleIds || [];
 
-    // Scope role lookup to staff within the specific clinic
-    if (roles.length > 0 && event.clinicId) {
-      const staffMembers = await this.clinicStaffRepo
+    // Scope role lookup to staff within the specific branch (fall back to clinic if no branch)
+    if ((systemRoles.length > 0 || customRoleIds.length > 0) && event.clinicId) {
+      const qb = this.clinicStaffRepo
         .createQueryBuilder('staff')
         .where('staff.clinicId = :clinicId', { clinicId: event.clinicId })
-        .andWhere('staff.role IN (:...roles)', { roles })
-        .andWhere('staff.status = :status', { status: 'ACTIVE' })
-        .getMany();
+        .andWhere('staff.status = :status', { status: 'ACTIVE' });
+
+      // Build the role condition
+      const roleConditions = [];
+      const roleParams: any = {};
+      
+      if (systemRoles.length > 0) {
+        roleConditions.push('staff.role IN (:...systemRoles)');
+        roleParams.systemRoles = systemRoles;
+      }
+      
+      if (customRoleIds.length > 0) {
+        roleConditions.push('staff.customRoleId IN (:...customRoleIds)');
+        roleParams.customRoleIds = customRoleIds;
+      }
+      
+      qb.andWhere(`(${roleConditions.join(' OR ')})`, roleParams);
+
+      if (event.branchId) {
+        qb.leftJoin('staff.branchAssociations', 'sba')
+          .andWhere('(staff.branchId = :branchId OR sba.branchId = :branchId)', { branchId: event.branchId });
+      }
+
+      const staffMembers = await qb.getMany();
       recipientIds.push(...staffMembers.map(s => s.userId));
     }
 
@@ -767,9 +789,28 @@ export class NotificationListener {
 
     if (recipientIds.length === 0) {
       this.logger.warn(
-        `[SERVICE-REQUEST] No recipients resolved for ${event.eventName} (clinicId=${event.clinicId}, roles=${roles.join(',')})`,
+        `[SERVICE-REQUEST] No recipients resolved for ${event.eventName} (clinicId=${event.clinicId}, branchId=${event.branchId}, roles=${systemRoles.join(',')}, customRoleIds=${customRoleIds.join(',')})`,
       );
       return;
+    }
+
+    // Build title & message based on event type
+    const isOverdue = event.eventName === 'service_request.overdue';
+    const isUrgent = event.priority === 'URGENT' || event.eventName === 'service_request.urgent_reminder';
+    const patientName = event.patientName || 'Unknown Patient';
+
+    let title: string;
+    let messageBody: string;
+
+    if (isOverdue) {
+      title = 'OVERDUE TASK';
+      messageBody = `${event.title} — Patient: ${patientName}`;
+    } else if (isUrgent) {
+      title = 'URGENT TASK REMINDER';
+      messageBody = `Task due in ${event.minutesAway || 0} min — ${event.title}, Patient: ${patientName}`;
+    } else {
+      title = 'Task Reminder';
+      messageBody = `Task due in ${event.minutesAway || 0} min — ${event.title}, Patient: ${patientName}`;
     }
 
     for (const recipientId of recipientIds) {
@@ -780,12 +821,6 @@ export class NotificationListener {
 
       if (!user) continue;
 
-      const lang = user.preferredLanguage || 'ar';
-      
-      // Fallback message if template doesn't exist yet
-      const messageBody = `Task due in ${event.minutesAway || 0} min — ${event.title}, Patient: ${event.patientName}`;
-      const title = event.priority === 'URGENT' ? 'URGENT TASK REMINDER' : 'Task Reminder';
-
       await this.orchestrator.dispatch({
         type: event.eventName,
         category: notification_category.GENERAL_ALERT,
@@ -795,11 +830,13 @@ export class NotificationListener {
         message: messageBody,
         data: {
           requestId: event.requestId,
+          occurrenceId: event.occurrenceId,
           clinicId: event.clinicId,
+          branchId: event.branchId,
           email: user.email,
         },
-        groupKey: `service-request:${event.requestId}:${event.occurrenceIndex}`,
-        priority: event.priority === 'URGENT' ? notification_priority.URGENT : notification_priority.HIGH,
+        groupKey: `service-request:${event.requestId}:${event.occurrenceId || event.occurrenceIndex}`,
+        priority: isOverdue || isUrgent ? notification_priority.URGENT : notification_priority.HIGH,
       });
     }
   }

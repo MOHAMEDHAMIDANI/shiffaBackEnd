@@ -113,6 +113,38 @@ export class patientRepository {
   }
 
   /**
+   * Count unique patients for a list of branch IDs
+   * Supports optional date filtering for analytics
+   */
+  async countPatientsByBranchIds(
+    branchIds: string[],
+    since?: Date,
+    before?: Date,
+  ): Promise<number> {
+    if (!branchIds || branchIds.length === 0) return 0;
+
+    const qb = this.patientRepository
+      .createQueryBuilder('patient')
+      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids: branchIds })
+      .where('patient.isArchived = false')
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids: branchIds });
+
+    if (since) {
+      qb.andWhere('patient.createdAt >= :since', { since });
+    }
+    if (before) {
+      qb.andWhere('patient.createdAt <= :before', { before });
+    }
+
+    // Use select COUNT(DISTINCT patient.id) to ensure we don't double count if multiple pc records match
+    qb.select('COUNT(DISTINCT patient.id)', 'count');
+    
+    const result = await qb.getRawOne();
+    return parseInt(result?.count ?? '0', 10);
+  }
+
+
+  /**
    * Find all patients associated with a specific doctor across all branches
    */
   async findPatientsByDoctorId(doctorId: string): Promise<PatientEntity[]> {
@@ -127,6 +159,18 @@ export class patientRepository {
       .andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId })
       .orderBy('patient.createdAt', 'DESC')
       .getMany();
+  }
+
+  /**
+   * Count patients associated with a specific doctor
+   */
+  async countPatientsByDoctorId(doctorId: string): Promise<number> {
+    return this.patientRepository
+      .createQueryBuilder('patient')
+      .leftJoin('patient.patientDoctors', 'patientDoctors')
+      .where('patient.isArchived = false')
+      .andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId })
+      .getCount();
   }
 
   /**

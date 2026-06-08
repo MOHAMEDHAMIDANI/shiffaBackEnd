@@ -180,7 +180,7 @@ Every operation logged at appropriate levels:
 
 ---
 
-## ⚠️ Potential Issues & Mitigations
+##  Potential Issues & Mitigations
 
 ### Issue 1: Chat Creation Fails
 **Mitigation**: Retry logic (3 attempts with exponential backoff)

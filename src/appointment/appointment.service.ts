@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
   Logger,
+  ConflictException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventPublisher } from 'src/events/event.publisher';
@@ -196,7 +197,7 @@ export class AppointmentService {
 
       let appointment;
       try {
-        appointment = await this.dataSource.transaction(async (manager) => {
+        appointment = await this.dataSource.transaction('SERIALIZABLE', async (manager) => {
           // 1. Lock and fetch the slot
           const slot = await manager
             .createQueryBuilder(AppointmentSlotEntity, 'slot')
@@ -218,6 +219,24 @@ export class AppointmentService {
           });
 
           if (!day) throw new Error('Appointment day not found for slot');
+
+          if (!isStaffBooking) {
+             const activeCount = await manager.createQueryBuilder(AppointmentEntity, 'apt')
+               .innerJoin('apt.slot', 's')
+               .innerJoin('s.appointmentDay', 'd')
+               .where('apt.userId = :userId', { userId: user.id })
+               .andWhere('apt.doctorId = :doctorId', { doctorId: day.doctorId })
+               .andWhere('d.branchId = :branchId', { branchId: day.branchId })
+               .andWhere('d.date = :dateStr', { dateStr: day.date })
+               .andWhere('apt.status NOT IN (:...statuses)', {
+                   statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+               })
+               .getCount();
+
+             if (activeCount > 0) {
+                 throw new ConflictException('You already have an active appointment with this doctor today.');
+             }
+          }
 
           // 3. Stash for post-transaction use (cache invalidation, WS emit)
           slotDate = new Date(day.date); // pure calendar date e.g. 2026-03-11
@@ -1346,7 +1365,7 @@ export class AppointmentService {
   async guestBookAppointment(dto: GuestBookAppointmentDto, res: Response) {
     let appointment = null;
     try {
-      appointment = await this.dataSource.transaction(async (manager) => {
+      appointment = await this.dataSource.transaction('SERIALIZABLE', async (manager) => {
         // Lock and verify slot is available
         const slot = await manager
           .createQueryBuilder(AppointmentSlotEntity, 'slot')
@@ -1359,6 +1378,31 @@ export class AppointmentService {
         }
         if (slot.isBooked || slot.status !== appointment_status.AVAILABLE) {
           throw new Error('Slot is no longer available');
+        }
+
+        const day = await manager.findOne(AppointmentDayEntity, {
+          where: { id: slot.appointmentDayId },
+          select: ['id', 'date', 'branchId', 'doctorId'],
+        });
+        if (!day) throw new Error('Appointment day not found for slot');
+
+        // Rate limit check for guest phone
+        if (dto.guestPhone) {
+             const activeAppointments = await manager.createQueryBuilder(AppointmentEntity, 'apt')
+               .innerJoin('apt.slot', 's')
+               .innerJoin('s.appointmentDay', 'd')
+               .where('apt.doctorId = :doctorId', { doctorId: day.doctorId })
+               .andWhere('d.branchId = :branchId', { branchId: day.branchId })
+               .andWhere('d.date = :dateStr', { dateStr: day.date })
+               .andWhere('apt.status NOT IN (:...statuses)', {
+                   statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+               })
+               .getMany();
+
+             const hasPhoneConflict = activeAppointments.some((a: any) => a.guestPhone === dto.guestPhone);
+             if (hasPhoneConflict) {
+                 throw new ConflictException('A guest appointment with this phone number already exists for this doctor today.');
+             }
         }
 
         // Book the slot
@@ -1403,9 +1447,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('guestBookAppointment error:', err);
+      const status = err instanceof ConflictException ? 409 : 500;
       return res
-        .status(500)
-        .send({ message: 'Failed to book appointment', error: err?.message });
+        .status(status)
+        .send({ message: err?.message || 'Failed to book appointment', error: err?.message });
     } finally {
       if (appointment) {
         await this.invalidateCacheForAppointment(appointment);

@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/mapped-types';
 import { CreateClinicEventDto } from './create-clinic-event.dto';
-import { IsOptional, IsString, IsUUID, IsEnum, IsNumber, IsArray, ValidateNested } from 'class-validator';
+import { IsOptional, IsString, IsUUID, IsEnum, IsNumber, IsArray, ValidateNested, IsBoolean } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ReminderMethod } from '../entities/clinic-event-reminder.entity';
 
@@ -15,6 +15,10 @@ export class UpdateReminderDto {
 
   @IsEnum(ReminderMethod)
   method: ReminderMethod;
+
+  @IsOptional()
+  @IsBoolean()
+  reminderSent?: boolean;
 }
 
 export class UpdateClinicEventDto extends PartialType(CreateClinicEventDto) {

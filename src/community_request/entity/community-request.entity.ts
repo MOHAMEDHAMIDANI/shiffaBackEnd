@@ -47,12 +47,12 @@ export class CommunityRequestEntity {
 
   // Geo
   @Index()
-  @Column({ type: 'double precision' })
-  latitude: number;
+  @Column({ type: 'double precision', nullable: true })
+  latitude: number | null;
 
   @Index()
-  @Column({ type: 'double precision' })
-  longitude: number;
+  @Column({ type: 'double precision', nullable: true })
+  longitude: number | null;
 
   @Column({ nullable: true })
   locationLabel: string; // "CHU Oran", "Hai Seddikia"

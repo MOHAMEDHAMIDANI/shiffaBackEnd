@@ -14,6 +14,7 @@ import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/
 import { ClinicJoinRequestEntity } from 'src/clinic_join_request/entity/clinic_join_request.entity';
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { InvoiceEntity } from 'src/billing/entity/invoice.entity';
 
 // Modules that export repositories we need
 import { DoctorModule } from 'src/doctor/doctor.module';
@@ -34,6 +35,7 @@ import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
       ClinicJoinRequestEntity,
       ClinicMemberEntity,
       DoctorBranchAssociationEntity,
+      InvoiceEntity,
     ]),
     JwtModule,
     forwardRef(() => DoctorModule),

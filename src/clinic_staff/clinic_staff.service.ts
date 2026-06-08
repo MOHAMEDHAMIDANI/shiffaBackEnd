@@ -33,7 +33,7 @@ import {
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { StaffBranchAssociationRepository } from './staff_branch_association.repository';
-import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import {
   STAFF_PERMISSION_CATALOG,
   filterPermissionsByPlan,
@@ -57,7 +57,7 @@ export class ClinicStaffService {
     private readonly auditRepository: ClinicStaffAuditLogRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly staffBranchAssociationRepository: StaffBranchAssociationRepository,
-    private readonly subscriptionService: SubscriptionService,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) {}
 
   private async getPlanFeatures(

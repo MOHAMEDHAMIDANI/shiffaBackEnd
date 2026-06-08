@@ -41,7 +41,7 @@ import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
 import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
 import { ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
 import { filterPermissionsByPlan } from 'src/common/permissions/staff-permission-catalog';
-import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 
 @Injectable()
 export class AuthService {
@@ -63,7 +63,7 @@ export class AuthService {
     @InjectRepository(ClinicStaffEntity)
     private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,
     private readonly dataSource: DataSource,
-    private readonly subscriptionService: SubscriptionService,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) {}
   logger = new Logger(AuthService.name);
 
@@ -650,6 +650,9 @@ export class AuthService {
       id: clinicId,
       subscription: subscription ? {
         status: subscription.status,
+        trialEndsAt: subscription.trialEndsAt,
+        endDate: subscription.endDate,
+        gracePeriodDays: subscription.gracePeriodDays,
         plan: subscription.plan ? {
           tier: subscription.plan.tier,
           name: subscription.plan.name,

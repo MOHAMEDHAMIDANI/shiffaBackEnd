@@ -70,7 +70,7 @@ export class AnalyticsController {
 
   @Get('clinic-owner')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER)
+    @Roles(role_type.CLINIC_OWNER , role_type.RECEPTIONIST, role_type.NURSE)
   @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
 
   async getClinicOwnerAnalytics(

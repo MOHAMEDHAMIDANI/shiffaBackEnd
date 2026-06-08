@@ -1,6 +1,6 @@
 # 📋 Medical Document Security & Permission System - Implementation Plan
 
-## ⚠️ CRITICAL: Read This Before We Proceed
+##  CRITICAL: Read This Before We Proceed
 
 This document explains what we'll build, why we need it, and how we'll implement it. **Please review carefully and approve before we start coding.**
 

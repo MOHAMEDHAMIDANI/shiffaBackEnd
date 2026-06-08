@@ -35,14 +35,33 @@ export class CalendarReminderWorker implements OnModuleInit {
   async onModuleInit() {
     await this.boss.work<CalendarReminderJobData>(
       'calendar-reminder',
-      this.handleJob.bind(this),
+      async (jobs: Job<CalendarReminderJobData> | Job<CalendarReminderJobData>[]) => {
+        const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+        for (const job of jobArray) {
+          await this.handleJob(job);
+        }
+      },
     );
     this.logger.log('CalendarReminderWorker initialized');
   }
 
   private async handleJob(job: Job<CalendarReminderJobData>) {
     try {
+      if (!job || !job.data) {
+        this.logger.warn(
+          `Skipping malformed calendar reminder job ${job?.id ?? 'unknown'}: missing job data`,
+        );
+        return;
+      }
+
       const { reminderId, scheduledFireTime } = job.data;
+
+      if (!reminderId || typeof scheduledFireTime !== 'number') {
+        this.logger.warn(
+          `Skipping malformed calendar reminder job ${job.id}: invalid payload`,
+        );
+        return;
+      }
       
       // Staleness check: if job is > 10 mins late, discard it to avoid sending stale alerts (e.g., after server downtime)
       const ageMs = Date.now() - scheduledFireTime;
@@ -62,6 +81,14 @@ export class CalendarReminderWorker implements OnModuleInit {
         return;
       }
 
+      if (!reminder.event) {
+        this.logger.warn(
+          `Reminder ${reminderId} has no linked event. Deleting orphan reminder and skipping.`,
+        );
+        await this.reminderRepo.delete(reminderId);
+        return;
+      }
+
       if (reminder.reminderSent) {
         this.logger.debug(`Reminder ${reminderId} already sent, skipping.`);
         return;
@@ -76,7 +103,17 @@ export class CalendarReminderWorker implements OnModuleInit {
       }
 
       // Format time left
-      const diffMs = event.startAt.getTime() - Date.now();
+      const eventStartAt =
+        event.startAt instanceof Date ? event.startAt : new Date(event.startAt);
+
+      if (Number.isNaN(eventStartAt.getTime())) {
+        this.logger.warn(
+          `Reminder ${reminder.id}: event ${event.id} has invalid startAt value, skipping.`,
+        );
+        return;
+      }
+
+      const diffMs = eventStartAt.getTime() - Date.now();
       if (diffMs < 0) {
         this.logger.debug(`Event ${event.id} already started, skipping reminder.`);
         return;
@@ -118,7 +155,7 @@ export class CalendarReminderWorker implements OnModuleInit {
           eventId: event.id,
           eventTitle: event.title,
           eventType: event.type,
-          startAt: event.startAt.toISOString(),
+          startAt: eventStartAt.toISOString(),
           email: fullUser?.email,
         },
         groupKey: `calendar:${event.id}:reminder:${reminder.id}`,

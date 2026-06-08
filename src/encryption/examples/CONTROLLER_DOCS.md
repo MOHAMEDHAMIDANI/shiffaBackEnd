@@ -49,7 +49,7 @@ Authorization: Bearer <your-jwt-token>
 
 **Description**: Rotate encryption keys for all configured database columns.
 
-**⚠️ Warning**: This is a critical operation that should only be performed by administrators during maintenance windows.
+** Warning**: This is a critical operation that should only be performed by administrators during maintenance windows.
 
 **Response**:
 ```json

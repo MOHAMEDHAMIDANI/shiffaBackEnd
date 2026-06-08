@@ -49,7 +49,9 @@ export function IsAlgerianPhoneNumber(validationOptions?: ValidationOptions) {
  */
 export function NormalizeAlgerianPhone() {
   return Transform(({ value }) => {
-    if (value === undefined || value === null || value === '') return value;
+    if (value === undefined || value === null) return value;
+    // Treat empty string as "not provided" so @IsOptional sees it as missing
+    if (value === '') return undefined;
     return normalizeAlgerianPhone(String(value)) ?? value;
   });
 }

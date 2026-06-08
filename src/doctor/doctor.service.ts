@@ -27,7 +27,7 @@ import { OtpService } from 'src/otp/otp.service';
 import { nanoid } from 'nanoid';
 import { RatingRepository } from 'src/rating/rating.repository';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
-import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
 
 @Injectable()
@@ -43,7 +43,7 @@ export class DoctorService {
     private readonly otpService: OtpService,
     private readonly ratingRepository: RatingRepository,
     private readonly searchIndexer: SearchIndexerService,
-    private readonly subscriptionService: SubscriptionService,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(

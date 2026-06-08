@@ -114,6 +114,10 @@ export class PatientEntity {
   @Column({ type: 'double precision', nullable: true })
   latitude: number;
 
+  @Index()
+  @Column({ type: 'varchar', nullable: true })
+  wilaya: string;
+
   @Column({
     type: 'text',
     nullable: true,

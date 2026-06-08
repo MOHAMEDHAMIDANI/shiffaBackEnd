@@ -1,29 +1,30 @@
 // src/encryption/file-encryption.service.ts
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import * as fs from 'fs/promises';
 import { createReadStream, createWriteStream } from 'fs';
 import { pipeline } from 'stream/promises';
+import { KeyManagementService } from './key-management.service';
 
 interface EncryptedFileMetadata {
-    version: number;
+    versionTag: string; // Changed from version: number to versionTag: string
     algorithm: string;
     iv: string;
     authTag: string;
     originalName: string;
     mimeType?: string;
     size: number;
+    // Legacy support
+    version?: number;
 }
 
 @Injectable()
 export class FileEncryptionService {
     private readonly logger = new Logger(FileEncryptionService.name);
     private readonly algorithm = 'aes-256-gcm';
-    private readonly keyLength = 32;
     private readonly ivLength = 16;
 
-    constructor(private configService: ConfigService) {}
+    constructor(private readonly keyManagementService: KeyManagementService) {}
 
     /**
      * CLIENT-SIDE ENCRYPTION: Encrypt file in chunks (streaming)
@@ -34,7 +35,7 @@ export class FileEncryptionService {
         outputPath: string,
         metadata?: { originalName?: string; mimeType?: string },
     ): Promise<EncryptedFileMetadata> {
-        const key = this.getEncryptionKey();
+        const key = this.keyManagementService.getActiveKey();
         const iv = crypto.randomBytes(this.ivLength);
         
         const cipher = crypto.createCipheriv(this.algorithm, key, iv);
@@ -53,7 +54,7 @@ export class FileEncryptionService {
         const stats = await fs.stat(inputPath);
 
         const fileMetadata: EncryptedFileMetadata = {
-            version: this.getCurrentKeyVersion(),
+            versionTag: this.keyManagementService.getActiveVersionTag(),
             algorithm: this.algorithm,
             iv: iv.toString('base64'),
             authTag: authTag.toString('base64'),
@@ -80,7 +81,7 @@ export class FileEncryptionService {
         // Load metadata if not provided
         const fileMetadata = metadata || await this.loadMetadata(inputPath);
         
-        const key = this.getEncryptionKey(fileMetadata.version);
+        const key = this.getEncryptionKeyFromMetadata(fileMetadata);
         const iv = Buffer.from(fileMetadata.iv, 'base64');
         const authTag = Buffer.from(fileMetadata.authTag, 'base64');
 
@@ -109,7 +110,7 @@ export class FileEncryptionService {
         encrypted: Buffer;
         metadata: EncryptedFileMetadata;
     } {
-        const key = this.getEncryptionKey();
+        const key = this.keyManagementService.getActiveKey();
         const iv = crypto.randomBytes(this.ivLength);
         
         const cipher = crypto.createCipheriv(this.algorithm, key, iv);
@@ -122,7 +123,7 @@ export class FileEncryptionService {
         const authTag = cipher.getAuthTag();
 
         const fileMetadata: EncryptedFileMetadata = {
-            version: this.getCurrentKeyVersion(),
+            versionTag: this.keyManagementService.getActiveVersionTag(),
             algorithm: this.algorithm,
             iv: iv.toString('base64'),
             authTag: authTag.toString('base64'),
@@ -138,7 +139,7 @@ export class FileEncryptionService {
      * Decrypt file buffer
      */
     decryptBuffer(encrypted: Buffer, metadata: EncryptedFileMetadata): Buffer {
-        const key = this.getEncryptionKey(metadata.version);
+        const key = this.getEncryptionKeyFromMetadata(metadata);
         const iv = Buffer.from(metadata.iv, 'base64');
         const authTag = Buffer.from(metadata.authTag, 'base64');
 
@@ -212,34 +213,22 @@ export class FileEncryptionService {
     }
 
     /**
-     * Get encryption key with version support
+     * Get encryption key supporting both legacy version numbers and new version tags
      */
-    private getEncryptionKey(version?: number): Buffer {
-        const keyVersion = version || this.getCurrentKeyVersion();
-        const keyEnvVar = keyVersion === this.getCurrentKeyVersion() 
-            ? 'ENCRYPTION_KEY'
-            : `ENCRYPTION_KEY_V${keyVersion}`;
-
-        const keyString = this.configService.get<string>(keyEnvVar);
+    private getEncryptionKeyFromMetadata(metadata: EncryptedFileMetadata): Buffer {
+        let versionTag = metadata.versionTag;
         
-        if (!keyString) {
-            throw new Error(`Encryption key version ${keyVersion} not found`);
+        // Handle legacy metadata where version was a number (e.g. 1)
+        if (!versionTag && metadata.version !== undefined) {
+            versionTag = `v${metadata.version}`;
         }
 
-        const key = Buffer.from(keyString, 'base64');
-        
-        if (key.length !== this.keyLength) {
-            throw new Error(`Invalid key length for version ${keyVersion}`);
+        if (!versionTag) {
+            // Default legacy fallback
+            versionTag = 'v1';
         }
 
-        return key;
-    }
-
-    private getCurrentKeyVersion(): number {
-        return parseInt(
-            this.configService.get<string>('ENCRYPTION_KEY_VERSION') || '1',
-            10,
-        );
+        return this.keyManagementService.getKeyByVersionTag(versionTag);
     }
 
     /**

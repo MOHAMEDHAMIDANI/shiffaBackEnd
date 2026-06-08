@@ -17,11 +17,13 @@ export class CalendarService {
   constructor(
     @InjectRepository(ClinicEvent)
     private eventRepo: Repository<ClinicEvent>,
+    @InjectRepository(ClinicEventReminder)
+    private reminderRepo: Repository<ClinicEventReminder>,
     @InjectPgBoss() private readonly boss: PgBoss,
   ) {}
 
   async findAll(userId: string, from: Date, to: Date): Promise<ClinicEvent[]> {
-    return this.eventRepo.find({
+    const events = await this.eventRepo.find({
       where: {
         user: { id: userId },
         startAt: LessThanOrEqual(to),
@@ -30,6 +32,8 @@ export class CalendarService {
       relations: ['reminders', 'createdBy'],
       order: { startAt: 'ASC' },
     });
+
+    return events.map((event) => this.sanitizeEvent(event)) as ClinicEvent[];
   }
 
   async create(createDto: CreateClinicEventDto, userId: string): Promise<ClinicEvent[]> {
@@ -92,7 +96,7 @@ export class CalendarService {
       }
     }
 
-    return savedEvents;
+    return savedEvents.map((event) => this.sanitizeEvent(event)) as ClinicEvent[];
   }
 
   async update(id: string, updateDto: UpdateClinicEventDto): Promise<ClinicEvent> {
@@ -109,11 +113,19 @@ export class CalendarService {
     if (!scope || scope === 'single' || !event.repeatGroupId) {
       Object.assign(event, rest);
       if (reminders) {
-        // Simple strategy: replace all reminders
+        // Replace all reminders atomically and avoid orphan reminder rows.
+        await this.reminderRepo
+          .createQueryBuilder()
+          .delete()
+          .from(ClinicEventReminder)
+          .where('event_id = :eventId', { eventId: event.id })
+          .execute();
+
         event.reminders = reminders.map((r) => {
           const rem = new ClinicEventReminder();
           rem.offsetMin = r.offsetMin;
           rem.method = r.method;
+          rem.event = event;
           return rem;
         });
       }
@@ -126,7 +138,7 @@ export class CalendarService {
         }
       }
       
-      return savedEvent;
+      return this.sanitizeEvent(savedEvent) as ClinicEvent;
     }
 
     // Future handling for 'future' or 'all' scope would go here
@@ -147,15 +159,17 @@ export class CalendarService {
     if (scope === 'all') {
       await this.eventRepo.delete({ repeatGroupId: event.repeatGroupId });
     } else if (scope === 'future') {
+      const startAt = this.normalizeDate(event.startAt, 'event start time');
       await this.eventRepo.delete({
         repeatGroupId: event.repeatGroupId,
-        startAt: MoreThanOrEqual(event.startAt),
+        startAt: MoreThanOrEqual(startAt),
       });
     }
   }
 
   private async scheduleReminderJob(event: ClinicEvent, reminder: ClinicEventReminder) {
-    const fireTimeMs = event.startAt.getTime() - reminder.offsetMin * 60_000;
+    const startAt = this.normalizeDate(event.startAt, 'event start time');
+    const fireTimeMs = startAt.getTime() - reminder.offsetMin * 60_000;
     
     // Past fire times: skip scheduling if the fire time has already passed
     if (fireTimeMs <= Date.now()) {
@@ -171,5 +185,34 @@ export class CalendarService {
         singletonKey: `calendar-reminder:${reminder.id}`
       }
     );
+  }
+
+  private normalizeDate(value: Date | string, label: string): Date {
+    if (value instanceof Date) {
+      return value;
+    }
+
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new Error(`Invalid ${label}`);
+    }
+
+    return parsed;
+  }
+
+  private sanitizeEvent<T extends ClinicEvent>(event: T): T {
+    if (!event?.reminders?.length) {
+      return event;
+    }
+
+    return {
+      ...event,
+      reminders: event.reminders.map((reminder) => {
+        const { event: _event, ...safeReminder } = reminder as ClinicEventReminder & {
+          event?: ClinicEvent;
+        };
+        return safeReminder as ClinicEventReminder;
+      }),
+    };
   }
 }

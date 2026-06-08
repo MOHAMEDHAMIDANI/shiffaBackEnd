@@ -17,7 +17,8 @@ import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/
 import { ClinicJoinRequestEntity } from 'src/clinic_join_request/entity/clinic_join_request.entity';
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { appointment_status } from 'src/common/enum/all.enum';
+import { InvoiceEntity } from 'src/billing/entity/invoice.entity';
+import { appointment_status, invoice_status } from 'src/common/enum/all.enum';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
 
 @Injectable()
@@ -43,6 +44,8 @@ export class AnalyticsService {
     private readonly memberRepo: Repository<ClinicMemberEntity>,
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly doctorBranchRepo: Repository<DoctorBranchAssociationEntity>,
+    @InjectRepository(InvoiceEntity)
+    private readonly invoiceRepo: Repository<InvoiceEntity>,
     private readonly doctorRepository: DoctorRepository,
     private readonly patientRepository: patientRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
@@ -285,13 +288,7 @@ export class AnalyticsService {
     }));
 
     // Total unique patients
-    const totalPatients = await this.appointmentRepo
-      .createQueryBuilder('apt')
-      .select('COUNT(DISTINCT apt.user_id)', 'count')
-      .where('apt.doctorId = :doctorId', { doctorId })
-      .andWhere('apt.userId IS NOT NULL')
-      .getRawOne()
-      .then((r) => parseInt(r?.count ?? '0', 10));
+    const totalPatients = await this.patientRepository.countPatientsByDoctorId(doctorId).catch(() => 0);
 
     // Total medical records
     const totalMedicalRecords = await this.medicalRecordRepo
@@ -425,24 +422,59 @@ export class AnalyticsService {
         .getCount();
     }
 
-    // Total unique patients (via clinic_member or appointments)
+    // Total unique patients
     let totalPatients = 0;
     let newPatients = 0;
-    if (clinicIds.length) {
-      totalPatients = await this.memberRepo
-        .createQueryBuilder('cm')
-        .where('cm.clinicId IN (:...clinicIds)', { clinicIds })
-        .getCount()
-        .catch(() => 0);
+    if (branchIds.length) {
+      totalPatients = await this.patientRepository.countPatientsByBranchIds(branchIds).catch(() => 0);
 
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-      newPatients = await this.memberRepo
-        .createQueryBuilder('cm')
-        .where('cm.clinicId IN (:...clinicIds)', { clinicIds })
-        .andWhere('cm.createdAt >= :since', { since: thirtyDaysAgo })
-        .getCount()
-        .catch(() => 0);
+      newPatients = await this.patientRepository.countPatientsByBranchIds(branchIds, thirtyDaysAgo).catch(() => 0);
+    }
+
+    // Revenue calculation
+    let monthlyRevenue = 0;
+    let revenueGrowth = 0;
+    
+    if (clinicIds.length) {
+      const now = new Date();
+      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+      
+      const thisMonthStartStr = thisMonthStart.toISOString().split('T')[0];
+      const lastMonthStartStr = lastMonthStart.toISOString().split('T')[0];
+      const lastMonthEndStr = lastMonthEnd.toISOString().split('T')[0];
+
+      // Revenue for this month (using billing invoices)
+      const thisMonthInvoices = await this.invoiceRepo
+        .createQueryBuilder('inv')
+        .where('inv.clinicId IN (:...clinicIds)', { clinicIds })
+        .andWhere('inv.createdAt >= :start', { start: thisMonthStartStr })
+        .andWhere('inv.status IN (:...statuses)', { statuses: [invoice_status.PAID, invoice_status.PARTIALLY_PAID, invoice_status.FINALIZED] })
+        .select('SUM(inv.paidAmount)', 'total')
+        .getRawOne();
+        
+      monthlyRevenue = thisMonthInvoices?.total ? parseInt(thisMonthInvoices.total, 10) : 0;
+
+      // Revenue for last month
+      const lastMonthInvoices = await this.invoiceRepo
+        .createQueryBuilder('inv')
+        .where('inv.clinicId IN (:...clinicIds)', { clinicIds })
+        .andWhere('inv.createdAt BETWEEN :start AND :end', { start: lastMonthStartStr, end: lastMonthEndStr })
+        .andWhere('inv.status IN (:...statuses)', { statuses: [invoice_status.PAID, invoice_status.PARTIALLY_PAID, invoice_status.FINALIZED] })
+        .select('SUM(inv.paidAmount)', 'total')
+        .getRawOne();
+        
+      const lastMonthRevenue = lastMonthInvoices?.total ? parseInt(lastMonthInvoices.total, 10) : 0;
+
+      // Calculate growth
+      if (lastMonthRevenue > 0) {
+        revenueGrowth = Math.round(((monthlyRevenue - lastMonthRevenue) / lastMonthRevenue) * 100);
+      } else if (monthlyRevenue > 0) {
+        revenueGrowth = 100;
+      }
     }
 
     const globalStats = {
@@ -450,12 +482,12 @@ export class AnalyticsService {
       newDoctors,
       totalPatients,
       newPatients,
-      monthlyRevenue: 0, // No billing module yet
-      revenueGrowth: 0,
+      monthlyRevenue,
+      revenueGrowth,
     };
 
     // Patient evolution chart (last 6 months)
-    const patientsData = await this.buildPatientEvolutionChart(clinicIds);
+    const patientsData = await this.buildPatientEvolutionChart(branchIds);
 
     // Occupancy rate (booked / total slots this month)
     let occupancyRate = 0;
@@ -625,10 +657,10 @@ export class AnalyticsService {
     };
   }
 
-  private async buildPatientEvolutionChart(clinicIds: string[]) {
+  private async buildPatientEvolutionChart(branchIds: string[]) {
     const labels: string[] = [];
     const values: number[] = [];
-    if (!clinicIds.length) return { labels, values };
+    if (!branchIds.length) return { labels, values };
 
     const monthNames = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
     const now = new Date();
@@ -638,12 +670,7 @@ export class AnalyticsService {
       const mEnd = new Date(now.getFullYear(), now.getMonth() - m + 1, 0);
       labels.push(monthNames[mDate.getMonth()]);
 
-      const count = await this.memberRepo
-        .createQueryBuilder('cm')
-        .where('cm.clinicId IN (:...clinicIds)', { clinicIds })
-        .andWhere('cm.createdAt <= :end', { end: mEnd })
-        .getCount()
-        .catch(() => 0);
+      const count = await this.patientRepository.countPatientsByBranchIds(branchIds, undefined, mEnd).catch(() => 0);
 
       values.push(count);
     }

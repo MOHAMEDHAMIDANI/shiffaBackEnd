@@ -128,8 +128,11 @@ export class ClinicQueueController {
     role_type.DOCTOR,
   )
   @ApiOperation({ summary: 'Add walk-in patient to queue' })
-  joinQueue(@Req() req: Request, @Body() dto: JoinQueueDto) {
-    return this.queueService.joinQueue(dto, req['user'].sub);
+  joinQueue(@Body() dto: JoinQueueDto) {
+    // Do not pass the staff's user ID as the patient's user ID.
+    // The staff member is creating a ticket for a walk-in patient.
+    // If the patient is registered, staff passes dto.patientId.
+    return this.queueService.joinQueue(dto, undefined);
   }
 
   @Post('join/online')

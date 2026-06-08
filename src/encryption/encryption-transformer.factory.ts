@@ -5,6 +5,7 @@ import {
   EncryptionArrayTransformer,
 } from './encryption.transformer';
 import { ConfigService } from '@nestjs/config';
+import { KeyManagementService } from './key-management.service';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 
@@ -14,15 +15,21 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 let encryptionTransformer: EncryptionTransformer | null = null;
 let encryptionArrayTransformer: EncryptionArrayTransformer | null = null;
 
+function createEncryptionService(): EncryptionService {
+  const configService = new ConfigService();
+  const keyManagementService = new KeyManagementService(configService);
+  // Ensure keys are validated and loaded since we are bypassing NestJS DI lifecycle here
+  keyManagementService.onModuleInit();
+  return new EncryptionService(keyManagementService);
+}
+
 /**
  * Get a singleton instance of EncryptionTransformer
  * This is used in entity decorators where dependency injection isn't available
  */
 export function getEncryptionTransformer(): EncryptionTransformer {
   if (!encryptionTransformer) {
-    const configService = new ConfigService();
-    const encryptionService = new EncryptionService(configService);
-    encryptionTransformer = new EncryptionTransformer(encryptionService);
+    encryptionTransformer = new EncryptionTransformer(createEncryptionService());
   }
   return encryptionTransformer;
 }
@@ -33,11 +40,7 @@ export function getEncryptionTransformer(): EncryptionTransformer {
  */
 export function getEncryptionArrayTransformer(): EncryptionArrayTransformer {
   if (!encryptionArrayTransformer) {
-    const configService = new ConfigService();
-    const encryptionService = new EncryptionService(configService);
-    encryptionArrayTransformer = new EncryptionArrayTransformer(
-      encryptionService,
-    );
+    encryptionArrayTransformer = new EncryptionArrayTransformer(createEncryptionService());
   }
   return encryptionArrayTransformer;
 }

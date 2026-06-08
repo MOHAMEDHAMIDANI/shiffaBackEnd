@@ -1,4 +1,7 @@
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
@@ -23,9 +26,19 @@ export class CreateDoctorAvailabilityDto {
   branchId?: string;
 
   @IsInt()
+  @IsOptional()
   @Min(0)
   @Max(6)
-  dayOfWeek: number;
+  dayOfWeek?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  selectedDays?: number[];
 
   @IsString()
   @IsNotEmpty()

@@ -73,9 +73,9 @@ async function processFile(filePath: string, status: string): Promise<any[]> {
       let firstRow = true;
 
       bufferStream
-        .pipe(csv({ 
+        .pipe(csv({
           separator: ',',
-          mapHeaders: ({ header }) => header.trim().toUpperCase().replace(/[^A-Z0-9\s]/g, '') 
+          mapHeaders: ({ header }) => header.trim().toUpperCase().replace(/[^A-Z0-9\s]/g, '')
         }))
         .on('data', (data) => {
           if (firstRow) {
@@ -110,7 +110,7 @@ async function run() {
     console.log('💉 Initializing Database Connection...');
     await medicationDB.initialize();
     console.log('✅ Database Connected.');
-    
+
     const repo = medicationDB.getRepository(MedicationCatalogEntity);
 
     console.log('🧹 Clearing medication_catalog table (with CASCADE)...');
@@ -123,21 +123,21 @@ async function run() {
     for (const fileObj of FILES) {
       console.log(`\n📄 Processing file: ${path.basename(fileObj.path)} (${fileObj.status})...`);
       if (!fs.existsSync(fileObj.path)) {
-        console.warn(`⚠️ File not found: ${fileObj.path}. Skipping.`);
+        console.warn(` File not found: ${fileObj.path}. Skipping.`);
         continue;
       }
 
       console.log(`📖 Reading and parsing lines...`);
       const medications = await processFile(fileObj.path, fileObj.status);
       console.log(`📦 Found ${medications.length} items. Saving to database...`);
-      
+
       const batchSize = 250; // Smaller batches for safety
       for (let i = 0; i < medications.length; i += batchSize) {
         const batch = medications.slice(i, i + batchSize);
         await repo.save(batch);
         process.stdout.write(`.`);
       }
-      
+
       totalCount += medications.length;
       console.log(`\n✅ Finished ${fileObj.status}`);
     }

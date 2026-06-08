@@ -438,4 +438,44 @@ export class AppointmentRepository {
 
         return query.getCount();
     }
+
+    async hasActiveAppointmentForDay(
+        userId: string,
+        doctorId: string,
+        branchId: string,
+        dateStr: string,
+    ): Promise<boolean> {
+        const count = await this.appointmentRepository
+            .createQueryBuilder('apt')
+            .innerJoin('apt.slot', 'slot')
+            .innerJoin('slot.appointmentDay', 'day')
+            .where('apt.userId = :userId', { userId })
+            .andWhere('apt.doctorId = :doctorId', { doctorId })
+            .andWhere('day.branchId = :branchId', { branchId })
+            .andWhere('day.date = :dateStr', { dateStr })
+            .andWhere('apt.status NOT IN (:...statuses)', {
+                statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+            })
+            .getCount();
+
+        return count > 0;
+    }
+
+    async getActiveAppointmentsForDay(
+        doctorId: string,
+        branchId: string,
+        dateStr: string,
+    ): Promise<AppointmentEntity[]> {
+        return this.appointmentRepository
+            .createQueryBuilder('apt')
+            .innerJoin('apt.slot', 'slot')
+            .innerJoin('slot.appointmentDay', 'day')
+            .where('apt.doctorId = :doctorId', { doctorId })
+            .andWhere('day.branchId = :branchId', { branchId })
+            .andWhere('day.date = :dateStr', { dateStr })
+            .andWhere('apt.status NOT IN (:...statuses)', {
+                statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+            })
+            .getMany();
+    }
 }

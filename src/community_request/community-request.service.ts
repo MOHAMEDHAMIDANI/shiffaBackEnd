@@ -7,15 +7,19 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CommunityRequestEntity } from './entity/community-request.entity';
 import { CommunityResponseEntity } from './entity/community-response.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
+  blood_type,
+  community_request_category,
   community_request_status,
   community_request_urgency,
   notification_category,
   NotificationChannel,
   notification_priority,
 } from 'src/common/enum/all.enum';
+import { getWilayaByCode, getWilayaByName } from 'src/common/wilayas';
 import { NotificationEvent } from 'src/notification/events/notification-events';
 
 @Injectable()
@@ -25,6 +29,8 @@ export class CommunityRequestService {
     private readonly requestRepo: Repository<CommunityRequestEntity>,
     @InjectRepository(CommunityResponseEntity)
     private readonly responseRepo: Repository<CommunityResponseEntity>,
+    @InjectRepository(PatientEntity)
+    private readonly patientRepo: Repository<PatientEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
     private readonly eventEmitter: EventEmitter2,
@@ -40,10 +46,10 @@ export class CommunityRequestService {
       urgency: data.urgency || community_request_urgency.NORMAL,
       title: data.title,
       description: data.description,
-      latitude: data.latitude || user.latitude,
-      longitude: data.longitude || user.longitude,
-      locationLabel: data.locationLabel,
-      wilaya: data.wilaya,
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
+      locationLabel: data.locationLabel ?? null,
+      wilaya: data.wilaya ?? null,
       metadata: data.metadata,
       peopleNeeded: data.peopleNeeded,
     });
@@ -59,10 +65,16 @@ export class CommunityRequestService {
 
     const savedRequest = await this.requestRepo.save(request);
 
-    // Broadcast to nearby users asynchronously
-    this.broadcastNearby(savedRequest).catch((err) =>
-      console.error('Broadcast error:', err),
-    );
+    // Broadcast: for blood donations prefer location-based recipients then wilaya fallback.
+    if (savedRequest.category === community_request_category.BLOOD_DONATION) {
+      this.broadcastBloodDonationByLocationThenWilaya(savedRequest).catch((err) =>
+        console.error('Broadcast error:', err),
+      );
+    } else {
+      this.broadcastNearby(savedRequest).catch((err) =>
+        console.error('Broadcast error:', err),
+      );
+    }
 
     return savedRequest;
   }
@@ -89,13 +101,14 @@ export class CommunityRequestService {
       const parsedLat = parseFloat(lat);
       const parsedLng = parseFloat(lng);
       const r = radius ? parseFloat(radius) : 50; // Default 50km
+      const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( req.latitude ) ) * cos( radians( req.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( req.latitude ) ) ) )`;
 
       // Haversine formula
       qb.addSelect(
-        `( 6371 * acos( cos( radians(${parsedLat}) ) * cos( radians( req.latitude ) ) * cos( radians( req.longitude ) - radians(${parsedLng}) ) + sin( radians(${parsedLat}) ) * sin( radians( req.latitude ) ) ) )`,
+        distanceExpr,
         'distance',
       )
-        .having(`( 6371 * acos( cos( radians(${parsedLat}) ) * cos( radians( req.latitude ) ) * cos( radians( req.longitude ) - radians(${parsedLng}) ) + sin( radians(${parsedLat}) ) * sin( radians( req.latitude ) ) ) ) < :radius`, { radius: r })
+        .andWhere(`${distanceExpr} < :radius`, { lat: parsedLat, lng: parsedLng, radius: r })
         .orderBy('distance', 'ASC');
     } else {
       qb.orderBy('req.createdAt', 'DESC');
@@ -213,8 +226,24 @@ export class CommunityRequestService {
     return date;
   }
 
+  private resolveRequestBloodType(request: CommunityRequestEntity): string | null {
+    const bloodType = request.metadata?.bloodType || request.metadata?.blood_type;
+    if (!bloodType || typeof bloodType !== 'string') return null;
+
+    const normalized = bloodType.trim().toUpperCase();
+    return Object.values(blood_type).includes(normalized as blood_type)
+      ? normalized
+      : null;
+  }
+
+  private async broadcastBloodTypeTest(request: CommunityRequestEntity) {
+    // Disabled: global notify-all-by-blood-type is intentionally turned off.
+    // Use `broadcastBloodDonationByLocationThenWilaya` which prefers location then wilaya.
+    return;
+  }
+
   private async broadcastNearby(request: CommunityRequestEntity) {
-    if (!request.latitude || !request.longitude) return;
+    if (request.latitude == null || request.longitude == null) return;
 
     let radius = 10; // Normal
     let priority = notification_priority.NORMAL;
@@ -230,16 +259,17 @@ export class CommunityRequestService {
     }
 
     // Find nearby active users
+    const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( u.latitude ) ) * cos( radians( u.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( u.latitude ) ) ) )`;
     const nearbyUsers = await this.userRepo
       .createQueryBuilder('u')
       .where('u.isActive = :isActive', { isActive: true })
       .andWhere('u.id != :requesterId', { requesterId: request.requester_id })
       .andWhere('u.latitude IS NOT NULL AND u.longitude IS NOT NULL')
       .addSelect(
-        `( 6371 * acos( cos( radians(${request.latitude}) ) * cos( radians( u.latitude ) ) * cos( radians( u.longitude ) - radians(${request.longitude}) ) + sin( radians(${request.latitude}) ) * sin( radians( u.latitude ) ) ) )`,
+        distanceExpr,
         'distance',
       )
-      .having(`( 6371 * acos( cos( radians(${request.latitude}) ) * cos( radians( u.latitude ) ) * cos( radians( u.longitude ) - radians(${request.longitude}) ) + sin( radians(${request.latitude}) ) * sin( radians( u.latitude ) ) ) ) < :radius`, { radius })
+      .andWhere(`${distanceExpr} < :radius`, { lat: request.latitude, lng: request.longitude, radius })
       .getMany();
 
     const recipientIds = nearbyUsers.map((u) => u.id);
@@ -259,5 +289,102 @@ export class CommunityRequestService {
         } as NotificationEvent
       );
     }
+  }
+
+  // New flow for blood-donation requests:
+  // 1) If request has coordinates -> notify nearby patients (using patient lat/lng)
+  // 2) If no nearby recipients found -> fall back to notifying patients in the same wilaya
+  private async broadcastBloodDonationByLocationThenWilaya(request: CommunityRequestEntity) {
+    const bloodType = this.resolveRequestBloodType(request);
+
+    // Normalize request.wilaya to a canonical two-digit code when possible.
+    let wilayaCode: string | undefined;
+    let wilayaName: string | undefined;
+    if (request.wilaya) {
+      const byCode = getWilayaByCode(request.wilaya);
+      if (byCode) {
+        wilayaCode = byCode.code;
+        wilayaName = byCode.name;
+      } else {
+        const byName = getWilayaByName(request.wilaya as string);
+        if (byName) {
+          wilayaCode = byName.code;
+          wilayaName = byName.name;
+        } else {
+          // keep raw string as name fallback
+          wilayaName = String(request.wilaya);
+        }
+      }
+    }
+
+    // We'll prefer location-based recipients when coordinates are provided
+    if (request.latitude != null && request.longitude != null) {
+      const radius = request.urgency === community_request_urgency.CRITICAL ? 50 : request.urgency === community_request_urgency.HIGH ? 25 : 10;
+      const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( p.latitude ) ) * cos( radians( p.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( p.latitude ) ) ) )`;
+
+      const nearbyPatients = await this.patientRepo
+        .createQueryBuilder('p')
+        .innerJoin('p.user', 'user')
+        .select('user.id', 'userId')
+        .where('user.isActive = :isActive', { isActive: true })
+        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+        .andWhere('p.latitude IS NOT NULL AND p.longitude IS NOT NULL')
+        .addSelect(distanceExpr, 'distance')
+        .andWhere(`${distanceExpr} < :radius`, { lat: request.latitude, lng: request.longitude, radius })
+        .getRawMany<{ userId: string }>();
+
+      const recipientIds = nearbyPatients.map((r) => r.userId).filter(Boolean);
+
+      if (recipientIds.length > 0) {
+        this.eventEmitter.emit('notification.dispatch', {
+          type: 'community.request.blood_donation',
+          category: notification_category.COMMUNITY_REQUEST_NEARBY,
+          recipientIds,
+          title: `Besoin de sang: ${request.title}`,
+          message: request.description ? request.description.substring(0, 100) : 'Besoin de sang dans votre région.',
+          data: { requestId: request.id, bloodType, category: request.category },
+          channels: [NotificationChannel.IN_APP],
+          priority: notification_priority.NORMAL,
+        } as NotificationEvent);
+        return;
+      }
+    }
+
+    // No nearby recipients found (or no coords) -> try wilaya fallback
+    if (wilayaCode || wilayaName) {
+      // Patients don't have a direct `wilaya` column; use their linked branch's wilaya when available
+      const wilayaRecipients = await this.patientRepo
+        .createQueryBuilder('p')
+        .innerJoin('p.user', 'user')
+        .leftJoin('p.branch', 'br')
+        .select('user.id', 'userId')
+        .where('(' +
+          (wilayaCode ? 'br.wilaya = :wilayaCode' : '1=0') +
+          (wilayaName ? ' OR br.wilaya ILIKE :wilayaName' : '') +
+          ' OR p.address ILIKE :wilayaLike' +
+        ')', { wilayaCode, wilayaName: wilayaName ? `%${wilayaName}%` : undefined, wilayaLike: `%${wilayaName || ''}%` })
+        .andWhere('user.isActive = :isActive', { isActive: true })
+        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+        .getRawMany<{ userId: string }>();
+
+      const recipientIds = wilayaRecipients.map((r) => r.userId).filter(Boolean);
+
+      if (recipientIds.length > 0) {
+        this.eventEmitter.emit('notification.dispatch', {
+          type: 'community.request.blood_donation',
+          category: notification_category.COMMUNITY_REQUEST_NEARBY,
+          recipientIds,
+          title: `Besoin de sang: ${request.title}`,
+          message: request.description ? request.description.substring(0, 100) : 'Besoin de sang dans votre wilaya.',
+          data: { requestId: request.id, bloodType, category: request.category },
+          channels: [NotificationChannel.IN_APP],
+          priority: notification_priority.NORMAL,
+        } as NotificationEvent);
+        return;
+      }
+    }
+
+    // If still no recipients, we intentionally do NOT fall back to notify-all-by-blood-type
+    // per request — the previous global blood-type broadcast is left commented-out (not invoked).
   }
 }

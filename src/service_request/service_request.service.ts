@@ -37,7 +37,7 @@ export class ServiceRequestService {
     const isRecurring = data.isRecurring === true || data.isRecurring === 'true';
     const occurrences = parseInt(data.occurrences) || 1;
     const intervalHours = parseFloat(data.intervalHours) || 0;
-    const reminderMinutesBefore = parseInt(data.reminderMinutesBefore) || 15;
+    const reminderMinutesBefore = data.reminderMinutesBefore !== undefined ? parseInt(data.reminderMinutesBefore) : 10;
 
     const newRequest = this.requestRepo.create({
       ...data,
@@ -85,8 +85,14 @@ export class ServiceRequestService {
     // Schedule Jobs
     for (const occ of savedOccurrences) {
        const reminderFireTime = occ.scheduledAt.getTime() - reminderMinutesBefore * 60_000;
-       const escalationFireTime = occ.scheduledAt.getTime() + 5 * 60_000;
+       const escalationFireTime = occ.scheduledAt.getTime(); // Escalate at the exact time
        const now = Date.now();
+
+       this.logger.log(
+         `[SR-SCHEDULE] Occurrence ${occ.id}: scheduledAt=${occ.scheduledAt.toISOString()}, ` +
+         `reminderFireTime=${new Date(reminderFireTime).toISOString()} (${reminderMinutesBefore}m before), ` +
+         `escalationFireTime=${new Date(escalationFireTime).toISOString()}, now=${new Date(now).toISOString()}`
+       );
 
        if (reminderFireTime > now) {
          await this.boss.send('service-request-reminder', {
@@ -97,6 +103,9 @@ export class ServiceRequestService {
            startAfter: new Date(reminderFireTime),
            singletonKey: `sr-reminder:${occ.id}`,
          });
+         this.logger.log(`[SR-SCHEDULE] Reminder job CREATED for occ ${occ.id}, fires at ${new Date(reminderFireTime).toISOString()}`);
+       } else {
+         this.logger.warn(`[SR-SCHEDULE] Reminder job SKIPPED for occ ${occ.id} — fire time is in the past`);
        }
 
        if (escalationFireTime > now) {
@@ -107,6 +116,9 @@ export class ServiceRequestService {
            startAfter: new Date(escalationFireTime),
            singletonKey: `sr-escalation:${occ.id}`,
          });
+         this.logger.log(`[SR-SCHEDULE] Escalation job CREATED for occ ${occ.id}, fires at ${new Date(escalationFireTime).toISOString()}`);
+       } else {
+         this.logger.warn(`[SR-SCHEDULE] Escalation job SKIPPED for occ ${occ.id} — fire time is in the past`);
        }
     }
 

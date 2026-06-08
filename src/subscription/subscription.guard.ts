@@ -6,7 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { SubscriptionService } from './subscription.service';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
 import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
 import { SubscriptionStatus, role_type } from 'src/common/enum/all.enum';
 
@@ -15,22 +15,22 @@ export const SKIP_SUBSCRIPTION_CHECK = 'skipSubscriptionCheck';
 @Injectable()
 export class SubscriptionGuard implements CanActivate {
   constructor(
-    private readonly subscriptionService: SubscriptionService,
+    private readonly lifecycleService: SubscriptionLifecycleService,
     private readonly reflector: Reflector,
   ) {}
 
   private resolveIds(request: any): { clinicId: string | null; branchId: string | null; doctorId: string | null } {
-    const clinicId = request?.user?.clinicId || 
-                     request?.params?.clinicId || 
-                     request?.query?.clinicId || 
-                     request?.query?.clinic_id || 
-                     request?.body?.clinicId || 
-                     request?.body?.clinic_id;
-                     
-    const branchId = request?.params?.branchId || 
-                     request?.query?.branchId || 
-                     request?.query?.branch_id || 
-                     request?.body?.branchId || 
+    const clinicId = request?.params?.clinicId ||
+                     request?.query?.clinicId ||
+                     request?.query?.clinic_id ||
+                     request?.body?.clinicId ||
+                     request?.body?.clinic_id ||
+                     request?.user?.clinicId;
+
+    const branchId = request?.params?.branchId ||
+                     request?.query?.branchId ||
+                     request?.query?.branch_id ||
+                     request?.body?.branchId ||
                      request?.body?.branch_id;
 
     const doctorId = request?.params?.doctorId ||
@@ -74,7 +74,7 @@ export class SubscriptionGuard implements CanActivate {
 
     const { clinicId: providedClinicId, branchId: providedBranchId, doctorId: providedDoctorId } = this.resolveIds(request);
 
-    const { clinicId, subscription } = await this.subscriptionService.resolveClinicIdAndSubscription(
+    const { clinicId, subscription } = await this.lifecycleService.resolveClinicIdAndSubscription(
       providedClinicId,
       providedBranchId,
       providedDoctorId,
@@ -91,7 +91,7 @@ export class SubscriptionGuard implements CanActivate {
     // and attach it so SubscriptionPlanGuard can use it
     if (subscription && subscription.plan) {
       try {
-        const effectivePlan = await this.subscriptionService.resolveEffectivePlan(clinicId, true);
+        const effectivePlan = await this.lifecycleService.resolveEffectivePlan(clinicId, true);
         if (effectivePlan) {
           // Attach effective plan data onto the subscription's plan for downstream guards
           request.subscription.effectivePlan = effectivePlan;
@@ -101,7 +101,7 @@ export class SubscriptionGuard implements CanActivate {
       }
     }
 
-    if (!subscription || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(subscription.status)) {
+    if (!subscription || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.GRACE].includes(subscription.status)) {
       throw new HttpException(
         {
           statusCode: HttpStatus.PAYMENT_REQUIRED,
