@@ -22,8 +22,8 @@ export class SubscriptionPlanEntity {
   @Column({ type: 'jsonb', default: {} })
   features: Record<string, boolean>;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'monthly_price_usd', default: 0 })
-  monthlyPriceUSD: number;
+  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'yearly_price_dzd', default: 0 })
+  yearlyPriceDZD: number;
 
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;

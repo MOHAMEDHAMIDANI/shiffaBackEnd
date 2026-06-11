@@ -4,10 +4,6 @@ import { Repository } from 'typeorm';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
 
-/**
- * Seeds required subscription plans at application startup.
- * Runs once via OnApplicationBootstrap — no runtime seeding elsewhere.
- */
 @Injectable()
 export class SubscriptionSeeder implements OnApplicationBootstrap {
   private readonly logger = new Logger(SubscriptionSeeder.name);
@@ -18,9 +14,10 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
-    const [solo, clinic] = await Promise.all([
+    const [solo, clinic, enterprise] = await Promise.all([
       this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.SOLO, isActive: true } }),
       this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.CLINIC, isActive: true } }),
+      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.ENTERPRISE, isActive: true } }),
     ]);
 
     if (!solo) {
@@ -32,31 +29,36 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       await this.seedClinicPlan();
       this.logger.log('Seeded default CLINIC plan');
     }
+
+    if (!enterprise) {
+      await this.seedEnterprisePlan();
+      this.logger.log('Seeded default ENTERPRISE plan');
+    }
   }
 
   private async seedSoloPlan(): Promise<SubscriptionPlanEntity> {
     const plan = this.planRepo.create({
-      name: 'Solo Doctor',
+      name: 'Small Clinic',
       tier: SubscriptionPlanTier.SOLO,
       maxDoctors: 1,
-      maxBranches: 0,
+      maxBranches: 1, // minimum required — included, not billed separately
       features: {
         billing: true,
-        visit: true,
-        inpatient: false,
-        analytics: false,
-        patient_management: true,
+        catalog: true,
         appointments: true,
         queue_management: true,
         medical_records: true,
-        doctor_management: false,
+        patient_management: true,
         schedule_management: true,
-        staff_management: false,
+        // unlocked at Clinic+
+        analytics: false,
+        inpatient: false,
         inventory: false,
-        catalog: true,
+        staff_management: false,
+        doctor_management: false,
         online_consultancy: false,
       },
-      monthlyPriceUSD: 9.99,
+      yearlyPriceDZD: 119.88,
       isActive: true,
     });
     return this.planRepo.save(plan);
@@ -67,24 +69,50 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       name: 'Clinic',
       tier: SubscriptionPlanTier.CLINIC,
       maxDoctors: 10,
-      maxBranches: 3,
+      maxBranches: 5,
       features: {
         billing: true,
-        visit: true,
-        inpatient: true,
-        analytics: true,
-        patient_management: true,
+        catalog: true,
         appointments: true,
         queue_management: true,
         medical_records: true,
-        doctor_management: true,
+        patient_management: true,
         schedule_management: true,
-        staff_management: true,
+        analytics: true,
+        inpatient: true,
         inventory: true,
-        catalog: true,
+        staff_management: true,
+        doctor_management: true,
         online_consultancy: true,
       },
-      monthlyPriceUSD: 49.99,
+      yearlyPriceDZD: 599.88,
+      isActive: true,
+    });
+    return this.planRepo.save(plan);
+  }
+
+  private async seedEnterprisePlan(): Promise<SubscriptionPlanEntity> {
+    const plan = this.planRepo.create({
+      name: 'Enterprise',
+      tier: SubscriptionPlanTier.ENTERPRISE,
+      maxDoctors: -1,   // -1 = unlimited
+      maxBranches: -1,  // -1 = unlimited
+      features: {
+        billing: true,
+        catalog: true,
+        appointments: true,
+        queue_management: true,
+        medical_records: true,
+        patient_management: true,
+        schedule_management: true,
+        analytics: true,
+        inpatient: true,
+        inventory: true,
+        staff_management: true,
+        doctor_management: true,
+        online_consultancy: true,
+      },
+      yearlyPriceDZD: 0, // custom / negotiated offline
       isActive: true,
     });
     return this.planRepo.save(plan);
