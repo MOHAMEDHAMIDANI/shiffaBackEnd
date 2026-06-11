@@ -20,7 +20,7 @@ export interface EffectivePlan {
   maxDoctors: number;
   maxBranches: number;
   features: Record<string, boolean>;
-  monthlyPriceUSD?: number; // Only included for admins
+  yearlyPriceDZD?: number; // Only included for admins
   isActive: boolean;
   hasOverride: boolean;
   overrideId?: string;
@@ -118,7 +118,7 @@ export class SubscriptionLifecycleService {
     const basePlan = subscription.plan;
     const override = await this.planService.findOverrideForClinicPlan(clinicId, basePlan.id);
 
-    const effective: EffectivePlan = {
+    const  effective: EffectivePlan = {
       id: basePlan.id,
       name: basePlan.name,
       tier: basePlan.tier,
@@ -132,9 +132,9 @@ export class SubscriptionLifecycleService {
     };
 
     if (includePrice) {
-      effective.monthlyPriceUSD = override?.monthlyPriceUSD != null
-        ? Number(override.monthlyPriceUSD)
-        : Number(basePlan.monthlyPriceUSD);
+      effective.yearlyPriceDZD = override?.yearlyPriceDZD != null
+        ? Number(override.yearlyPriceDZD)
+        : Number(basePlan.yearlyPriceDZD);
     }
 
     return effective;

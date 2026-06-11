@@ -29,11 +29,11 @@ export class CreateClinicOverrideDto {
   @IsObject()
   features?: Record<string, boolean>;
 
-  @ApiPropertyOptional({ example: 39.99, description: 'Custom monthly price for this clinic' })
+  @ApiPropertyOptional({ example: 39.99, description: 'Custom yearly price for this clinic' })
   @IsOptional()
   @IsNumber()
   @Min(0)
-  monthlyPriceUSD?: number;
+  yearlyPriceDZD?: number;
 
   @ApiPropertyOptional({ example: 'Special pricing for early adopter' })
   @IsOptional()

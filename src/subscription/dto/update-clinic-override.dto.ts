@@ -25,7 +25,7 @@ export class UpdateClinicOverrideDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  monthlyPriceUSD?: number;
+  yearlyPriceDZD?: number;
 
   @ApiPropertyOptional({ example: 'Updated pricing after contract renewal' })
   @IsOptional()

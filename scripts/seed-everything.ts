@@ -373,7 +373,7 @@ async function seed() {
     tier: SubscriptionPlanTier.SOLO,
     maxDoctors: 1,
     maxBranches: 1,
-    monthlyPriceUSD: 29.99,
+    yearlyPriceDZD: 29.99,
     features: {
       billing: true,
       chat: true,
@@ -387,7 +387,7 @@ async function seed() {
     tier: SubscriptionPlanTier.CLINIC,
     maxDoctors: 10,
     maxBranches: 3,
-    monthlyPriceUSD: 99.99,
+    yearlyPriceDZD: 119.88,
     features: {
       billing: true,
       chat: true,
@@ -401,7 +401,7 @@ async function seed() {
     tier: SubscriptionPlanTier.PREMIUM,
     maxDoctors: 100,
     maxBranches: 20,
-    monthlyPriceUSD: 249.99,
+    yearlyPriceDZD: 599.88,
     features: {
       billing: true,
       chat: true,

@@ -33,7 +33,7 @@ export class CreatePlanDto {
   @ApiProperty({ example: 49.99 })
   @IsNumber()
   @Min(0)
-  monthlyPriceUSD: number;
+  yearlyPriceDZD: number;
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()

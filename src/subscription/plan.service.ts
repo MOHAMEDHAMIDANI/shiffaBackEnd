@@ -38,7 +38,7 @@ export class PlanService {
       maxDoctors: dto.maxDoctors,
       maxBranches: dto.maxBranches,
       features: dto.features,
-      monthlyPriceUSD: dto.monthlyPriceUSD,
+      yearlyPriceDZD: dto.yearlyPriceDZD,
       isActive: dto.isActive ?? true,
     });
     return this.planRepo.save(plan);
@@ -140,7 +140,7 @@ export class PlanService {
       maxDoctors: dto.maxDoctors ?? null,
       maxBranches: dto.maxBranches ?? null,
       features: dto.features ?? null,
-      monthlyPriceUSD: dto.monthlyPriceUSD ?? null,
+      yearlyPriceDZD: dto.yearlyPriceDZD ?? null,
       notes: dto.notes ?? null,
     });
     return this.overrideRepo.save(override);
@@ -155,7 +155,7 @@ export class PlanService {
     if (dto.maxDoctors !== undefined) override.maxDoctors = dto.maxDoctors;
     if (dto.maxBranches !== undefined) override.maxBranches = dto.maxBranches;
     if (dto.features !== undefined) override.features = dto.features;
-    if (dto.monthlyPriceUSD !== undefined) override.monthlyPriceUSD = dto.monthlyPriceUSD;
+    if (dto.yearlyPriceDZD !== undefined) override.yearlyPriceDZD = dto.yearlyPriceDZD;
     if (dto.notes !== undefined) override.notes = dto.notes;
 
     return this.overrideRepo.save(override);
