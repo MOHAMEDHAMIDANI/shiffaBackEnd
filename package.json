@@ -22,11 +22,11 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed": "ts-node -r tsconfig-paths/register scripts/seed-everything.ts",
-    "seed:staff": "ts-node -r tsconfig-paths/register scripts/seed-clinic-staff-test.ts",
-    "seed:medications": "ts-node -r tsconfig-paths/register scripts/import-algerian-nomenclature.ts",
-    "db:cleanup": "ts-node -r tsconfig-paths/register scripts/cleanup-orphaned-patients.ts",
-    "import:nomenclature": "npx ts-node scripts/import-algerian-nomenclature.ts"
+    "seed": "node -r ts-node/register -r tsconfig-paths/register ./scripts/seed-everything.ts",
+    "seed:staff": "node -r ts-node/register -r tsconfig-paths/register ./scripts/seed-clinic-staff-test.ts",
+    "seed:medications": "node -r ts-node/register -r tsconfig-paths/register ./scripts/import-algerian-nomenclature.ts",
+    "db:cleanup": "node -r ts-node/register -r tsconfig-paths/register ./scripts/cleanup-orphaned-patients.ts",
+    "import:nomenclature": "node -r ts-node/register -r tsconfig-paths/register ./scripts/import-algerian-nomenclature.ts"
   },
   "dependencies": {
     "@nestjs/cache-manager": "^3.0.1",
