@@ -369,15 +369,26 @@ export class AppointmentRepository {
         status: appointment_status,
         skip: number,
         limit: number,
+        clinicId?: string,
+        branchId?: string,
     ): Promise<AppointmentEntity[]> {
-        return this.appointmentRepository
+        const query = this.appointmentRepository
             .createQueryBuilder('apt')
             .leftJoinAndSelect('apt.user', 'user')
             .leftJoinAndSelect('apt.doctor', 'doctor')
             .leftJoinAndSelect('apt.slot', 'slot')
             .leftJoinAndSelect('slot.appointmentDay', 'day')
             .where('apt.doctorId = :doctorId', { doctorId })
-            .andWhere('apt.status = :status', { status })
+            .andWhere('apt.status = :status', { status });
+
+        if (clinicId) {
+            query.andWhere('apt.clinicId = :clinicId', { clinicId });
+        }
+        if (branchId) {
+            query.andWhere('day.branchId = :branchId', { branchId });
+        }
+
+        return query
             .skip(skip)
             .take(limit)
             .orderBy('apt.createdAt', 'DESC')
@@ -387,12 +398,24 @@ export class AppointmentRepository {
     async countAppointmentsByDoctorAndStatus(
         doctorId: string,
         status: appointment_status,
+        clinicId?: string,
+        branchId?: string,
     ): Promise<number> {
-        return this.appointmentRepository
+        const query = this.appointmentRepository
             .createQueryBuilder('apt')
+            .leftJoin('apt.slot', 'slot')
+            .leftJoin('slot.appointmentDay', 'day')
             .where('apt.doctorId = :doctorId', { doctorId })
-            .andWhere('apt.status = :status', { status })
-            .getCount();
+            .andWhere('apt.status = :status', { status });
+
+        if (clinicId) {
+            query.andWhere('apt.clinicId = :clinicId', { clinicId });
+        }
+        if (branchId) {
+            query.andWhere('day.branchId = :branchId', { branchId });
+        }
+
+        return query.getCount();
     }
 
     async findAppointmentsByClinicAndStatus(

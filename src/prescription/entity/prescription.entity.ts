@@ -10,6 +10,7 @@ import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -33,6 +34,13 @@ export class PrescriptionEntity {
 
   @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: true })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id', nullable: true })
+  patientId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })

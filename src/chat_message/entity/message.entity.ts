@@ -62,6 +62,14 @@ export class MessageEntity {
     transcription?: string;
   };
 
+  @Column({ type: 'json', nullable: true, transformer: getEncryptionTransformer() })
+  mentions: Array<{
+    userId: string;
+    userName: string;
+    offset: number;
+    length: number;
+  }>;
+
   // Reply functionality
   @ManyToOne(() => MessageEntity, { nullable: true })
   @JoinColumn({ name: 'reply_to_id' })

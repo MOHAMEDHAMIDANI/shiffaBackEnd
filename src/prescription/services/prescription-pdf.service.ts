@@ -140,11 +140,20 @@ export class PrescriptionPdfService {
 
         // ── Resolve patient data ───────────────────────────────────────
         const patientUser = prescription.user;
-        const patient = prescription.userId
+        // Try to find PatientEntity: first via userId, then fall back to the loaded relation
+        let patient = prescription.userId
           ? await this.patientRepository.findOne({
               where: { userId: prescription.userId },
             })
           : null;
+        if (!patient && (prescription as any).patient) {
+          patient = (prescription as any).patient;
+        }
+        if (!patient && (prescription as any).patientId) {
+          patient = await this.patientRepository.findOne({
+            where: { id: (prescription as any).patientId },
+          });
+        }
         const ticket = prescription.queueTicket;
         const appointment = prescription.appointment;
 

@@ -144,6 +144,14 @@ export class PrescriptionService {
       }
     }
 
+    // Sanitize user/patient IDs
+    if (!prescriptionData.userId || prescriptionData.userId.trim() === '') {
+      prescriptionData.userId = null;
+    }
+    if (!prescriptionData.patientId || prescriptionData.patientId.trim() === '') {
+      prescriptionData.patientId = null;
+    }
+
     const prescription = await this.prescriptionRepository.create({
       ...prescriptionData,
       createdById: audit?.performedBy ?? dto.doctorId,
@@ -575,10 +583,10 @@ export class PrescriptionService {
   }
 
   async getPrescriptionsByPatient(
-    userId: string,
+    patientOrUserId: string,
     filters?: FilterPrescriptionDto,
   ) {
-    return this.prescriptionRepository.findByPatient(userId, filters);
+    return this.prescriptionRepository.findByPatient(patientOrUserId, filters);
   }
 
   async getPrescriptionsByDoctor(

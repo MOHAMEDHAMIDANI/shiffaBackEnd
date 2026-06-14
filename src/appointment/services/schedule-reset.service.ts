@@ -248,6 +248,8 @@ export class ScheduleResetService {
       for (const app of appointments) {
         const day = await queryRunner.manager
           .createQueryBuilder(AppointmentDayEntity, 'day')
+          .leftJoinAndSelect('day.doctor', 'doctor')
+          .leftJoinAndSelect('doctor.user', 'user')
           .where('day.doctorId = :doctorId', { doctorId })
           .andWhere('day.clinicId = :clinicId', { clinicId })
           .andWhere('day.branchId = :branchId', { branchId })
@@ -289,6 +291,13 @@ export class ScheduleResetService {
 
           reassigned++;
 
+          let doctorName = '';
+          let formattedDate = app.dateKey;
+          
+          if (day?.doctor?.user) {
+            doctorName = `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
+          }
+
           this.eventEmitter.emit('appointment.rescheduled', {
             eventName: 'appointment.rescheduled',
             appointmentId: app.id,
@@ -297,6 +306,9 @@ export class ScheduleResetService {
             clinicId: app.clinicId,
             channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
             context: {
+              doctorName,
+              date: formattedDate,
+              time: newSlot.startTime.substring(0, 5),
               rescheduledBy: 'SYSTEM',
               reason: 'Clinic working hours were updated',
             },
@@ -310,6 +322,13 @@ export class ScheduleResetService {
 
           needsRescheduling++;
 
+          let doctorName = '';
+          let formattedDate = app.dateKey;
+          
+          if (day?.doctor?.user) {
+            doctorName = `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
+          }
+
           this.eventEmitter.emit('appointment.needs_rescheduling', {
             eventName: 'appointment.needs_rescheduling',
             appointmentId: app.id,
@@ -318,6 +337,8 @@ export class ScheduleResetService {
             clinicId: app.clinicId,
             channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
             context: {
+              doctorName,
+              date: formattedDate,
               reason:
                 'Clinic working hours were updated and your time is no longer available',
             },

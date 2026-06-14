@@ -85,6 +85,9 @@ import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
 import { CommunityRequestModule } from './community_request/community-request.module';
 
+// Specialty Modules (dedicated pages per medical specialty)
+import { SpecialtyModule } from './specialty/specialty.module';
+
 @Module({
   imports: [
     PgBossModule,
@@ -177,6 +180,7 @@ import { CommunityRequestModule } from './community_request/community-request.mo
     ServiceRequestModule,
     VitalsModule,
     CommunityRequestModule,
+    SpecialtyModule,
 
     ThrottlerModule.forRoot({
       throttlers: [

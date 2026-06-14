@@ -625,9 +625,13 @@ export class AuthService {
 
     // 3. Resolve Doctor ID if applicable
     let doctorId = null;
+    let specialization = null;
     if (user.role === role_type.DOCTOR) {
       const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
-      if (doctor) doctorId = doctor.id;
+      if (doctor) {
+        doctorId = doctor.id;
+        specialization = doctor.specialization;
+      }
     }
 
     return {
@@ -635,6 +639,7 @@ export class AuthService {
       permissions,
       maxClinics,
       doctorId,
+      doctorSpecialization: specialization,
       clinic: clinicData,
       subscription: clinicData?.subscription,
     };

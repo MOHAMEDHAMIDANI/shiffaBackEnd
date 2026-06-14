@@ -23,6 +23,7 @@ export class PrescriptionRepository {
       relations: [
         'items',
         'user',
+        'patient',
         'doctor',
         'doctor.user',
         'clinic',
@@ -38,10 +39,27 @@ export class PrescriptionRepository {
   }
 
   async findByPatient(
-    userId: string,
+    patientOrUserId: string,
     filters?: FilterPrescriptionDto,
   ): Promise<{ data: PrescriptionEntity[]; total: number }> {
-    return this.findWithFilters({ userId }, filters);
+    let customWhere = '(prescription.patientId = :id OR prescription.userId = :id)';
+    let params: any = { id: patientOrUserId };
+
+    // Attempt to find patient to see if they have a userId.
+    // We use a try-catch or .catch to handle the case where patientOrUserId is actually a userId.
+    const patient = await this.repository.manager
+      .findOne('PatientEntity', { where: { id: patientOrUserId } })
+      .catch(() => null) as any;
+
+    if (patient && patient.userId) {
+      customWhere = '(prescription.patientId = :id OR prescription.userId = :userId OR prescription.userId = :id)';
+      params.userId = patient.userId;
+    }
+
+    return this.findWithFilters(
+      { customWhere, params },
+      filters
+    );
   }
 
   async findByDoctor(
@@ -66,6 +84,7 @@ export class PrescriptionRepository {
       relations: [
         'items',
         'user',
+        'patient',
         'doctor',
         'doctor.user',
         'clinic',
@@ -86,6 +105,7 @@ export class PrescriptionRepository {
       relations: [
         'items',
         'user',
+        'patient',
         'doctor',
         'doctor.user',
         'clinic',
@@ -112,22 +132,27 @@ export class PrescriptionRepository {
   }
 
   private async findWithFilters(
-    baseWhere: Record<string, any>,
+    baseWhere: Record<string, any> | { customWhere: string; params: Record<string, any> },
     filters?: FilterPrescriptionDto,
   ): Promise<{ data: PrescriptionEntity[]; total: number }> {
     const qb = this.repository
       .createQueryBuilder('prescription')
       .leftJoinAndSelect('prescription.items', 'items')
       .leftJoinAndSelect('prescription.user', 'user')
+      .leftJoinAndSelect('prescription.patient', 'patient')
       .leftJoinAndSelect('prescription.doctor', 'doctor')
       .leftJoinAndSelect('doctor.user', 'docUser')
       .leftJoinAndSelect('prescription.clinic', 'clinic')
       .leftJoinAndSelect('prescription.queueTicket', 'queueTicket')
       .leftJoinAndSelect('prescription.appointment', 'appointment');
 
-    Object.entries(baseWhere).forEach(([key, value]) => {
-      qb.andWhere(`prescription.${key} = :${key}`, { [key]: value });
-    });
+    if ('customWhere' in baseWhere) {
+      qb.andWhere(baseWhere.customWhere, baseWhere.params);
+    } else {
+      Object.entries(baseWhere).forEach(([key, value]) => {
+        qb.andWhere(`prescription.${key} = :${key}`, { [key]: value });
+      });
+    }
 
     if (filters?.status) {
       qb.andWhere('prescription.status = :status', { status: filters.status });

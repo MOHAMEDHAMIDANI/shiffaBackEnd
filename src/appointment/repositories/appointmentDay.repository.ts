@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, DataSource, EntityManager } from 'typeorm';
 import { AppointmentEntity } from '../entity/appointment.entity';
@@ -507,7 +507,7 @@ export class AppointmentDayRepository {
 
             if (startMinutes >= endMinutes) {
                 this.logger.warn(`Skipping slot generation for day ${day.id} (${day.date}): startTime (${day.startTime} = ${startMinutes}m) is after or equal to endTime (${day.endTime} = ${endMinutes}m). Check branch clinic settings!`);
-                return [];
+                throw new BadRequestException(`Cannot generate slots for ${day.date}: Start time is after or equal to end time. Please check your branch clinic settings.`);
             }
 
             let slotDurationMinutes = this.parseDurationToMinutes(day.slotDuration);

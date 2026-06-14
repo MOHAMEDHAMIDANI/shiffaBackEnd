@@ -86,6 +86,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'appointment.needs_rescheduling': {
+    ar: {
+      title: 'إعادة جدولة الموعد مطلوبة',
+      body: 'عذراً، موعدك مع د. {{doctorName}} في {{date}} لم يعد متاحاً. يرجى اختيار وقت آخر. السبب: {{reason}}',
+    },
+    fr: {
+      title: 'Reprogrammation requise',
+      body: 'Désolé, votre rendez-vous avec Dr. {{doctorName}} le {{date}} n\'est plus disponible. Veuillez choisir une autre heure. Raison: {{reason}}',
+    },
+    en: {
+      title: 'Rescheduling Required',
+      body: 'Sorry, your appointment with Dr. {{doctorName}} on {{date}} is no longer available. Please select another time. Reason: {{reason}}',
+    },
+  },
+
   'appointment.reminder': {
     ar: {
       title: 'تذكير بالموعد',
@@ -341,15 +356,30 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
   'chat.message.pinned': {
     ar: {
       title: 'رسالة مثبتة',
-      body: 'تم تثبيت رسالة بواسطة {{senderName}}',
+      body: 'قام {{senderName}} بتثبيت رسالة في {{conversationTitle}}.',
     },
     fr: {
-      title: 'Message épinglé',
-      body: 'Un message a été épinglé par {{senderName}}',
+      title: 'Message Épinglé',
+      body: '{{senderName}} a épinglé un message dans {{conversationTitle}}.',
     },
     en: {
       title: 'Message Pinned',
       body: 'A message was pinned by {{senderName}}',
+    },
+  },
+
+  'chat.user.mentioned': {
+    ar: {
+      title: 'تمت الإشارة إليك',
+      body: 'أشار إليك {{senderName}} في محادثة: "{{messagePreview}}"',
+    },
+    fr: {
+      title: 'Vous avez été mentionné',
+      body: '{{senderName}} vous a mentionné: "{{messagePreview}}"',
+    },
+    en: {
+      title: 'You were mentioned',
+      body: '{{senderName}} mentioned you: "{{messagePreview}}"',
     },
   },
 

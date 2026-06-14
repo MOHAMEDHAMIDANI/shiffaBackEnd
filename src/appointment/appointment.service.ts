@@ -838,6 +838,8 @@ export class AppointmentService {
           // update appointment to reference the new slot
           await manager.update(AppointmentEntity, { id }, {
             slotId: newSlotId,
+            status: appointment_status.PENDING,
+            statusChangedAt: new Date(),
             rescheduleReason: reason,
           } as any);
 
@@ -1101,6 +1103,8 @@ export class AppointmentService {
     page: number,
     limit: number,
     status: string | undefined,
+    clinicId: string | undefined,
+    branchId: string | undefined,
     res: Response,
   ) {
     try {
@@ -1118,10 +1122,14 @@ export class AppointmentService {
           appointment_status.NEEDS_RESCHEDULING,
           skip,
           limit,
+          clinicId,
+          branchId,
         );
         total = await this.appointmentRepository.countAppointmentsByDoctorAndStatus(
           doctorId,
           appointment_status.NEEDS_RESCHEDULING,
+          clinicId,
+          branchId,
         );
       } else {
         appointments = await this.appointmentRepository.findAppointmentsByDoctorAndDateRange(
@@ -1498,6 +1506,38 @@ export class AppointmentService {
         status: 'NO_SHOW',
       });
 
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
+      this.eventEmitter.emit('appointment.noshow', {
+        eventName: 'appointment.noshow',
+        appointmentId: id,
+        patientId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          doctorName,
+          date: formattedDate,
+        },
+        data: { appointmentId: id },
+      });
+
       // Invalidate calendar cache BEFORE sending success response
       const updatedApt =
         await this.appointmentRepository.findAppointmentById(id);
@@ -1544,6 +1584,24 @@ export class AppointmentService {
         status: 'COMPLETED',
       });
 
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
       this.eventEmitter.emit('appointment.completed', {
         eventName: 'appointment.completed',
         appointmentId: id,
@@ -1551,7 +1609,10 @@ export class AppointmentService {
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP],
-        context: {},
+        context: {
+          doctorName,
+          date: formattedDate,
+        },
         data: { appointmentId: id },
       });
 
@@ -1653,6 +1714,24 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
       });
 
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
       this.eventEmitter.emit('appointment.cancelled', {
         eventName: 'appointment.cancelled',
         appointmentId: id,
@@ -1661,6 +1740,8 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
+          doctorName,
+          date: formattedDate,
           cancelledBy: 'DOCTOR',
           reason: reason || 'Cancelled by doctor',
         },
@@ -1757,11 +1838,15 @@ export class AppointmentService {
         // 3. Update appointment with new slot
         await manager.update(AppointmentEntity, { id }, {
           slotId: newSlotId,
+          status: appointment_status.PENDING,
           rescheduledReason: reason || 'Rescheduled by doctor',
           statusChangedAt: new Date(),
         } as any);
 
-        return await manager.findOne(AppointmentEntity, { where: { id } });
+        return await manager.findOne(AppointmentEntity, {
+          where: { id },
+          relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+        });
       });
 
       // Invalidate cache for BOTH old and new dates
@@ -1776,6 +1861,23 @@ export class AppointmentService {
         clinicId: updated?.clinicId,
       });
 
+      let doctorName = '';
+      let formattedDate = '';
+      let formattedTime = '';
+      if (updated) {
+        if (updated.doctor?.user) {
+          doctorName = `${updated.doctor.user.firstName || ''} ${updated.doctor.user.lastName || ''}`.trim();
+        }
+        if (updated.slot?.appointmentDay?.date) {
+          formattedDate = typeof updated.slot.appointmentDay.date === 'string'
+            ? updated.slot.appointmentDay.date
+            : new Date(updated.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+        if (updated.slot?.startTime) {
+          formattedTime = updated.slot.startTime.substring(0, 5);
+        }
+      }
+
       this.eventEmitter.emit('appointment.rescheduled', {
         eventName: 'appointment.rescheduled',
         appointmentId: id,
@@ -1784,6 +1886,9 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
+          doctorName,
+          date: formattedDate,
+          time: formattedTime,
           rescheduledBy: 'DOCTOR',
           reason: reason || 'Rescheduled by doctor',
         },

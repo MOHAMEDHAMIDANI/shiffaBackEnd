@@ -25,6 +25,10 @@ export class CreatePrescriptionDto {
   userId?: string;
 
   @IsUUID()
+  @IsOptional()
+  patientId?: string;
+
+  @IsUUID()
   @IsNotEmpty()
   doctorId: string;
 

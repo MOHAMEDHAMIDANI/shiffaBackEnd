@@ -138,7 +138,7 @@ export class ClinicStaffController {
   }
 
   @Get('staff-roles/:clinicId')
-  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @Roles(role_type.SUPER_ADMIN, role_type.DOCTOR, ...ALL_CLINIC_ROLES)
   // No strict permission required - read-only endpoint for task routing UI
   @ApiOperation({ summary: 'Get all system and custom roles with active staff counts' })
   async getStaffRolesWithCounts(

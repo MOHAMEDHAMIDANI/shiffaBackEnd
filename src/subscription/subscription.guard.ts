@@ -101,7 +101,28 @@ export class SubscriptionGuard implements CanActivate {
       }
     }
 
+    let isActuallyExpired = false;
+
     if (!subscription || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.GRACE].includes(subscription.status)) {
+      isActuallyExpired = true;
+    } else {
+      let baseDate: Date | null = null;
+      if (subscription.endDate) {
+        baseDate = new Date(subscription.endDate);
+      } else if (subscription.trialEndsAt) {
+        baseDate = new Date(subscription.trialEndsAt);
+      }
+
+      if (baseDate) {
+        const graceEnd = new Date(baseDate);
+        graceEnd.setDate(graceEnd.getDate() + (subscription.gracePeriodDays ?? 7));
+        if (new Date() > graceEnd) {
+          isActuallyExpired = true;
+        }
+      }
+    }
+
+    if (isActuallyExpired) {
       throw new HttpException(
         {
           statusCode: HttpStatus.PAYMENT_REQUIRED,

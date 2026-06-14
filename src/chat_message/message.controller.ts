@@ -54,6 +54,12 @@ export class MessageController {
       senderType: ParticipantType;
       content: string;
       replyToId?: string;
+      mentions?: Array<{
+        userId: string;
+        userName: string;
+        offset: number;
+        length: number;
+      }>;
       ipAddress?: string;
       deviceInfo?: string;
     },
@@ -68,6 +74,7 @@ export class MessageController {
       senderType: dto.senderType,
       content: dto.content,
       replyToId: dto.replyToId,
+      mentions: dto.mentions,
       metadata: {
         ipAddress: dto.ipAddress,
         deviceInfo: dto.deviceInfo,

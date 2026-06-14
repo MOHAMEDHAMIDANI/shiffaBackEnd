@@ -42,6 +42,7 @@ export class ChatGateway {
     this.eventEmitter.on('messages.read', (data) => this.handleMessagesRead(data));
     this.eventEmitter.on('typing.started', (data) => this.handleTypingStarted(data));
     this.eventEmitter.on('typing.stopped', (data) => this.handleTypingStopped(data));
+    this.eventEmitter.on('user.mentioned', (data) => this.handleUserMentioned(data));
   }
 
   async handleConnection(client: Socket) {
@@ -183,6 +184,17 @@ export class ChatGateway {
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('typing_stopped', { userId: data.userId });
+  }
+
+  private handleUserMentioned(data: {
+    userId: string;
+    conversationId: string;
+    messageId: string;
+    mentionedBy: string;
+    messagePreview: string;
+  }) {
+    if (!this.server) return;
+    this.server.to(`user:${data.userId}`).emit('mentioned', data);
   }
 
   private extractTokenFromCookies(client: Socket): string | null {

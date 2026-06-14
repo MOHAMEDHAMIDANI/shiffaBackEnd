@@ -632,4 +632,60 @@ export class ConversationService {
 
     return conversation;
   }
+
+  async getOrCreateClinicStaff1on1Conversation(
+    clinicManagerId: string,
+    staffUserId: string,
+    createdBy: string,
+  ): Promise<ConversationEntity> {
+    if (!clinicManagerId || !staffUserId) {
+      throw new BadRequestException('clinicManagerId and staffUserId are required');
+    }
+
+    let conversation = await this.conversationRepo.findOne({
+      where: {
+        type: ConversationType.CLINIC_STAFF,
+        patientId: clinicManagerId,
+        doctorId: staffUserId,
+        isGroup: false,
+      },
+    });
+
+    if (conversation) {
+      return conversation;
+    }
+
+    conversation = this.conversationRepo.create({
+      type: ConversationType.CLINIC_STAFF,
+      patientId: clinicManagerId,
+      doctorId: staffUserId,
+      isGroup: false,
+      isClinicStaffOnly: true,
+      isPermanent: false,
+      isPinnedByDefault: false,
+      allowVoiceMessages: true,
+      allowFileSharing: true,
+      createdBy,
+    });
+
+    conversation = await this.conversationRepo.save(conversation);
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: clinicManagerId,
+      participantType: ParticipantType.CLINIC_MANAGER,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    await this.addParticipant({
+      conversationId: conversation.id,
+      participantId: staffUserId,
+      participantType: ParticipantType.NURSE,
+      role: ParticipantRole.MEMBER,
+      canLeave: false,
+    });
+
+    return conversation;
+  }
 }

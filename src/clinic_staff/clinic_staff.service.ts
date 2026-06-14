@@ -29,6 +29,7 @@ import {
   ParticipantType,
   leave_request_status,
   staff_permission,
+  staff_role_type,
 } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
@@ -554,6 +555,27 @@ export class ClinicStaffService {
         branchAssignment.branchIds,
         branchAssignment.allBranches,
       );
+
+      // Auto-add staff to branch chat channels
+      try {
+        const participantType = this.mapRoleToParticipantType(dto.role || staff.role);
+        const chatBranchIds = branchAssignment.allBranches
+          ? []
+          : branchAssignment.branchIds.length
+            ? branchAssignment.branchIds
+            : branchAssignment.primaryBranchId
+              ? [branchAssignment.primaryBranchId]
+              : [];
+        for (const bId of chatBranchIds) {
+          await this.conversationService.addStaffToBranchChat(
+            staff.userId,
+            participantType,
+            bId,
+          );
+        }
+      } catch (err) {
+        this.logger.warn(`Failed to add staff to chat channels: ${err.message}`);
+      }
     }
 
     // Audit Log (Staff Updated) - Only if sensitive fields changed or admin provided

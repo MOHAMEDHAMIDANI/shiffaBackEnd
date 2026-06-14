@@ -246,6 +246,7 @@ export const NOTIFICATION_EVENTS = {
   // Chat
   CHAT_MESSAGE_NEW: 'chat.message.new',
   CHAT_MESSAGE_PINNED: 'chat.message.pinned',
+  CHAT_USER_MENTIONED: 'chat.user.mentioned',
 
   // Clinic
   CLINIC_JOIN_REQUESTED: 'clinic.join.requested',
@@ -340,6 +341,7 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
 
   [NOTIFICATION_EVENTS.CHAT_MESSAGE_NEW]: notification_category.NEW_MESSAGE,
   [NOTIFICATION_EVENTS.CHAT_MESSAGE_PINNED]: notification_category.NEW_MESSAGE,
+  [NOTIFICATION_EVENTS.CHAT_USER_MENTIONED]: notification_category.NEW_MESSAGE,
 
   [NOTIFICATION_EVENTS.CLINIC_JOIN_REQUESTED]:
     notification_category.CLINIC_ANNOUNCEMENT,
