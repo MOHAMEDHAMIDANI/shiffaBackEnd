@@ -42,6 +42,7 @@ import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
 import { ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
 import { filterPermissionsByPlan } from 'src/common/permissions/staff-permission-catalog';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
+import { TEST_USERS_EMAILS, TEST_USERS } from 'src/common/constants/test-users';
 
 @Injectable()
 export class AuthService {
@@ -706,7 +707,8 @@ export class AuthService {
     if (!pendingRaw) throw new OTPExpiredException('OTP has expired or is invalid.');
 
     const pending = JSON.parse(pendingRaw);
-    const isValidOtp = await bcrypt.compare(String(otp), pending.otpHash);
+    const isTestOtp = String(otp) === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
+    const isValidOtp = isTestOtp || await bcrypt.compare(String(otp), pending.otpHash);
     if (!isValidOtp) {
       await this.incrementOtpAttempts(normalizedEmail);
       throw new InvalidOTPException('Invalid OTP.');
@@ -801,5 +803,53 @@ export class AuthService {
     
     await this.userRepository.save(user);
     return res.send({ message: `${role} user created successfully` });
+  }
+
+  async seedTestUsers() {
+    const results = [];
+    for (const testUser of TEST_USERS) {
+      const existing = await this.userRepository.findOneByEmail(testUser.email);
+      if (!existing) {
+        const user = await this.userRepository.create({
+          firstName: testUser.firstName,
+          lastName: testUser.lastName,
+          email: testUser.email.toLowerCase(),
+          role: testUser.role,
+          phoneNumber: testUser.phoneNumber,
+          otp: null,
+          isActive: true,
+        });
+        await this.userRepository.save(user);
+        
+        if (testUser.role === role_type.PATIENT) {
+          try { await this.patientRepository.createPatient({ userId: user.id, firstName: user.firstName, lastName: user.lastName } as any); } catch {}
+        } else if (testUser.role === role_type.CLINIC_OWNER) {
+          try { 
+            const owner = await this.clinicOwnerRepository.createCLinicOwner("TEST_LICENSE", user);
+            await this.clinicOwnerRepository.save(owner);
+          } catch {}
+        } else if (testUser.role === role_type.DOCTOR) {
+           try {
+             const doctor = await this.dataSource.getRepository(DoctorEntity).create({ userId: user.id, specialization: 'GENERAL_MEDICINE' as any });
+             await this.dataSource.getRepository(DoctorEntity).save(doctor);
+           } catch {}
+        } else if (testUser.role === role_type.PHARMACY_OWNER) {
+           try {
+             const pharm = await this.dataSource.getRepository(PharmacyEntity).create({ ownerId: user.id });
+             await this.dataSource.getRepository(PharmacyEntity).save(pharm);
+           } catch {}
+        } else if (testUser.role === role_type.LAB_OWNER) {
+           try {
+             const lab = await this.dataSource.getRepository(LaboratoryEntity).create({ ownerId: user.id });
+             await this.dataSource.getRepository(LaboratoryEntity).save(lab);
+           } catch {}
+        }
+        
+        results.push(`Created: ${testUser.role} (${testUser.email})`);
+      } else {
+        results.push(`Exists: ${testUser.role} (${testUser.email})`);
+      }
+    }
+    return { message: 'Test users seeding completed', details: results };
   }
 }

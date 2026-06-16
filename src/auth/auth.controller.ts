@@ -107,4 +107,13 @@ export class AuthController {
     async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
         return await this.authService.getUserFromToken(req?.user.sub!, branchId)
     }
+
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/seed-test-users')
+    async seedTestUsers(@Res() response: Response) {
+        const result = await this.authService.seedTestUsers();
+        return response.json(result);
+    }
 }
+

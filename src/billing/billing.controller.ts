@@ -307,8 +307,13 @@ export class BillingController {
   deletePriceListItem(
     @GetUserClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('clinicId') queryClinicId?: string,
   ) {
-    return this.billingService.deletePriceListItem(clinicId, id);
+    const cid = clinicId || queryClinicId;
+    if (!cid || cid === 'undefined' || cid === 'null') {
+      throw new BadRequestException('clinicId is required to delete price list item');
+    }
+    return this.billingService.deletePriceListItem(cid, id);
   }
 
   @Delete('insurance-providers/:id')
@@ -328,7 +333,12 @@ export class BillingController {
   deleteCorporateAccount(
     @GetUserClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('clinicId') queryClinicId?: string,
   ) {
-    return this.billingService.deleteCorporateAccount(clinicId, id);
+    const cid = clinicId || queryClinicId;
+    if (!cid || cid === 'undefined' || cid === 'null') {
+      throw new BadRequestException('clinicId is required to delete corporate account');
+    }
+    return this.billingService.deleteCorporateAccount(cid, id);
   }
 }

@@ -25,14 +25,18 @@ export class AppointmentReminderWorker implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.boss.work<AppointmentReminderJobData>(
-      'appointment-reminder-1h',
-      this.handleJob.bind(this),
-    );
-    await this.boss.work<AppointmentReminderJobData>(
-      'appointment-reminder-24h',
-      this.handleJob.bind(this),
-    );
+    await this.boss.work('appointment-reminder-1h', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      for (const job of jobArray) {
+        await this.handleJob(job);
+      }
+    });
+    await this.boss.work('appointment-reminder-24h', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      for (const job of jobArray) {
+        await this.handleJob(job);
+      }
+    });
     this.logger.log('AppointmentReminderWorker initialized for 1h and 24h queues');
   }
 
@@ -47,10 +51,10 @@ export class AppointmentReminderWorker implements OnModuleInit {
         return;
       }
 
-      // 2. Fresh DB fetch
+      // 2. Fresh DB fetch — include doctor.user so we can resolve the UserEntity ID and name
       const appointment = await this.appointmentRepo.findOne({
         where: { id: appointmentId },
-        relations: ['slot', 'slot.appointmentDay'],
+        relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user'],
       });
 
       if (!appointment) {
@@ -120,17 +124,25 @@ export class AppointmentReminderWorker implements OnModuleInit {
   private emitReminder(appointment: AppointmentEntity, slotDateTime: Date, window: '1h' | '24h') {
     const timeLeftText = window === '1h' ? '1 hour' : '24 hours';
 
+    // Resolve doctorName and the doctor's UserEntity ID
+    const doctorUser = appointment.doctor?.user;
+    const doctorName = doctorUser
+      ? `${doctorUser.firstName || ''} ${doctorUser.lastName || ''}`.trim()
+      : 'Doctor';
+    const doctorUserId = doctorUser?.id || appointment.doctorId;
+
     this.eventEmitter.emit('appointment.reminder', {
       eventName: 'appointment.reminder',
       appointmentId: appointment.id,
       patientId: appointment.userId,
-      doctorId: appointment.doctorId,
+      doctorId: doctorUserId,
       clinicId: appointment.clinicId,
       channels:
         window === '1h'
           ? [NotificationChannel.IN_APP, NotificationChannel.SMS]
           : [NotificationChannel.IN_APP],
       context: {
+        doctorName,
         date: slotDateTime.toISOString().split('T')[0],
         time: slotDateTime.toTimeString().slice(0, 5),
         timeLeft: timeLeftText,

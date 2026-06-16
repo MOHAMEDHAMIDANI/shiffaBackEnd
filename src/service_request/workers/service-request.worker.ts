@@ -30,20 +30,20 @@ export class ServiceRequestWorker implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.boss.work<ServiceRequestReminderJobData>(
-      'service-request-reminder',
-      this.handleReminderJob.bind(this),
-    );
+    await this.boss.work('service-request-reminder', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      await this.handleReminderJob(jobArray);
+    });
 
-    await this.boss.work<ServiceRequestEscalationJobData>(
-      'service-request-escalation',
-      this.handleEscalationJob.bind(this),
-    );
+    await this.boss.work('service-request-escalation', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      await this.handleEscalationJob(jobArray);
+    });
 
-    await this.boss.work<{ scheduleId: string }>(
-      'medication-dose-alert',
-      this.handleMedicationDoseJob.bind(this),
-    );
+    await this.boss.work('medication-dose-alert', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      await this.handleMedicationDoseJob(jobArray);
+    });
 
     this.logger.log('ServiceRequestWorker initialized for reminders, escalations, and medication doses');
   }

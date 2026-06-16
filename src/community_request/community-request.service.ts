@@ -176,6 +176,9 @@ export class CommunityRequestService {
 
     // Notify Requester
     const responder = await this.userRepo.findOne({ where: { id: userId } });
+    const responderName = responder
+      ? `${responder.firstName} ${responder.lastName}`.trim()
+      : 'Someone';
     this.eventEmitter.emit(
       'notification.dispatch',
       {
@@ -183,8 +186,12 @@ export class CommunityRequestService {
         category: notification_category.COMMUNITY_REQUEST_RESPONSE,
         recipientIds: [request.requester_id],
         title: `Nouvelle réponse: ${request.title}`,
-        message: `${responder?.firstName || 'Quelqu\'un'} a répondu à votre demande.`,
-        data: { requestId: request.id },
+        message: `${responderName} a répondu à votre demande.`,
+        data: {
+          requestId: request.id,
+          responderName,
+          requestTitle: request.title,
+        },
         channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
       } as NotificationEvent
     );
@@ -283,7 +290,11 @@ export class CommunityRequestService {
           recipientIds,
           title: `Appel à l'aide: ${request.title}`,
           message: request.description ? request.description.substring(0, 100) : 'Besoin urgent dans votre région.',
-          data: { requestId: request.id },
+          data: {
+            requestId: request.id,
+            requestTitle: request.title,
+            requestDescription: request.description ? request.description.substring(0, 100) : '',
+          },
           channels,
           priority,
         } as NotificationEvent

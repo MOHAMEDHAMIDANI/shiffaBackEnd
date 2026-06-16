@@ -22,7 +22,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
 
     if (!solo) {
       await this.seedSoloPlan();
-      this.logger.log('Seeded default SOLO plan');
+      this.logger.warn('Seeded default SOLO plan');
     }
 
     if (!clinic) {
@@ -50,12 +50,12 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
         medical_records: true,
         patient_management: true,
         schedule_management: true,
+        staff_management: true,
+        doctor_management: true,
         // unlocked at Clinic+
         analytics: false,
         inpatient: false,
         inventory: false,
-        staff_management: false,
-        doctor_management: false,
         online_consultancy: false,
       },
       yearlyPriceDZD: 119.88,
@@ -69,7 +69,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       name: 'Clinic',
       tier: SubscriptionPlanTier.CLINIC,
       maxDoctors: 10,
-      maxBranches: 5,
+      maxBranches: 2,
       features: {
         billing: true,
         catalog: true,
@@ -95,8 +95,8 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
     const plan = this.planRepo.create({
       name: 'Enterprise',
       tier: SubscriptionPlanTier.ENTERPRISE,
-      maxDoctors: -1,   // -1 = unlimited
-      maxBranches: -1,  // -1 = unlimited
+      maxDoctors: 50,
+      maxBranches: 5, 
       features: {
         billing: true,
         catalog: true,
@@ -112,7 +112,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
         doctor_management: true,
         online_consultancy: true,
       },
-      yearlyPriceDZD: 0, // custom / negotiated offline
+      yearlyPriceDZD: 0,
       isActive: true,
     });
     return this.planRepo.save(plan);
