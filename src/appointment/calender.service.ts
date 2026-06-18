@@ -539,7 +539,7 @@ export class CalenderService {
                 success: false,
                 message: 'Failed to get day view',
                 error: error.message,
-            });
+            } as {success: boolean; message: string; error: string;});
         }
     }
 

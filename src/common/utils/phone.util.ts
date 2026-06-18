@@ -45,8 +45,8 @@ export function normalizeAlgerianPhone(
     return null;
   }
 
-  // Valid Algerian subscriber numbers are exactly 9 digits, starting with 5, 6, 7 (mobile) or 2, 3, 4 (landline)
-  if (!/^\d{9}$/.test(digits)) return null;
+  // Valid Algerian mobile subscriber numbers are exactly 9 digits, starting with 5, 6, or 7
+  if (!/^[567]\d{8}$/.test(digits)) return null;
 
   return `${DZ_COUNTRY_CODE}${digits}`;
 }

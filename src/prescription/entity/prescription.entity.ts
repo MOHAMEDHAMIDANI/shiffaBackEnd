@@ -4,11 +4,13 @@ import { QueueTicketEntity } from 'src/clinic_queue/entity/queue_ticket.entity';
 import {
   prescription_status,
   prescription_type,
+  dispensing_status,
 } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -32,6 +34,13 @@ export class PrescriptionEntity {
 
   @Column({ name: 'user_id', nullable: true })
   userId: string;
+
+  @ManyToOne(() => PatientEntity, { nullable: true })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity;
+
+  @Column({ name: 'patient_id', nullable: true })
+  patientId: string;
 
   @ManyToOne(() => DoctorEntity)
   @JoinColumn({ name: 'doctor_id' })
@@ -171,10 +180,13 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
 
+  @Column({ type: 'enum', enum: dispensing_status, default: dispensing_status.NOT_DISPENSED })
+  dispensingStatus: dispensing_status;
+
   @Column({ type: 'uuid', nullable: true, name: 'template_id' })
   templateId: string;
 
-  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription)
+  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription, { cascade: true })
   items: PrescriptionItemEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

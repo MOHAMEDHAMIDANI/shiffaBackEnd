@@ -37,9 +37,9 @@ export class ClinicPlanOverrideEntity {
   @Column({ type: 'jsonb', nullable: true })
   features: Record<string, boolean> | null;
 
-  /** Override: custom monthly price for this clinic (null = use base plan price) */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'monthly_price_usd', nullable: true })
-  monthlyPriceUSD: number | null;
+  /** Override: custom yearly price for this clinic (null = use base plan price) */
+  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'yearly_price_dzd', nullable: true })
+  yearlyPriceDZD: number | null;
 
   /** Admin note explaining why this override exists */
   @Column({ type: 'text', nullable: true })

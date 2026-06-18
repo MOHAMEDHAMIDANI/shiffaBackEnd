@@ -27,7 +27,7 @@ import { OtpService } from 'src/otp/otp.service';
 import { nanoid } from 'nanoid';
 import { RatingRepository } from 'src/rating/rating.repository';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
-import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
 
 @Injectable()
@@ -43,7 +43,7 @@ export class DoctorService {
     private readonly otpService: OtpService,
     private readonly ratingRepository: RatingRepository,
     private readonly searchIndexer: SearchIndexerService,
-    private readonly subscriptionService: SubscriptionService,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) { }
   logger = new Logger(DoctorService.name);
   async create(
@@ -76,7 +76,7 @@ export class DoctorService {
     }
     // --------------------------------
     const { firstName, lastName, email, phoneNumber } = CreateDoctorDto.user;
-    
+
     // Generate invitation token
     const invitationToken = nanoid(32);
     const invitationExpiresAt = new Date();
@@ -207,12 +207,12 @@ export class DoctorService {
     } as UpdateDoctorDto);
 
     if (branchIds !== undefined || rest.primaryBranchId) {
-      // 🆕 UPDATED: Sync branch associations instead of clinic assignments
       await this.syncDoctorBranchAssociations(
         doctor.id,
         primaryBranchId,
         branchIds ?? [],
         ownerContext,
+        branchIds !== undefined,
       );
     }
 
@@ -248,7 +248,7 @@ export class DoctorService {
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
     const updated = await this.DoctorRepository.update(id, payload as UpdateDoctorDto);
-    
+
     // Auto-reindex
     try {
       await this.searchIndexer.reindexDoctorById(id);
@@ -318,7 +318,7 @@ export class DoctorService {
     const c = b?.clinic;
     return {
       id: b.id,
-      clinicId : c?.id ?? null,
+      clinicId: c?.id ?? null,
       address: b.address,
       wilaya: b.wilaya ?? null,
       commune: b.commune ?? null,
@@ -332,6 +332,7 @@ export class DoctorService {
       associationType: a.associationType,
       consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
       workingHours: a.workingHours ?? null,
+      scheduleNeedsReset: a.scheduleNeedsReset ?? false,
     };
   }
 
@@ -403,11 +404,18 @@ export class DoctorService {
     primaryBranchId: string,
     branchIds: string[],
     ownerContext: OwnerContext,
+    useExactSelection = false,
   ): Promise<void> {
-    // Ensure primary branch is included in branch associations
-    const allBranchIds = [...new Set([primaryBranchId, ...branchIds])];
+    const allBranchIds = useExactSelection
+      ? [...new Set(branchIds)]
+      : [...new Set([primaryBranchId, ...branchIds].filter(Boolean))];
 
-    // Validate all branches belong to owner's clinics
+    if (allBranchIds.length === 0) {
+      throw new BadRequestException(
+        'Doctor must be assigned to at least one branch',
+      );
+    }
+
     for (const branchId of allBranchIds) {
       if (!ownerContext.branchToClinic.has(branchId)) {
         throw new ForbiddenException(
@@ -416,7 +424,14 @@ export class DoctorService {
       }
     }
 
-    // Replace doctor's branch associations
+    let effectivePrimary = primaryBranchId;
+    if (!allBranchIds.includes(effectivePrimary)) {
+      effectivePrimary = allBranchIds[0];
+      await this.DoctorRepository.updateByDoctorId(doctorId, {
+        primaryBranchId: effectivePrimary,
+      });
+    }
+
     await this.doctorBranchAssociationRepository.replaceDoctorAssociations(
       doctorId,
       allBranchIds,
@@ -570,7 +585,7 @@ export class DoctorService {
   async activateDoctor(doctorId: string, adminId: string): Promise<any> {
     const doctor = await this.findOne(doctorId);
     const ownerContext = await this.resolveOwnerContext(adminId);
-    
+
     if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
       throw new ForbiddenException('Doctor not assigned to your clinics');
     }
@@ -591,7 +606,7 @@ export class DoctorService {
   async resendInvitation(doctorId: string, adminId: string): Promise<any> {
     const doctor = await this.findOne(doctorId);
     const ownerContext = await this.resolveOwnerContext(adminId);
-    
+
     if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
       throw new ForbiddenException('Doctor not assigned to your clinics');
     }

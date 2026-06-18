@@ -65,6 +65,21 @@ export class PatientController {
   }
 
   /**
+   * Link an existing user (found globally) to a clinic
+   * POST /patient/clinic/link-existing-user
+   */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('clinic/link-existing-user')
+  async linkExistingUserToClinic(
+    @Body() body: { userId: string; clinicId?: string; doctorId?: string },
+  ): Promise<PatientEntity> {
+    if (!body.userId) {
+      throw new BadRequestException('userId is required');
+    }
+    return this.patientService.linkExistingUserToClinic(body.userId, body.clinicId, body.doctorId);
+  }
+
+  /**
    * Find a user by phone number or email (USER role only)
    * GET /patient/find-user-by-contact?contact=...
    */

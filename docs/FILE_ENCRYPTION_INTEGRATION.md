@@ -284,7 +284,7 @@ curl -X GET "http://localhost:3000/medical-documents/document-uuid/decrypt?userI
 - **Key rotation support**: Multiple key versions supported
 - **Double encryption**: File-level + field-level encryption
 
-### ⚠️ Important
+###  Important
 - Private encryption keys are **NEVER** stored in database
 - Keys are environment variables only
 - Each file gets unique IV (initialization vector)

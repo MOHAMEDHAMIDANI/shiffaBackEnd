@@ -211,14 +211,14 @@
             │  ├─ Try: Create CLINIC_STAFF conversation
             │  └─ Result: ❌ FAILED (DB connection timeout)
             │
-            ├─ Log: ⚠️ "Failed, retrying in 1000ms..."
+            ├─ Log:  "Failed, retrying in 1000ms..."
             ├─ Wait: setTimeout(1000ms)
             │
             ├─ Attempt 2
             │  ├─ Try: Create CLINIC_STAFF conversation
             │  └─ Result: ❌ FAILED (DB lock)
             │
-            ├─ Log: ⚠️ "Failed, retrying in 1000ms..."
+            ├─ Log:  "Failed, retrying in 1000ms..."
             ├─ Wait: setTimeout(1000ms)
             │
             ├─ Attempt 3
@@ -239,7 +239,7 @@
         ├─ ✅ Create doctor-branch association
         ├─ ✅ Update request status to APPROVED
         │
-        └─ ⚠️ Try to add to chats
+        └─  Try to add to chats
            │
            ├─ Try: Add to clinic staff chat
            │  └─ ❌ FAILED (conversation not found)

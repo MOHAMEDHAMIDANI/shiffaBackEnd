@@ -30,12 +30,17 @@ const createService = () => {
     countAccessesSince: jest.fn(),
   } as any;
 
+  const eventEmitter = {
+    emit: jest.fn(),
+  } as any;
+
   return {
     service: new DocumentPermissionService(
       documentPermissionRepository,
       permissionRequestRepository,
       accessPolicyRepository,
       accessLogRepository,
+      eventEmitter,
     ),
     documentPermissionRepository,
   };

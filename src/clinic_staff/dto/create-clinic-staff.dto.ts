@@ -7,6 +7,7 @@ import {
   IsNumber,
   IsEmail,
   ValidateIf,
+  IsBoolean,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -27,11 +28,28 @@ export class CreateClinicStaffDto {
 
   @ApiPropertyOptional({
     description:
-      'The branch ID where the staff will work. Null means clinic-wide',
+      'Primary branch ID (legacy). Use branchIds for multi-branch assignment.',
   })
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Branches this staff can work in. Empty with allBranches=true = clinic-wide.',
+    isArray: true,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  branchIds?: string[];
+
+  @ApiPropertyOptional({
+    description: 'When true, staff can access all branches in the clinic',
+  })
+  @IsOptional()
+  @IsBoolean()
+  allBranches?: boolean;
 
   @ApiPropertyOptional({
     description: 'The ID of the custom ClinicRole (if role is OTHER)',

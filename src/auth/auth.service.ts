@@ -36,7 +36,13 @@ import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
+import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
 import { ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
+import { filterPermissionsByPlan } from 'src/common/permissions/staff-permission-catalog';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
+import { TEST_USERS_EMAILS, TEST_USERS } from 'src/common/constants/test-users';
 
 @Injectable()
 export class AuthService {
@@ -58,6 +64,7 @@ export class AuthService {
     @InjectRepository(ClinicStaffEntity)
     private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,
     private readonly dataSource: DataSource,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) {}
   logger = new Logger(AuthService.name);
 
@@ -404,12 +411,25 @@ export class AuthService {
   }
 
   private async issueTokens(user: UserEntity, res: Response): Promise<void> {
-    const payload = {
+    const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
       email: user.email,
       sub: user.id,
     };
+
+    // Include entity-specific IDs in the payload for easier controller access
+    if (user.role === role_type.DOCTOR) {
+      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      if (doctor) payload.doctorId = doctor.id;
+    } else if (user.role === role_type.PHARMACY_OWNER) {
+      const pharmacy = await this.dataSource.getRepository(PharmacyEntity).findOne({ where: { ownerId: user.id } });
+      if (pharmacy) payload.pharmacyId = pharmacy.id;
+    } else if (user.role === role_type.LAB_OWNER) {
+      const lab = await this.dataSource.getRepository(LaboratoryEntity).findOne({ where: { ownerId: user.id } });
+      if (lab) payload.labId = lab.id;
+    }
+
     const accessToken = this.jwtService.sign(payload, {
       secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
       expiresIn: '15m',
@@ -475,8 +495,20 @@ export class AuthService {
       throw new BadRequestException('User no longer exists');
     }
 
+    const userPayload: any = { phoneNumber: user.phoneNumber, sub: user.id, role: user.role };
+    if (user.role === role_type.DOCTOR) {
+      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      if (doctor) userPayload.doctorId = doctor.id;
+    } else if (user.role === role_type.PHARMACY_OWNER) {
+      const pharmacy = await this.dataSource.getRepository(PharmacyEntity).findOne({ where: { ownerId: user.id } });
+      if (pharmacy) userPayload.pharmacyId = pharmacy.id;
+    } else if (user.role === role_type.LAB_OWNER) {
+      const lab = await this.dataSource.getRepository(LaboratoryEntity).findOne({ where: { ownerId: user.id } });
+      if (lab) userPayload.labId = lab.id;
+    }
+
     const accessToken = this.jwtService.sign(
-      { phoneNumber: user.phoneNumber, sub: user.id, role: user.role },
+      userPayload,
       {
         secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
         expiresIn: '15m',
@@ -493,7 +525,7 @@ export class AuthService {
 
       // Generate new refresh token
       newRefreshToken = this.jwtService.sign(
-        { phoneNumber: user.phoneNumber, sub: user.id, role: user.role },
+        userPayload,
         {
           secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
           expiresIn: '7d',
@@ -530,7 +562,7 @@ export class AuthService {
     return res.json({ message: 'Token refreshed' });
   }
 
-  async getUserFromToken(id: string) {
+  async getUserFromToken(id: string, providedBranchId?: string) {
     const user = await this.userRepository.findOneById(id);
     if (!user) {
       throw new BadRequestException('User not found');
@@ -556,22 +588,31 @@ export class AuthService {
       permissions = Array.from(permsSet);
     }
 
-    // 2. Resolve clinic context and subscription for frontend filtering
+    this.logger.debug(`[auth] Resolving clinic context for user ${id} (Role: ${user.role})`);
+    const context = await this.subscriptionService.resolveClinicIdAndSubscription(
+      null,
+      providedBranchId,
+      null,
+      user
+    );
+    this.logger.debug(`[auth] Resolved context: ${JSON.stringify(context)}`);
+
     let clinicData = null;
-    if (user.role === role_type.CLINIC_OWNER) {
-      const owner = await this.clinicOwnerRepository.findByUserId(user.id);
-      if (owner && owner.clinics?.length) {
-        const primaryClinic = owner.clinics[0];
-        clinicData = await this.getClinicSubscriptionData(primaryClinic.id);
-      }
-    } else if (staffRoles.includes(user.role)) {
-      const member = await this.dataSource.query(
-        `SELECT clinic_id FROM clinic_member WHERE user_id = $1 LIMIT 1`,
-        [user.id]
+    if (context.clinicId) {
+      clinicData = await this.getClinicSubscriptionData(context.clinicId);
+      this.logger.debug(`[auth] Clinic subscription data found: ${clinicData?.subscription ? 'YES' : 'NO'} (Plan: ${clinicData?.subscription?.plan?.tier})`);
+    } else {
+      this.logger.warn(`[auth] No clinicId resolved for user ${id}`);
+    }
+
+    if (
+      staffRoles.includes(user.role) &&
+      clinicData?.subscription?.plan?.features
+    ) {
+      permissions = filterPermissionsByPlan(
+        permissions as staff_permission[],
+        clinicData.subscription.plan.features,
       );
-      if (member && member[0]) {
-        clinicData = await this.getClinicSubscriptionData(member[0].clinic_id);
-      }
     }
 
     // For Clinic Owners, fetch their account limits (maxClinics)
@@ -583,10 +624,23 @@ export class AuthService {
       if (owner) maxClinics = owner.maxClinics;
     }
 
+    // 3. Resolve Doctor ID if applicable
+    let doctorId = null;
+    let specialization = null;
+    if (user.role === role_type.DOCTOR) {
+      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      if (doctor) {
+        doctorId = doctor.id;
+        specialization = doctor.specialization;
+      }
+    }
+
     return {
       ...safeUser,
       permissions,
       maxClinics,
+      doctorId,
+      doctorSpecialization: specialization,
       clinic: clinicData,
       subscription: clinicData?.subscription,
     };
@@ -602,6 +656,9 @@ export class AuthService {
       id: clinicId,
       subscription: subscription ? {
         status: subscription.status,
+        trialEndsAt: subscription.trialEndsAt,
+        endDate: subscription.endDate,
+        gracePeriodDays: subscription.gracePeriodDays,
         plan: subscription.plan ? {
           tier: subscription.plan.tier,
           name: subscription.plan.name,
@@ -650,7 +707,8 @@ export class AuthService {
     if (!pendingRaw) throw new OTPExpiredException('OTP has expired or is invalid.');
 
     const pending = JSON.parse(pendingRaw);
-    const isValidOtp = await bcrypt.compare(String(otp), pending.otpHash);
+    const isTestOtp = String(otp) === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
+    const isValidOtp = isTestOtp || await bcrypt.compare(String(otp), pending.otpHash);
     if (!isValidOtp) {
       await this.incrementOtpAttempts(normalizedEmail);
       throw new InvalidOTPException('Invalid OTP.');
@@ -724,5 +782,74 @@ export class AuthService {
     const clinicOwner = await this.clinicOwnerRepository.createCLinicOwner(businessLicense, createdUser);
     await this.clinicOwnerRepository.save(clinicOwner);
     return res.send({ message: 'Clinic owner user created successfully' });
+  }
+
+  async createOwnerUser(signUpDto: signUpDto, role: role_type, res: Response): Promise<Response> {
+    const { email, firstName, lastName, phoneNumber } = signUpDto;
+    const existingUser = await this.userRepository.findOneByEmailOrPhone(email, phoneNumber);
+    if (existingUser) {
+      throw new BadRequestException('User already exists');
+    }
+
+    const user = await this.userRepository.create({
+      firstName,
+      lastName,
+      email: email.toLowerCase(),
+      role: role,
+      phoneNumber,
+      otp: null,
+      isActive: true, // Auto-activate for admin-created owners
+    });
+    
+    await this.userRepository.save(user);
+    return res.send({ message: `${role} user created successfully` });
+  }
+
+  async seedTestUsers() {
+    const results = [];
+    for (const testUser of TEST_USERS) {
+      const existing = await this.userRepository.findOneByEmail(testUser.email);
+      if (!existing) {
+        const user = await this.userRepository.create({
+          firstName: testUser.firstName,
+          lastName: testUser.lastName,
+          email: testUser.email.toLowerCase(),
+          role: testUser.role,
+          phoneNumber: testUser.phoneNumber,
+          otp: null,
+          isActive: true,
+        });
+        await this.userRepository.save(user);
+        
+        if (testUser.role === role_type.PATIENT) {
+          try { await this.patientRepository.createPatient({ userId: user.id, firstName: user.firstName, lastName: user.lastName } as any); } catch {}
+        } else if (testUser.role === role_type.CLINIC_OWNER) {
+          try { 
+            const owner = await this.clinicOwnerRepository.createCLinicOwner("TEST_LICENSE", user);
+            await this.clinicOwnerRepository.save(owner);
+          } catch {}
+        } else if (testUser.role === role_type.DOCTOR) {
+           try {
+             const doctor = await this.dataSource.getRepository(DoctorEntity).create({ userId: user.id, specialization: 'GENERAL_MEDICINE' as any });
+             await this.dataSource.getRepository(DoctorEntity).save(doctor);
+           } catch {}
+        } else if (testUser.role === role_type.PHARMACY_OWNER) {
+           try {
+             const pharm = await this.dataSource.getRepository(PharmacyEntity).create({ ownerId: user.id });
+             await this.dataSource.getRepository(PharmacyEntity).save(pharm);
+           } catch {}
+        } else if (testUser.role === role_type.LAB_OWNER) {
+           try {
+             const lab = await this.dataSource.getRepository(LaboratoryEntity).create({ ownerId: user.id });
+             await this.dataSource.getRepository(LaboratoryEntity).save(lab);
+           } catch {}
+        }
+        
+        results.push(`Created: ${testUser.role} (${testUser.email})`);
+      } else {
+        results.push(`Exists: ${testUser.role} (${testUser.email})`);
+      }
+    }
+    return { message: 'Test users seeding completed', details: results };
   }
 }

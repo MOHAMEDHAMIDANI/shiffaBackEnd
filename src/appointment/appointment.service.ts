@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
   Logger,
+  ConflictException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EventPublisher } from 'src/events/event.publisher';
@@ -37,6 +38,9 @@ import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
 import { AppointmentEntity } from './entity/appointment.entity';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
 import { clinic_member_source } from 'src/common/enum/all.enum';
+import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
+import { ScheduleResetService } from './services/schedule-reset.service';
+import { RecurringGenerationService } from './services/recurring-generation.service';
 
 @Injectable()
 export class AppointmentServiceEvents {
@@ -108,6 +112,9 @@ export class AppointmentService {
     private readonly doctorRepository: DoctorRepository,
     private readonly patientRepository: patientRepository,
     private readonly clinicMemberService: ClinicMemberService,
+    private readonly associationRepository: DoctorBranchAssociationRepository,
+    private readonly scheduleResetService: ScheduleResetService,
+    private readonly recurringGenerationService: RecurringGenerationService,
 
     @InjectPgBoss() private boss: PgBoss,
     private readonly dataSource: DataSource,
@@ -190,7 +197,7 @@ export class AppointmentService {
 
       let appointment;
       try {
-        appointment = await this.dataSource.transaction(async (manager) => {
+        appointment = await this.dataSource.transaction('SERIALIZABLE', async (manager) => {
           // 1. Lock and fetch the slot
           const slot = await manager
             .createQueryBuilder(AppointmentSlotEntity, 'slot')
@@ -212,6 +219,24 @@ export class AppointmentService {
           });
 
           if (!day) throw new Error('Appointment day not found for slot');
+
+          if (!isStaffBooking) {
+             const activeCount = await manager.createQueryBuilder(AppointmentEntity, 'apt')
+               .innerJoin('apt.slot', 's')
+               .innerJoin('s.appointmentDay', 'd')
+               .where('apt.userId = :userId', { userId: user.id })
+               .andWhere('apt.doctorId = :doctorId', { doctorId: day.doctorId })
+               .andWhere('d.branchId = :branchId', { branchId: day.branchId })
+               .andWhere('d.date = :dateStr', { dateStr: day.date })
+               .andWhere('apt.status NOT IN (:...statuses)', {
+                   statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+               })
+               .getCount();
+
+             if (activeCount > 0) {
+                 throw new ConflictException('You already have an active appointment with this doctor today.');
+             }
+          }
 
           // 3. Stash for post-transaction use (cache invalidation, WS emit)
           slotDate = new Date(day.date); // pure calendar date e.g. 2026-03-11
@@ -348,6 +373,11 @@ export class AppointmentService {
         context,
         data: { appointmentId: appointment.id },
       });
+
+      // Schedule appointment reminder jobs (1h and 24h)
+      if (slotDate && slot?.startTime) {
+        await this.scheduleReminderJobs(appointment.id, slotDate, slot.startTime);
+      }
 
       return res.send({
         message: 'Appointment Booked Successfully',
@@ -523,9 +553,14 @@ export class AppointmentService {
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
-      const doctor = await this.doctorRepository.findByUserId(user.id);
-      if (!doctor) {
-        return res.status(404).send({ message: 'Doctor not found' });
+
+      let targetDoctorId = createRecurringPatternDto.doctorId;
+      if (!targetDoctorId) {
+        const doctor = await this.doctorRepository.findByUserId(user.id);
+        if (!doctor) {
+          return res.status(400).send({ message: 'doctorId is required or requester must be a doctor' });
+        }
+        targetDoctorId = doctor.id;
       }
 
       // clinicId and branchId are required in the DTO
@@ -555,29 +590,44 @@ export class AppointmentService {
         await this.recurringAppointmentRepository.createRecurringAppointment({
           clinicId: createRecurringPatternDto.clinicId,
           branchId: createRecurringPatternDto.branchId,
-          doctorId: doctor.id,
+          doctorId: targetDoctorId,
           patternId: pattern.id,
           startDate: createRecurringPatternDto.startDate,
           endDate: createRecurringPatternDto.endDate,
           isActive: createRecurringPatternDto.isActive ?? true,
-          userId: user.id,
-          appointmentType: 'ONLINE',
+          userId: createRecurringPatternDto.patientId || null,
+          guestName: createRecurringPatternDto.nom ? `${createRecurringPatternDto.nom} ${createRecurringPatternDto.prenom || ''}`.trim() : null,
+          guestPhone: createRecurringPatternDto.phone || null,
+          reason: createRecurringPatternDto.reason || null,
+          appointmentType: createRecurringPatternDto.type || 'CONSULTATION',
           preferredStartTime: createRecurringPatternDto.preferredStartTime,
           preferredEndTime: createRecurringPatternDto.preferredEndTime,
         });
 
-      // Generate first two occurrences immediately
-      await this.boss.send('generate-recurring-initial', {
-        recurringAppointmentId: recurringAppointment.id,
-        count: 2,
-      }, {
-        singletonKey: `recurring-init-${recurringAppointment.id}`,
-      });
+      const initialCount = createRecurringPatternDto.count ?? 2;
+      const createdAppointments =
+        await this.recurringGenerationService.generateInitialOccurrences(
+          recurringAppointment.id,
+          initialCount,
+          createRecurringPatternDto.slotId,
+        );
 
-      return res.send({
-        message: 'Recurring appointment scheduled successfully',
+      for (const apt of createdAppointments) {
+        await this.invalidateCacheForAppointment(apt);
+        this.events.emitCreated({
+          appointmentId: apt.id,
+          doctorId: apt.doctorId,
+          clinicId: apt.clinicId,
+          userId: apt.userId ?? undefined,
+        });
+      }
+
+      return res.status(201).send({
+        message: 'Recurring appointment booked successfully',
         recurringAppointmentId: recurringAppointment.id,
         patternId: pattern.id,
+        generatedCount: createdAppointments.length,
+        appointments: createdAppointments,
       });
     } catch (err) {
       console.error('bookRecurringAppointment error:', err);
@@ -788,6 +838,8 @@ export class AppointmentService {
           // update appointment to reference the new slot
           await manager.update(AppointmentEntity, { id }, {
             slotId: newSlotId,
+            status: appointment_status.PENDING,
+            statusChangedAt: new Date(),
             rescheduleReason: reason,
           } as any);
 
@@ -882,6 +934,14 @@ export class AppointmentService {
         context,
         data: { appointmentId: id },
       });
+
+      // Schedule rescheduled appointment reminder jobs
+      if (slot?.appointmentDayId) {
+         const day = await this.appointmentDayRepository.findDayById(slot.appointmentDayId);
+         if (day && day.date && slot.startTime) {
+            await this.scheduleReminderJobs(id, new Date(day.date), slot.startTime);
+         }
+      }
 
       return res.send({ message: 'Appointment rescheduled successfully' });
     } catch (err) {
@@ -1042,6 +1102,9 @@ export class AppointmentService {
     endDate: string,
     page: number,
     limit: number,
+    status: string | undefined,
+    clinicId: string | undefined,
+    branchId: string | undefined,
     res: Response,
   ) {
     try {
@@ -1050,8 +1113,26 @@ export class AppointmentService {
       const end = endDate ? new Date(endDate) : new Date();
       end.setDate(end.getDate() + 30);
 
-      const appointments =
-        await this.appointmentRepository.findAppointmentsByDoctorAndDateRange(
+      let appointments;
+      let total;
+
+      if (status === appointment_status.NEEDS_RESCHEDULING) {
+        appointments = await this.appointmentRepository.findAppointmentsByDoctorAndStatus(
+          doctorId,
+          appointment_status.NEEDS_RESCHEDULING,
+          skip,
+          limit,
+          clinicId,
+          branchId,
+        );
+        total = await this.appointmentRepository.countAppointmentsByDoctorAndStatus(
+          doctorId,
+          appointment_status.NEEDS_RESCHEDULING,
+          clinicId,
+          branchId,
+        );
+      } else {
+        appointments = await this.appointmentRepository.findAppointmentsByDoctorAndDateRange(
           doctorId,
           start,
           end,
@@ -1059,12 +1140,12 @@ export class AppointmentService {
           limit,
         );
 
-      const total =
-        await this.appointmentRepository.countAppointmentsByDoctorAndDateRange(
+        total = await this.appointmentRepository.countAppointmentsByDoctorAndDateRange(
           doctorId,
           start,
           end,
         );
+      }
 
       return res.send({
         appointments,
@@ -1090,6 +1171,7 @@ export class AppointmentService {
     endDate: string,
     page: number,
     limit: number,
+    status: string | undefined,
     res: Response,
     userId?: string,
   ) {
@@ -1103,8 +1185,24 @@ export class AppointmentService {
         end.setDate(end.getDate() + (userId ? 365 : 30)); // 1 year ahead if patient, 30 days if general
       }
 
-      const appointments =
-        await this.appointmentRepository.findAppointmentsByClinicAndDateRange(
+      let appointments;
+      let total;
+
+      if (status === appointment_status.NEEDS_RESCHEDULING) {
+        appointments = await this.appointmentRepository.findAppointmentsByClinicAndStatus(
+          clinicId,
+          appointment_status.NEEDS_RESCHEDULING,
+          skip,
+          limit,
+          userId,
+        );
+        total = await this.appointmentRepository.countAppointmentsByClinicAndStatus(
+          clinicId,
+          appointment_status.NEEDS_RESCHEDULING,
+          userId,
+        );
+      } else {
+        appointments = await this.appointmentRepository.findAppointmentsByClinicAndDateRange(
           clinicId,
           start,
           end,
@@ -1113,14 +1211,14 @@ export class AppointmentService {
           userId,
         );
 
-      const total =
-        await this.appointmentRepository.countAppointmentsByClinicAndDateRange(
+        total = await this.appointmentRepository.countAppointmentsByClinicAndDateRange(
           clinicId,
           start,
           end,
           [],
           userId,
         );
+      }
 
       return res.send({
         appointments,
@@ -1275,7 +1373,7 @@ export class AppointmentService {
   async guestBookAppointment(dto: GuestBookAppointmentDto, res: Response) {
     let appointment = null;
     try {
-      appointment = await this.dataSource.transaction(async (manager) => {
+      appointment = await this.dataSource.transaction('SERIALIZABLE', async (manager) => {
         // Lock and verify slot is available
         const slot = await manager
           .createQueryBuilder(AppointmentSlotEntity, 'slot')
@@ -1288,6 +1386,31 @@ export class AppointmentService {
         }
         if (slot.isBooked || slot.status !== appointment_status.AVAILABLE) {
           throw new Error('Slot is no longer available');
+        }
+
+        const day = await manager.findOne(AppointmentDayEntity, {
+          where: { id: slot.appointmentDayId },
+          select: ['id', 'date', 'branchId', 'doctorId'],
+        });
+        if (!day) throw new Error('Appointment day not found for slot');
+
+        // Rate limit check for guest phone
+        if (dto.guestPhone) {
+             const activeAppointments = await manager.createQueryBuilder(AppointmentEntity, 'apt')
+               .innerJoin('apt.slot', 's')
+               .innerJoin('s.appointmentDay', 'd')
+               .where('apt.doctorId = :doctorId', { doctorId: day.doctorId })
+               .andWhere('d.branchId = :branchId', { branchId: day.branchId })
+               .andWhere('d.date = :dateStr', { dateStr: day.date })
+               .andWhere('apt.status NOT IN (:...statuses)', {
+                   statuses: [appointment_status.CANCELLED, appointment_status.NO_SHOW],
+               })
+               .getMany();
+
+             const hasPhoneConflict = activeAppointments.some((a: any) => a.guestPhone === dto.guestPhone);
+             if (hasPhoneConflict) {
+                 throw new ConflictException('A guest appointment with this phone number already exists for this doctor today.');
+             }
         }
 
         // Book the slot
@@ -1332,9 +1455,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('guestBookAppointment error:', err);
+      const status = err instanceof ConflictException ? 409 : 500;
       return res
-        .status(500)
-        .send({ message: 'Failed to book appointment', error: err?.message });
+        .status(status)
+        .send({ message: err?.message || 'Failed to book appointment', error: err?.message });
     } finally {
       if (appointment) {
         await this.invalidateCacheForAppointment(appointment);
@@ -1380,6 +1504,38 @@ export class AppointmentService {
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
         status: 'NO_SHOW',
+      });
+
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
+      this.eventEmitter.emit('appointment.noshow', {
+        eventName: 'appointment.noshow',
+        appointmentId: id,
+        patientId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          doctorName,
+          date: formattedDate,
+        },
+        data: { appointmentId: id },
       });
 
       // Invalidate calendar cache BEFORE sending success response
@@ -1428,6 +1584,24 @@ export class AppointmentService {
         status: 'COMPLETED',
       });
 
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
       this.eventEmitter.emit('appointment.completed', {
         eventName: 'appointment.completed',
         appointmentId: id,
@@ -1435,7 +1609,10 @@ export class AppointmentService {
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP],
-        context: {},
+        context: {
+          doctorName,
+          date: formattedDate,
+        },
         data: { appointmentId: id },
       });
 
@@ -1537,6 +1714,24 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
       });
 
+      const appointmentWithRelations = await this.dataSource.manager.findOne(AppointmentEntity, {
+        where: { id },
+        relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+      });
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName = `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate = typeof appointmentWithRelations.slot.appointmentDay.date === 'string'
+            ? appointmentWithRelations.slot.appointmentDay.date
+            : new Date(appointmentWithRelations.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+      }
+
       this.eventEmitter.emit('appointment.cancelled', {
         eventName: 'appointment.cancelled',
         appointmentId: id,
@@ -1545,6 +1740,8 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
+          doctorName,
+          date: formattedDate,
           cancelledBy: 'DOCTOR',
           reason: reason || 'Cancelled by doctor',
         },
@@ -1641,11 +1838,15 @@ export class AppointmentService {
         // 3. Update appointment with new slot
         await manager.update(AppointmentEntity, { id }, {
           slotId: newSlotId,
+          status: appointment_status.PENDING,
           rescheduledReason: reason || 'Rescheduled by doctor',
           statusChangedAt: new Date(),
         } as any);
 
-        return await manager.findOne(AppointmentEntity, { where: { id } });
+        return await manager.findOne(AppointmentEntity, {
+          where: { id },
+          relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+        });
       });
 
       // Invalidate cache for BOTH old and new dates
@@ -1660,6 +1861,23 @@ export class AppointmentService {
         clinicId: updated?.clinicId,
       });
 
+      let doctorName = '';
+      let formattedDate = '';
+      let formattedTime = '';
+      if (updated) {
+        if (updated.doctor?.user) {
+          doctorName = `${updated.doctor.user.firstName || ''} ${updated.doctor.user.lastName || ''}`.trim();
+        }
+        if (updated.slot?.appointmentDay?.date) {
+          formattedDate = typeof updated.slot.appointmentDay.date === 'string'
+            ? updated.slot.appointmentDay.date
+            : new Date(updated.slot.appointmentDay.date).toISOString().split('T')[0];
+        }
+        if (updated.slot?.startTime) {
+          formattedTime = updated.slot.startTime.substring(0, 5);
+        }
+      }
+
       this.eventEmitter.emit('appointment.rescheduled', {
         eventName: 'appointment.rescheduled',
         appointmentId: id,
@@ -1668,6 +1886,9 @@ export class AppointmentService {
         clinicId: appointment.clinicId,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
+          doctorName,
+          date: formattedDate,
+          time: formattedTime,
           rescheduledBy: 'DOCTOR',
           reason: reason || 'Rescheduled by doctor',
         },
@@ -1683,6 +1904,119 @@ export class AppointmentService {
         message: 'Failed to reschedule appointment',
         error: err?.message,
       });
+    }
+  }
+
+  async resetSchedule(
+    doctorId: string,
+    clinicId: string,
+    branchId: string,
+    req?: Request,
+    res?: Response,
+  ) {
+    if (!doctorId || !clinicId || !branchId) {
+      throw new BadRequestException('doctorId, clinicId, and branchId are required');
+    }
+
+    const association = await this.associationRepository.findByDoctorAndBranch(
+      doctorId,
+      branchId,
+    );
+    if (!association) {
+      throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    try {
+      this.logger.log(
+        `Running schedule reset synchronously for doctor=${doctorId}, branch=${branchId}`,
+      );
+
+      await this.scheduleResetService.execute(doctorId, clinicId, branchId);
+
+      const payload = {
+        message: 'Schedule reset completed successfully.',
+        doctorId,
+        clinicId,
+        branchId,
+        scheduleNeedsReset: false,
+      };
+
+      if (res) {
+        return res.send(payload);
+      }
+      return payload;
+    } catch (err) {
+      this.logger.error('Failed to run schedule reset', err);
+      if (res) {
+        return res.status(500).send({
+          message: 'Failed to reset schedule',
+          error: err?.message,
+        });
+      }
+      throw err;
+    }
+  }
+
+  async getScheduleResetStatus(
+    doctorId: string,
+    branchId: string,
+    res?: Response,
+  ) {
+    if (!doctorId || !branchId) {
+      throw new BadRequestException('doctorId and branchId are required');
+    }
+
+    const association = await this.associationRepository.findByDoctorAndBranch(
+      doctorId,
+      branchId,
+    );
+    if (!association) {
+      throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    const payload = {
+      scheduleNeedsReset: association.scheduleNeedsReset ?? false,
+      doctorId,
+      branchId,
+    };
+
+    if (res) {
+      return res.send(payload);
+    }
+    return payload;
+  }
+
+  private async scheduleReminderJobs(appointmentId: string, slotDate: Date, startTime: string) {
+    const dateStr = slotDate instanceof Date ? slotDate.toISOString().split('T')[0] : String(slotDate);
+    const combined = new Date(`${dateStr}T${startTime}`);
+    
+    if (isNaN(combined.getTime())) {
+      this.logger.warn(`Cannot schedule reminders for appointment ${appointmentId}: invalid slot DateTime`);
+      return;
+    }
+
+    const fireTime1h = combined.getTime() - 60 * 60 * 1000;
+    const fireTime24h = combined.getTime() - 24 * 60 * 60 * 1000;
+    const now = Date.now();
+
+    try {
+      if (fireTime1h > now) {
+        await this.boss.send(
+          'appointment-reminder-1h',
+          { appointmentId, window: '1h', scheduledFireTime: fireTime1h },
+          { startAfter: new Date(fireTime1h), singletonKey: `appointment-reminder-1h:${appointmentId}` }
+        );
+      }
+
+      if (fireTime24h > now) {
+        await this.boss.send(
+          'appointment-reminder-24h',
+          { appointmentId, window: '24h', scheduledFireTime: fireTime24h },
+          { startAfter: new Date(fireTime24h), singletonKey: `appointment-reminder-24h:${appointmentId}` }
+        );
+      }
+    } catch (err) {
+      this.logger.error(`Failed to schedule reminder jobs for appointment ${appointmentId}`, err);
     }
   }
 }

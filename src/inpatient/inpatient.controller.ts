@@ -1,6 +1,7 @@
 import {
-  Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus,
+  Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus, Sse, MessageEvent,
 } from '@nestjs/common';
+import { Observable } from 'rxjs';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InpatientService } from './inpatient.service';
 import { AdmitPatientDto, UpdateInpatientDto, AddDailyNoteDto } from './dto/inpatient.dto';
@@ -33,6 +34,14 @@ export class InpatientController {
     @Query('doctorId') doctorId?: string,
   ) {
     return this.inpatientService.findAll(clinicId, patientId, doctorId);
+  }
+
+  @Sse('live-events')
+  liveEvents(
+    @Query('clinicId') clinicId: string,
+    @Query('branchId') branchId?: string,
+  ): Observable<MessageEvent> {
+    return this.inpatientService.getLiveEvents(clinicId, branchId);
   }
 
   @Get(':id')
@@ -70,4 +79,5 @@ export class InpatientController {
   ) {
     return this.inpatientService.discharge(clinicId, id, userId, dischargeSummary);
   }
+
 }

@@ -6,6 +6,7 @@ import {
   LessThan,
   LessThanOrEqual,
   MoreThanOrEqual,
+  Not,
   Repository,
 } from 'typeorm';
 import { QueueSessionEntity } from './entity/queue_session.entity';
@@ -306,6 +307,27 @@ export class QueueRepository {
         ],
       })
       .getMany();
+  }
+
+  async hasActiveDayTicket(
+    queueSessionId: string,
+    identifier: { userId?: string; patientId?: string },
+  ): Promise<boolean> {
+    if (!identifier.userId && !identifier.patientId) return false;
+
+    const where: any = {
+      queueSessionId,
+      status: Not(In([queue_ticket_status.CANCELLED, queue_ticket_status.NO_SHOW])),
+    };
+
+    if (identifier.userId) {
+      where.userId = identifier.userId;
+    } else if (identifier.patientId) {
+      where.patientId = identifier.patientId;
+    }
+
+    const count = await this.ticketRepo.count({ where });
+    return count > 0;
   }
 
   async getTicketHistoryByUser(userId: string): Promise<QueueTicketEntity[]> {

@@ -1,17 +1,30 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, MoreThan, Repository } from 'typeorm';
-import { Cron } from '@nestjs/schedule';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import { TypingIndicatorEntity } from './entity/typing_indicator.entity';
+import { OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 
 @Injectable()
-export class TypingIndicatorService {
+export class TypingIndicatorService implements OnModuleInit, OnModuleDestroy {
+  private cleanupInterval: NodeJS.Timeout;
+
   constructor(
     @InjectRepository(TypingIndicatorEntity)
     private readonly typingRepo: Repository<TypingIndicatorEntity>,
     private readonly eventEmitter: EventEmitter2,
   ) {}
+
+  onModuleInit() {
+    // Run memory cleanup every 5 seconds without spamming the db queue
+    this.cleanupInterval = setInterval(() => {
+      this.cleanupExpired().catch((err) => console.error(err));
+    }, 5000);
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupInterval) clearInterval(this.cleanupInterval);
+  }
 
   async startTyping(params: {
     conversationId: string;
@@ -70,7 +83,6 @@ export class TypingIndicatorService {
     });
   }
 
-  @Cron('*/5 * * * * *')
   async cleanupExpired(): Promise<void> {
     await this.typingRepo.delete({
       expiresAt: LessThan(new Date()),

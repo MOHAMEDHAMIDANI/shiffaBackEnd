@@ -38,8 +38,9 @@ export class DoctorAvailabilityService {
 
   async create(
     dto: CreateDoctorAvailabilityDto,
-  ): Promise<DoctorAvailabilityEntity> {
+  ): Promise<DoctorAvailabilityEntity | DoctorAvailabilityEntity[]> {
     await this.doctorRepository.findOne(dto.doctorId);
+    const requestedDays = this.resolveRequestedDays(dto);
     const start = this.normalizeHour(dto.startTime);
     const end = this.normalizeHour(dto.endTime);
     const breakStart = this.normalizeHour(dto.breakStartTime);
@@ -55,7 +56,18 @@ export class DoctorAvailabilityService {
       breakEndTime: breakEnd ?? '13:00',
     };
 
-    return this.doctorAvailabilityRepository.create(payload);
+    const createdSchedules = await Promise.all(
+      requestedDays.map((dayOfWeek) =>
+        this.doctorAvailabilityRepository.create({
+          ...payload,
+          dayOfWeek,
+        }),
+      ),
+    );
+
+    return createdSchedules.length === 1
+      ? createdSchedules[0]
+      : createdSchedules;
   }
 
   async findAll(): Promise<DoctorAvailabilityEntity[]> {
@@ -253,6 +265,31 @@ export class DoctorAvailabilityService {
       throw new BadRequestException(`Invalid ${label}`);
     }
     return parsed;
+  }
+
+  private resolveRequestedDays(
+    dto: CreateDoctorAvailabilityDto,
+  ): number[] {
+    const candidateDays =
+      dto.selectedDays?.length ? dto.selectedDays : [dto.dayOfWeek];
+
+    const uniqueDays = [...new Set(candidateDays.filter((day) => day !== undefined && day !== null))];
+
+    if (!uniqueDays.length) {
+      throw new BadRequestException(
+        'At least one day must be selected for doctor availability',
+      );
+    }
+
+    uniqueDays.forEach((day) => {
+      if (!Number.isInteger(day) || day < 0 || day > 6) {
+        throw new BadRequestException(
+          'Selected days must be integers between 0 and 6',
+        );
+      }
+    });
+
+    return uniqueDays;
   }
 
   private resolveBranchScope(

@@ -24,6 +24,8 @@ export enum role_type {
   LAB_TECHNICIAN = 'LAB_TECHNICIAN',
   RECEPTIONIST = 'RECEPTIONIST',
   SUPER_ADMIN = 'SUPER_ADMIN',
+  PHARMACY_OWNER = 'PHARMACY_OWNER',
+  LAB_OWNER = 'LAB_OWNER',
   OTHER = 'OTHER',
 }
 
@@ -58,6 +60,7 @@ export enum appointment_status {
   CANCELLED = 'CANCELLED',
   NO_SHOW = 'NO_SHOW',
   RESCHEDULED = 'RESCHEDULED',
+  NEEDS_RESCHEDULING = 'NEEDS_RESCHEDULING',
   AVAILABLE = 'AVAILABLE',
 }
 
@@ -183,28 +186,49 @@ export enum insurance_status {
 }
 
 export enum medical_specialty {
+  // ─── PRIMARY / GENERAL ─────────────────────────
   GENERAL_MEDICINE = 'GENERAL_MEDICINE',
-  CARDIOLOGY = 'CARDIOLOGY',
-  GASTROENTEROLOGY = 'GASTROENTEROLOGY',
+  INTERNAL_MEDICINE = 'INTERNAL_MEDICINE',
+  EMERGENCY = 'EMERGENCY',
+
+  // ─── SURGICAL ──────────────────────────────────
+  GENERAL_SURGERY = 'GENERAL_SURGERY',
   ORTHOPEDICS = 'ORTHOPEDICS',
-  PEDIATRICS = 'PEDIATRICS',
-  DERMATOLOGY = 'DERMATOLOGY',
-  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
-  NEUROLOGY = 'NEUROLOGY',
-  PNEUMOLOGY = 'PNEUMOLOGY',
-  ENDOCRINOLOGY = 'ENDOCRINOLOGY',
+  NEUROSURGERY = 'NEUROSURGERY',
+  CARDIAC_SURGERY = 'CARDIAC_SURGERY',
+  PLASTIC_SURGERY = 'PLASTIC_SURGERY',
   UROLOGY = 'UROLOGY',
-  GYNECOLOGY = 'GYNECOLOGY',
-  ORL = 'ORL',
-  PSYCHIATRY = 'PSYCHIATRY',
+  THORACIC_SURGERY = 'THORACIC_SURGERY',
+
+  // ─── MEDICAL ───────────────────────────────────
+  CARDIOLOGY = 'CARDIOLOGY',
+  NEUROLOGY = 'NEUROLOGY',
+  GASTROENTEROLOGY = 'GASTROENTEROLOGY',
+  PULMONOLOGY = 'PULMONOLOGY',
+  PNEUMOLOGY = 'PNEUMOLOGY',           // alias kept for backward compat
+  ENDOCRINOLOGY = 'ENDOCRINOLOGY',
   RHEUMATOLOGY = 'RHEUMATOLOGY',
   NEPHROLOGY = 'NEPHROLOGY',
-  ONCOLOGY = 'ONCOLOGY',
   HEMATOLOGY = 'HEMATOLOGY',
   INFECTIOUS_DISEASE = 'INFECTIOUS_DISEASE',
-  EMERGENCY = 'EMERGENCY',
-  INTERNAL_MEDICINE = 'INTERNAL_MEDICINE',
+  ONCOLOGY = 'ONCOLOGY',
+
+  // ─── SPECIALIZED ───────────────────────────────
   DENTAL = 'DENTAL',
+  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
+  DERMATOLOGY = 'DERMATOLOGY',
+  ORL = 'ORL',
+  PSYCHIATRY = 'PSYCHIATRY',
+
+  // ─── WOMEN & CHILDREN ──────────────────────────
+  GYNECOLOGY = 'GYNECOLOGY',
+  PEDIATRICS = 'PEDIATRICS',
+
+  // ─── ALLIED / PARA ────────────────────────────
+  RADIOLOGY = 'RADIOLOGY',
+  ANESTHESIOLOGY = 'ANESTHESIOLOGY',
+  PHYSICAL_MEDICINE = 'PHYSICAL_MEDICINE',
+  PATHOLOGY = 'PATHOLOGY',
 }
 
 export enum clinic_member_source {
@@ -417,6 +441,13 @@ export enum notification_category {
   SUBSCRIPTION_EXPIRY_WARNING = 'SUBSCRIPTION_EXPIRY_WARNING', // Expires in 7 days
   SUBSCRIPTION_EXPIRED = 'SUBSCRIPTION_EXPIRED', // Subscription expired
   SUBSCRIPTION_RENEWED = 'SUBSCRIPTION_RENEWED', // Subscription renewed
+
+  // Community Requests
+  COMMUNITY_REQUEST_NEARBY = 'COMMUNITY_REQUEST_NEARBY',
+  COMMUNITY_REQUEST_RESPONSE = 'COMMUNITY_REQUEST_RESPONSE',
+
+  // Calendar Events
+  CALENDAR_EVENT_REMINDER = 'CALENDAR_EVENT_REMINDER',
 }
 
 // ==================== Notification System Enums ====================
@@ -457,6 +488,7 @@ export enum staff_permission {
   MANAGE_BILLING = 'MANAGE_BILLING',
   MANAGE_STOCK = 'MANAGE_STOCK',
   MANAGE_SCHEDULES = 'MANAGE_SCHEDULES',
+  MANAGE_INPATIENT = 'MANAGE_INPATIENT',
 }
 
 export enum staff_status {
@@ -571,4 +603,150 @@ export enum OnboardingTrack {
   DOCTOR = 'DOCTOR',
   STAFF = 'STAFF',
   SOLO = 'SOLO',
+}
+
+// ==================== Hospital Hierarchy ====================
+
+export enum department_type {
+  GENERAL = 'GENERAL',
+  RADIOLOGY = 'RADIOLOGY',
+  ONCOLOGY = 'ONCOLOGY',
+  EMERGENCY = 'EMERGENCY',
+  CARDIOLOGY = 'CARDIOLOGY',
+  NEUROLOGY = 'NEUROLOGY',
+  ORTHOPEDICS = 'ORTHOPEDICS',
+  PEDIATRICS = 'PEDIATRICS',
+  SURGERY = 'SURGERY',
+  ICU = 'ICU',
+  MATERNITY = 'MATERNITY',
+  DERMATOLOGY = 'DERMATOLOGY',
+  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
+  PSYCHIATRY = 'PSYCHIATRY',
+  LABORATORY = 'LABORATORY',
+  PHARMACY = 'PHARMACY',
+  OTHER = 'OTHER',
+}
+
+export enum room_type {
+  STANDARD = 'STANDARD',
+  PRIVATE = 'PRIVATE',
+  ICU = 'ICU',
+  OPERATING = 'OPERATING',
+  EXAMINATION = 'EXAMINATION',
+  ISOLATION = 'ISOLATION',
+  NICU = 'NICU',
+  OTHER = 'OTHER',
+}
+
+export enum bed_type {
+  STANDARD = 'STANDARD',
+  ELECTRIC = 'ELECTRIC',
+  ICU = 'ICU',
+  PEDIATRIC = 'PEDIATRIC',
+  BARIATRIC = 'BARIATRIC',
+  VENTILATOR = 'VENTILATOR',
+  OTHER = 'OTHER',
+}
+
+export enum bed_status {
+  AVAILABLE = 'AVAILABLE',
+  OCCUPIED = 'OCCUPIED',
+  CLEANING = 'CLEANING',
+  MAINTENANCE = 'MAINTENANCE',
+  RESERVED = 'RESERVED',
+}
+
+// ==================== Service Requests ====================
+
+export enum service_request_type {
+  MEDICATION = 'MEDICATION',
+  INJECTION = 'INJECTION',
+  VITALS = 'VITALS',
+  CLEANING = 'CLEANING',
+  TRANSPORT = 'TRANSPORT',
+  LAB = 'LAB',
+  LAB_SAMPLE = 'LAB_SAMPLE',
+  WOUND_CARE = 'WOUND_CARE',
+  DIET = 'DIET',
+  CUSTOM = 'CUSTOM',
+  OTHER = 'OTHER',
+}
+
+export enum service_request_priority {
+  LOW = 'LOW',
+  MEDIUM = 'MEDIUM',
+  HIGH = 'HIGH',
+  EMERGENCY = 'EMERGENCY',
+}
+
+export enum service_request_status {
+  PENDING = 'PENDING',
+  ASSIGNED = 'ASSIGNED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+  ESCALATED = 'ESCALATED',
+  OVERDUE = 'OVERDUE',
+}
+
+// ==================== Lab Requests ====================
+
+export enum lab_request_status {
+  PENDING = 'PENDING',
+  ACCEPTED = 'ACCEPTED',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum lab_request_urgency {
+  ROUTINE = 'ROUTINE',
+  URGENT = 'URGENT',
+  STAT = 'STAT',
+}
+
+// ==================== Pharmacy Dispensing ====================
+
+export enum dispensing_status {
+  NOT_DISPENSED = 'NOT_DISPENSED',
+  PARTIALLY_DISPENSED = 'PARTIALLY_DISPENSED',
+  DISPENSED = 'DISPENSED',
+}
+
+// ==================== Service Request Occurrences ====================
+
+export enum occurrence_status {
+  PENDING = 'PENDING',
+  COMPLETED = 'COMPLETED',
+  OVERDUE = 'OVERDUE',
+  CANCELLED = 'CANCELLED',
+  SKIPPED = 'SKIPPED',
+}
+
+// ==================== Community Requests ====================
+
+export enum community_request_category {
+  BLOOD_DONATION = 'BLOOD_DONATION',
+  MEDICINE_GIVEAWAY = 'MEDICINE_GIVEAWAY',
+  RARE_MEDICINE_SEARCH = 'RARE_MEDICINE_SEARCH',
+  EQUIPMENT_LENDING = 'EQUIPMENT_LENDING',
+  CAREGIVER_HELP = 'CAREGIVER_HELP',
+  MEDICAL_TRANSPORT = 'MEDICAL_TRANSPORT',
+  EXPIRING_MEDICINE = 'EXPIRING_MEDICINE',
+  ORGAN_PLASMA = 'ORGAN_PLASMA',
+}
+
+export enum community_request_urgency {
+  NORMAL = 'NORMAL',
+  HIGH = 'HIGH',
+  CRITICAL = 'CRITICAL',
+}
+
+export enum community_request_status {
+  ACTIVE = 'ACTIVE',
+  FULFILLED = 'FULFILLED',
+  EXPIRED = 'EXPIRED',
+  CANCELLED = 'CANCELLED',
+  MODERATION = 'MODERATION',
 }

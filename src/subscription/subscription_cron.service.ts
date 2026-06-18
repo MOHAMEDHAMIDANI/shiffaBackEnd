@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { SubscriptionService } from './subscription.service';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
 import { job_execution_status } from 'src/common/enum/all.enum';
 
 @Injectable()
@@ -9,27 +9,27 @@ export class SubscriptionCronService {
   private readonly logger = new Logger(SubscriptionCronService.name);
 
   constructor(
-    private readonly subscriptionService: SubscriptionService,
+    private readonly lifecycleService: SubscriptionLifecycleService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /**
-   * Runs at midnight every day.
+   * Triggered by pg-boss cron at midnight every day.
    * - Moves ACTIVE subscriptions past endDate into GRACE or EXPIRED
    * - Sends warning notifications 7 days before expiry
    * - Logs execution result; captures failures to Sentry
    */
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @OnEvent('cron.subscription.expiry')
   async checkSubscriptionExpiry(): Promise<void> {
     const jobName = 'subscription.expiry.check';
     this.logger.log(`[${jobName}] Starting...`);
 
     try {
       // 1. Update expired subscriptions
-      const processed = await this.subscriptionService.checkAndUpdateExpiredSubscriptions();
+      const processed = await this.lifecycleService.checkAndUpdateExpiredSubscriptions();
 
       // 2. Send 7-day expiry warning
-      const expiringSoon = await this.subscriptionService.getExpiringSubscriptions(7);
+      const expiringSoon = await this.lifecycleService.getExpiringSubscriptions(7);
       for (const sub of expiringSoon) {
         this.eventEmitter.emit('subscription.expiry_warning', {
           clinicId: sub.clinicId,
@@ -39,7 +39,7 @@ export class SubscriptionCronService {
       }
 
       // 3. Send same-day expiry warning
-      const expiringToday = await this.subscriptionService.getExpiringSubscriptions(0);
+      const expiringToday = await this.lifecycleService.getExpiringSubscriptions(0);
       for (const sub of expiringToday) {
         this.eventEmitter.emit('subscription.expiry_warning', {
           clinicId: sub.clinicId,
@@ -48,7 +48,7 @@ export class SubscriptionCronService {
         });
       }
 
-      await this.subscriptionService.logJobExecution(jobName, job_execution_status.SUCCESS, processed);
+      await this.lifecycleService.logJobExecution(jobName, job_execution_status.SUCCESS, processed);
       this.logger.log(`[${jobName}] Completed. Processed: ${processed}, Warnings sent: ${expiringSoon.length + expiringToday.length}`);
     } catch (error) {
       this.logger.error(`[${jobName}] Failed: ${error.message}`, error.stack);
@@ -61,12 +61,13 @@ export class SubscriptionCronService {
         }
       } catch (_) {}
 
-      await this.subscriptionService.logJobExecution(
+      await this.lifecycleService.logJobExecution(
         jobName,
         job_execution_status.FAILED,
         0,
         error.message,
       );
+      throw error;
     }
   }
 }

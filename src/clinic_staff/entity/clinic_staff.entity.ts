@@ -22,6 +22,7 @@ import {
 } from 'typeorm';
 import { StaffScheduleEntity } from './staff_schedule.entity';
 import { StaffLeaveEntity } from './staff_leave.entity';
+import { StaffBranchAssociationEntity } from './staff_branch_association.entity';
 
 @Entity('clinic_staff')
 @Unique(['clinicId', 'userId'])
@@ -107,4 +108,7 @@ export class ClinicStaffEntity {
 
   @OneToMany(() => StaffLeaveEntity, (leave) => leave.staff)
   leaves: StaffLeaveEntity[];
+
+  @OneToMany(() => StaffBranchAssociationEntity, (a) => a.staff)
+  branchAssociations: StaffBranchAssociationEntity[];
 }

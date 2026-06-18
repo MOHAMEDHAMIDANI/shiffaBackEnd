@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, InternalServerErrorException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { SubscriptionService } from 'src/subscription/subscription.service';
+import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
@@ -20,6 +20,7 @@ import {
   ClinicOwnerNotFoundException,
 } from 'src/common/exceptions/custom.exceptions';
 import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository';
+import { StaffBranchAssociationRepository } from 'src/clinic_staff/staff_branch_association.repository';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
@@ -35,15 +36,52 @@ export class ClinicService {
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly clinicStaffRepository: ClinicStaffRepository,
+    private readonly staffBranchAssociationRepository: StaffBranchAssociationRepository,
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly doctorBranchRepo: Repository<DoctorBranchAssociationEntity>,
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
     private readonly searchIndexer: SearchIndexerService,
-    private readonly subscriptionService: SubscriptionService,
+    private readonly subscriptionService: SubscriptionLifecycleService,
   ) { }
 
   private readonly logger = new Logger(ClinicService.name);
+
+  private normalizeTime(value?: string | null): string {
+    if (!value) return '';
+    return value.substring(0, 5);
+  }
+
+  private hasScheduleChanged(
+    branch: ClinicBranchEntity,
+    updates: Partial<Pick<ClinicBranchEntity, 'openingTime' | 'closingTime' | 'openDays' | 'appointmentDuration'>>,
+  ): boolean {
+    return (
+      (updates.openingTime !== undefined &&
+        this.normalizeTime(updates.openingTime) !== this.normalizeTime(branch.openingTime)) ||
+      (updates.closingTime !== undefined &&
+        this.normalizeTime(updates.closingTime) !== this.normalizeTime(branch.closingTime)) ||
+      (updates.openDays !== undefined &&
+        JSON.stringify(updates.openDays) !== JSON.stringify(branch.openDays)) ||
+      (updates.appointmentDuration !== undefined &&
+        updates.appointmentDuration !== branch.appointmentDuration)
+    );
+  }
+
+  private async flagDoctorsForScheduleReset(
+    manager: typeof this.dataSource.manager,
+    branchId: string,
+  ): Promise<void> {
+    const associations = await manager.find(DoctorBranchAssociationEntity, {
+      where: { branchId },
+    });
+    if (associations.length === 0) return;
+
+    for (const assoc of associations) {
+      assoc.scheduleNeedsReset = true;
+    }
+    await manager.save(DoctorBranchAssociationEntity, associations);
+  }
 
   async createClinicWithFirstBranch(
     createClinicDto: CreateClinicDto,
@@ -159,9 +197,16 @@ export class ClinicService {
         throw new Error('Branch not found');
       }
 
+      // Check if schedule-affecting properties changed
+      const scheduleChanged = this.hasScheduleChanged(branch, updateBranchDto);
+
       // Update branch fields
       Object.assign(branch, updateBranchDto);
       const savedBranch = await manager.save(ClinicBranchEntity, branch);
+
+      if (scheduleChanged) {
+        await this.flagDoctorsForScheduleReset(manager, savedBranch.id);
+      }
 
       // We might need to update the clinic/owner if they have cached branch data
       // But usually, it's enough to save the branch itself.
@@ -314,6 +359,75 @@ export class ClinicService {
 
     return response.send({ message: 'Branch deleted successfully' });
   }
+
+  /**
+   * Clinics and branches a staff member may access (primary branch + associations).
+   */
+  private async findClinicsForStaffUser(
+    userId: string,
+  ): Promise<ClinicEntity[]> {
+    const staffRecords = await this.clinicStaffRepository.findByUser(userId);
+    if (!staffRecords.length) {
+      throw new NotFoundException('No clinic association found for this user');
+    }
+
+    const clinicsMap = new Map<string, ClinicEntity>();
+    const loadedByClinicId = new Map<string, ClinicEntity>();
+
+    for (const staff of staffRecords) {
+      const associations =
+        await this.staffBranchAssociationRepository.findByStaffId(staff.id);
+      const isClinicWide =
+        !staff.branchId && associations.length === 0;
+
+      if (isClinicWide) {
+        const clinic = await this.clinicRepository.findByIdWithBranches(
+          staff.clinicId,
+        );
+        if (clinic) clinicsMap.set(clinic.id, clinic);
+        continue;
+      }
+
+      const allowedBranchIds = new Set<string>();
+      if (staff.branchId) allowedBranchIds.add(staff.branchId);
+      for (const a of associations) {
+        if (a.branchId) allowedBranchIds.add(a.branchId);
+      }
+      if (!allowedBranchIds.size) continue;
+
+      const branches = await this.clinicBranchRepository.findByIds([
+        ...allowedBranchIds,
+      ]);
+
+      for (const branch of branches) {
+        if (!branch?.clinicId) continue;
+
+        if (!loadedByClinicId.has(branch.clinicId)) {
+          const loaded = await this.clinicRepository.findByIdWithBranches(
+            branch.clinicId,
+          );
+          if (!loaded) continue;
+          loadedByClinicId.set(branch.clinicId, loaded);
+        }
+
+        const loaded = loadedByClinicId.get(branch.clinicId)!;
+        let clinic = clinicsMap.get(branch.clinicId);
+        if (!clinic) {
+          clinic = { ...loaded, branches: [] };
+          clinicsMap.set(branch.clinicId, clinic);
+        }
+
+        if (!clinic.branches.some((b) => b.id === branch.id)) {
+          const fullBranch =
+            loaded.branches?.find((b) => b.id === branch.id) ?? branch;
+          clinic.branches.push(fullBranch);
+        }
+      }
+    }
+
+    return Array.from(clinicsMap.values());
+  }
+
   async findAllClinics(request: Request): Promise<ClinicEntity[]> {
     const userId = request.user.sub;
     const userRole = request.user.role;
@@ -345,20 +459,7 @@ export class ClinicService {
     }
 
     // Staff path (NURSE, RECEPTIONIST, CLINIC_ADMIN, etc.)
-    const staffRecords = await this.clinicStaffRepository.findByUser(userId);
-    if (!staffRecords.length)
-      throw new NotFoundException('No clinic association found for this user');
-    const clinicIds = new Set<string>();
-    for (const staff of staffRecords) {
-      if (staff.clinic) clinicIds.add(staff.clinic.id);
-    }
-    // Reload clinics with branches relation
-    const clinics: ClinicEntity[] = [];
-    for (const id of clinicIds) {
-      const clinic = await this.clinicRepository.findByIdWithBranches(id);
-      if (clinic) clinics.push(clinic);
-    }
-    return clinics;
+    return this.findClinicsForStaffUser(userId);
   }
 
   async findAllBranches(
@@ -395,15 +496,29 @@ export class ClinicService {
     if (!staffInClinic.length)
       throw new NotFoundException('No access to this clinic');
 
-    // If any staff record has no branch (clinic-wide), return all branches
-    if (staffInClinic.some((s) => !s.branchId)) {
-      const clinic =
-        await this.clinicRepository.findByIdWithBranches(clinic_id);
-      if (!clinic) throw new NotFoundException('Clinic not found');
+    const branchIdSet = new Set<string>();
+    let hasClinicWide = false;
+
+    for (const s of staffInClinic) {
+      const associations =
+        await this.staffBranchAssociationRepository.findByStaffId(s.id);
+      if (!s.branchId && associations.length === 0) {
+        hasClinicWide = true;
+        break;
+      }
+      if (s.branchId) branchIdSet.add(s.branchId);
+      associations.forEach((a) => branchIdSet.add(a.branchId));
+    }
+
+    const clinic =
+      await this.clinicRepository.findByIdWithBranches(clinic_id);
+    if (!clinic) throw new NotFoundException('Clinic not found');
+
+    if (hasClinicWide) {
       return clinic.branches;
     }
 
-    return staffInClinic.map((s) => s.branch).filter(Boolean);
+    return clinic.branches.filter((b) => branchIdSet.has(b.id));
   }
 
   async findOneById(id: string, request: Request): Promise<ClinicEntity> {
@@ -439,8 +554,13 @@ export class ClinicService {
         const mainBranch =
           clinic.branches?.find((b) => b.isMainBranch) || clinic.branches?.[0];
         if (mainBranch) {
+          const scheduleChanged = this.hasScheduleChanged(mainBranch, dto.firstBranch);
           Object.assign(mainBranch, dto.firstBranch);
           await manager.save(ClinicBranchEntity, mainBranch);
+
+          if (scheduleChanged) {
+            await this.flagDoctorsForScheduleReset(manager, mainBranch.id);
+          }
         }
         delete dto.firstBranch;
       }

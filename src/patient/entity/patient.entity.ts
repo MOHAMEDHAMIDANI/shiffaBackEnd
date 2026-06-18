@@ -63,6 +63,20 @@ export class PatientEntity {
   })
   lastName: string;
 
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  phoneNumber: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  civilId: string;
+
+  @Column({ type: 'boolean', default: false })
+  @Index()
+  requiresFullRegistration: boolean;
+
   @Index()
   @Column({ type: 'date', nullable: true })
   dateOfBirth: Date;
@@ -99,6 +113,10 @@ export class PatientEntity {
 
   @Column({ type: 'double precision', nullable: true })
   latitude: number;
+
+  @Index()
+  @Column({ type: 'varchar', nullable: true })
+  wilaya: string;
 
   @Column({
     type: 'text',

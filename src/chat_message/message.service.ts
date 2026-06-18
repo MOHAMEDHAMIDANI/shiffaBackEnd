@@ -36,9 +36,15 @@ export class MessageService {
     senderType: ParticipantType;
     content: string;
     replyToId?: string;
+    mentions?: Array<{
+      userId: string;
+      userName: string;
+      offset: number;
+      length: number;
+    }>;
     metadata?: { ipAddress?: string; deviceInfo?: string };
   }): Promise<MessageEntity> {
-    const { conversationId, senderId, senderType, content, replyToId } = params;
+    const { conversationId, senderId, senderType, content, replyToId, mentions } = params;
 
     await this.verifyParticipant(conversationId, senderId, senderType);
 
@@ -49,6 +55,7 @@ export class MessageService {
       content,
       messageType: MessageType.TEXT,
       replyToId,
+      mentions,
       senderIpAddress: params.metadata?.ipAddress,
       deviceInfo: params.metadata?.deviceInfo,
     });
@@ -73,6 +80,32 @@ export class MessageService {
       message: saved,
       conversationId,
     });
+
+    if (mentions && mentions.length > 0) {
+      for (const mention of mentions) {
+        this.eventEmitter.emit('chat.user.mentioned', {
+          eventName: 'chat.user.mentioned',
+          conversationId,
+          senderId,
+          recipientIds: [mention.userId],
+          channels: ['IN_APP'], // NotificationChannel.IN_APP
+          context: {
+            senderName: senderId, // This should probably be the real name, but user will be fetched in listener
+            messagePreview: content.substring(0, 100),
+          },
+          data: { messageId: saved.id },
+        });
+
+        // Also emit directly to the user's socket room
+        this.eventEmitter.emit('user.mentioned', {
+          userId: mention.userId,
+          conversationId,
+          messageId: saved.id,
+          mentionedBy: senderId,
+          messagePreview: content,
+        });
+      }
+    }
 
     return saved;
   }

@@ -93,7 +93,7 @@ async function processFile(filePath, status) {
       let headersLogged = false;
 
       stream
-        .pipe(csv({ 
+        .pipe(csv({
           separator: ',', // Changed from semi-colon to comma based on logs
           mapHeaders: ({ header }) => header.trim()
         }))
@@ -130,7 +130,7 @@ async function run() {
     console.log('💉 Initializing Database...');
     await medicationDB.initialize();
     console.log('✅ Connected.');
-    
+
     const repo = medicationDB.getRepository(MedicationCatalogSchema);
 
     console.log('🧹 Clearing table (TRUNCATE CASCADE)...');
@@ -141,20 +141,20 @@ async function run() {
     for (const fileObj of FILES) {
       console.log(`📄 Processing: ${path.basename(fileObj.path)}...`);
       if (!fs.existsSync(fileObj.path)) {
-        console.warn(`⚠️ Not found: ${fileObj.path}`);
+        console.warn(` Not found: ${fileObj.path}`);
         continue;
       }
 
       const medications = await processFile(fileObj.path, fileObj.status);
       console.log(`📦 Found ${medications.length} items. Saving...`);
-      
+
       const batchSize = 250;
       for (let i = 0; i < medications.length; i += batchSize) {
         const batch = medications.slice(i, i + batchSize);
         await repo.save(batch);
         if (i % 1000 === 0) process.stdout.write(`.`);
       }
-      
+
       totalCount += medications.length;
       console.log(`\n✅ Done ${fileObj.status}`);
     }

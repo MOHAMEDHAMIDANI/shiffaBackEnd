@@ -5,6 +5,7 @@ import { DoctorController, PublicDoctorController } from './doctor.controller';
 import { DoctorService } from './doctor.service';
 import { DoctorEntity } from './entity/doctor.entity';
 import { DoctorRepository } from './doctor.repository';
+
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
@@ -35,6 +36,7 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
   controllers: [DoctorController, PublicDoctorController],
   providers: [
     DoctorService,
+
     DoctorRepository,
     DoctorClinicRepository,
     AuthGuard,

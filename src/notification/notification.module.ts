@@ -12,6 +12,9 @@ import { NotificationQuietHoursEntity } from './entity/notification-quiet-hours.
 import { UserEntity } from 'src/user/entity/user.entity';
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
+import { ClinicEvent } from 'src/calendar/entities/clinic-event.entity';
+import { ClinicEventReminder } from 'src/calendar/entities/clinic-event-reminder.entity';
+import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 
 // Services
 import { NotificationService } from './services/notification.service';
@@ -36,8 +39,10 @@ import { NotificationSseController } from './notification.sse.controller';
 import { NotificationController } from './notification.controller';
 
 // Schedulers
-import { AppointmentReminderScheduler } from './schedulers/appointment-reminder.scheduler';
 import { PrescriptionExpiryScheduler } from './schedulers/prescription-expiry.scheduler';
+
+// Workers
+import { CalendarReminderWorker } from './workers/calendar-reminder.worker';
 
 // Listener
 import { NotificationListener } from './listeners/notification.listener';
@@ -52,6 +57,9 @@ import { NotificationListener } from './listeners/notification.listener';
       UserEntity,
       AppointmentEntity,
       PrescriptionEntity,
+      ClinicEvent,
+      ClinicEventReminder,
+      ClinicStaffEntity,
     ]),
 
     JwtModule.registerAsync({
@@ -85,8 +93,10 @@ import { NotificationListener } from './listeners/notification.listener';
     NotificationGateway,
 
     // Schedulers
-    AppointmentReminderScheduler,
     PrescriptionExpiryScheduler,
+
+    // Workers
+    CalendarReminderWorker,
 
     // Listener
     NotificationListener,

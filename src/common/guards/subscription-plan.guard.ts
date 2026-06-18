@@ -19,6 +19,18 @@ export class SubscriptionPlanGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
+    const userRole = request?.user?.role;
+
+    // Bypass for Pharmacy and Lab roles
+    if ([
+      'PHARMACY_OWNER',
+      'PHARMACIST',
+      'LAB_OWNER',
+      'LAB_TECHNICIAN',
+    ].includes(userRole)) {
+      return true;
+    }
+
     const subscription = request.subscription;
 
     // Subscription should have been resolved by SubscriptionGuard

@@ -1,40 +1,76 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
 import { InvoiceEntity } from './entity/invoice.entity';
 import { invoice_status } from 'src/common/enum/all.enum';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
+import { PgBoss } from 'pg-boss';
 
 @Injectable()
-export class OverdueTrackingJob {
+export class OverdueTrackingJob implements OnApplicationBootstrap {
   private readonly logger = new Logger(OverdueTrackingJob.name);
 
   constructor(
     @InjectRepository(InvoiceEntity)
     private readonly invoiceRepo: Repository<InvoiceEntity>,
+    @InjectPgBoss() private readonly boss: PgBoss,
   ) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  async onApplicationBootstrap() {
+    await this.boss.createQueue('cron-overdue-invoices');
+    await this.boss.createQueue('cron-overdue-invoices__state__failed');
+
+    await this.boss.work(
+      'cron-overdue-invoices',
+      async (jobs: any) => {
+        const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+        for (const job of jobArray) {
+          try {
+            await this.handleOverdueInvoices();
+          } catch (error) {
+            this.logger.error(`Overdue invoices tracking failed: ${error.message}`, error.stack);
+            throw error; // Let pg-boss retry
+          }
+        }
+      },
+    );
+
+    // Observability for dead-letter/failed jobs
+    await this.boss.work('cron-overdue-invoices__state__failed', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      for (const job of jobArray) {
+        this.logger.error(
+          `[CRON DEAD-LETTER] Billing overdue job permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
+          job,
+        );
+      }
+    });
+  }
+
   async handleOverdueInvoices() {
     this.logger.log('Running overdue invoices tracking job...');
     
-    const now = new Date();
-    const overdue = await this.invoiceRepo.find({
+    // Find all UNPAID invoices where dueDate has passed
+    const overdueInvoices = await this.invoiceRepo.find({
       where: {
-        status: invoice_status.FINALIZED, // Or PARTIALLY_PAID
-        dueDate: LessThan(now),
+        status: invoice_status.FINALIZED,
+        dueDate: LessThan(new Date()),
       },
     });
 
-    this.logger.log(`Found ${overdue.length} overdue invoices.`);
-
-    for (const inv of overdue) {
-      inv.status = invoice_status.OVERDUE;
-      // Optional: Apply late fee if configured
-      // inv.lateFeeAmount = ...
-      await this.invoiceRepo.save(inv);
+    if (overdueInvoices.length === 0) {
+      this.logger.log('No overdue invoices found.');
+      return;
     }
 
-    this.logger.log('Overdue tracking job completed.');
+    // Update their status to OVERDUE
+    for (const invoice of overdueInvoices) {
+      invoice.status = invoice_status.OVERDUE;
+    }
+
+    await this.invoiceRepo.save(overdueInvoices);
+    this.logger.log(
+      `Successfully marked ${overdueInvoices.length} invoices as OVERDUE.`,
+    );
   }
 }

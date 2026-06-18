@@ -38,6 +38,7 @@ const medicationDB = new DataSource({
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
   entities: [MedicationCatalogEntity],
   synchronize: true, // Enable for schema updates
   logging: false,
@@ -46,14 +47,14 @@ const medicationDB = new DataSource({
 async function processFile(filePath: string, status: string): Promise<any[]> {
   return new Promise((resolve, reject) => {
     const results: any[] = [];
-    const fileStream = fs.createReadStream(filePath);
+    // Algerian CSVs are often encoded in Latin1 (ISO-8859-1)
+    const fileStream = fs.createReadStream(filePath, { encoding: 'latin1' });
     const rl = readline.createInterface({
       input: fileStream,
       crlfDelay: Infinity,
     });
 
     let lineCount = 0;
-    let headerSent = false;
     let csvData = '';
 
     rl.on('line', (line) => {
@@ -70,18 +71,28 @@ async function processFile(filePath: string, status: string): Promise<any[]> {
       const bufferStream = new stream.PassThrough();
       bufferStream.end(csvData);
 
+      let firstRow = true;
+
       bufferStream
-        .pipe(csv({ separator: ';' }))
+        .pipe(csv({
+          separator: ',',
+          mapHeaders: ({ header }) => header.trim().toUpperCase().replace(/[^A-Z0-9\s]/g, '')
+        }))
         .on('data', (data) => {
+          if (firstRow) {
+            console.log('🔍 First row keys:', Object.keys(data));
+            firstRow = false;
+          }
+          // Map columns with normalized keys
           results.push({
-            dci: data['DENOMINATION COMMUNE INTERNATIONALE'],
-            nom_de_marque: data['NOM DE MARQUE'],
+            dci: data['DENOMINATION COMMUNE INTERNATIONALE'] || data['DCI'] || data['DENOMINATION COMMUNE'],
+            nom_de_marque: data['NOM DE MARQUE'] || data['MARQUE'],
             forme: data['FORME'],
             dosage: data['DOSAGE'],
             conditionnement: data['CONDITIONNEMENT'],
-            laboratoire: data["LABORATOIRE DETENTEUR DE L'AMM"],
-            pays: data["PAYS DU LABORATOIRE DETENTEUR DE L'AMM"],
-            liste_toxico: data['LISTE'],
+            laboratoire: data["LABORATOIRES DETENTEUR DE LA DECISION DENREGISTREMENT"] || data["LABORATOIRE DETENTEUR DE LAMM"] || data['LABORATOIRE'],
+            pays: data["PAYS DU LABORATOIRE DETENTEUR DE LA DECISION DENREGISTREMENT"] || data["PAYS DU LABORATOIRE DETENTEUR DE LAMM"] || data['PAYS'],
+            liste_toxico: data['LISTE'] || data['LISTE TOXICO'] || data['LISTE TOXICOLOGIQUE'],
             status: status,
             isActive: true,
           });
@@ -100,32 +111,34 @@ async function run() {
     console.log('💉 Initializing Database Connection...');
     await medicationDB.initialize();
     console.log('✅ Database Connected.');
-    
+
     const repo = medicationDB.getRepository(MedicationCatalogEntity);
 
-    console.log('🧹 Clearing medication_catalog table...');
-    await repo.clear();
+    console.log('🧹 Clearing medication_catalog table (with CASCADE)...');
+    // Using CASCADE because other tables (clinic_medication_stock, pharmacy_medication_stock) 
+    // have foreign keys pointing to this table. WARNING: This will also clear those tables!
+    await medicationDB.query('TRUNCATE TABLE "medication_catalog" RESTART IDENTITY CASCADE');
     console.log('✅ Table Cleared.');
 
     let totalCount = 0;
     for (const fileObj of FILES) {
       console.log(`\n📄 Processing file: ${path.basename(fileObj.path)} (${fileObj.status})...`);
       if (!fs.existsSync(fileObj.path)) {
-        console.warn(`⚠️ File not found: ${fileObj.path}. Skipping.`);
+        console.warn(` File not found: ${fileObj.path}. Skipping.`);
         continue;
       }
 
       console.log(`📖 Reading and parsing lines...`);
       const medications = await processFile(fileObj.path, fileObj.status);
       console.log(`📦 Found ${medications.length} items. Saving to database...`);
-      
+
       const batchSize = 250; // Smaller batches for safety
       for (let i = 0; i < medications.length; i += batchSize) {
         const batch = medications.slice(i, i + batchSize);
         await repo.save(batch);
         process.stdout.write(`.`);
       }
-      
+
       totalCount += medications.length;
       console.log(`\n✅ Finished ${fileObj.status}`);
     }

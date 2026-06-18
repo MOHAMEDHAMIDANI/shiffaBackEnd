@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Equal } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -18,10 +18,10 @@ export class PrescriptionExpiryScheduler {
   ) {}
 
   /**
-   * Runs daily at midnight.
+   * Triggered by pg-boss cron daily at midnight.
    * Checks for prescriptions expiring in exactly 7 days.
    */
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @OnEvent('cron.prescription.notify-expiry')
   async handleExpiryWarnings() {
     this.logger.debug('Running prescription expiry check...');
 

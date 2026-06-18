@@ -167,16 +167,16 @@ async function seed() {
       } catch (err: any) {
         lastError = err;
         // Check for common connection errors
-        const isConnError = 
+        const isConnError =
           err.message?.toLowerCase().includes('connection terminated') ||
           err.message?.toLowerCase().includes('timeout') ||
           err.message?.toLowerCase().includes('econnreset') ||
           err.code === '57P01' || // admin_shutdown
           err.code === '57P03';   // cannot_connect_now
-          
+
         if (isConnError && i < maxRetries - 1) {
           const delay = (i + 1) * 1000;
-          console.log(`   ⚠️ [${name}] Connection issue, retrying in ${delay}ms... (Attempt ${i + 1}/${maxRetries})`);
+          console.log(`    [${name}] Connection issue, retrying in ${delay}ms... (Attempt ${i + 1}/${maxRetries})`);
           await sleep(delay);
           continue;
         }
@@ -258,7 +258,7 @@ async function seed() {
   // CLEAR DATABASE
   // ═══════════════════════════════════════════════
   console.log('🌱 Starting database seed...')
-  
+
   // Verify encryption key
   const encryptionKey = process.env.ENCRYPTION_KEY?.trim();
   if (!encryptionKey) {
@@ -362,18 +362,18 @@ async function seed() {
   }
 
   console.log('   ✅ Database cleared');
-  
+
   // ═══════════════════════════════════════════════
   // 0. SUBSCRIPTION PLANS
   // ═══════════════════════════════════════════════
   console.log('💎 Creating Subscription Plans...');
-  
+
   const soloPlan = await withRetry(() => subPlanRepo.save(subPlanRepo.create({
     name: 'Plan Solo',
     tier: SubscriptionPlanTier.SOLO,
     maxDoctors: 1,
     maxBranches: 1,
-    monthlyPriceUSD: 29.99,
+    yearlyPriceDZD: 29.99,
     features: {
       billing: true,
       chat: true,
@@ -387,7 +387,7 @@ async function seed() {
     tier: SubscriptionPlanTier.CLINIC,
     maxDoctors: 10,
     maxBranches: 3,
-    monthlyPriceUSD: 99.99,
+    yearlyPriceDZD: 119.88,
     features: {
       billing: true,
       chat: true,
@@ -401,7 +401,7 @@ async function seed() {
     tier: SubscriptionPlanTier.PREMIUM,
     maxDoctors: 100,
     maxBranches: 20,
-    monthlyPriceUSD: 249.99,
+    yearlyPriceDZD: 599.88,
     features: {
       billing: true,
       chat: true,
@@ -1650,7 +1650,7 @@ async function seed() {
   await makePatientDoctor(patient2.id, doctor3.id, branch3a.id);
   await makePatientDoctor(patient3.id, doctor2.id, branch2a.id);
   await makePatientDoctor(patient6.id, doctor3.id, branch3a.id);
-  
+
   // Cross-clinic link: Patient 5 (Oran) visited Doctor 1 (Algiers) in Oran
   await makePatientDoctor(patient5.id, doctor1.id, branch2a.id);
   // Also link Patient 3 to Doctor 1 globally
@@ -1659,9 +1659,9 @@ async function seed() {
   // --- NEW HORS CLINIQUE TEST CASES ---
   // Patient 7 (Account, No Clinic) -> Linked to doctor 1 at branch 1a
   await makePatientDoctor(patient7.id, doctor1.id, branch1a.id);
-  
+
   // Patient 8 (Account, Clinic 3) -> Linked to doctor 1 at branch 1a
-  await makePatientClinic(patient8.id, branch3a.id); 
+  await makePatientClinic(patient8.id, branch3a.id);
   await makePatientDoctor(patient8.id, doctor1.id, branch1a.id);
 
   // Patient 9-13 (No Account, Local to Clinic 1)
@@ -3538,7 +3538,7 @@ async function seed() {
     createdBy: docUser1.id,
     createdByType: 'DOCTOR',
   });
-  
+
   // Rich record for Bilal (Patient 5) with Doctor 1 (Sarah)
   await makeRecord({
     userId: patUser5.id,
@@ -3829,7 +3829,7 @@ async function seed() {
     createdBy: ownerUser1.id,
     participantCount: 3,
   });
-  
+
   // Cross-clinic chat (Sarah in Algiers with Bilal in Oran)
   const convo4 = await makeConvo({
     type: ConversationType.PATIENT_DOCTOR,
@@ -4551,23 +4551,23 @@ async function seed() {
     // Each doctor gets 4-6 random reviews
     const numReviews = 4 + Math.floor(Math.random() * 3);
     const shuffledPatients = [...patientsWithAccounts].sort(() => 0.5 - Math.random());
-    
+
     for (let i = 0; i < numReviews; i++) {
-        const patient = shuffledPatients[i];
-        const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
-        
-        try {
-            await withRetry(() => ratingRepo.save(ratingRepo.create({
-                userId: patient.id,
-                doctorId: doc.id,
-                rating: review.rating,
-                comment: review.comment,
-                createdAt: new Date(Date.now() - Math.random() * 30 * 86400000) // Random date in last 30 days
-            })), `Rating doc ${doc.id}`);
-            ratingCount++;
-        } catch (e) {
-            // Likely unique constraint [userId, doctorId]
-        }
+      const patient = shuffledPatients[i];
+      const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
+
+      try {
+        await withRetry(() => ratingRepo.save(ratingRepo.create({
+          userId: patient.id,
+          doctorId: doc.id,
+          rating: review.rating,
+          comment: review.comment,
+          createdAt: new Date(Date.now() - Math.random() * 30 * 86400000) // Random date in last 30 days
+        })), `Rating doc ${doc.id}`);
+        ratingCount++;
+      } catch (e) {
+        // Likely unique constraint [userId, doctorId]
+      }
     }
   }
 
@@ -4576,23 +4576,23 @@ async function seed() {
     // Each branch gets 2-4 reviews
     const numReviews = 2 + Math.floor(Math.random() * 3);
     const shuffledPatients = [...patientsWithAccounts].sort(() => 0.5 - Math.random());
-    
+
     for (let i = 0; i < numReviews; i++) {
-        const patient = shuffledPatients[i];
-        const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
-        
-        try {
-            await withRetry(() => ratingRepo.save(ratingRepo.create({
-                userId: patient.id,
-                branchId: br.id,
-                rating: review.rating,
-                comment: review.comment,
-                createdAt: new Date(Date.now() - Math.random() * 30 * 86400000)
-            })), `Rating branch ${br.id}`);
-            ratingCount++;
-        } catch (e) {
-            // Likely unique constraint [userId, branchId]
-        }
+      const patient = shuffledPatients[i];
+      const review = reviewComments[Math.floor(Math.random() * reviewComments.length)];
+
+      try {
+        await withRetry(() => ratingRepo.save(ratingRepo.create({
+          userId: patient.id,
+          branchId: br.id,
+          rating: review.rating,
+          comment: review.comment,
+          createdAt: new Date(Date.now() - Math.random() * 30 * 86400000)
+        })), `Rating branch ${br.id}`);
+        ratingCount++;
+      } catch (e) {
+        // Likely unique constraint [userId, branchId]
+      }
     }
   }
 
@@ -4723,7 +4723,7 @@ async function seed() {
 
   try {
     await app.close();
-  } catch {}
+  } catch { }
   process.exit(0);
 }
 

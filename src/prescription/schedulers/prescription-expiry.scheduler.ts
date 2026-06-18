@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { OnEvent } from '@nestjs/event-emitter';
 import { PrescriptionService } from '../prescription.service';
 
 @Injectable()
@@ -8,7 +8,7 @@ export class PrescriptionExpiryScheduler {
 
   constructor(private readonly prescriptionService: PrescriptionService) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  @OnEvent('cron.prescription.expiry')
   async handleExpiredPrescriptions(): Promise<void> {
     this.logger.log('Checking for expired prescriptions...');
     try {
@@ -21,10 +21,11 @@ export class PrescriptionExpiryScheduler {
         `Failed to process expired prescriptions: ${error.message}`,
         error.stack,
       );
+      throw error;
     }
   }
 
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @OnEvent('cron.prescription.abandoned-drafts')
   async handleAbandonedDrafts(): Promise<void> {
     try {
       const count = await this.prescriptionService.cleanupAbandonedDrafts();
@@ -36,6 +37,8 @@ export class PrescriptionExpiryScheduler {
         `Failed to cleanup abandoned drafts: ${error.message}`,
         error.stack,
       );
+      throw error;
     }
   }
 }
+

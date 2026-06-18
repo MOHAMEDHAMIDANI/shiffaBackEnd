@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards, Query, SetMetadata } from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 import { CreateClinicOwnerDto } from 'src/clinic_owner/dto/create-clinic_owner.dto';
@@ -55,6 +56,7 @@ export class AuthController {
 
     @Public()
     @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
+    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
     @Post('/refreshToken')
     async refreshToken(@Res() response: Response, @Req() request: Request) {
         return await this.authService.refreshToken(request, response)
@@ -66,9 +68,10 @@ export class AuthController {
         return true;
     }
     @UseGuards(AuthGuard)
+    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
     @Post('/getUserFromToken')
-    async getUserFromToken(@Res() response: Response, @Req() request: Request) {
-        return await this.authService.getUserFromToken(request.user.sub)
+    async getUserFromToken(@Res() response: Response, @Req() request: Request, @Query('branchId') branchId?: string) {
+        return await this.authService.getUserFromToken(request.user.sub, branchId)
     }
     @UseGuards(AuthGuard, RolesGuard)
     @Roles(role_type.ADMIN)
@@ -84,9 +87,33 @@ export class AuthController {
         return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
     }
 
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/createPharmacyOwnerUser')
+    async createPharmacyOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
+        return await this.authService.createOwnerUser(signUpDto, role_type.PHARMACY_OWNER, response)
+    }
+
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/createLabOwnerUser')
+    async createLabOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
+        return await this.authService.createOwnerUser(signUpDto, role_type.LAB_OWNER, response)
+    }
+
     @Get('/myProfile')
     @UseGuards(AuthGuard)
-    async myProfile(@Req() req: Request) {
-        return await this.authService.getUserFromToken(req?.user.sub!)
+    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+    async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
+        return await this.authService.getUserFromToken(req?.user.sub!, branchId)
+    }
+
+    @UseGuards(AuthGuard, RolesGuard)
+    @Roles(role_type.ADMIN)
+    @Post('/seed-test-users')
+    async seedTestUsers(@Res() response: Response) {
+        const result = await this.authService.seedTestUsers();
+        return response.json(result);
     }
 }
+

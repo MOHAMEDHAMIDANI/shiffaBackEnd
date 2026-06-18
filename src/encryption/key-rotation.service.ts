@@ -1,10 +1,12 @@
-// src/encryption/key-rotation.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Inject } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { EncryptionService } from './encryption.service';
 import { FileEncryptionService } from './file-encryption.service';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
+import { PgBoss } from 'pg-boss';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Cache } from 'cache-manager';
 
 interface ColumnToRotate {
     table: string;
@@ -12,12 +14,29 @@ interface ColumnToRotate {
     idColumn: string;
 }
 
+export interface RotationSummary {
+    table: string;
+    wouldRotate: number;
+    wouldSkip: number;
+    wouldFail: number;
+}
+
+export interface RotationOptions {
+    dryRun?: boolean;
+    batchSize?: number;
+    batchDelayMs?: number;
+    clearCursors?: boolean;
+}
+
 @Injectable()
-export class KeyRotationService {
+export class KeyRotationService implements OnApplicationBootstrap {
     private readonly logger = new Logger(KeyRotationService.name);
+    private isRotationInProgress = false;
     
     // Define which columns need encryption in your database
     private readonly encryptedColumns: ColumnToRotate[] = [
+        { table: 'appointment', column: 'guestName', idColumn: 'id' },
+        { table: 'appointment', column: 'guestPhone', idColumn: 'id' },
         { table: 'appointment', column: 'notes', idColumn: 'id' },
         { table: 'appointment', column: 'symptoms', idColumn: 'id' },
         { table: 'appointment', column: 'insuranceDetails', idColumn: 'id' },
@@ -63,6 +82,9 @@ export class KeyRotationService {
         { table: 'notification', column: 'title', idColumn: 'id' },
         { table: 'notification', column: 'message', idColumn: 'id' },
 
+        { table: 'patient', column: 'firstName', idColumn: 'id' },
+        { table: 'patient', column: 'lastName', idColumn: 'id' },
+        { table: 'patient', column: 'phoneNumber', idColumn: 'id' },
         { table: 'patient', column: 'allergies', idColumn: 'id' },
         { table: 'patient', column: 'chronicConditions', idColumn: 'id' },
         { table: 'patient', column: 'address', idColumn: 'id' },
@@ -81,6 +103,8 @@ export class KeyRotationService {
 
         { table: 'prescription_item', column: 'medicationName', idColumn: 'id' },
         { table: 'prescription_item', column: 'medicationNameAr', idColumn: 'id' },
+        { table: 'prescription_item', column: 'medicationForm', idColumn: 'id' },
+        { table: 'prescription_item', column: 'dci', idColumn: 'id' },
         { table: 'prescription_item', column: 'dosage', idColumn: 'id' },
         { table: 'prescription_item', column: 'frequency', idColumn: 'id' },
         { table: 'prescription_item', column: 'route', idColumn: 'id' },
@@ -109,123 +133,216 @@ export class KeyRotationService {
         private dataSource: DataSource,
         private encryptionService: EncryptionService,
         private fileEncryptionService: FileEncryptionService,
+        @InjectPgBoss() private readonly boss: PgBoss,
+        @Inject(CACHE_MANAGER) private cacheManager: Cache,
     ) {}
 
     /**
-     * PRODUCTION KEY ROTATION PROCESS
-     * Run this command manually or schedule it
+     * Group columns by table for per-record isolation
      */
-    async rotateEncryptionKeys(): Promise<{
-        success: boolean;
-        rotated: number;
-        failed: number;
-        errors: string[];
-    }> {
-        this.logger.log('Starting key rotation process...');
-        
-        const result = {
-            success: true,
-            rotated: 0,
-            failed: 0,
-            errors: [] as string[],
-        };
-
-        // Use transaction to ensure data consistency
-        const queryRunner = this.dataSource.createQueryRunner();
-        await queryRunner.connect();
-
-        try {
-            await queryRunner.startTransaction();
-
-            // Rotate each encrypted column
-            for (const column of this.encryptedColumns) {
-                try {
-                    const rotatedCount = await this.rotateTableColumn(
-                        queryRunner,
-                        column,
-                    );
-                    result.rotated += rotatedCount;
-                    this.logger.log(
-                        `Rotated ${rotatedCount} records in ${column.table}.${column.column}`,
-                    );
-                } catch (error) {
-                    result.failed++;
-                    result.errors.push(
-                        `${column.table}.${column.column}: ${error instanceof Error ? error.message : String(error)}`,
-                    );
-                    this.logger.error(
-                        `Failed to rotate ${column.table}.${column.column}`,
-                        error,
-                    );
-                }
+    private getTableGroups(): Map<string, ColumnToRotate[]> {
+        const groups = new Map<string, ColumnToRotate[]>();
+        for (const col of this.encryptedColumns) {
+            if (!groups.has(col.table)) {
+                groups.set(col.table, []);
             }
-
-            await queryRunner.commitTransaction();
-            
-            this.logger.log(
-                `Key rotation completed: ${result.rotated} rotated, ${result.failed} failed`,
-            );
-            
-        } catch (error) {
-            await queryRunner.rollbackTransaction();
-            result.success = false;
-            result.errors.push(
-                `Transaction failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-            this.logger.error('Key rotation transaction failed', error);
-        } finally {
-            await queryRunner.release();
+            groups.get(col.table)!.push(col);
         }
+        return groups;
+    }
 
-        return result;
+    private sleep(ms: number): Promise<void> {
+        return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     /**
-     * Rotate keys for a specific table column
+     * PRODUCTION KEY ROTATION PROCESS
+     * Supports per-record transactions and dry runs
      */
-    private async rotateTableColumn(
-        queryRunner: any,
-        column: ColumnToRotate,
-    ): Promise<number> {
-        const batchSize = 100; // Process in batches to avoid memory issues
-        let offset = 0;
-        let rotatedCount = 0;
+    async rotateEncryptionKeys(options: RotationOptions = {}): Promise<{
+        success: boolean;
+        summary: RotationSummary[];
+        errors: string[];
+    }> {
+        const { dryRun = false, batchSize = 100, batchDelayMs = 50, clearCursors = false } = options;
 
-        while (true) {
-            // Fetch batch of records
-            const records = await queryRunner.query(
-                `SELECT ${column.idColumn}, ${column.column} 
-                 FROM ${column.table} 
-                 WHERE ${column.column} IS NOT NULL 
-                 ORDER BY ${column.idColumn} 
-                 LIMIT ${batchSize} OFFSET ${offset}`,
-            );
+        if (this.isRotationInProgress) {
+            throw new Error('A key rotation job is already in progress.');
+        }
 
-            if (records.length === 0) break;
+        // Distributed DB Lock
+        const lockId = 8888;
+        const lockResult = await this.dataSource.query(`SELECT pg_try_advisory_lock(${lockId}) as "lockAcquired"`);
+        if (!lockResult[0].lockAcquired) {
+            throw new Error('Failed to acquire advisory lock. Another rotation process might be running.');
+        }
 
-            // Re-encrypt each record
-            for (const record of records) {
-                const encryptedValue = record[column.column];
+        this.isRotationInProgress = true;
+        const startTime = Date.now();
+        this.logger.log(`{ event: "ROTATION_STARTED", dryRun: ${dryRun}, batchSize: ${batchSize} }`);
+        
+        const summary: RotationSummary[] = [];
+        const globalErrors: string[] = [];
+
+        try {
+            const tableGroups = this.getTableGroups();
+
+            // Detect JSON/JSONB columns so we can correctly serialize raw strings for raw SQL queries
+            const isJsonColumnMap = new Map<string, boolean>();
+            for (const [tableName, columns] of tableGroups.entries()) {
+                const schemaResult = await this.dataSource.query(`
+                    SELECT column_name, data_type 
+                    FROM information_schema.columns 
+                    WHERE table_name = $1 AND column_name = ANY($2)
+                `, [tableName, columns.map(c => c.column)]);
                 
-                // Check if needs re-encryption
-                if (this.encryptionService.needsReEncryption(encryptedValue)) {
-                    const reEncryptedValue = this.encryptionService.reEncrypt(encryptedValue);
-                    
-                    await queryRunner.query(
-                        `UPDATE ${column.table} 
-                         SET ${column.column} = $1 
-                         WHERE ${column.idColumn} = $2`,
-                        [reEncryptedValue, record[column.idColumn]],
-                    );
-                    
-                    rotatedCount++;
+                for (const row of schemaResult) {
+                    if (row.data_type === 'json' || row.data_type === 'jsonb') {
+                        isJsonColumnMap.set(`${tableName}.${row.column_name}`, true);
+                    }
                 }
             }
 
-            offset += batchSize;
-        }
+            for (const [tableName, columns] of tableGroups.entries()) {
+                const tableSummary: RotationSummary = {
+                    table: tableName,
+                    wouldRotate: 0,
+                    wouldSkip: 0,
+                    wouldFail: 0,
+                };
 
-        return rotatedCount;
+                const cursorKey = `key_rotation_cursor_${tableName}`;
+                if (clearCursors) {
+                    await this.cacheManager.del(cursorKey);
+                }
+                
+                let lastProcessedId = await this.cacheManager.get<string>(cursorKey) || '00000000-0000-0000-0000-000000000000'; // Assuming UUIDs
+                let hasMoreRecords = true;
+                let batchIndex = 0;
+
+                while (hasMoreRecords) {
+                    batchIndex++;
+                    const batchStartTime = Date.now();
+                    
+                    // Build query to select id and all encrypted columns
+                    const selectFields = [`"${columns[0].idColumn}"`, ...columns.map(c => `"${c.column}"`)].join(', ');
+                    const idColumn = columns[0].idColumn;
+                    
+                    const records = await this.dataSource.query(
+                        `SELECT ${selectFields} 
+                         FROM "${tableName}" 
+                         WHERE "${idColumn}" > $1 
+                         ORDER BY "${idColumn}" ASC 
+                         LIMIT $2`,
+                        [lastProcessedId, batchSize]
+                    );
+
+                    if (records.length === 0) {
+                        hasMoreRecords = false;
+                        break;
+                    }
+
+                    let batchRotated = 0;
+                    let batchSkipped = 0;
+
+                    for (const record of records) {
+                        const recordId = record[idColumn];
+                        lastProcessedId = recordId;
+
+                        const queryRunner = this.dataSource.createQueryRunner();
+                        await queryRunner.connect();
+                        await queryRunner.startTransaction();
+
+                        try {
+                            const updateData: Record<string, any> = {};
+                            let needsUpdate = false;
+
+                            for (const col of columns) {
+                                const encryptedValue = record[col.column];
+                                if (encryptedValue && this.encryptionService.needsReEncryption(encryptedValue)) {
+                                    updateData[col.column] = this.encryptionService.reEncrypt(encryptedValue);
+                                    needsUpdate = true;
+                                }
+                            }
+
+                            if (needsUpdate) {
+                                if (!dryRun) {
+                                    const setClauses = Object.keys(updateData)
+                                        .map((colName, idx) => `"${colName}" = $${idx + 1}`)
+                                        .join(', ');
+                                    const values = Object.keys(updateData).map(colName => {
+                                        const val = updateData[colName];
+                                        return isJsonColumnMap.get(`${tableName}.${colName}`) ? JSON.stringify(val) : val;
+                                    });
+                                    values.push(recordId); // the ID is the last parameter
+
+                                    await queryRunner.query(
+                                        `UPDATE "${tableName}" SET ${setClauses} WHERE "${idColumn}" = $${values.length}`,
+                                        values
+                                    );
+                                }
+                                tableSummary.wouldRotate++;
+                                batchRotated++;
+                            } else {
+                                tableSummary.wouldSkip++;
+                                batchSkipped++;
+                            }
+
+                            // Commit unless it's a dry run and we needed an update
+                            if (dryRun) {
+                                await queryRunner.rollbackTransaction();
+                            } else {
+                                await queryRunner.commitTransaction();
+                            }
+                        } catch (error) {
+                            await queryRunner.rollbackTransaction();
+                            tableSummary.wouldFail++;
+                            const errorMsg = error instanceof Error ? error.message : String(error);
+                            this.logger.error(`{ event: "RECORD_FAILED", tableId: "${tableName}", recordId: "${recordId}", error: "${errorMsg}" }`);
+                            globalErrors.push(`${tableName} (ID: ${recordId}): ${errorMsg}`);
+                        } finally {
+                            await queryRunner.release();
+                        }
+                    }
+
+                    // Save cursor if not a dry run
+                    if (!dryRun) {
+                        await this.cacheManager.set(cursorKey, lastProcessedId, 0); // 0 means no TTL
+                    }
+
+                    const batchDuration = Date.now() - batchStartTime;
+                    this.logger.log(`{ event: "BATCH_COMPLETED", tableId: "${tableName}", batchIndex: ${batchIndex}, durationMs: ${batchDuration}, rotated: ${batchRotated}, skipped: ${batchSkipped} }`);
+
+                    // Adaptive delay: Only sleep if we actually performed database writes (wouldRotate > 0)
+                    if (batchRotated > 0 && batchDelayMs > 0) {
+                        await this.sleep(batchDelayMs);
+                    }
+                }
+
+                summary.push(tableSummary);
+            }
+
+            const totalDuration = Date.now() - startTime;
+            this.logger.log(`{ event: "ROTATION_FINISHED", durationMs: ${totalDuration}, summary: ${JSON.stringify(summary)} }`);
+
+            return {
+                success: true,
+                summary,
+                errors: globalErrors,
+            };
+
+        } catch (error) {
+            const errorMsg = error instanceof Error ? error.message : String(error);
+            this.logger.error(`Key rotation failed completely: ${errorMsg}`, error);
+            return {
+                success: false,
+                summary,
+                errors: [...globalErrors, errorMsg],
+            };
+        } finally {
+            this.isRotationInProgress = false;
+            await this.dataSource.query(`SELECT pg_advisory_unlock(${lockId})`);
+        }
     }
 
     /**
@@ -246,9 +363,9 @@ export class KeyRotationService {
 
         for (const column of this.encryptedColumns) {
             const records = await this.dataSource.query(
-                `SELECT ${column.column} 
-                 FROM ${column.table} 
-                 WHERE ${column.column} IS NOT NULL`,
+                `SELECT "${column.column}" 
+                 FROM "${column.table}" 
+                 WHERE "${column.column}" IS NOT NULL`,
             );
 
             const needsRotation = records.filter((r) =>
@@ -267,11 +384,41 @@ export class KeyRotationService {
         return result;
     }
 
+    async onApplicationBootstrap() {
+        await this.boss.createQueue('cron-key-rotation-check');
+        await this.boss.createQueue('cron-key-rotation-check__state__failed');
+
+        await this.boss.work(
+            'cron-key-rotation-check',
+            async (jobs: any) => {
+                const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+                for (const job of jobArray) {
+                    try {
+                        await this.scheduledRotationCheck();
+                    } catch (error) {
+                        this.logger.error(`Key rotation check failed: ${error.message}`, error.stack);
+                        throw error;
+                    }
+                }
+            }
+        );
+
+        // Observability for dead-letter/failed jobs
+        await this.boss.work('cron-key-rotation-check__state__failed', async (jobs: any) => {
+            const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+            for (const job of jobArray) {
+                this.logger.error(
+                    `[CRON DEAD-LETTER] Key rotation check permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
+                    job,
+                );
+            }
+        });
+    }
+
     /**
      * Optional: Schedule automatic rotation check (run monthly)
-     * Remove @Cron decorator if you prefer manual rotation
+     * Now triggered by pg-boss direct worker
      */
-    @Cron(CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_MIDNIGHT)
     async scheduledRotationCheck() {
         this.logger.log('Running scheduled key rotation check...');
         const status = await this.checkRotationStatus();
@@ -288,6 +435,7 @@ export class KeyRotationService {
 
     /**
      * Rotate file encryption (for files stored on disk)
+     * Currently unsupported for Supabase storage
      */
     async rotateFileEncryption(
         filePaths: string[],
@@ -296,19 +444,6 @@ export class KeyRotationService {
         rotated: number;
         failed: number;
     }> {
-        const result = { success: true, rotated: 0, failed: 0 };
-
-        for (const filePath of filePaths) {
-            try {
-                const tempPath = `${filePath}.tmp`;
-                await this.fileEncryptionService.reEncryptFile(filePath, tempPath);
-                result.rotated++;
-            } catch (error) {
-                result.failed++;
-                this.logger.error(`Failed to rotate file: ${filePath}`, error);
-            }
-        }
-
-        return result;
+        throw new Error('Not Implemented: File rotation for Supabase storage is not yet supported in this phase.');
     }
 }

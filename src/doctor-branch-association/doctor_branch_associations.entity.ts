@@ -113,6 +113,9 @@ export class DoctorBranchAssociationEntity {
   @Column({ type: 'boolean', default: false })
   contractRenewalAuto: boolean;
 
+  @Column({ type: 'boolean', default: false })
+  scheduleNeedsReset: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

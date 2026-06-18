@@ -8,7 +8,7 @@ docs
 test
 coverage
 postman
-scripts
+
 .env
 .env.*
 !.env.example

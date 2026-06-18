@@ -284,7 +284,7 @@
 //             );
             
 //             this.logger.warn(
-//                 `⚠️ Key rotation required: ${totalRecords} records across ${status.columnsNeedingRotation.length} columns`,
+//                 ` Key rotation required: ${totalRecords} records across ${status.columnsNeedingRotation.length} columns`,
 //             );
             
 //             // Send alert to admin (email, Slack, etc.)
@@ -310,7 +310,7 @@
 
 //         if (daysSinceCreation >= 90) {
 //             this.logger.warn(
-//                 `⚠️ Encryption key is ${daysSinceCreation} days old. Rotation recommended.`,
+//                 ` Encryption key is ${daysSinceCreation} days old. Rotation recommended.`,
 //             );
             
 //             // Send alert

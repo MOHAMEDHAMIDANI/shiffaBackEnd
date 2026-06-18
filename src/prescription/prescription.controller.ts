@@ -110,12 +110,12 @@ export class PrescriptionController {
     return this.prescriptionService.getPrescriptionByAppointment(appointmentId);
   }
 
-  @Get('patient/:userId')
+  @Get('patient/:patientId')
   findByPatient(
-    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,
     @Query() filters: FilterPrescriptionDto,
   ) {
-    return this.prescriptionService.getPrescriptionsByPatient(userId, filters);
+    return this.prescriptionService.getPrescriptionsByPatient(patientId, filters);
   }
 
   @Get('doctor/:doctorId')

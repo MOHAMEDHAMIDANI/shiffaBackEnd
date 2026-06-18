@@ -118,9 +118,9 @@ export class PrescriptionPdfService {
     doctorInfo: DoctorInfo,
     isPsychotropic = false,
   ): Promise<Buffer> {
-    if (prescription.status !== 'FINALIZED') {
+    if (prescription.status !== 'FINALIZED' && prescription.status !== 'DRAFT') {
       throw new BadRequestException(
-        'Seules les ordonnances finalisées peuvent être imprimées.',
+        'Seules les ordonnances finalisées ou en brouillon peuvent être imprimées.',
       );
     }
 
@@ -140,11 +140,20 @@ export class PrescriptionPdfService {
 
         // ── Resolve patient data ───────────────────────────────────────
         const patientUser = prescription.user;
-        const patient = prescription.userId
+        // Try to find PatientEntity: first via userId, then fall back to the loaded relation
+        let patient = prescription.userId
           ? await this.patientRepository.findOne({
               where: { userId: prescription.userId },
             })
           : null;
+        if (!patient && (prescription as any).patient) {
+          patient = (prescription as any).patient;
+        }
+        if (!patient && (prescription as any).patientId) {
+          patient = await this.patientRepository.findOne({
+            where: { id: (prescription as any).patientId },
+          });
+        }
         const ticket = prescription.queueTicket;
         const appointment = prescription.appointment;
 

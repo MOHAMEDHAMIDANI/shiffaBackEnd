@@ -70,6 +70,10 @@ export class CreatePatientDto {
 
   @IsString()
   @IsOptional()
+  wilaya?: string;
+
+  @IsString()
+  @IsOptional()
   address?: string;
 
   @IsString()

@@ -246,6 +246,7 @@ export const NOTIFICATION_EVENTS = {
   // Chat
   CHAT_MESSAGE_NEW: 'chat.message.new',
   CHAT_MESSAGE_PINNED: 'chat.message.pinned',
+  CHAT_USER_MENTIONED: 'chat.user.mentioned',
 
   // Clinic
   CLINIC_JOIN_REQUESTED: 'clinic.join.requested',
@@ -286,6 +287,13 @@ export const NOTIFICATION_EVENTS = {
   SUBSCRIPTION_EXPIRY_WARNING: 'subscription.expiry.warning',
   SUBSCRIPTION_EXPIRED: 'subscription.expired',
   SUBSCRIPTION_RENEWED: 'subscription.renewed',
+
+  // Calendar
+  CALENDAR_EVENT_REMINDER: 'calendar.event.reminder',
+
+  // Community
+  COMMUNITY_REQUEST_NEARBY: 'community.request.nearby',
+  COMMUNITY_REQUEST_RESPONSE: 'community.request.response',
 } as const;
 
 // ==================== Event-to-Category Mapping ====================
@@ -333,6 +341,7 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
 
   [NOTIFICATION_EVENTS.CHAT_MESSAGE_NEW]: notification_category.NEW_MESSAGE,
   [NOTIFICATION_EVENTS.CHAT_MESSAGE_PINNED]: notification_category.NEW_MESSAGE,
+  [NOTIFICATION_EVENTS.CHAT_USER_MENTIONED]: notification_category.NEW_MESSAGE,
 
   [NOTIFICATION_EVENTS.CLINIC_JOIN_REQUESTED]:
     notification_category.CLINIC_ANNOUNCEMENT,
@@ -376,4 +385,9 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
   [NOTIFICATION_EVENTS.SUBSCRIPTION_EXPIRY_WARNING]: notification_category.SUBSCRIPTION_EXPIRY_WARNING,
   [NOTIFICATION_EVENTS.SUBSCRIPTION_EXPIRED]: notification_category.SUBSCRIPTION_EXPIRED,
   [NOTIFICATION_EVENTS.SUBSCRIPTION_RENEWED]: notification_category.SUBSCRIPTION_RENEWED,
+
+  [NOTIFICATION_EVENTS.CALENDAR_EVENT_REMINDER]: notification_category.CALENDAR_EVENT_REMINDER,
+
+  [NOTIFICATION_EVENTS.COMMUNITY_REQUEST_NEARBY]: notification_category.COMMUNITY_REQUEST_NEARBY,
+  [NOTIFICATION_EVENTS.COMMUNITY_REQUEST_RESPONSE]: notification_category.COMMUNITY_REQUEST_RESPONSE,
 };

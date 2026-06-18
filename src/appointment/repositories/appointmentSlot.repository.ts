@@ -269,11 +269,11 @@ export class AppointmentSlotRepository {
         });
     }
 
-    async bookSlot(slotId: string, userId: string): Promise<AppointmentSlotEntity> {
+    async bookSlot(slotId: string, userId?: string | null): Promise<AppointmentSlotEntity> {
         // Perform an atomic update to mark slot as booked if it is not already booked/blocked
         const res = await this.appointmentSlotRepository.createQueryBuilder()
             .update(AppointmentSlotEntity)
-            .set({ isBooked: true, userId: userId, status: appointment_status.BOOKED })
+            .set({ isBooked: true, userId: userId ?? null, status: appointment_status.BOOKED })
             .where('id = :id', { id: slotId })
             .andWhere('isBooked = :isBooked', { isBooked: false })
             .andWhere('isBlocked = :isBlocked', { isBlocked: false })

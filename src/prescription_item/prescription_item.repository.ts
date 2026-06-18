@@ -21,6 +21,8 @@ export class PrescriptionItemRepository {
         ...item,
         prescriptionId,
         sequenceNumber: item.sequenceNumber ?? index + 1,
+        dispensedQty: 0,
+        isDispensed: false,
       }),
     );
     return this.repository.save(entities);
@@ -30,7 +32,12 @@ export class PrescriptionItemRepository {
     prescriptionId: string,
     dto: CreatePrescriptionItemDto,
   ): Promise<PrescriptionItemEntity> {
-    const entity = this.repository.create({ ...dto, prescriptionId });
+    const entity = this.repository.create({
+      ...dto,
+      prescriptionId,
+      dispensedQty: 0,
+      isDispensed: false,
+    });
     return this.repository.save(entity);
   }
 

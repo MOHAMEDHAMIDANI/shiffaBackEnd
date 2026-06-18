@@ -1,5 +1,4 @@
 import { Module, Global } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AuthModule } from '../auth/auth.module';
 import { EncryptionService } from './encryption.service';
 import { FileEncryptionService } from './file-encryption.service';
@@ -7,15 +6,18 @@ import { KeyRotationService } from './key-rotation.service';
 import { KeyRotationController } from './key-rotation.controller';
 import { EncryptionController } from './encryption.controller';
 import { JwtModule } from '@nestjs/jwt';
+import { KeyManagementService } from './key-management.service';
+import { CacheModule } from '@nestjs/cache-manager';
 
 @Global()
 @Module({
     imports: [
-        ScheduleModule.forRoot(),
         AuthModule,
-        JwtModule
+        JwtModule,
+        CacheModule.register()
     ],
     providers: [
+        KeyManagementService,
         EncryptionService, 
         FileEncryptionService,
         KeyRotationService,
@@ -25,6 +27,7 @@ import { JwtModule } from '@nestjs/jwt';
         EncryptionController,
     ],
     exports: [
+        KeyManagementService,
         EncryptionService, 
         FileEncryptionService,
         KeyRotationService,

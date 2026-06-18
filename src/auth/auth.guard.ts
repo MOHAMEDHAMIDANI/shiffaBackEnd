@@ -61,7 +61,12 @@ export class AuthGuard implements CanActivate {
         const [type, token] = request.headers.authorization?.split(' ') ?? [];
         if (type === 'Bearer' && token) return token;
 
-        // 2. Fallback to httpOnly cookie
+        // 2. Fallback to query string (for SSE/EventSource)
+        if (request.query?.token) {
+            return request.query.token;
+        }
+
+        // 3. Fallback to httpOnly cookie
         if (request.cookies?.access_token) {
             return request.cookies.access_token;
         }

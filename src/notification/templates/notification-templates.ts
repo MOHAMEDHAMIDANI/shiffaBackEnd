@@ -86,6 +86,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'appointment.needs_rescheduling': {
+    ar: {
+      title: 'إعادة جدولة الموعد مطلوبة',
+      body: 'عذراً، موعدك مع د. {{doctorName}} في {{date}} لم يعد متاحاً. يرجى اختيار وقت آخر. السبب: {{reason}}',
+    },
+    fr: {
+      title: 'Reprogrammation requise',
+      body: 'Désolé, votre rendez-vous avec Dr. {{doctorName}} le {{date}} n\'est plus disponible. Veuillez choisir une autre heure. Raison: {{reason}}',
+    },
+    en: {
+      title: 'Rescheduling Required',
+      body: 'Sorry, your appointment with Dr. {{doctorName}} on {{date}} is no longer available. Please select another time. Reason: {{reason}}',
+    },
+  },
+
   'appointment.reminder': {
     ar: {
       title: 'تذكير بالموعد',
@@ -341,15 +356,30 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
   'chat.message.pinned': {
     ar: {
       title: 'رسالة مثبتة',
-      body: 'تم تثبيت رسالة بواسطة {{senderName}}',
+      body: 'قام {{senderName}} بتثبيت رسالة في {{conversationTitle}}.',
     },
     fr: {
-      title: 'Message épinglé',
-      body: 'Un message a été épinglé par {{senderName}}',
+      title: 'Message Épinglé',
+      body: '{{senderName}} a épinglé un message dans {{conversationTitle}}.',
     },
     en: {
       title: 'Message Pinned',
       body: 'A message was pinned by {{senderName}}',
+    },
+  },
+
+  'chat.user.mentioned': {
+    ar: {
+      title: 'تمت الإشارة إليك',
+      body: 'أشار إليك {{senderName}} في محادثة: "{{messagePreview}}"',
+    },
+    fr: {
+      title: 'Vous avez été mentionné',
+      body: '{{senderName}} vous a mentionné: "{{messagePreview}}"',
+    },
+    en: {
+      title: 'You were mentioned',
+      body: '{{senderName}} mentioned you: "{{messagePreview}}"',
     },
   },
 
@@ -566,6 +596,53 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     en: {
       title: 'Password Changed',
       body: 'Your account password has been successfully changed',
+    },
+  },
+
+  // ==================== Calendar Events ====================
+  'calendar.event.reminder': {
+    ar: {
+      title: 'تذكير بالحدث: {{eventTitle}}',
+      body: 'الحدث "{{eventTitle}}" يبدأ بعد {{timeLeft}}',
+    },
+    fr: {
+      title: 'Rappel: {{eventTitle}}',
+      body: 'L\'événement "{{eventTitle}}" commence dans {{timeLeft}}',
+    },
+    en: {
+      title: 'Reminder: {{eventTitle}}',
+      body: 'Event "{{eventTitle}}" starts in {{timeLeft}}',
+    },
+  },
+
+  // ==================== Community Requests ====================
+  'community.request.nearby': {
+    ar: {
+      title: 'طلب مساعدة قريب منك',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+    fr: {
+      title: 'Demande d\'aide à proximité',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+    en: {
+      title: 'Help request nearby',
+      body: '{{requestTitle}} — {{requestDescription}}',
+    },
+  },
+
+  'community.request.response': {
+    ar: {
+      title: 'رد جديد على طلبك',
+      body: '{{responderName}} رد على طلبك "{{requestTitle}}"',
+    },
+    fr: {
+      title: 'Nouvelle réponse à votre demande',
+      body: '{{responderName}} a répondu à votre demande "{{requestTitle}}"',
+    },
+    en: {
+      title: 'New response to your request',
+      body: '{{responderName}} responded to your request "{{requestTitle}}"',
     },
   },
 };

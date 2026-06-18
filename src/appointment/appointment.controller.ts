@@ -242,6 +242,38 @@ export class AppointmentController {
   // DOCTOR & CLINIC ENDPOINTS
   // ==========================================
 
+  @Post('schedule-reset')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async resetSchedule(
+    @Body() body: { doctorId: string; clinicId: string; branchId: string },
+    @Req() req?: Request,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.resetSchedule(
+      body.doctorId,
+      body.clinicId,
+      body.branchId,
+      req,
+      res,
+    );
+  }
+
+  @Get('schedule-reset/status')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async getScheduleResetStatus(
+    @Query('doctorId') doctorId: string,
+    @Query('branchId') branchId: string,
+    @Res() res?: Response,
+  ) {
+    return this.appointmentService.getScheduleResetStatus(
+      doctorId,
+      branchId,
+      res,
+    );
+  }
+
   @Get('doctor/:doctorId/appointments')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -251,6 +283,9 @@ export class AppointmentController {
     @Query('endDate') endDate?: string,
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 50,
+    @Query('status') status?: string,
+    @Query('clinicId') clinicId?: string,
+    @Query('branchId') branchId?: string,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
@@ -260,6 +295,9 @@ export class AppointmentController {
       endDate,
       page,
       limit,
+      status,
+      clinicId,
+      branchId,
       res,
     );
   }
@@ -274,6 +312,7 @@ export class AppointmentController {
     @Query('userId') userId?: string,
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 50,
+    @Query('status') status?: string,
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
@@ -283,6 +322,7 @@ export class AppointmentController {
       endDate,
       page,
       limit,
+      status,
       res,
       userId,
     );
@@ -394,62 +434,58 @@ export class AppointmentController {
       res,
     );
   }
-    @Patch('slots/:id/toggle-block')
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
-    async toggleSlotBlock(
-      @Param('id') id: string,
-      @Body() body: { isBlocked: boolean; reason?: string },
-      @Res() res: Response,
-    ) {
-      const success = await this.appointmentService.toggleSlotBlock(
-        id,
-        body.isBlocked,
-        body.reason,
-      );
-      if (success) {
-        return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
-      }
-      return res
-        .status(HttpStatus.BAD_REQUEST)
-        .send({ message: 'Failed to update slot status' });
+  @Patch('slots/:id/toggle-block')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async toggleSlotBlock(
+    @Param('id') id: string,
+    @Body() body: { isBlocked: boolean; reason?: string },
+    @Res() res: Response,
+  ) {
+    const success = await this.appointmentService.toggleSlotBlock(
+      id,
+      body.isBlocked,
+      body.reason,
+    );
+    if (success) {
+      return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
     }
+    return res
+      .status(HttpStatus.BAD_REQUEST)
+      .send({ message: 'Failed to update slot status' });
+  }
 
-    @Patch(':id/notes')
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
-    async updateNotes(
-      @Param('id') id: string,
-      @Body() body: { notes: string },
-      @Res() res: Response,
-    ) {
-      const success = await this.appointmentService.addNoteToAppointment(id, body.notes);
-      if (success) {
-        return res.status(HttpStatus.OK).send({ message: 'Notes updated successfully' });
-      }
-      return res
-        .status(HttpStatus.BAD_REQUEST)
-        .send({ message: 'Failed to update notes' });
+  @Patch(':id/notes')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  async updateNotes(
+    @Param('id') id: string,
+    @Body() body: { notes: string },
+    @Res() res: Response,
+  ) {
+    const success = await this.appointmentService.addNoteToAppointment(id, body.notes);
+    if (success) {
+      return res.status(HttpStatus.OK).send({ message: 'Notes updated successfully' });
     }
+    return res
+      .status(HttpStatus.BAD_REQUEST)
+      .send({ message: 'Failed to update notes' });
+  }
 }
-  // @Patch('slots/:id/toggle-block')
-  // @UseGuards(AuthGuard, RolesGuard)
-  // @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
-  // async toggleSlotBlock(
-  //   @Param('id') id: string,
-  //   @Body() body: { isBlocked: boolean; reason?: string },
-  //   @Res() res: Response,
-  // ) {
-  //   const success = await this.appointmentService.toggleSlotBlock(
-  //     id,
-  //     body.isBlocked,
-  //     body.reason,
-  //   );
-  //   if (success) {
-  //     return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
-  //   }
-  //   return res
-  //     .status(HttpStatus.BAD_REQUEST)
-  //     .send({ message: 'Failed to update slot status' });
-  // }
-// }
+// @Patch('slots/:id/toggle-block')
+// @UseGuards(AuthGuard, RolesGuard)
+// @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+// async toggleSlotBlock(
+//   @Param('id') id: string,
+//   @Body() body: { isBlocked: boolean; reason?: string },
+//   @Res() res: Response,
+// ) {
+//   const success = await this.appointmentService.toggleSlotBlock(
+//     id,
+//     body.isBlocked,
+//     body.reason,
+//   );
+//   if (success) {
+//     return res.status(HttpStatus.OK).send({ message: 'Slot status updated' });
+//   }
+//   return res

@@ -40,12 +40,17 @@ export class InitiateEmailChangeDto {
   newEmail: string;
 }
 
+import {
+  IsAlgerianPhoneNumber,
+  NormalizeAlgerianPhone,
+} from 'src/common/validators/is-algerian-phone-number.validator';
+
 /** Step 1 – request phone change (sends OTP to the NEW phone – placeholder) */
 export class InitiatePhoneChangeDto {
   @IsString()
   @IsNotEmpty()
-  @MinLength(8)
-  @MaxLength(20)
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
   newPhone: string;
 }
 

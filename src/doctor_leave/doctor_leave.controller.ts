@@ -29,7 +29,7 @@ import {
 @Controller('doctor-leave')
 @UseGuards(AuthGuard, RolesGuard)
 export class DoctorLeaveController {
-  constructor(private readonly service: DoctorLeaveService) {}
+  constructor(private readonly service: DoctorLeaveService) { }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // LEAVE CRUD
@@ -103,8 +103,8 @@ export class DoctorLeaveController {
 
   /**
    * Approve a leave request
-   * ⚠️ All conflicts must be resolved first (GitHub-style merge)
-   * ⚠️ Only PENDING requests can be approved
+   *  All conflicts must be resolved first (GitHub-style merge)
+   *  Only PENDING requests can be approved
    * 💰 Credits will be deducted upon approval
    */
   @Patch(':id/approve')
@@ -118,7 +118,7 @@ export class DoctorLeaveController {
 
   /**
    * Reject a leave request
-   * ⚠️ Only PENDING requests can be rejected
+   *  Only PENDING requests can be rejected
    */
   @Patch(':id/reject')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)

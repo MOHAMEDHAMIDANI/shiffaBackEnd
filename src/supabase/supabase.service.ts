@@ -62,8 +62,8 @@ export class SupabaseService {
         options.previousPublicUrl;
       try {
         await this.supabase.storage.from(bucketName).remove([cleanPath]);
-      } catch {
-        // ignore
+      } catch (error) {
+        throw new Error(`Failed to remove previous file: ${error.message}`);
       }
     }
 

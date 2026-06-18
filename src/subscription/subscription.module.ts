@@ -5,7 +5,10 @@ import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { ClinicSubscriptionEntity } from './entity/clinic_subscription.entity';
 import { ClinicPlanOverrideEntity } from './entity/clinic_plan_override.entity';
 import { JobExecutionLogEntity } from './entity/job_execution_log.entity';
-import { SubscriptionService } from './subscription.service';
+import { PlanService } from './plan.service';
+import { ClinicContextService } from './clinic-context.service';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
+import { SubscriptionSeeder } from './subscription-seeder';
 import { SubscriptionGuard } from './subscription.guard';
 import { SubscriptionCronService } from './subscription_cron.service';
 import { SubscriptionController } from './subscription.controller';
@@ -21,7 +24,19 @@ import { SubscriptionController } from './subscription.controller';
     JwtModule,
   ],
   controllers: [SubscriptionController],
-  providers: [SubscriptionService, SubscriptionGuard, SubscriptionCronService],
-  exports: [SubscriptionService, SubscriptionGuard],
+  providers: [
+    PlanService,
+    ClinicContextService,
+    SubscriptionLifecycleService,
+    SubscriptionSeeder,
+    SubscriptionGuard,
+    SubscriptionCronService,
+  ],
+  exports: [
+    PlanService,
+    ClinicContextService,
+    SubscriptionLifecycleService,
+    SubscriptionGuard,
+  ],
 })
 export class SubscriptionModule {}

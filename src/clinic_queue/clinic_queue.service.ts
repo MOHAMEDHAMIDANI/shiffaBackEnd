@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  ConflictException,
 } from '@nestjs/common';
 import { QueueRepository } from './clinic_queue.repository';
 import { CreateQueueSessionDto } from './dto/create-queue-session.dto';
@@ -305,6 +306,33 @@ export class ClinicQueueService {
       }
     }
 
+    // 1. Check logged-in user / registered patient active tickets
+    if (userId || dto.patientId) {
+      const hasActive = await this.queueRepo.hasActiveDayTicket(session.id, {
+        userId,
+        patientId: dto.patientId,
+      });
+      if (hasActive) {
+        throw new ConflictException('You already have an active ticket with this doctor today.');
+      }
+    }
+
+    // 2. Check guest bookings by phone
+    if (!userId && !dto.patientId && dto.patientPhone) {
+      const activeTickets = await this.queueRepo.getActiveTickets(session.id, [
+        queue_ticket_status.WAITING,
+        queue_ticket_status.CALLED,
+        queue_ticket_status.IN_PROGRESS,
+        queue_ticket_status.ON_HOLD,
+      ]);
+      const hasPhoneConflict = activeTickets.some(
+        (t) => t.patientPhone === dto.patientPhone,
+      );
+      if (hasPhoneConflict) {
+        throw new ConflictException('A ticket with this phone number already exists for this doctor today.');
+      }
+    }
+
     const ticketNumber = await this.queueRepo.getNextTicketNumber(session.id);
 
     const fullSession = await this.queueRepo.getSession(session.id);
@@ -317,28 +345,36 @@ export class ClinicQueueService {
       position.length + 1,
     );
 
-    const ticket = await this.queueRepo.createTicket({
-      queueSessionId: session.id,
-      patientId: dto.patientId,
-      userId: userId,
-      appointmentId: dto.appointmentId,
-      ticketNumber,
-      ticketDisplay,
-      priorityCategoryId: dto.priorityCategoryId,
-      priorityScore,
-      entryType: dto.entryType,
-      patientName: dto.patientName,
-      patientPhone: dto.patientPhone,
-      patientBirthDate: dto.patientBirthDate
-        ? new Date(dto.patientBirthDate)
-        : null,
-      joinedAt: new Date(),
-      estimatedWaitMinutes: estimatedWait,
-      notes: dto.notes,
-      isOnlineJoin: dto.entryType === queue_entry_type.ONLINE_REMOTE,
-      hasArrived: true,
-      positionInQueue: position.length + 1,
-    });
+    let ticket: QueueTicketEntity;
+    try {
+      ticket = await this.queueRepo.createTicket({
+        queueSessionId: session.id,
+        patientId: dto.patientId,
+        userId: userId,
+        appointmentId: dto.appointmentId,
+        ticketNumber,
+        ticketDisplay,
+        priorityCategoryId: dto.priorityCategoryId,
+        priorityScore,
+        entryType: dto.entryType,
+        patientName: dto.patientName,
+        patientPhone: dto.patientPhone,
+        patientBirthDate: dto.patientBirthDate
+          ? new Date(dto.patientBirthDate)
+          : null,
+        joinedAt: new Date(),
+        estimatedWaitMinutes: estimatedWait,
+        notes: dto.notes,
+        isOnlineJoin: dto.entryType === queue_entry_type.ONLINE_REMOTE,
+        hasArrived: true,
+        positionInQueue: position.length + 1,
+      });
+    } catch (error) {
+      if (error.code === '23505' || error.message?.includes('uq_active_ticket_per_user_session') || error.message?.includes('uq_active_ticket_per_patient_session')) {
+        throw new ConflictException('You already have an active ticket with this doctor today.');
+      }
+      throw error;
+    }
 
     await this.queueRepo.recalculatePositions(session.id);
 
