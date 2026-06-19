@@ -23,7 +23,7 @@ import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
 @ApiTags('Visits')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
-@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
+@RequirePlan([SubscriptionPlanTier.SOLO, SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
 @Controller('visits')
 export class VisitController {
   constructor(private readonly visitService: VisitService) {}
