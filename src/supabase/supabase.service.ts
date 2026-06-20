@@ -16,7 +16,7 @@ export class SupabaseService {
         );
     }
 
-  private extractObjectPathFromPublicUrl(bucketName: string, url: string): string | null {
+  public extractObjectPathFromPublicUrl(bucketName: string, url: string): string | null {
     // Expected patterns (Supabase Storage):
     // - .../storage/v1/object/public/<bucket>/<path>
     // - .../storage/v1/object/sign/<bucket>/<path>?token=...
@@ -34,6 +34,15 @@ export class SupabaseService {
       }
     }
     return null;
+  }
+
+  async deleteFromUrl(bucketName: string, publicUrl: string): Promise<void> {
+    const cleanPath = this.extractObjectPathFromPublicUrl(bucketName, publicUrl) || publicUrl;
+    try {
+      await this.supabase.storage.from(bucketName).remove([cleanPath]);
+    } catch (error) {
+      throw new Error(`Failed to remove file: ${error.message}`);
+    }
   }
 
   async uploadFile(

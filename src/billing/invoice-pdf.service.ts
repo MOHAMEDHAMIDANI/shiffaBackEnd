@@ -157,6 +157,21 @@ export class InvoicePdfService {
       doc.font('Helvetica-Bold').fontSize(12);
       doc.text(`Net à payer:`, summaryLeft, doc.y);
       doc.text(`${Number(invoice.totalAmount).toFixed(2)} DZD`, summaryLeft, doc.y, { align: 'right', width: 195 });
+      doc.moveDown(0.5);
+
+      const paidAmount = Number(invoice.paidAmount) || 0;
+      const remainingAmount = Math.max(0, Number(invoice.totalAmount) - paidAmount);
+
+      doc.font('Helvetica').fontSize(10);
+      doc.text(`Montant payé:`, summaryLeft, doc.y);
+      doc.text(`${paidAmount.toFixed(2)} DZD`, summaryLeft, doc.y, { align: 'right', width: 195 });
+      doc.moveDown(0.5);
+
+      doc.font('Helvetica-Bold').fontSize(11);
+      doc.fillColor(remainingAmount > 0 ? '#be123c' : '#10b981'); // Red if remaining, Green if fully paid
+      doc.text(`Reste à payer:`, summaryLeft, doc.y);
+      doc.text(`${remainingAmount.toFixed(2)} DZD`, summaryLeft, doc.y, { align: 'right', width: 195 });
+      doc.fillColor('black'); // Reset color
 
       // Footer
       doc.fontSize(10).font('Helvetica');

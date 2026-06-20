@@ -20,6 +20,7 @@ import {
 } from './dto/billing.dto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotificationChannel } from 'src/common/enum/all.enum';
+import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Injectable()
 export class BillingService {
@@ -47,6 +48,7 @@ export class BillingService {
     @InjectRepository(RefundEntity)
     private readonly refundRepo: Repository<RefundEntity>,
     private readonly eventEmitter: EventEmitter2,
+    private readonly supabaseService: SupabaseService,
   ) {}
 
   // ─── Auto-draft invoice when visit completes ──────────────────────────────
@@ -300,6 +302,15 @@ export class BillingService {
     } else {
       invoice.status = invoice_status.PARTIALLY_PAID;
     }
+    
+    if (invoice.pdfUrl) {
+      try {
+        await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
+      } catch (err) {
+        this.logger.warn(`Failed to delete old PDF: ${err.message}`);
+      }
+    }
+    invoice.pdfUrl = null;
     invoice.updatedById = userId;
     await this.invoiceRepo.save(invoice);
 
@@ -433,6 +444,15 @@ export class BillingService {
     } else {
       invoice.status = invoice_status.PARTIALLY_PAID;
     }
+    
+    if (invoice.pdfUrl) {
+      try {
+        await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
+      } catch (err) {
+        this.logger.warn(`Failed to delete old PDF: ${err.message}`);
+      }
+    }
+    invoice.pdfUrl = null;
     await this.invoiceRepo.save(invoice);
 
     return refund;
