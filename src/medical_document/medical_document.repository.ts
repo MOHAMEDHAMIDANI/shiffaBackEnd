@@ -18,7 +18,7 @@ export class MedicalDocumentRepository {
     async findDocumentById(documentId: string): Promise<MedicalDocumentEntity | null> {
         return this.medicalDocumentRepository.findOne({
             where: { id: documentId },
-            relations: ['user', 'appointment', 'verifiedBy'],
+            relations: ['user', 'appointment', 'verifiedBy', 'uploader'],
         });
     }
 
@@ -29,7 +29,7 @@ export class MedicalDocumentRepository {
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
         const [data, total] = await this.medicalDocumentRepository.findAndCount({
             where: { userId },
-            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -44,7 +44,7 @@ export class MedicalDocumentRepository {
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
         const [data, total] = await this.medicalDocumentRepository.findAndCount({
             where: { patientId },
-            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -67,7 +67,7 @@ export class MedicalDocumentRepository {
             const branchFiltered: any[] = whereConditions.map(c => ({ ...c, branchId }));
             const [data, total] = await this.medicalDocumentRepository.findAndCount({
                 where: branchFiltered,
-                relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+                relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
                 order: { createdAt: 'DESC' },
                 skip: (page - 1) * limit,
                 take: limit,
@@ -77,7 +77,7 @@ export class MedicalDocumentRepository {
 
         const [data, total] = await this.medicalDocumentRepository.findAndCount({
             where: whereConditions,
-            relations: ['user', 'patient', 'appointment', 'verifiedBy'],
+            relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -200,7 +200,7 @@ export class MedicalDocumentRepository {
                 userId,
                 createdAt: Between(new Date(startDate), new Date(endDate)),
             },
-            relations: ['user', 'appointment', 'verifiedBy'],
+            relations: ['user', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,
@@ -211,7 +211,7 @@ export class MedicalDocumentRepository {
     async findDocumentsByAppointment(appointmentId: string): Promise<MedicalDocumentEntity[]> {
         return this.medicalDocumentRepository.find({
             where: { appointmentId },
-            relations: ['user', 'appointment', 'verifiedBy'],
+            relations: ['user', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
         });
     }
@@ -251,7 +251,7 @@ export class MedicalDocumentRepository {
     ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
         const [data, total] = await this.medicalDocumentRepository.findAndCount({
             where: { isVerified: false },
-            relations: ['user', 'appointment', 'verifiedBy'],
+            relations: ['user', 'appointment', 'verifiedBy', 'uploader'],
             order: { createdAt: 'DESC' },
             skip: (page - 1) * limit,
             take: limit,

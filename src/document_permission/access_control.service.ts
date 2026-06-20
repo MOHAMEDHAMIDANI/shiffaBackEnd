@@ -43,28 +43,62 @@ export class AccessControlService {
         return decision;
       }
 
-      // Fallback: allow access if the user is the document owner or uploader
-      // This covers documents uploaded before auto-grant was implemented
+      // Fallback: allow access if the user is the document owner, uploader, or belongs to the document's branch
+      // This covers documents uploaded before auto-grant was implemented and enables branch-wide sharing
       try {
         const doc = await this.medicalDocumentRepository.findOne({
           where: { id: params.documentId },
-          select: ['id', 'userId', 'uploaderId'],
+          select: ['id', 'userId', 'uploaderId', 'branchId'],
         });
-        if (doc && (doc.userId === params.userId || doc.uploaderId === params.userId)) {
-          this.logger.log(
-            `Allowing owner/uploader access for user ${params.userId} on document ${params.documentId}`,
-          );
-          return {
-            allowed: true,
-            restrictions: {
-              actionsAllowed: ['VIEW', 'DOWNLOAD', 'EDIT'],
-              watermarkRequired: false,
-              auditLevel: 'STANDARD' as const,
-            },
-          };
+        
+        if (doc) {
+          let hasFallbackAccess = false;
+          
+          if (doc.userId === params.userId || doc.uploaderId === params.userId) {
+            hasFallbackAccess = true;
+          } else if (doc.branchId) {
+            // Check if user is active staff or doctor in the document's branch
+            const isStaff = await this.medicalDocumentRepository.manager.query(
+              `SELECT 1 FROM clinic_staff s 
+               LEFT JOIN staff_branch_associations sba ON s.id = sba.staff_id 
+               WHERE s.user_id = $1 AND s.status = 'ACTIVE' 
+               AND (s.branch_id = $2 OR sba.branch_id = $2) LIMIT 1`,
+              [params.userId, doc.branchId]
+            );
+            
+            if (isStaff.length > 0) {
+              hasFallbackAccess = true;
+            } else {
+              const isDoctor = await this.medicalDocumentRepository.manager.query(
+                `SELECT 1 FROM doctor d 
+                 JOIN doctor_branch_associations dba ON d.id = dba.doctor_id
+                 WHERE d.user_id = $1 
+                 AND dba.branch_id = $2 LIMIT 1`,
+                [params.userId, doc.branchId]
+              );
+              if (isDoctor.length > 0) {
+                hasFallbackAccess = true;
+              }
+            }
+          }
+
+          if (hasFallbackAccess) {
+            this.logger.log(
+              `Allowing fallback/branch access for user ${params.userId} on document ${params.documentId}`,
+            );
+            return {
+              allowed: true,
+              restrictions: {
+                actionsAllowed: ['VIEW', 'DOWNLOAD', 'EDIT'],
+                watermarkRequired: false,
+                auditLevel: 'STANDARD' as const,
+              },
+            };
+          }
         }
       } catch (err) {
         // If lookup fails, fall through to original denial
+        this.logger.error(`Error during fallback access check: ${err.message}`, err.stack);
       }
       return decision;
     }
