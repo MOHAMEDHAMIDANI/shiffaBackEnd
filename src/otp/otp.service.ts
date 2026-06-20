@@ -52,24 +52,30 @@ export class OtpService {
 
     const invitationLink = `${frontendUrl}/claim-invitation?token=${invitationToken}`;
 
-    this.logger.log(`Sending invitation email to ${email}`);
+    this.logger.log(`Sending invitation email to ${email} (in background)`);
 
-    await this.emailChannel.send({
-      userId: 'system', // System-level notification
-      notificationId: `invit-${invitationToken.slice(0, 8)}`,
-      email,
-      title: 'Invitation à rejoindre Shiffa',
-      message: `Bonjour ${toName}, vous avez été invité à rejoindre la clinique ${clinicName || 'Shiffa Clinic'}.`,
-      category: notification_category.GENERAL_ALERT,
-      data: {
-        to_name: toName,
-        invitation_link: invitationLink,
-        clinic_name: clinicName || 'Shiffa Clinic',
-        expires_in: '7 jours',
-      },
+    // Fire and forget to avoid blocking
+    Promise.resolve().then(async () => {
+      try {
+        await this.emailChannel.send({
+          userId: 'system', // System-level notification
+          notificationId: `invit-${invitationToken.slice(0, 8)}`,
+          email,
+          title: 'Invitation à rejoindre Shiffa',
+          message: `Bonjour ${toName}, vous avez été invité à rejoindre la clinique ${clinicName || 'Shiffa Clinic'}.`,
+          category: notification_category.GENERAL_ALERT,
+          data: {
+            to_name: toName,
+            invitation_link: invitationLink,
+            clinic_name: clinicName || 'Shiffa Clinic',
+            expires_in: '7 jours',
+          },
+        });
+        this.logger.log(`Invitation email sent successfully to ${email}`);
+      } catch (error) {
+        this.logger.error(`Failed to send invitation email to ${email}: ${error.message}`);
+      }
     });
-
-    this.logger.log(`Invitation email sent successfully to ${email}`);
   }
   async generateOtp(phoneNumber?: number): Promise<string> {
     const otpGenerator = customAlphabet('0123456789', 6);
@@ -126,22 +132,27 @@ export class OtpService {
   ): Promise<void> {
     const userName = user.firstName || user.lastName || 'User';
 
-    // 1. Always send via Email
-    try {
-      await this.sendEmailOtp(user.email, otp, userName, expirationTime);
-    } catch (error) {
-      this.logger.error(`Failed to send email OTP to ${user.email}: ${error.message}`);
-    }
-
-    // 2. Send via SMS if phoneNumber exists
-    if (user.phoneNumber) {
+    // Fire and forget execution to prevent blocking the HTTP request
+    Promise.resolve().then(async () => {
+      // 1. Always send via Email
       try {
-        await this.sendSmsOtp(user.phoneNumber, otp);
-        this.logger.log(`SMS OTP sent to ${user.phoneNumber}`);
+        await this.sendEmailOtp(user.email, otp, userName, expirationTime);
       } catch (error) {
-        this.logger.warn(`Failed to send SMS OTP to ${user.phoneNumber}: ${error.message}`);
+        this.logger.error(`Failed to send email OTP to ${user.email}: ${error.message}`);
       }
-    }
+
+      // 2. Send via SMS if phoneNumber exists
+      if (user.phoneNumber) {
+        try {
+          await this.sendSmsOtp(user.phoneNumber, otp);
+          this.logger.log(`SMS OTP sent to ${user.phoneNumber}`);
+        } catch (error) {
+          this.logger.warn(`Failed to send SMS OTP to ${user.phoneNumber}: ${error.message}`);
+        }
+      }
+    }).catch(err => {
+      this.logger.error(`Unexpected error in background OTP sending: ${err.message}`, err.stack);
+    });
   }
 
   async regenerateOtp(regenerateOtpDto: SendOtpDto): Promise<string> {
