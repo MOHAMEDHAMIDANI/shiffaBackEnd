@@ -351,25 +351,7 @@ export class PrescriptionPdfService {
       doc.y = pillY + pillH;
     }
 
-    // Logo: rounded, centered vertically, proportional
-    if (hasValue(ci.logoImageUrl)) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
-        const res = await fetch(ci.logoImageUrl!, { signal: controller.signal });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const buf = Buffer.from(await res.arrayBuffer());
-          doc.save();
-          // Draw a rounded rectangle for the logo background
-          doc.roundedRect(logoX, logoY, logoW, logoH, 14).clip();
-          doc.image(buf, logoX, logoY, { width: logoW, height: logoH });
-          doc.restore();
-        }
-      } catch {
-        /* silent — logo is decorative */
-      }
-    }
+    // Logo fetch removed to improve performance
 
     doc.y = Math.max(doc.y, startY + logoH) + 10;
 
