@@ -131,7 +131,7 @@ import { SpecialtyModule } from './specialty/specialty.module';
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         synchronize: configService.get<string>('NODE_ENV') !== 'production',
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
-        migrationsRun: false,
+        migrationsRun: configService.get<string>('NODE_ENV') === 'production',
         logging: false,
         retryAttempts: 10,
         retryDelay: 3000,

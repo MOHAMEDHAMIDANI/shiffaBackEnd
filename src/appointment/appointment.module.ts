@@ -86,6 +86,7 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
     RecurringAppointmentRepository,
     AppointmentDayRepository,
     AppointmentSlotRepository,
+    ScheduleResetService,
   ],
 })
 export class AppointmentModule {}

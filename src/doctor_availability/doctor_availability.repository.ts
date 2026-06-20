@@ -25,8 +25,8 @@ export class DoctorAvailabilityRepository {
       isAvailable: payload.isAvailable ?? true,
       slotDuration: payload.slotDuration ?? '30 minutes',
       maxPatientsPerSlot: payload.maxPatientsPerSlot ?? 1,
-      breakStartTime: payload.breakStartTime ?? '12:00',
-      breakEndTime: payload.breakEndTime ?? '13:00',
+      breakStartTime: payload.breakStartTime ?? null,
+      breakEndTime: payload.breakEndTime ?? null,
     });
 
     return this.repository.save(entity);

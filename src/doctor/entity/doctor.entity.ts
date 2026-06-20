@@ -1,6 +1,7 @@
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Column,
@@ -82,6 +83,12 @@ export class DoctorEntity {
     association => association.doctor,
   )
   associations: DoctorBranchAssociationEntity[];
+
+  @OneToMany(
+    () => DoctorAvailabilityEntity,
+    availability => availability.doctor,
+  )
+  availabilities: DoctorAvailabilityEntity[];
 
   @ManyToOne(() => ClinicBranchEntity, { nullable: true })
   @JoinColumn({ name: 'primary_branch_id' })

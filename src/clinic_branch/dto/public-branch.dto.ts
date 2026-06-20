@@ -13,6 +13,7 @@ export class PublicBranchDoctorDto {
   profileImageUrl: string | null;
   associationType: string;
   consultationFee: number | null;
+  availability?: any[];
 }
 
 export class PublicSiblingBranchDto {

@@ -202,6 +202,7 @@ export class ClinicBranchRepository {
         'doctor.associations',
         'doctor.associations.branch',
         'doctor.associations.branch.clinic',
+        'doctor.availabilities',
       ],
     });
   }
