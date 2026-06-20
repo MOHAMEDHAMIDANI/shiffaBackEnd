@@ -5,55 +5,68 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{title}}</title>
 </head>
-<body style="margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f4f6f8;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f6f8;">
+<body style="margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f3f4f6; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f3f4f6; padding: 40px 0;">
     <tr>
-      <td align="center" style="padding: 40px 20px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-          <!-- Header -->
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.06); border: 1px solid #e5e7eb;">
+          
+          <!-- Header (White background for the logo) -->
           <tr>
-            <td style="background: linear-gradient(135deg, #cc0000 0%, #990000 100%); padding: 30px; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px;"> Shiffa Security</h1>
+            <td align="center" style="padding: 40px 40px 20px 40px;">
+              <img src="https://lh3.googleusercontent.com/a/ACg8ocJtPj3SRA4Ar1nNaQaYlT4HVK0a0F_MBy9S4lC6FywWRRi1fBw=s200-c" alt="Shiffa" width="90" style="display: block; border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,0.1);">
             </td>
           </tr>
+
           <!-- Content -->
           <tr>
-            <td style="padding: 30px;">
-              <div style="background-color: #fce4ec; border-right: 4px solid #f44336; padding: 15px; border-radius: 4px; margin-bottom: 20px;">
-                <h2 style="color: #c62828; margin: 0 0 10px 0; font-size: 18px;">🔒 {{title}}</h2>
-                <p style="color: #333333; margin: 0; font-size: 16px; line-height: 1.6;">{{message}}</p>
+            <td align="center" style="padding: 10px 50px 40px 50px;">
+              
+              <h2 style="color: #111827; margin: 0 0 16px 0; font-size: 24px; font-weight: 700; text-align: center;">
+                رمز التحقق <span style="color: #cbd5e1; font-weight: 300;">|</span> <span style="color: #4b5563; font-weight: 600;">Verification Code</span>
+              </h2>
+              
+              <p style="color: #4b5563; margin: 0 0 32px 0; font-size: 16px; line-height: 1.6; text-align: center;">
+                مرحباً بك في منصة شفاء. الرجاء استخدام الرمز التالي لإكمال العملية. 
+                <br>
+                <span style="font-size: 14px; color: #6b7280;">(Please use the code below to complete your request)</span>
+              </p>
+
+              <!-- OTP Box -->
+              <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px; text-align: center; margin-bottom: 24px;">
+                <p style="color: #64748b; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; margin: 0 0 12px 0;">
+                  YOUR SECURE CODE
+                </p>
+                <div style="font-family: 'Courier New', Courier, monospace; font-size: 46px; font-weight: 800; letter-spacing: 12px; color: #0f172a; margin-left: 12px;">
+                  {{otp}}
+                </div>
               </div>
-              {{#if deviceInfo}}
-              <table role="presentation" width="100%" cellpadding="8" cellspacing="0" style="margin-top: 15px; background-color: #f5f5f5; border-radius: 4px;">
-                <tr>
-                  <td style="color: #777; font-size: 14px; width: 120px;">الجهاز:</td>
-                  <td style="color: #333; font-size: 14px;">{{deviceInfo}}</td>
-                </tr>
-                {{#if ipAddress}}
-                <tr>
-                  <td style="color: #777; font-size: 14px;">عنوان IP:</td>
-                  <td style="color: #333; font-size: 14px;">{{ipAddress}}</td>
-                </tr>
-                {{/if}}
-                {{#if timestamp}}
-                <tr>
-                  <td style="color: #777; font-size: 14px;">الوقت:</td>
-                  <td style="color: #333; font-size: 14px;">{{timestamp}}</td>
-                </tr>
-                {{/if}}
-              </table>
-              {{/if}}
-              <p style="color: #c62828; font-size: 14px; margin-top: 20px; font-weight: 600;">
-                إذا لم تكن أنت من قام بهذا الإجراء، يرجى تغيير كلمة المرور فوراً.
+
+              <!-- Expiry Alert -->
+              <div style="background-color: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px; padding: 16px; text-align: center;">
+                <p style="color: #ef4444; margin: 0; font-size: 14px; font-weight: 500;">
+                  ⏱️ هذا الرمز صالح حتى {{time}}
+                  <br>
+                  <span style="font-size: 13px; color: #f87171;">(Code expires at {{time}})</span>
+                </p>
+              </div>
+
+              <p style="color: #94a3b8; font-size: 13px; margin-top: 32px; text-align: center; line-height: 1.5;">
+                إذا لم تقم بطلب هذا الرمز، يرجى تجاهل هذا البريد الإلكتروني.<br>
+                If you didn't request this code, please ignore this email.
               </p>
             </td>
           </tr>
+
           <!-- Footer -->
           <tr>
-            <td style="background-color: #f8f9fa; padding: 20px; text-align: center; border-top: 1px solid #e9ecef;">
-              <p style="color: #999; margin: 0; font-size: 12px;">Shiffa Healthcare Platform — Security Team</p>
+            <td style="background-color: #f8fafc; padding: 24px; text-align: center; border-top: 1px solid #f1f5f9;">
+              <p style="color: #94a3b8; margin: 0; font-size: 12px; font-weight: 500;">
+                Shiffa Healthcare Platform &copy; 2026
+              </p>
             </td>
           </tr>
+          
         </table>
       </td>
     </tr>

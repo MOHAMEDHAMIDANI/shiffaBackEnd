@@ -17,15 +17,15 @@ dotenv.config();
 
 const FILES = [
   {
-    path: path.resolve(__dirname, '../docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Nomenclature Février 2026).csv'),
+    path: path.resolve(process.cwd(), 'docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Nomenclature Février 2026).csv'),
     status: 'ACTIVE',
   },
   {
-    path: path.resolve(__dirname, '../docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Non Renouvelés ).csv'),
+    path: path.resolve(process.cwd(), 'docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Non Renouvelés ).csv'),
     status: 'NON_RENOUVELE',
   },
   {
-    path: path.resolve(__dirname, '../docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Retraits).csv'),
+    path: path.resolve(process.cwd(), 'docs/NOMENCLATURE-VERSION-FEVRIER-2026- 1(Retraits).csv'),
     status: 'RETRAIT',
   },
 ];
