@@ -46,8 +46,12 @@ export class MedicalDocumentEntity {
   @Index()
   branchId: string;
 
-  @Column({ type: 'uuid' })
+  @Column({ name: 'uploader_id', type: 'uuid' })
   uploaderId: string;
+
+  @ManyToOne(() => UserEntity, { nullable: true })
+  @JoinColumn({ name: 'uploader_id' })
+  uploader: UserEntity;
 
   @Column({ type: 'enum', enum: uploader_type })
   uploaderType: uploader_type;

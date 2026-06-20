@@ -123,6 +123,7 @@ export class ClinicBranchService {
             consultationFee: assoc.consultationFee
                 ? Number(assoc.consultationFee)
                 : null,
+            availability: d.availabilities ?? [],
         };
     }
     async rateBranch(branchId: string , userId: string, rating: number, comment?: string) {

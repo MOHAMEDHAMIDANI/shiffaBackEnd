@@ -1,4 +1,4 @@
-import { IsMilitaryTime, Matches } from 'class-validator';
+import { IsMilitaryTime, IsOptional } from 'class-validator';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
@@ -17,7 +17,7 @@ export class DoctorAvailabilityEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => DoctorEntity)
+  @ManyToOne(() => DoctorEntity, doctor => doctor.availabilities)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
@@ -56,19 +56,15 @@ export class DoctorAvailabilityEntity {
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
 
-  @Column({ type: 'time' })
+  @Column({ type: 'time', nullable: true })
   @IsMilitaryTime()
-  @Matches(/^([01]\d|2[0-3]):00$/, {
-    message: 'breakStartTime must be in HH:00 format (hourly only)',
-  })
-  breakStartTime: string;
+  @IsOptional()
+  breakStartTime: string | null;
 
-  @Column({ type: 'time' })
+  @Column({ type: 'time', nullable: true })
   @IsMilitaryTime()
-  @Matches(/^([01]\d|2[0-3]):00$/, {
-    message: 'breakEndTime must be in HH:00 format (hourly only)',
-  })
-  breakEndTime: string;
+  @IsOptional()
+  breakEndTime: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

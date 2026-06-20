@@ -76,6 +76,44 @@ export class EmailChannel implements INotificationChannel {
         '"Shiffa" <notifications@shiffa.dz>',
       );
 
+      const resendApiKey = this.configService.get<string>('RESEND_API_KEY');
+
+      // If RESEND_API_KEY is provided, use the REST API (HTTPS port 443)
+      // This completely bypasses Render's SMTP port blocking on Free tiers.
+      if (resendApiKey) {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromAddress,
+            to: payload.email,
+            subject: payload.title,
+            html: htmlBody,
+            text: payload.message,
+          }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(`Resend API Error: ${JSON.stringify(errorData)}`);
+        }
+
+        const data = await response.json();
+        return {
+          success: true,
+          channel: NotificationChannel.EMAIL,
+          metadata: { messageId: data.id },
+        };
+      }
+
+      // Fallback to Nodemailer SMTP
+      if (!this.transporter) {
+        throw new Error('SMTP not configured and no RESEND_API_KEY found');
+      }
+
       const info = await this.transporter.sendMail({
         from: fromAddress,
         to: payload.email,

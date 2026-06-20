@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { QueryDoctorAvailabilityDto } from './dto/query-doctor_availability.dto';
@@ -19,6 +20,7 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
 import { AppointmentRepository } from 'src/appointment/repositories/appointment.repository';
+import { ScheduleResetService } from 'src/appointment/services/schedule-reset.service';
 
 interface TimeInterval {
   start: Date;
@@ -27,6 +29,8 @@ interface TimeInterval {
 
 @Injectable()
 export class DoctorAvailabilityService {
+  private readonly logger = new Logger(DoctorAvailabilityService.name);
+
   constructor(
     private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
     private readonly doctorClinicRepository: DoctorClinicRepository,
@@ -34,6 +38,7 @@ export class DoctorAvailabilityService {
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly appointmentRepository: AppointmentRepository,
     private readonly doctorRepository: DoctorRepository,
+    private readonly scheduleResetService: ScheduleResetService,
   ) {}
 
   async create(
@@ -43,17 +48,27 @@ export class DoctorAvailabilityService {
     const requestedDays = this.resolveRequestedDays(dto);
     const start = this.normalizeHour(dto.startTime);
     const end = this.normalizeHour(dto.endTime);
-    const breakStart = this.normalizeHour(dto.breakStartTime);
-    const breakEnd = this.normalizeHour(dto.breakEndTime);
+    const breakStart = dto.breakStartTime ? this.normalizeHour(dto.breakStartTime) : null;
+    const breakEnd = dto.breakEndTime ? this.normalizeHour(dto.breakEndTime) : null;
 
     this.validateTimeWindows(start, end, breakStart, breakEnd);
+
+    // Check for overlapping availability on each requested day
+    await this.checkOverlapsForDays(
+      dto.doctorId,
+      requestedDays,
+      start!,
+      end!,
+      dto.branchId,
+      dto.clinicId,
+    );
 
     const payload: CreateDoctorAvailabilityDto = {
       ...dto,
       startTime: start,
       endTime: end,
-      breakStartTime: breakStart ?? '12:00',
-      breakEndTime: breakEnd ?? '13:00',
+      breakStartTime: breakStart,
+      breakEndTime: breakEnd,
     };
 
     const createdSchedules = await Promise.all(
@@ -64,6 +79,9 @@ export class DoctorAvailabilityService {
         }),
       ),
     );
+
+    // Auto-reinitialize appointment schedule for affected doctor
+    await this.triggerScheduleReset(dto.doctorId, dto.clinicId, dto.branchId);
 
     return createdSchedules.length === 1
       ? createdSchedules[0]
@@ -102,14 +120,30 @@ export class DoctorAvailabilityService {
 
     const start = this.normalizeHour(dto.startTime ?? availability.startTime);
     const end = this.normalizeHour(dto.endTime ?? availability.endTime);
-    const breakStart = this.normalizeHour(
-      dto.breakStartTime ?? availability.breakStartTime,
-    );
-    const breakEnd = this.normalizeHour(
-      dto.breakEndTime ?? availability.breakEndTime,
-    );
+    const breakStart = dto.breakStartTime !== undefined 
+      ? (dto.breakStartTime ? this.normalizeHour(dto.breakStartTime) : null)
+      : availability.breakStartTime;
+    const breakEnd = dto.breakEndTime !== undefined 
+      ? (dto.breakEndTime ? this.normalizeHour(dto.breakEndTime) : null)
+      : availability.breakEndTime;
 
     this.validateTimeWindows(start, end, breakStart, breakEnd);
+
+    // Check for overlapping availability (exclude the current record being edited)
+    const effectiveDoctorId = dto.doctorId ?? availability.doctorId;
+    const effectiveDayOfWeek = dto.dayOfWeek ?? availability.dayOfWeek;
+    const effectiveBranchId = dto.branchId ?? availability.branchId;
+    const effectiveClinicId = dto.clinicId ?? availability.clinicId;
+
+    await this.checkOverlapsForDays(
+      effectiveDoctorId,
+      [effectiveDayOfWeek],
+      start!,
+      end!,
+      effectiveBranchId,
+      effectiveClinicId,
+      id, // exclude current record
+    );
 
     const payload: UpdateDoctorAvailabilityDto = {
       ...dto,
@@ -119,11 +153,29 @@ export class DoctorAvailabilityService {
       breakEndTime: breakEnd,
     };
 
-    return this.doctorAvailabilityRepository.update(id, payload, availability);
+    const result = await this.doctorAvailabilityRepository.update(id, payload, availability);
+
+    // Auto-reinitialize appointment schedule for affected doctor
+    await this.triggerScheduleReset(
+      effectiveDoctorId,
+      effectiveClinicId,
+      effectiveBranchId,
+    );
+
+    return result;
   }
 
   async remove(id: string): Promise<void> {
+    // Fetch the record before deleting so we know who to reset
+    const availability = await this.doctorAvailabilityRepository.findById(id);
     await this.doctorAvailabilityRepository.remove(id);
+
+    // Auto-reinitialize appointment schedule for affected doctor
+    await this.triggerScheduleReset(
+      availability.doctorId,
+      availability.clinicId,
+      availability.branchId,
+    );
   }
 
   async getAvailability(
@@ -715,5 +767,78 @@ export class DoctorAvailabilityService {
     return `${hours.toString().padStart(2, '0')}:${minutes
       .toString()
       .padStart(2, '0')}`;
+  }
+
+  /**
+   * Check for overlapping availability on given days.
+   * Two time windows overlap when one starts before the other ends.
+   */
+  private async checkOverlapsForDays(
+    doctorId: string,
+    days: number[],
+    startTime: string,
+    endTime: string,
+    branchId?: string,
+    clinicId?: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const existing =
+      await this.doctorAvailabilityRepository.findSchedulesForDoctor(
+        doctorId,
+        clinicId,
+        branchId,
+      );
+
+    const newStartMin = this.timeToMinutes(startTime);
+    const newEndMin = this.timeToMinutes(endTime);
+
+    for (const day of days) {
+      const sameDaySlots = existing.filter(
+        (a) => a.dayOfWeek === day && (excludeId ? a.id !== excludeId : true),
+      );
+
+      for (const slot of sameDaySlots) {
+        const existStart = this.timeToMinutes(slot.startTime);
+        const existEnd = this.timeToMinutes(slot.endTime);
+
+        // Overlap check: two intervals [a,b) and [c,d) overlap when a < d && c < b
+        if (newStartMin < existEnd && existStart < newEndMin) {
+          const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+          throw new BadRequestException(
+            `Overlapping availability already exists on ${dayNames[day]} (${slot.startTime} – ${slot.endTime}). ` +
+            `Please choose a non-overlapping time window or edit the existing slot.`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Trigger schedule reset for a doctor after availability changes.
+   * Silently logs errors instead of failing the main operation.
+   */
+  private async triggerScheduleReset(
+    doctorId: string,
+    clinicId?: string,
+    branchId?: string,
+  ): Promise<void> {
+    if (!clinicId || !branchId) {
+      this.logger.warn(
+        `Cannot trigger schedule reset: missing clinicId or branchId for doctor ${doctorId}`,
+      );
+      return;
+    }
+
+    try {
+      this.logger.log(
+        `Triggering schedule reset after availability change for doctor=${doctorId}, branch=${branchId}`,
+      );
+      await this.scheduleResetService.execute(doctorId, clinicId, branchId);
+      this.logger.log(`Schedule reset completed for doctor=${doctorId}`);
+    } catch (err) {
+      this.logger.error(
+        `Schedule reset failed for doctor=${doctorId}: ${err?.message || err}`,
+      );
+    }
   }
 }
