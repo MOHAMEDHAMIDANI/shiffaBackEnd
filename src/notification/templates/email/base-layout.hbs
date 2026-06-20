@@ -5,37 +5,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{title}}</title>
 </head>
-<body style="margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f4f6f8;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f4f6f8;">
+<body style="margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f3f4f6; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f3f4f6; padding: 40px 0;">
     <tr>
-      <td align="center" style="padding: 40px 20px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.06); border: 1px solid #e5e7eb;">
+          
           <!-- Header -->
           <tr>
-            <td style="background: linear-gradient(135deg, #0066cc 0%, #004499 100%); padding: 30px; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: 700;">Shiffa</h1>
-              <p style="color: rgba(255,255,255,0.8); margin: 5px 0 0 0; font-size: 14px;">منصة الرعاية الصحية</p>
+            <td align="center" style="padding: 40px 40px 20px 40px;">
+              <img src="https://lh3.googleusercontent.com/a/ACg8ocJtPj3SRA4Ar1nNaQaYlT4HVK0a0F_MBy9S4lC6FywWRRi1fBw=s200-c" alt="Shiffa" width="90" style="display: block; border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,0.1);">
             </td>
           </tr>
+
           <!-- Content -->
           <tr>
-            <td style="padding: 30px;">
-              <h2 style="color: #333333; margin: 0 0 15px 0; font-size: 20px;">{{title}}</h2>
-              <p style="color: #555555; margin: 0 0 20px 0; font-size: 16px; line-height: 1.6;">{{message}}</p>
-              {{{content}}}
+            <td align="center" style="padding: 10px 50px 40px 50px;">
+              
+              <h2 style="color: #111827; margin: 0 0 20px 0; font-size: 22px; font-weight: 700; text-align: center;">
+                {{title}}
+              </h2>
+              
+              <div style="color: #4b5563; margin: 0 0 24px 0; font-size: 16px; line-height: 1.7; text-align: right; background-color: #f8fafc; padding: 24px; border-radius: 12px; border: 1px solid #f1f5f9;">
+                {{message}}
+                <br><br>
+                {{{content}}}
+              </div>
+              
+              {{#if invitation_link}}
+              <div style="margin: 32px 0; text-align: center;">
+                <a href="{{invitation_link}}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 10px; font-weight: 600; font-size: 16px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.2);">
+                  Accepter l'invitation / قبول الدعوة
+                </a>
+              </div>
+              {{/if}}
+              
             </td>
           </tr>
+
           <!-- Footer -->
           <tr>
-            <td style="background-color: #f8f9fa; padding: 20px; text-align: center; border-top: 1px solid #e9ecef;">
-              <p style="color: #999999; margin: 0; font-size: 12px;">
+            <td style="background-color: #f8fafc; padding: 24px; text-align: center; border-top: 1px solid #f1f5f9;">
+              <p style="color: #94a3b8; margin: 0; font-size: 12px; font-weight: 500;">
                 Shiffa Healthcare Platform &copy; {{year}}
               </p>
-              <p style="color: #999999; margin: 5px 0 0 0; font-size: 11px;">
+              <p style="color: #cbd5e1; margin: 8px 0 0 0; font-size: 11px;">
                 لقد تلقيت هذا البريد لأنك مسجل في منصة Shiffa
               </p>
             </td>
           </tr>
+          
         </table>
       </td>
     </tr>
