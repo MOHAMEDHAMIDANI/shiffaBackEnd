@@ -354,7 +354,10 @@ export class PrescriptionPdfService {
     // Logo: rounded, centered vertically, proportional
     if (hasValue(ci.logoImageUrl)) {
       try {
-        const res = await fetch(ci.logoImageUrl!);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout
+        const res = await fetch(ci.logoImageUrl!, { signal: controller.signal });
+        clearTimeout(timeoutId);
         if (res.ok) {
           const buf = Buffer.from(await res.arrayBuffer());
           doc.save();
