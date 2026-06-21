@@ -236,7 +236,6 @@ export class AuthService {
     const lastName = loginDto.lastName?.trim();
     const phoneNumber = loginDto.phoneNumber?.trim();
     
-    console.log(`Login attempt for phone: ${phoneNumber}, name: ${firstName} ${lastName}`);
     const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
       firstName,
       lastName,
@@ -595,7 +594,6 @@ export class AuthService {
       null,
       user
     );
-    this.logger.debug(`[auth] Resolved context: ${JSON.stringify(context)}`);
 
     let clinicData = null;
     if (context.clinicId) {

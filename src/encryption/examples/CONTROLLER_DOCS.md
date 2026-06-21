@@ -267,17 +267,14 @@ const api = axios.create({
 
 // Check rotation status
 const status = await api.get('/admin/key-rotation/status');
-console.log(status.data);
 
 // Perform key rotation
 const rotateResult = await api.post('/admin/key-rotation/rotate');
-console.log(rotateResult.data);
 
 // Test encryption
 const testResult = await api.post('/admin/encryption/test', {
   text: 'Hello World',
 });
-console.log(testResult.data);
 ```
 
 ## Security Considerations

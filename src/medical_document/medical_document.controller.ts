@@ -244,7 +244,6 @@ export class MedicalDocumentController {
     @Req() req: any,
   ): Promise<{ message: string }> {
     // Prefer authenticated user from JWT for security
-    console.log(`Archiving document ${documentId} by user ${userId} (authenticated user: ${req.user?.sub || req.user?.id})`)
     const effectiveUserId = req.user?.sub || userId;
     if (!effectiveUserId) {
       throw new BadRequestException('User ID is required');

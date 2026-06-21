@@ -795,7 +795,6 @@ export class AppointmentDayRepository {
         // Use raw query to cast date to ensure exact match (avoids timezone issues with Between operator)
         const targetDate = new Date(date);
         const isoDate = targetDate.toISOString().split('T')[0];
-        console.log(`Finding day for doctor=${doctorId} clinic=${clinicId} branch=${branchId} Isoooooooooodate=${isoDate}`);
         return this.appointmentDayRepository
             .createQueryBuilder('day')
             .leftJoinAndSelect('day.slots', 'slot')

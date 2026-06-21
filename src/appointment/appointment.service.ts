@@ -157,13 +157,6 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
-      this.logger.debug(
-        'userBookAppointment called with DTO:',
-        bookAppointmentDto,
-        'and userId:',
-        req.user?.sub,
-      );
-
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
@@ -1301,7 +1294,6 @@ export class AppointmentService {
     date: string,
     res: Response,
   ) {
-    console.log(this.formatDateLocal(new Date(date)));
     try {
       const day = await this.appointmentDayRepository.findDayByDoctorAndDate(
         doctorId,
@@ -1927,9 +1919,7 @@ export class AppointmentService {
     }
 
     try {
-      this.logger.log(
-        `Running schedule reset synchronously for doctor=${doctorId}, branch=${branchId}`,
-      );
+
 
       await this.scheduleResetService.execute(doctorId, clinicId, branchId);
 

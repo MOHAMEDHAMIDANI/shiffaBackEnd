@@ -335,7 +335,6 @@ export class patientRepository {
    * Add a clinic association for a patient
    */
   async addClinicAssociation(patientId: string, branchId: string): Promise<PatientClinicEntity> {
-    console.log(branchId)
     // Check if association already exists
     const existing = await this.patientClinicRepository.findOne({
       where: { patientId, branchId },

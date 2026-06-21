@@ -84,11 +84,9 @@ export class RatingController {
         // Check target exists
         if (type === 'doctor') {
             const doctor = await this.doctorRepo.findOne(targetId);
-            console.log('Doctor found for rating:', doctor)
             if (!doctor) throw new BadRequestException('Médecin introuvable.');
         } else {
             const branch = await this.branchRepo.findById(targetId);
-            console.log('Branch found for rating:', branch)
             if (!branch) throw new BadRequestException('Clinique introuvable.');
         }
 
@@ -127,7 +125,6 @@ export class RatingController {
             const doctor = await this.doctorRepo.findOne(targetId);
             doctor.rating = avg;
             doctor.ratingCount = count;
-            console.log(doctor)
             await this.doctorRepo.save(doctor);
             // Reindex doctor via event
             this.eventEmitter.emit('doctor.updated', { doctorId: targetId });

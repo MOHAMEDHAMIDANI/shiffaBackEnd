@@ -53,7 +53,6 @@ export class DoctorRepository {
         'associations.branch.clinic',
       ],
     });
-    console.log(`Finding doctor with ID ${id}:`, found);
     if (!found) throw new NotFoundException('Doctor not found');
     return found;
   }

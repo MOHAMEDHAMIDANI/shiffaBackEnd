@@ -134,7 +134,6 @@ export class MedicalDocumentRepository {
             expiresAt: new Date(),
             isArchived: true,
         });
-        console.log(`Document ${documentId} archived with result:`, document);
         return this.findDocumentById(documentId);
     }
 
