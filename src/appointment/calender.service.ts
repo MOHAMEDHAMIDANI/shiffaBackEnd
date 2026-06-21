@@ -107,8 +107,6 @@ export class CalenderService {
         res: Response,
     ) {
         try {
-            console.log(`Received request for month view: clinicId=${clinicId}, branchId=${branchId}, doctorId=${doctorId}, year=${year}, month=${month}`);
-            
             // VALIDATION: Check if clinic and branch exist
             const branch = await this.clinicBranchRepository.findById(branchId);
             if (!branch) {
@@ -132,10 +130,8 @@ export class CalenderService {
             let monthData: CalendarMonth;
 
             if (cachedData) {
-                console.log('Month view cache hit');
                 monthData = JSON.parse(cachedData);
             } else {
-                console.log('Month view cache miss, generating data...');
                 monthData = await this.generateMonthView(clinicId, branchId, doctorId, year, month);
                 await this.redis.set(cacheKey, JSON.stringify(monthData), 'EX', 900);
             }

@@ -7,6 +7,5 @@ export class SmsService {
 
   sendSms(phone: string, message: string): void {
     this.logger.log(`[SMS] To: ${phone} | Message: ${message}`);
-    console.log(`[SMS] To: ${phone} | Message: ${message}`);
   }
 }

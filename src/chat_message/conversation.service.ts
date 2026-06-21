@@ -76,7 +76,6 @@ export class ConversationService {
       select: ['id', 'firstName', 'lastName'],
     });
     const userMap = new Map(users.map((u) => [u.id, u]));
-    console.log('Resolving participant names for IDs:', userIds);
     return participants.map((p) => {
       const user = userMap.get(p.participantId);
       return {
@@ -195,7 +194,6 @@ export class ConversationService {
     doctorId: string,
     createdBy: string,
   ): Promise<ConversationEntity> {
-    console.log(`Ensuring patient-doctor conversation for patient ${patientId} and doctor ${doctorId}`);
     let conversation = await this.conversationRepo.findOne({
       where: {
         type: ConversationType.PATIENT_DOCTOR,

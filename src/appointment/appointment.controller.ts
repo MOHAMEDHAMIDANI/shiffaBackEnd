@@ -122,7 +122,6 @@ export class AppointmentController {
     @Body() dto: GuestBookAppointmentDto,
     @Res() res: Response,
   ) {
-    console.log('Received guest booking request:', dto);
     return this.appointmentService.guestBookAppointment(dto, res);
   }
 
@@ -362,7 +361,6 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    console.log(year, month)
     return this.calendarService.getMonthView(clinicId, branchId, doctorId, year, month, res);
   }
 
@@ -391,7 +389,6 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    console.log(`Received request for day view: clinicId=${clinicId}, branchId=${branchId}, doctorId=${doctorId}, date=${date}`);
     return this.calendarService.getDayView(clinicId, branchId, doctorId, new Date(date), res);
   }
 

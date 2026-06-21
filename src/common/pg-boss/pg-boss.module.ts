@@ -51,7 +51,6 @@ export class PgBossModule implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     await this.boss.start();
-    console.log('PgBoss initialized and started');
 
     // Pre-create all known queues to avoid "Queue does not exist" errors in workers
     try {
@@ -76,7 +75,6 @@ export class PgBossModule implements OnModuleInit, OnModuleDestroy {
       for (const queue of queues) {
         await this.boss.createQueue(queue);
       }
-      console.log('PgBoss queues ensured');
     } catch (err) {
       console.error('Error creating PgBoss queues:', err);
     }

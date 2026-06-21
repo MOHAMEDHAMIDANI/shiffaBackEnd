@@ -61,6 +61,7 @@ export class DocumentPermissionRepository {
     async findByGrantee(granteeId: string): Promise<DocumentPermissionEntity[]> {
         return this.documentPermissionRepository.find({
             where: { granteeId },
+            relations: ['document'],
             order: { grantedAt: 'DESC' },
         });
     }
