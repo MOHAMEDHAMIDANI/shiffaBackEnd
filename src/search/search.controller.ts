@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { SearchService } from './search.service';
 import { SearchDto } from './dto/search.dto';
+import { SearchDoctorsDto } from './dto/search-doctors.dto';
 import { SearchIndexerService } from './search.indexer.service';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -13,6 +14,12 @@ export class SearchController {
     private readonly searchService: SearchService,
     private readonly searchIndexerService: SearchIndexerService,
   ) { }
+
+  @Public()
+  @Get('doctors')
+  async searchDoctors(@Query() query: SearchDoctorsDto) {
+    return this.searchService.searchDoctorsOnly(query);
+  }
 
   @Public()
   @Get()

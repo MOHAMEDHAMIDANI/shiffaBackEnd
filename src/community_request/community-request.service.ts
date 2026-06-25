@@ -19,7 +19,7 @@ import {
   NotificationChannel,
   notification_priority,
 } from 'src/common/enum/all.enum';
-import { getWilayaByCode, getWilayaByName } from 'src/common/wilayas';
+import { getWilayaByCode, getWilayaByName, findClosestWilaya } from 'src/common/wilayas';
 import { NotificationEvent } from 'src/notification/events/notification-events';
 
 @Injectable()
@@ -40,6 +40,15 @@ export class CommunityRequestService {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
+    // Auto-resolve wilaya from coordinates; silently override mismatches
+    let resolvedWilaya: string | null = data.wilaya ?? null;
+    if (data.latitude != null && data.longitude != null) {
+      const closest = findClosestWilaya(Number(data.latitude), Number(data.longitude));
+      if (closest) {
+        resolvedWilaya = closest.code;
+      }
+    }
+
     const request = this.requestRepo.create({
       requester_id: userId,
       category: data.category,
@@ -49,7 +58,7 @@ export class CommunityRequestService {
       latitude: data.latitude ?? null,
       longitude: data.longitude ?? null,
       locationLabel: data.locationLabel ?? null,
-      wilaya: data.wilaya ?? null,
+      wilaya: resolvedWilaya,
       metadata: data.metadata,
       peopleNeeded: data.peopleNeeded,
     });
@@ -65,16 +74,10 @@ export class CommunityRequestService {
 
     const savedRequest = await this.requestRepo.save(request);
 
-    // Broadcast: for blood donations prefer location-based recipients then wilaya fallback.
-    if (savedRequest.category === community_request_category.BLOOD_DONATION) {
-      this.broadcastBloodDonationByLocationThenWilaya(savedRequest).catch((err) =>
-        console.error('Broadcast error:', err),
-      );
-    } else {
-      this.broadcastNearby(savedRequest).catch((err) =>
-        console.error('Broadcast error:', err),
-      );
-    }
+    // Unified broadcast: location-based first, wilaya fallback — all categories
+    this.broadcastByLocationThenWilaya(savedRequest).catch((err) =>
+      console.error('Broadcast error:', err),
+    );
 
     return savedRequest;
   }
@@ -243,18 +246,19 @@ export class CommunityRequestService {
       : null;
   }
 
-  private async broadcastBloodTypeTest(request: CommunityRequestEntity) {
-    // Disabled: global notify-all-by-blood-type is intentionally turned off.
-    // Use `broadcastBloodDonationByLocationThenWilaya` which prefers location then wilaya.
-    return;
-  }
+  /**
+   * Unified broadcast: location-based first, wilaya fallback.
+   * Applies to ALL categories. Blood donation gets blood-type-specific messaging.
+   * Users are notified only once — either by location or by wilaya, never both.
+   */
+  private async broadcastByLocationThenWilaya(request: CommunityRequestEntity) {
+    const isBloodDonation = request.category === community_request_category.BLOOD_DONATION;
+    const bloodType = isBloodDonation ? this.resolveRequestBloodType(request) : null;
 
-  private async broadcastNearby(request: CommunityRequestEntity) {
-    if (request.latitude == null || request.longitude == null) return;
-
-    let radius = 10; // Normal
+    // Determine radius, priority, and channels based on urgency
+    let radius = 10;
     let priority = notification_priority.NORMAL;
-    let channels = [NotificationChannel.IN_APP];
+    let channels: NotificationChannel[] = [NotificationChannel.IN_APP];
 
     if (request.urgency === community_request_urgency.HIGH) {
       radius = 25;
@@ -265,72 +269,25 @@ export class CommunityRequestService {
       channels = [NotificationChannel.IN_APP, NotificationChannel.SMS];
     }
 
-    // Find nearby active users
-    const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( u.latitude ) ) * cos( radians( u.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( u.latitude ) ) ) )`;
-    const nearbyUsers = await this.userRepo
-      .createQueryBuilder('u')
-      .where('u.isActive = :isActive', { isActive: true })
-      .andWhere('u.id != :requesterId', { requesterId: request.requester_id })
-      .andWhere('u.latitude IS NOT NULL AND u.longitude IS NOT NULL')
-      .addSelect(
-        distanceExpr,
-        'distance',
-      )
-      .andWhere(`${distanceExpr} < :radius`, { lat: request.latitude, lng: request.longitude, radius })
-      .getMany();
+    // Build notification content
+    const title = isBloodDonation
+      ? `Besoin de sang: ${request.title}`
+      : `Appel à l'aide: ${request.title}`;
+    const fallbackMessage = isBloodDonation
+      ? 'Besoin de sang dans votre région.'
+      : 'Besoin urgent dans votre région.';
+    const message = request.description
+      ? request.description.substring(0, 100)
+      : fallbackMessage;
+    const notifData: Record<string, any> = {
+      requestId: request.id,
+      requestTitle: request.title,
+      category: request.category,
+    };
+    if (bloodType) notifData.bloodType = bloodType;
 
-    const recipientIds = nearbyUsers.map((u) => u.id);
-
-    if (recipientIds.length > 0) {
-      this.eventEmitter.emit(
-        'notification.dispatch',
-        {
-          type: 'community.request.nearby',
-          category: notification_category.COMMUNITY_REQUEST_NEARBY,
-          recipientIds,
-          title: `Appel à l'aide: ${request.title}`,
-          message: request.description ? request.description.substring(0, 100) : 'Besoin urgent dans votre région.',
-          data: {
-            requestId: request.id,
-            requestTitle: request.title,
-            requestDescription: request.description ? request.description.substring(0, 100) : '',
-          },
-          channels,
-          priority,
-        } as NotificationEvent
-      );
-    }
-  }
-
-  // New flow for blood-donation requests:
-  // 1) If request has coordinates -> notify nearby patients (using patient lat/lng)
-  // 2) If no nearby recipients found -> fall back to notifying patients in the same wilaya
-  private async broadcastBloodDonationByLocationThenWilaya(request: CommunityRequestEntity) {
-    const bloodType = this.resolveRequestBloodType(request);
-
-    // Normalize request.wilaya to a canonical two-digit code when possible.
-    let wilayaCode: string | undefined;
-    let wilayaName: string | undefined;
-    if (request.wilaya) {
-      const byCode = getWilayaByCode(request.wilaya);
-      if (byCode) {
-        wilayaCode = byCode.code;
-        wilayaName = byCode.name;
-      } else {
-        const byName = getWilayaByName(request.wilaya as string);
-        if (byName) {
-          wilayaCode = byName.code;
-          wilayaName = byName.name;
-        } else {
-          // keep raw string as name fallback
-          wilayaName = String(request.wilaya);
-        }
-      }
-    }
-
-    // We'll prefer location-based recipients when coordinates are provided
+    // ── STEP 1: Try location-based notification ──
     if (request.latitude != null && request.longitude != null) {
-      const radius = request.urgency === community_request_urgency.CRITICAL ? 50 : request.urgency === community_request_urgency.HIGH ? 25 : 10;
       const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( p.latitude ) ) * cos( radians( p.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( p.latitude ) ) ) )`;
 
       const nearbyPatients = await this.patientRepo
@@ -348,54 +305,75 @@ export class CommunityRequestService {
 
       if (recipientIds.length > 0) {
         this.eventEmitter.emit('notification.dispatch', {
-          type: 'community.request.blood_donation',
+          type: 'community.request.nearby',
           category: notification_category.COMMUNITY_REQUEST_NEARBY,
           recipientIds,
-          title: `Besoin de sang: ${request.title}`,
-          message: request.description ? request.description.substring(0, 100) : 'Besoin de sang dans votre région.',
-          data: { requestId: request.id, bloodType, category: request.category },
-          channels: [NotificationChannel.IN_APP],
-          priority: notification_priority.NORMAL,
+          title,
+          message,
+          data: notifData,
+          channels,
+          priority,
         } as NotificationEvent);
-        return;
+        return; // Notified by location — done, no wilaya fallback needed
       }
     }
 
-    // No nearby recipients found (or no coords) -> try wilaya fallback
-    if (wilayaCode || wilayaName) {
-      // Patients don't have a direct `wilaya` column; use their linked branch's wilaya when available
-      const wilayaRecipients = await this.patientRepo
-        .createQueryBuilder('p')
-        .innerJoin('p.user', 'user')
-        .leftJoin('p.branch', 'br')
-        .select('user.id', 'userId')
-        .where('(' +
-          (wilayaCode ? 'br.wilaya = :wilayaCode' : '1=0') +
-          (wilayaName ? ' OR br.wilaya ILIKE :wilayaName' : '') +
-          ' OR p.address ILIKE :wilayaLike' +
-        ')', { wilayaCode, wilayaName: wilayaName ? `%${wilayaName}%` : undefined, wilayaLike: `%${wilayaName || ''}%` })
-        .andWhere('user.isActive = :isActive', { isActive: true })
-        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
-        .getRawMany<{ userId: string }>();
+    // ── STEP 2: Wilaya fallback (no nearby recipients or no coordinates) ──
+    if (!request.wilaya) return; // No wilaya either — nothing to notify
 
-      const recipientIds = wilayaRecipients.map((r) => r.userId).filter(Boolean);
-
-      if (recipientIds.length > 0) {
-        this.eventEmitter.emit('notification.dispatch', {
-          type: 'community.request.blood_donation',
-          category: notification_category.COMMUNITY_REQUEST_NEARBY,
-          recipientIds,
-          title: `Besoin de sang: ${request.title}`,
-          message: request.description ? request.description.substring(0, 100) : 'Besoin de sang dans votre wilaya.',
-          data: { requestId: request.id, bloodType, category: request.category },
-          channels: [NotificationChannel.IN_APP],
-          priority: notification_priority.NORMAL,
-        } as NotificationEvent);
-        return;
+    // Normalize wilaya to canonical code/name
+    let wilayaCode: string | undefined;
+    let wilayaName: string | undefined;
+    const byCode = getWilayaByCode(request.wilaya);
+    if (byCode) {
+      wilayaCode = byCode.code;
+      wilayaName = byCode.name;
+    } else {
+      const byName = getWilayaByName(request.wilaya);
+      if (byName) {
+        wilayaCode = byName.code;
+        wilayaName = byName.name;
+      } else {
+        wilayaName = String(request.wilaya);
       }
     }
 
-    // If still no recipients, we intentionally do NOT fall back to notify-all-by-blood-type
-    // per request — the previous global blood-type broadcast is left commented-out (not invoked).
+    // Find patients in the same wilaya
+    const wilayaRecipients = await this.patientRepo
+      .createQueryBuilder('p')
+      .innerJoin('p.user', 'user')
+      .leftJoin('p.branch', 'br')
+      .select('user.id', 'userId')
+      .where('(' +
+        (wilayaCode ? 'p.wilaya = :wilayaCode OR br.wilaya = :wilayaCode' : '1=0') +
+        (wilayaName ? ' OR br.wilaya ILIKE :wilayaName OR p.wilaya ILIKE :wilayaName' : '') +
+      ')', {
+        ...(wilayaCode ? { wilayaCode } : {}),
+        ...(wilayaName ? { wilayaName: `%${wilayaName}%` } : {}),
+      })
+      .andWhere('user.isActive = :isActive', { isActive: true })
+      .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+      .getRawMany<{ userId: string }>();
+
+    const recipientIds = wilayaRecipients.map((r) => r.userId).filter(Boolean);
+
+    if (recipientIds.length > 0) {
+      const wilayaFallbackMessage = isBloodDonation
+        ? 'Besoin de sang dans votre wilaya.'
+        : 'Besoin d\'aide dans votre wilaya.';
+
+      this.eventEmitter.emit('notification.dispatch', {
+        type: 'community.request.nearby',
+        category: notification_category.COMMUNITY_REQUEST_NEARBY,
+        recipientIds,
+        title,
+        message: request.description
+          ? request.description.substring(0, 100)
+          : wilayaFallbackMessage,
+        data: notifData,
+        channels,
+        priority,
+      } as NotificationEvent);
+    }
   }
 }
