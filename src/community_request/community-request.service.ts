@@ -282,6 +282,7 @@ export class CommunityRequestService {
     const notifData: Record<string, any> = {
       requestId: request.id,
       requestTitle: request.title,
+      requestDescription: message,
       category: request.category,
     };
     if (bloodType) notifData.bloodType = bloodType;
