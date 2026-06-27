@@ -75,7 +75,7 @@ export class QueueScheduler implements OnApplicationBootstrap {
       }
     } catch (error) {
       this.logger.error('Midnight reset failed:', error);
-      throw error;
+      // Don't rethrow — a fresh/empty database should not crash the app
     }
   }
 
