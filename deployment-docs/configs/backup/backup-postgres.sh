@@ -36,7 +36,6 @@ else
 fi
 
 BACKUP_FILE="${BACKUP_DIR}/${BACKUP_TYPE}/${TIMESTAMP}-shiffa.dump"
-GLOBAL_BACKUP_FILE="${BACKUP_DIR}/${BACKUP_TYPE}/${TIMESTAMP}-globaldb.dump"
 
 echo "[$(date)] ── Starting ${BACKUP_TYPE} backup ──────────" >> "$LOG_FILE"
 
@@ -55,20 +54,6 @@ docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T postgres \
 PRIMARY_SIZE=$(du -sh "${BACKUP_FILE}" | cut -f1)
 echo "[$(date)] ✅ Primary DB backup: ${PRIMARY_SIZE} → ${BACKUP_FILE}" >> "$LOG_FILE"
 
-# ── Backup Global Database ──────────────────
-echo "[$(date)] Backing up global database (globaldb)..." >> "$LOG_FILE"
-
-docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T postgres-global \
-    pg_dump \
-    -U "${GLOBAL_POSTGRES_USER}" \
-    -d "${GLOBAL_POSTGRES_DB}" \
-    --format=custom \
-    --compress=9 \
-    --verbose \
-    > "${GLOBAL_BACKUP_FILE}" 2>> "$LOG_FILE"
-
-GLOBAL_SIZE=$(du -sh "${GLOBAL_BACKUP_FILE}" | cut -f1)
-echo "[$(date)] ✅ Global DB backup: ${GLOBAL_SIZE} → ${GLOBAL_BACKUP_FILE}" >> "$LOG_FILE"
 
 # ── Verify Backups ──────────────────────────
 echo "[$(date)] Verifying backup integrity..." >> "$LOG_FILE"
@@ -82,18 +67,10 @@ else
     BACKUP_FAILED=true
 fi
 
-# Check global backup
-if docker compose -f "${COMPOSE_DIR}/docker-compose.yml" exec -T postgres-global \
-    pg_restore --list "${GLOBAL_BACKUP_FILE}" > /dev/null 2>&1; then
-    echo "[$(date)] ✅ Global backup integrity check PASSED" >> "$LOG_FILE"
-else
-    echo "[$(date)] ❌ Global backup integrity check FAILED!" >> "$LOG_FILE"
-    BACKUP_FAILED=true
-fi
+
 
 # ── Symlink Latest ──────────────────────────
 ln -sf "${BACKUP_FILE}" "${BACKUP_DIR}/latest-shiffa.dump"
-ln -sf "${GLOBAL_BACKUP_FILE}" "${BACKUP_DIR}/latest-globaldb.dump"
 
 # ── Cleanup Old Backups ─────────────────────
 echo "[$(date)] Cleaning up old backups..." >> "$LOG_FILE"
@@ -114,11 +91,9 @@ echo "[$(date)] Cleaned: ${DAILY_DELETED} daily, ${WEEKLY_DELETED} weekly, ${MON
 
 # Option A: Backblaze B2
 # b2 upload-file shiffa-backups "${BACKUP_FILE}" "${BACKUP_TYPE}/${TIMESTAMP}-shiffa.dump"
-# b2 upload-file shiffa-backups "${GLOBAL_BACKUP_FILE}" "${BACKUP_TYPE}/${TIMESTAMP}-globaldb.dump"
 
 # Option B: AWS S3
 # aws s3 cp "${BACKUP_FILE}" "s3://shiffa-backups/${BACKUP_TYPE}/${TIMESTAMP}-shiffa.dump" --storage-class STANDARD_IA
-# aws s3 cp "${GLOBAL_BACKUP_FILE}" "s3://shiffa-backups/${BACKUP_TYPE}/${TIMESTAMP}-globaldb.dump" --storage-class STANDARD_IA
 
 # Option C: rsync to another server
 # rsync -avz "${BACKUP_FILE}" deploy@backup-server:/opt/shiffa-backups/
@@ -130,7 +105,6 @@ TOTAL_SIZE=$(du -sh "${BACKUP_DIR}" | cut -f1)
 echo "[$(date)] ── Backup Complete ──────────────────" >> "$LOG_FILE"
 echo "[$(date)] Type: ${BACKUP_TYPE}" >> "$LOG_FILE"
 echo "[$(date)] Primary: ${PRIMARY_SIZE}" >> "$LOG_FILE"
-echo "[$(date)] Global: ${GLOBAL_SIZE}" >> "$LOG_FILE"
 echo "[$(date)] Total backups on disk: ${TOTAL_BACKUPS} (${TOTAL_SIZE})" >> "$LOG_FILE"
 echo "" >> "$LOG_FILE"
 

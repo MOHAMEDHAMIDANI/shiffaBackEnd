@@ -81,7 +81,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
+  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('/refreshToken')
   async refreshToken(@Res() response: Response, @Req() request: Request) {
