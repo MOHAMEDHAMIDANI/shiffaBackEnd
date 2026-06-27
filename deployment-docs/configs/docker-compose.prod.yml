@@ -40,29 +40,6 @@ services:
       resources:
         limits:
           memory: 1G
-
-  postgres-global:
-    image: postgres:15-alpine
-    container_name: shiffa-postgres-global
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${GLOBAL_POSTGRES_DB}
-      POSTGRES_USER: ${GLOBAL_POSTGRES_USER}
-      POSTGRES_PASSWORD: ${GLOBAL_POSTGRES_PASSWORD}
-    volumes:
-      - postgres_global_data:/var/lib/postgresql/data
-    networks:
-      - shiffa-internal
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${GLOBAL_POSTGRES_USER} -d ${GLOBAL_POSTGRES_DB}']
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-
   # ══════════════════════════════════════════════
   # APPLICATION
   # ══════════════════════════════════════════════
@@ -76,8 +53,6 @@ services:
     env_file: .env.production
     depends_on:
       postgres:
-        condition: service_healthy
-      postgres-global:
         condition: service_healthy
     networks:
       - shiffa-internal
@@ -100,7 +75,7 @@ services:
     container_name: shiffa-frontend
     restart: unless-stopped
     environment:
-      NUXT_PUBLIC_API_BASE: https://api.shiffa.online
+      NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE}
       NODE_ENV: production
     depends_on:
       - backend
@@ -232,8 +207,6 @@ services:
 
 volumes:
   postgres_data:
-    driver: local
-  postgres_global_data:
     driver: local
   certbot_webroot:
     driver: local
