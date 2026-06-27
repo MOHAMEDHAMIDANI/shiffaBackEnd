@@ -23,7 +23,11 @@ export class QueueWorker implements OnModuleInit {
     });
   }
 
-  private async process(job: { id: string; name: string; data: any }): Promise<any> {
+  private async process(job: {
+    id: string;
+    name: string;
+    data: any;
+  }): Promise<any> {
     const jobKey = job.name || (job.data && job.data.jobName);
 
     switch (jobKey) {

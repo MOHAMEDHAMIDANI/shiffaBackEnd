@@ -32,8 +32,8 @@ export class DoctorRepository {
     return this.repository.find({
       order: { createdAt: 'DESC' },
       relations: [
-        'primaryBranch', 
-        'primaryBranch.clinic', 
+        'primaryBranch',
+        'primaryBranch.clinic',
         'user',
         'associations',
         'associations.branch',
@@ -170,7 +170,7 @@ export class DoctorRepository {
     });
   }
 
-  async save ( doctor: DoctorEntity): Promise<DoctorEntity> {
+  async save(doctor: DoctorEntity): Promise<DoctorEntity> {
     return this.repository.save(doctor);
   }
 }

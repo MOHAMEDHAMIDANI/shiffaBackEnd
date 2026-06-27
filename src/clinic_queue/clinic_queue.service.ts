@@ -313,7 +313,9 @@ export class ClinicQueueService {
         patientId: dto.patientId,
       });
       if (hasActive) {
-        throw new ConflictException('You already have an active ticket with this doctor today.');
+        throw new ConflictException(
+          'You already have an active ticket with this doctor today.',
+        );
       }
     }
 
@@ -329,7 +331,9 @@ export class ClinicQueueService {
         (t) => t.patientPhone === dto.patientPhone,
       );
       if (hasPhoneConflict) {
-        throw new ConflictException('A ticket with this phone number already exists for this doctor today.');
+        throw new ConflictException(
+          'A ticket with this phone number already exists for this doctor today.',
+        );
       }
     }
 
@@ -370,8 +374,14 @@ export class ClinicQueueService {
         positionInQueue: position.length + 1,
       });
     } catch (error) {
-      if (error.code === '23505' || error.message?.includes('uq_active_ticket_per_user_session') || error.message?.includes('uq_active_ticket_per_patient_session')) {
-        throw new ConflictException('You already have an active ticket with this doctor today.');
+      if (
+        error.code === '23505' ||
+        error.message?.includes('uq_active_ticket_per_user_session') ||
+        error.message?.includes('uq_active_ticket_per_patient_session')
+      ) {
+        throw new ConflictException(
+          'You already have an active ticket with this doctor today.',
+        );
       }
       throw error;
     }

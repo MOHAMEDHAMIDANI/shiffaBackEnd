@@ -15,7 +15,9 @@ export class RealtimeBroker implements OnModuleInit {
   private readonly logger = new Logger(RealtimeBroker.name);
 
   constructor(private readonly eventEmitter: EventEmitter2) {
-    this.logger.log('RealtimeBroker initialized with local EventEmitter (Redis pub/sub removed)');
+    this.logger.log(
+      'RealtimeBroker initialized with local EventEmitter (Redis pub/sub removed)',
+    );
   }
 
   async onModuleInit() {
@@ -39,7 +41,9 @@ export class RealtimeBroker implements OnModuleInit {
       try {
         handler(payload);
       } catch (err) {
-        this.logger.error(`Error in realtime handler for channel ${channel}: ${err.message}`);
+        this.logger.error(
+          `Error in realtime handler for channel ${channel}: ${err.message}`,
+        );
       }
     });
   }

@@ -1,4 +1,12 @@
-import { Injectable, CallHandler, ExecutionContext, NestInterceptor, applyDecorators, UseInterceptors, SetMetadata } from '@nestjs/common';
+import {
+  Injectable,
+  CallHandler,
+  ExecutionContext,
+  NestInterceptor,
+  applyDecorators,
+  UseInterceptors,
+  SetMetadata,
+} from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -10,7 +18,8 @@ export const TRACK_USAGE_KEY = 'trackUsage';
  * Decorator to track usage of an endpoint via PostHog/Mixpanel
  * @param eventName The name of the event to track
  */
-export const TrackUsage = (eventName: string) => SetMetadata(TRACK_USAGE_KEY, eventName);
+export const TrackUsage = (eventName: string) =>
+  SetMetadata(TRACK_USAGE_KEY, eventName);
 
 @Injectable()
 export class TrackUsageInterceptor implements NestInterceptor {
@@ -20,8 +29,11 @@ export class TrackUsageInterceptor implements NestInterceptor {
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    const eventName = this.reflector.get<string>(TRACK_USAGE_KEY, context.getHandler());
-    
+    const eventName = this.reflector.get<string>(
+      TRACK_USAGE_KEY,
+      context.getHandler(),
+    );
+
     if (!eventName) {
       return next.handle();
     }

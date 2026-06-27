@@ -5,8 +5,8 @@ import { VideoConsultationEntity } from './entity/video_consultation.entity';
 
 @Injectable()
 export class VideoConsultationRepository {
-    constructor(
-        @InjectRepository(VideoConsultationEntity)
-        private readonly videoConsultationRepository: Repository<VideoConsultationEntity>,
-    ) { }
+  constructor(
+    @InjectRepository(VideoConsultationEntity)
+    private readonly videoConsultationRepository: Repository<VideoConsultationEntity>,
+  ) {}
 }

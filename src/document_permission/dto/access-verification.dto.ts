@@ -1,4 +1,10 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 
 export class AccessVerificationDto {
   @IsUUID()
@@ -10,7 +16,14 @@ export class AccessVerificationDto {
   documentId: string;
 
   @IsEnum(['VIEW', 'DOWNLOAD', 'PRINT', 'SHARE', 'EDIT', 'DELETE', 'EXPORT'])
-  action: 'VIEW' | 'DOWNLOAD' | 'PRINT' | 'SHARE' | 'EDIT' | 'DELETE' | 'EXPORT';
+  action:
+    | 'VIEW'
+    | 'DOWNLOAD'
+    | 'PRINT'
+    | 'SHARE'
+    | 'EDIT'
+    | 'DELETE'
+    | 'EXPORT';
 
   context: {
     ipAddress: string;

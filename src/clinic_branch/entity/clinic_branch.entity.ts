@@ -16,12 +16,12 @@ import {
 export interface AppointmentPreferences {
   enabled: boolean;
   onlineBookingEnabled: boolean;
-  defaultSlotDuration: number;       // minutes
+  defaultSlotDuration: number; // minutes
   maxDailyAppointments: number;
   maxPatientsPerSlot: number;
-  bufferTimeBetweenSlots: number;    // minutes
-  advanceBookingDays: number;        // how far ahead patients can book
-  cancellationWindowHours: number;   // how late they can cancel
+  bufferTimeBetweenSlots: number; // minutes
+  advanceBookingDays: number; // how far ahead patients can book
+  cancellationWindowHours: number; // how late they can cancel
   reminderEnabled: boolean;
 }
 export interface ClinicFAQ {
@@ -123,7 +123,6 @@ export class ClinicBranchEntity {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   acceptedInsurance: string[];
 
-
   @Column({ type: 'int', nullable: true })
   maxDoctors: number | null;
 
@@ -141,5 +140,4 @@ export class ClinicBranchEntity {
       showQueueLength?: boolean;
     };
   };
-
 }

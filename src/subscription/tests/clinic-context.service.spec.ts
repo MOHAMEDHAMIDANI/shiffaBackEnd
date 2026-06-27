@@ -49,7 +49,9 @@ describe('ClinicContextService', () => {
       const result = await service.resolveFromBranch('branch-123');
       expect(result).toBe('clinic-123');
       expect(queryBuilder.from).toHaveBeenCalledWith('clinic_branch', 'cb');
-      expect(queryBuilder.where).toHaveBeenCalledWith('cb.id = :branchId', { branchId: 'branch-123' });
+      expect(queryBuilder.where).toHaveBeenCalledWith('cb.id = :branchId', {
+        branchId: 'branch-123',
+      });
     });
 
     it('should return null when branch does not exist', async () => {
@@ -65,8 +67,14 @@ describe('ClinicContextService', () => {
       const result = await service.resolveFromOwner('user-123');
       expect(result).toBe('clinic-123');
       expect(queryBuilder.from).toHaveBeenCalledWith('clinic', 'c');
-      expect(queryBuilder.innerJoin).toHaveBeenCalledWith('clinic_owner', 'co', 'c.owner_id = co.id');
-      expect(queryBuilder.where).toHaveBeenCalledWith('co.user_id = :userId', { userId: 'user-123' });
+      expect(queryBuilder.innerJoin).toHaveBeenCalledWith(
+        'clinic_owner',
+        'co',
+        'c.owner_id = co.id',
+      );
+      expect(queryBuilder.where).toHaveBeenCalledWith('co.user_id = :userId', {
+        userId: 'user-123',
+      });
     });
 
     it('should return null when owner does not exist', async () => {
@@ -78,11 +86,17 @@ describe('ClinicContextService', () => {
 
   describe('resolveFromDoctor', () => {
     it('should return clinic_id from primary branch', async () => {
-      queryBuilder.getRawOne.mockResolvedValueOnce({ clinic_id: 'clinic-primary' });
+      queryBuilder.getRawOne.mockResolvedValueOnce({
+        clinic_id: 'clinic-primary',
+      });
       const result = await service.resolveFromDoctor('doctor-123');
       expect(result).toBe('clinic-primary');
       expect(queryBuilder.from).toHaveBeenCalledWith('doctor', 'd');
-      expect(queryBuilder.innerJoin).toHaveBeenCalledWith('clinic_branch', 'cb', 'cb.id = d.primary_branch_id');
+      expect(queryBuilder.innerJoin).toHaveBeenCalledWith(
+        'clinic_branch',
+        'cb',
+        'cb.id = d.primary_branch_id',
+      );
     });
 
     it('should return clinic_id from association if primary branch not found', async () => {
@@ -92,7 +106,10 @@ describe('ClinicContextService', () => {
 
       const result = await service.resolveFromDoctor('doctor-123');
       expect(result).toBe('clinic-assoc');
-      expect(queryBuilder.from).toHaveBeenCalledWith('doctor_branch_associations', 'dba');
+      expect(queryBuilder.from).toHaveBeenCalledWith(
+        'doctor_branch_associations',
+        'dba',
+      );
     });
 
     it('should return null if no branch found', async () => {
@@ -104,8 +121,13 @@ describe('ClinicContextService', () => {
 
   describe('resolveFromStaffUser', () => {
     it('should return clinic_id from clinic_staff', async () => {
-      queryBuilder.getRawOne.mockResolvedValueOnce({ clinic_id: 'clinic-staff' });
-      const result = await service.resolveFromStaffUser('user-123', role_type.NURSE);
+      queryBuilder.getRawOne.mockResolvedValueOnce({
+        clinic_id: 'clinic-staff',
+      });
+      const result = await service.resolveFromStaffUser(
+        'user-123',
+        role_type.NURSE,
+      );
       expect(result).toBe('clinic-staff');
     });
 
@@ -113,8 +135,11 @@ describe('ClinicContextService', () => {
       queryBuilder.getRawOne
         .mockResolvedValueOnce(null) // clinic_staff
         .mockResolvedValueOnce({ clinic_id: 'clinic-member' }); // clinic_member
-      
-      const result = await service.resolveFromStaffUser('user-123', role_type.RECEPTIONIST);
+
+      const result = await service.resolveFromStaffUser(
+        'user-123',
+        role_type.RECEPTIONIST,
+      );
       expect(result).toBe('clinic-member');
     });
 
@@ -124,13 +149,19 @@ describe('ClinicContextService', () => {
         .mockResolvedValueOnce(null) // clinic_member
         .mockResolvedValueOnce({ clinic_id: 'clinic-doctor-primary' }); // doctor primary
 
-      const result = await service.resolveFromStaffUser('user-123', role_type.DOCTOR);
+      const result = await service.resolveFromStaffUser(
+        'user-123',
+        role_type.DOCTOR,
+      );
       expect(result).toBe('clinic-doctor-primary');
     });
 
     it('should return null if nothing matches', async () => {
       queryBuilder.getRawOne.mockResolvedValue(null);
-      const result = await service.resolveFromStaffUser('user-123', role_type.NURSE);
+      const result = await service.resolveFromStaffUser(
+        'user-123',
+        role_type.NURSE,
+      );
       expect(result).toBeNull();
     });
   });

@@ -30,7 +30,10 @@ export class PatientConsentRepository {
     });
   }
 
-  async updateConsent(consentId: string, payload: Partial<PatientConsentEntity>): Promise<void> {
+  async updateConsent(
+    consentId: string,
+    payload: Partial<PatientConsentEntity>,
+  ): Promise<void> {
     await this.patientConsentRepository.update({ id: consentId }, payload);
   }
 }

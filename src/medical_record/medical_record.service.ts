@@ -58,7 +58,9 @@ export class MedicalRecordService {
 
     // If userId is missing but patientId is provided, attempt to find userId from patient
     if (!createDto.userId && createDto.patientId) {
-      const patient = await this.recordRepository.findPatientById(createDto.patientId);
+      const patient = await this.recordRepository.findPatientById(
+        createDto.patientId,
+      );
       if (patient?.userId) {
         createDto.userId = patient.userId;
       }
@@ -102,7 +104,13 @@ export class MedicalRecordService {
     if (!patientId && !userId) {
       throw new BadRequestException('Patient ID or User ID is required');
     }
-    return this.recordRepository.findRecordsByPatientOrUser(patientId, userId, page, limit, branchId);
+    return this.recordRepository.findRecordsByPatientOrUser(
+      patientId,
+      userId,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   async getRecordsByType(
@@ -290,7 +298,9 @@ export class MedicalRecordService {
     };
 
     if (requiredFields[recordType]) {
-      const missing = requiredFields[recordType].filter((field) => !data[field]);
+      const missing = requiredFields[recordType].filter(
+        (field) => !data[field],
+      );
       if (missing.length > 0) {
         throw new BadRequestException(
           `Missing required fields for ${recordType}: ${missing.join(', ')}`,
@@ -306,7 +316,10 @@ export class MedicalRecordService {
     return this.recordRepository.findRecordTypes(userId);
   }
 
-  async getRecordCountByType(userId: string, recordType: string): Promise<number> {
+  async getRecordCountByType(
+    userId: string,
+    recordType: string,
+  ): Promise<number> {
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }

@@ -11,15 +11,20 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PatientDoctorService } from './patient-doctor.service';
-import { CreatePatientDoctorDto, PatientDoctorResponseDto, UpdatePatientDoctorDto } from './dto/patient-doctor.dto';
-
+import {
+  CreatePatientDoctorDto,
+  PatientDoctorResponseDto,
+  UpdatePatientDoctorDto,
+} from './dto/patient-doctor.dto';
 
 @Controller('patient-doctors')
 export class PatientDoctorController {
   constructor(private readonly service: PatientDoctorService) {}
 
   @Post()
-  async create(@Body() dto: CreatePatientDoctorDto): Promise<PatientDoctorResponseDto> {
+  async create(
+    @Body() dto: CreatePatientDoctorDto,
+  ): Promise<PatientDoctorResponseDto> {
     const relation = await this.service.create(dto);
     return PatientDoctorResponseDto.fromEntity(relation);
   }

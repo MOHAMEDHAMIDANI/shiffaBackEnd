@@ -11,7 +11,7 @@ import { EndoTreatmentEntity } from './entity/endo-treatment.entity';
 
 /**
  * Dental specialty module.
- * 
+ *
  * Registers all dental entities with TypeORM and wires up
  * the controller + service. Imported by SpecialtyModule.
  */

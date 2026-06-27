@@ -15,9 +15,15 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
 
   async onApplicationBootstrap() {
     const [solo, clinic, enterprise] = await Promise.all([
-      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.SOLO, isActive: true } }),
-      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.CLINIC, isActive: true } }),
-      this.planRepo.findOne({ where: { tier: SubscriptionPlanTier.ENTERPRISE, isActive: true } }),
+      this.planRepo.findOne({
+        where: { tier: SubscriptionPlanTier.SOLO, isActive: true },
+      }),
+      this.planRepo.findOne({
+        where: { tier: SubscriptionPlanTier.CLINIC, isActive: true },
+      }),
+      this.planRepo.findOne({
+        where: { tier: SubscriptionPlanTier.ENTERPRISE, isActive: true },
+      }),
     ]);
 
     if (!solo) {
@@ -96,7 +102,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       name: 'Enterprise',
       tier: SubscriptionPlanTier.ENTERPRISE,
       maxDoctors: 50,
-      maxBranches: 5, 
+      maxBranches: 5,
       features: {
         billing: true,
         catalog: true,

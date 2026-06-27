@@ -6,9 +6,9 @@ import { ClinicApplicationController } from './clinic_application.controller';
 import { JwtModule } from '@nestjs/jwt';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([ClinicApplication]), JwtModule],
-    controllers: [ClinicApplicationController],
-    providers: [ClinicApplicationService],
-    exports: [ClinicApplicationService],
+  imports: [TypeOrmModule.forFeature([ClinicApplication]), JwtModule],
+  controllers: [ClinicApplicationController],
+  providers: [ClinicApplicationService],
+  exports: [ClinicApplicationService],
 })
-export class ClinicApplicationModule { }
+export class ClinicApplicationModule {}

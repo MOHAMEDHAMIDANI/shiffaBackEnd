@@ -15,10 +15,10 @@ export interface SpecialtyConfig {
 
 /**
  * Central registry that determines which specialties have dedicated pages.
- * 
+ *
  * This is the single authoritative source on the backend.
  * The frontend has a mirror registry in `useSpecialtyRegistry.ts`.
- * 
+ *
  * Future: load from a config table for per-clinic subscription gating.
  */
 @Injectable()
@@ -27,19 +27,55 @@ export class SpecialtyRegistryService {
 
   constructor() {
     const configs: SpecialtyConfig[] = [
-      { key: medical_specialty.DENTAL,        slug: 'dental',        hasDedicatedPage: true },
-      { key: medical_specialty.CARDIOLOGY,    slug: 'cardiology',    hasDedicatedPage: true },
-      { key: medical_specialty.NEUROLOGY,     slug: 'neurology',     hasDedicatedPage: true },
-      { key: medical_specialty.ORTHOPEDICS,   slug: 'orthopedics',   hasDedicatedPage: true },
-      { key: medical_specialty.OPHTHALMOLOGY, slug: 'ophthalmology', hasDedicatedPage: true },
-      { key: medical_specialty.DERMATOLOGY,   slug: 'dermatology',   hasDedicatedPage: true },
-      { key: medical_specialty.GYNECOLOGY,    slug: 'gynecology',    hasDedicatedPage: true },
-      { key: medical_specialty.PEDIATRICS,    slug: 'pediatrics',    hasDedicatedPage: true },
-      { key: medical_specialty.PULMONOLOGY,   slug: 'pulmonology',   hasDedicatedPage: true },
-      { key: medical_specialty.PSYCHIATRY,    slug: 'psychiatry',    hasDedicatedPage: true },
+      { key: medical_specialty.DENTAL, slug: 'dental', hasDedicatedPage: true },
+      {
+        key: medical_specialty.CARDIOLOGY,
+        slug: 'cardiology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.NEUROLOGY,
+        slug: 'neurology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.ORTHOPEDICS,
+        slug: 'orthopedics',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.OPHTHALMOLOGY,
+        slug: 'ophthalmology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.DERMATOLOGY,
+        slug: 'dermatology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.GYNECOLOGY,
+        slug: 'gynecology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.PEDIATRICS,
+        slug: 'pediatrics',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.PULMONOLOGY,
+        slug: 'pulmonology',
+        hasDedicatedPage: true,
+      },
+      {
+        key: medical_specialty.PSYCHIATRY,
+        slug: 'psychiatry',
+        hasDedicatedPage: true,
+      },
     ];
 
-    this.registry = new Map(configs.map(c => [c.key, c]));
+    this.registry = new Map(configs.map((c) => [c.key, c]));
   }
 
   /** Get config for a specialty enum key */
@@ -49,7 +85,7 @@ export class SpecialtyRegistryService {
 
   /** Get config by URL slug */
   getConfigBySlug(slug: string): SpecialtyConfig | undefined {
-    return Array.from(this.registry.values()).find(c => c.slug === slug);
+    return Array.from(this.registry.values()).find((c) => c.slug === slug);
   }
 
   /** Check if a specialty has a dedicated page */
@@ -59,7 +95,7 @@ export class SpecialtyRegistryService {
 
   /** Get all specialties that have dedicated pages */
   getAllDedicatedSpecialties(): SpecialtyConfig[] {
-    return Array.from(this.registry.values()).filter(c => c.hasDedicatedPage);
+    return Array.from(this.registry.values()).filter((c) => c.hasDedicatedPage);
   }
 
   /** Get slug for a specialty enum key */

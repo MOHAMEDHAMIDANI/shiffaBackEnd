@@ -1,4 +1,11 @@
-import { Column, Entity, Index, OneToMany, ManyToOne, JoinColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  OneToMany,
+  ManyToOne,
+  JoinColumn,
+} from 'typeorm';
 import { BaseClinicScopedEntity } from 'src/common/base/base-clinic-scoped.entity';
 import { invoice_status, TaxType } from 'src/common/enum/all.enum';
 import { InvoiceItemEntity } from './invoice_item.entity';
@@ -8,7 +15,10 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 
 @Entity('billing_invoice')
 @Index(['clinicId', 'patientId'])
-@Index('IDX_billing_invoice_clinic_number', ['clinicId', 'invoiceNumber'], { unique: true, where: '"invoice_number" IS NOT NULL' })
+@Index('IDX_billing_invoice_clinic_number', ['clinicId', 'invoiceNumber'], {
+  unique: true,
+  where: '"invoice_number" IS NOT NULL',
+})
 export class InvoiceEntity extends BaseClinicScopedEntity {
   @Index()
   @Column({ type: 'uuid', name: 'patient_id' })
@@ -47,41 +57,94 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'enum', enum: invoice_status, default: invoice_status.DRAFT })
   status: invoice_status;
 
-  @Column({ type: 'varchar', length: 50, name: 'invoice_number', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'invoice_number',
+    nullable: true,
+  })
   invoiceNumber: string | null;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'subtotal', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'subtotal',
+    default: 0,
+  })
   subtotal: number;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, name: 'discount_pct', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    name: 'discount_pct',
+    default: 0,
+  })
   discountPct: number;
 
   /** Flat discount amount in addition to percentage */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'discount_amount', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'discount_amount',
+    default: 0,
+  })
   discountAmount: number;
 
   /** Tax handling */
   @Column({ type: 'enum', enum: TaxType, default: TaxType.VAT })
   taxType: TaxType;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, name: 'tax_rate', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    name: 'tax_rate',
+    default: 0,
+  })
   taxRate: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'tax_amount', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'tax_amount',
+    default: 0,
+  })
   taxAmount: number;
 
   @Column({ type: 'boolean', name: 'is_tax_exempt', default: false })
   isTaxExempt: boolean;
 
   /** Insurance coverage amount */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'insurance_coverage', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'insurance_coverage',
+    default: 0,
+  })
   insuranceCoverage: number;
 
   /** Total after discounts + tax + insurance */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'total_amount', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'total_amount',
+    default: 0,
+  })
   totalAmount: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'paid_amount', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'paid_amount',
+    default: 0,
+  })
   paidAmount: number;
 
   @Column({ type: 'varchar', length: 10, default: 'DZD' })
@@ -111,9 +174,18 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   notes: string | null;
 
   /** Late Fee Tracking */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'late_fee_amount', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'late_fee_amount',
+    default: 0,
+  })
   lateFeeAmount: number;
 
-  @OneToMany(() => InvoiceItemEntity, item => item.invoice, { cascade: true, eager: false })
+  @OneToMany(() => InvoiceItemEntity, (item) => item.invoice, {
+    cascade: true,
+    eager: false,
+  })
   items: InvoiceItemEntity[];
 }

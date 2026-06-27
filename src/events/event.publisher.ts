@@ -2,7 +2,6 @@ import { Injectable, Inject } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { RealtimeBroker } from 'src/realtime/realtime.broker';
 
-
 @Injectable()
 export class EventPublisher {
   constructor(

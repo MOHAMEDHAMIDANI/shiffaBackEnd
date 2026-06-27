@@ -1,28 +1,32 @@
-import { IsBoolean, IsDateString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
+import {
+  IsBoolean,
+  IsDateString,
+  IsNotEmpty,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 
 export class CreateDoctorClinicDto {
-    @IsUUID()
-    @IsNotEmpty()
-    doctorId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  doctorId: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    clinicId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  clinicId: string;
 
-    @IsOptional()
-    consultationFee?: number;
+  @IsOptional()
+  consultationFee?: number;
 
-    @IsBoolean()
-    @IsOptional()
-    isActive?: boolean;
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
 
-    @IsDateString()
-    @IsOptional()
-    startDate?: string;
+  @IsDateString()
+  @IsOptional()
+  startDate?: string;
 
-    @IsDateString()
-    @IsOptional()
-    endDate?: string;
+  @IsDateString()
+  @IsOptional()
+  endDate?: string;
 }
-
-

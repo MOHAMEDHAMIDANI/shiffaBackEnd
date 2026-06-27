@@ -1,4 +1,10 @@
-import { IsArray, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsArray,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { security_level } from 'src/common/enum/all.enum';
 
 export class UpdateMedicalDocumentDto {
@@ -19,5 +25,3 @@ export class UpdateMedicalDocumentDto {
   @IsOptional()
   securityLevel?: security_level;
 }
-
-

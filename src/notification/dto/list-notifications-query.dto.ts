@@ -1,4 +1,12 @@
-import { IsEnum, IsOptional, IsInt, Min, Max, IsBoolean, IsString } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsInt,
+  Min,
+  Max,
+  IsBoolean,
+  IsString,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { notification_category } from 'src/common/enum/all.enum';
 

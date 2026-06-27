@@ -33,14 +33,18 @@ export class MessageEntity {
   @Column({ type: 'enum', enum: ParticipantType })
   senderType: ParticipantType;
 
-  @Column({ type: 'text' , transformer: getEncryptionTransformer() })
+  @Column({ type: 'text', transformer: getEncryptionTransformer() })
   content: string;
 
   @Column({ type: 'enum', enum: MessageType, default: MessageType.TEXT })
   messageType: MessageType;
 
   // File attachments
-  @Column({ type: 'json', nullable: true , transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'json',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   attachments: Array<{
     id: string;
     url: string;
@@ -52,7 +56,11 @@ export class MessageEntity {
     uploadedAt: string;
   }>;
 
-  @Column({ type: 'json', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'json',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   voiceData: {
     url: string;
     duration: number;
@@ -62,7 +70,11 @@ export class MessageEntity {
     transcription?: string;
   };
 
-  @Column({ type: 'json', nullable: true, transformer: getEncryptionTransformer() })
+  @Column({
+    type: 'json',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   mentions: Array<{
     userId: string;
     userName: string;

@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  Logger,
+  Inject,
+  forwardRef,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, ILike, MoreThanOrEqual } from 'typeorm';
 import { PharmacyEntity } from './entity/pharmacy.entity';
@@ -26,11 +32,17 @@ export class PharmacyService {
 
   async create(ownerId: string, data: any): Promise<PharmacyEntity> {
     const { firstBranch, ...pharmacyData } = data;
-    const pharmacy = this.pharmacyRepo.create({ ...pharmacyData, ownerId } as Partial<PharmacyEntity>);
+    const pharmacy = this.pharmacyRepo.create({
+      ...pharmacyData,
+      ownerId,
+    } as Partial<PharmacyEntity>);
     const savedPharmacy = await this.pharmacyRepo.save(pharmacy);
 
     if (firstBranch) {
-      await this.createBranch(savedPharmacy.id, { ...firstBranch, isMainBranch: true });
+      await this.createBranch(savedPharmacy.id, {
+        ...firstBranch,
+        isMainBranch: true,
+      });
     }
 
     return this.findById(savedPharmacy.id);
@@ -52,12 +64,20 @@ export class PharmacyService {
     });
   }
 
-  async createBranch(pharmacyId: string, data: any): Promise<PharmacyBranchEntity> {
+  async createBranch(
+    pharmacyId: string,
+    data: any,
+  ): Promise<PharmacyBranchEntity> {
     const branch = this.branchRepo.create({ ...data, pharmacyId });
-    return this.branchRepo.save(branch) as unknown as Promise<PharmacyBranchEntity>;
+    return this.branchRepo.save(
+      branch,
+    ) as unknown as Promise<PharmacyBranchEntity>;
   }
 
-  async updateBranch(branchId: string, data: any): Promise<PharmacyBranchEntity> {
+  async updateBranch(
+    branchId: string,
+    data: any,
+  ): Promise<PharmacyBranchEntity> {
     await this.branchRepo.update(branchId, data);
     return this.branchRepo.findOne({ where: { id: branchId } });
   }
@@ -88,7 +108,10 @@ export class PharmacyService {
     return this.stockService.deleteStock(stockId);
   }
 
-  async update(id: string, data: Partial<PharmacyEntity>): Promise<PharmacyEntity> {
+  async update(
+    id: string,
+    data: Partial<PharmacyEntity>,
+  ): Promise<PharmacyEntity> {
     await this.findById(id);
     await this.pharmacyRepo.update(id, data);
     return this.findById(id);
@@ -99,14 +122,24 @@ export class PharmacyService {
     await this.pharmacyRepo.softDelete(id);
   }
 
-  async search(query: string, latitude?: number, longitude?: number, radiusKm = 10, limit = 20): Promise<any[]> {
-    const qb = this.branchRepo.createQueryBuilder('branch')
+  async search(
+    query: string,
+    latitude?: number,
+    longitude?: number,
+    radiusKm = 10,
+    limit = 20,
+  ): Promise<any[]> {
+    const qb = this.branchRepo
+      .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.pharmacy', 'pharmacy')
       .where('branch.isActive = :active', { active: true })
       .andWhere('pharmacy.isActive = :pActive', { pActive: true });
 
     if (query) {
-      qb.andWhere('(pharmacy.name ILIKE :q OR branch.address ILIKE :q OR branch.wilaya ILIKE :q)', { q: `%${query}%` });
+      qb.andWhere(
+        '(pharmacy.name ILIKE :q OR branch.address ILIKE :q OR branch.wilaya ILIKE :q)',
+        { q: `%${query}%` },
+      );
     }
 
     if (latitude !== undefined && longitude !== undefined) {
@@ -120,7 +153,10 @@ export class PharmacyService {
     return entities;
   }
 
-  async findAll(page = 1, limit = 20): Promise<{ data: PharmacyEntity[]; total: number }> {
+  async findAll(
+    page = 1,
+    limit = 20,
+  ): Promise<{ data: PharmacyEntity[]; total: number }> {
     const [data, total] = await this.pharmacyRepo.findAndCount({
       where: { isActive: true },
       take: limit,
@@ -144,7 +180,7 @@ export class PharmacyService {
         // Ideally we filter by branch, but we don't have branchId in Prescription yet.
         // For now, we'll return global stats for prescriptions dispensed today.
         isDispensed: true,
-      }
+      },
     });
 
     // Recent activity (last 5 dispensed prescriptions)
@@ -156,7 +192,8 @@ export class PharmacyService {
     });
 
     // Count distinct patients dispensed today
-    const patientsCount = await this.prescriptionRepo.createQueryBuilder('prescription')
+    const patientsCount = await this.prescriptionRepo
+      .createQueryBuilder('prescription')
       .select('COUNT(DISTINCT prescription.user_id)', 'count')
       .where('prescription.dispensedAt >= :today', { today: startOfToday })
       .getRawOne();

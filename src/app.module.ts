@@ -124,8 +124,8 @@ import { SpecialtyModule } from './specialty/specialty.module';
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_NAME'),
-        ssl: configService.get<boolean>('DB_SSL') 
-          ? { rejectUnauthorized: false } 
+        ssl: configService.get<boolean>('DB_SSL')
+          ? { rejectUnauthorized: false }
           : false,
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
@@ -217,5 +217,3 @@ export class AppModule implements NestModule {
     consumer.apply(CsrfMiddleware).forRoutes('*');
   }
 }
-
-

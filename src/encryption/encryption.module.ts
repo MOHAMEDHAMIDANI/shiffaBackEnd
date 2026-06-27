@@ -11,26 +11,19 @@ import { CacheModule } from '@nestjs/cache-manager';
 
 @Global()
 @Module({
-    imports: [
-        AuthModule,
-        JwtModule,
-        CacheModule.register()
-    ],
-    providers: [
-        KeyManagementService,
-        EncryptionService, 
-        FileEncryptionService,
-        KeyRotationService,
-    ],
-    controllers: [
-        KeyRotationController,
-        EncryptionController,
-    ],
-    exports: [
-        KeyManagementService,
-        EncryptionService, 
-        FileEncryptionService,
-        KeyRotationService,
-    ],
+  imports: [AuthModule, JwtModule, CacheModule.register()],
+  providers: [
+    KeyManagementService,
+    EncryptionService,
+    FileEncryptionService,
+    KeyRotationService,
+  ],
+  controllers: [KeyRotationController, EncryptionController],
+  exports: [
+    KeyManagementService,
+    EncryptionService,
+    FileEncryptionService,
+    KeyRotationService,
+  ],
 })
-export class EncryptionModule { }
+export class EncryptionModule {}

@@ -26,7 +26,10 @@ export class ClinicRoleRepository {
     return this.repo.findOne({ where: { id } });
   }
 
-  async update(id: string, data: Partial<ClinicRoleEntity>): Promise<ClinicRoleEntity> {
+  async update(
+    id: string,
+    data: Partial<ClinicRoleEntity>,
+  ): Promise<ClinicRoleEntity> {
     await this.repo.update(id, data);
     return this.findById(id);
   }

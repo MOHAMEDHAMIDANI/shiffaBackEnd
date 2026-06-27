@@ -96,7 +96,7 @@ export class NotificationController {
   @Get('quiet-hours')
   async getQuietHours(@Req() req: Request) {
     const userId = req.user!.sub;
-    let qh = await this.quietHoursRepo.findOne({ where: { userId } });
+    const qh = await this.quietHoursRepo.findOne({ where: { userId } });
     if (!qh) {
       // Return defaults without persisting
       return {

@@ -20,36 +20,39 @@ export class OverdueTrackingJob implements OnApplicationBootstrap {
     await this.boss.createQueue('cron-overdue-invoices');
     await this.boss.createQueue('cron-overdue-invoices__state__failed');
 
+    await this.boss.work('cron-overdue-invoices', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      for (const job of jobArray) {
+        try {
+          await this.handleOverdueInvoices();
+        } catch (error) {
+          this.logger.error(
+            `Overdue invoices tracking failed: ${error.message}`,
+            error.stack,
+          );
+          throw error; // Let pg-boss retry
+        }
+      }
+    });
+
+    // Observability for dead-letter/failed jobs
     await this.boss.work(
-      'cron-overdue-invoices',
+      'cron-overdue-invoices__state__failed',
       async (jobs: any) => {
         const jobArray = Array.isArray(jobs) ? jobs : [jobs];
         for (const job of jobArray) {
-          try {
-            await this.handleOverdueInvoices();
-          } catch (error) {
-            this.logger.error(`Overdue invoices tracking failed: ${error.message}`, error.stack);
-            throw error; // Let pg-boss retry
-          }
+          this.logger.error(
+            `[CRON DEAD-LETTER] Billing overdue job permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
+            job,
+          );
         }
       },
     );
-
-    // Observability for dead-letter/failed jobs
-    await this.boss.work('cron-overdue-invoices__state__failed', async (jobs: any) => {
-      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
-      for (const job of jobArray) {
-        this.logger.error(
-          `[CRON DEAD-LETTER] Billing overdue job permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
-          job,
-        );
-      }
-    });
   }
 
   async handleOverdueInvoices() {
     this.logger.log('Running overdue invoices tracking job...');
-    
+
     // Find all UNPAID invoices where dueDate has passed
     const overdueInvoices = await this.invoiceRepo.find({
       where: {

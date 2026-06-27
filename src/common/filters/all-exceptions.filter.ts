@@ -92,8 +92,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // Suppress expected 401s from session checks (normal auth flow)
     const isExpected401 =
-      status === 401 &&
-      request.url?.includes('/auth/myProfile');
+      status === 401 && request.url?.includes('/auth/myProfile');
 
     if (status >= 400 && status < 500 && !isExpected401) {
       if (validationErrors?.length) {

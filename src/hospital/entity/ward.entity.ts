@@ -18,7 +18,9 @@ export class WardEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => DepartmentEntity, dept => dept.wards, { onDelete: 'CASCADE' })
+  @ManyToOne(() => DepartmentEntity, (dept) => dept.wards, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'department_id' })
   department: DepartmentEntity;
 
@@ -45,7 +47,7 @@ export class WardEntity {
   @Column({ type: 'jsonb', nullable: true })
   layoutData: any;
 
-  @OneToMany(() => RoomEntity, room => room.ward)
+  @OneToMany(() => RoomEntity, (room) => room.ward)
   rooms: RoomEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

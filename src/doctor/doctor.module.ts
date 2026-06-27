@@ -44,5 +44,4 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
   ],
   exports: [DoctorService, DoctorRepository, DoctorClinicRepository],
 })
-export class DoctorModule { }
-
+export class DoctorModule {}

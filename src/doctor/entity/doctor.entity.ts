@@ -80,13 +80,13 @@ export class DoctorEntity {
 
   @OneToMany(
     () => DoctorBranchAssociationEntity,
-    association => association.doctor,
+    (association) => association.doctor,
   )
   associations: DoctorBranchAssociationEntity[];
 
   @OneToMany(
     () => DoctorAvailabilityEntity,
-    availability => availability.doctor,
+    (availability) => availability.doctor,
   )
   availabilities: DoctorAvailabilityEntity[];
 

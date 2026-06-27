@@ -20,11 +20,16 @@ export class StaffLeaveRepository {
     return this.repo.find({ where: { staffId }, order: { startDate: 'DESC' } });
   }
 
-  async updateStatus(id: string, status: any, approvedById: string, reason?: string): Promise<void> {
+  async updateStatus(
+    id: string,
+    status: any,
+    approvedById: string,
+    reason?: string,
+  ): Promise<void> {
     await this.repo.update(id, {
       status,
       approvedById,
-      ...(reason && { rejectionReason: reason })
+      ...(reason && { rejectionReason: reason }),
     });
   }
 
@@ -43,7 +48,10 @@ export class StaffLeaveRepository {
     });
   }
 
-  async update(id: string, partialEntity: Partial<StaffLeaveEntity>): Promise<StaffLeaveEntity> {
+  async update(
+    id: string,
+    partialEntity: Partial<StaffLeaveEntity>,
+  ): Promise<StaffLeaveEntity> {
     await this.repo.update(id, partialEntity);
     return this.findById(id);
   }

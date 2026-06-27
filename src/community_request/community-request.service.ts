@@ -19,7 +19,11 @@ import {
   NotificationChannel,
   notification_priority,
 } from 'src/common/enum/all.enum';
-import { getWilayaByCode, getWilayaByName, findClosestWilaya } from 'src/common/wilayas';
+import {
+  getWilayaByCode,
+  getWilayaByName,
+  findClosestWilaya,
+} from 'src/common/wilayas';
 import { NotificationEvent } from 'src/notification/events/notification-events';
 
 @Injectable()
@@ -43,7 +47,10 @@ export class CommunityRequestService {
     // Auto-resolve wilaya from coordinates; silently override mismatches
     let resolvedWilaya: string | null = data.wilaya ?? null;
     if (data.latitude != null && data.longitude != null) {
-      const closest = findClosestWilaya(Number(data.latitude), Number(data.longitude));
+      const closest = findClosestWilaya(
+        Number(data.latitude),
+        Number(data.longitude),
+      );
       if (closest) {
         resolvedWilaya = closest.code;
       }
@@ -64,13 +71,21 @@ export class CommunityRequestService {
     });
 
     // Handle Controlled Substances
-    const isControlled = this.checkRequiresModeration(data.category, data.metadata);
+    const isControlled = this.checkRequiresModeration(
+      data.category,
+      data.metadata,
+    );
     if (isControlled) {
-      throw new ForbiddenException('Les substances contrôlées (ex: morphine) ne sont pas autorisées sur la plateforme.');
+      throw new ForbiddenException(
+        'Les substances contrôlées (ex: morphine) ne sont pas autorisées sur la plateforme.',
+      );
     }
 
     // Set Expiration
-    request.expiresAt = this.calculateExpiration(request.category, request.urgency);
+    request.expiresAt = this.calculateExpiration(
+      request.category,
+      request.urgency,
+    );
 
     const savedRequest = await this.requestRepo.save(request);
 
@@ -83,11 +98,22 @@ export class CommunityRequestService {
   }
 
   async searchRequests(query: any) {
-    const { category, urgency, lat, lng, radius, wilaya, limit = 20, offset = 0 } = query;
+    const {
+      category,
+      urgency,
+      lat,
+      lng,
+      radius,
+      wilaya,
+      limit = 20,
+      offset = 0,
+    } = query;
 
     const qb = this.requestRepo
       .createQueryBuilder('req')
-      .where('req.status = :status', { status: community_request_status.ACTIVE })
+      .where('req.status = :status', {
+        status: community_request_status.ACTIVE,
+      })
       .andWhere('req.expiresAt > NOW()');
 
     if (category) {
@@ -107,11 +133,12 @@ export class CommunityRequestService {
       const distanceExpr = `( 6371 * acos( cos( radians(:lat) ) * cos( radians( req.latitude ) ) * cos( radians( req.longitude ) - radians(:lng) ) + sin( radians(:lat) ) * sin( radians( req.latitude ) ) ) )`;
 
       // Haversine formula
-      qb.addSelect(
-        distanceExpr,
-        'distance',
-      )
-        .andWhere(`${distanceExpr} < :radius`, { lat: parsedLat, lng: parsedLng, radius: r })
+      qb.addSelect(distanceExpr, 'distance')
+        .andWhere(`${distanceExpr} < :radius`, {
+          lat: parsedLat,
+          lng: parsedLng,
+          radius: r,
+        })
         .orderBy('distance', 'ASC');
     } else {
       qb.orderBy('req.createdAt', 'DESC');
@@ -145,7 +172,7 @@ export class CommunityRequestService {
       lastName: request.requester.lastName,
       profileImageUrl: request.requester.profileImageUrl,
     };
-    
+
     return { ...request, requester: publicRequester };
   }
 
@@ -182,22 +209,19 @@ export class CommunityRequestService {
     const responderName = responder
       ? `${responder.firstName} ${responder.lastName}`.trim()
       : 'Someone';
-    this.eventEmitter.emit(
-      'notification.dispatch',
-      {
-        type: 'community.request.response',
-        category: notification_category.COMMUNITY_REQUEST_RESPONSE,
-        recipientIds: [request.requester_id],
-        title: `Nouvelle réponse: ${request.title}`,
-        message: `${responderName} a répondu à votre demande.`,
-        data: {
-          requestId: request.id,
-          responderName,
-          requestTitle: request.title,
-        },
-        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-      } as NotificationEvent
-    );
+    this.eventEmitter.emit('notification.dispatch', {
+      type: 'community.request.response',
+      category: notification_category.COMMUNITY_REQUEST_RESPONSE,
+      recipientIds: [request.requester_id],
+      title: `Nouvelle réponse: ${request.title}`,
+      message: `${responderName} a répondu à votre demande.`,
+      data: {
+        requestId: request.id,
+        responderName,
+        requestTitle: request.title,
+      },
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+    } as NotificationEvent);
 
     return response;
   }
@@ -215,7 +239,10 @@ export class CommunityRequestService {
   }
 
   private checkRequiresModeration(category: string, metadata: any): boolean {
-    if (category === 'MEDICINE_GIVEAWAY' || category === 'RARE_MEDICINE_SEARCH') {
+    if (
+      category === 'MEDICINE_GIVEAWAY' ||
+      category === 'RARE_MEDICINE_SEARCH'
+    ) {
       // Simulate checking against a list of controlled substances
       const medName = metadata?.medicineName?.toLowerCase() || '';
       const controlled = ['morphine', 'tramadol', 'clonazepam', 'pregabalin'];
@@ -236,8 +263,11 @@ export class CommunityRequestService {
     return date;
   }
 
-  private resolveRequestBloodType(request: CommunityRequestEntity): string | null {
-    const bloodType = request.metadata?.bloodType || request.metadata?.blood_type;
+  private resolveRequestBloodType(
+    request: CommunityRequestEntity,
+  ): string | null {
+    const bloodType =
+      request.metadata?.bloodType || request.metadata?.blood_type;
     if (!bloodType || typeof bloodType !== 'string') return null;
 
     const normalized = bloodType.trim().toUpperCase();
@@ -252,8 +282,11 @@ export class CommunityRequestService {
    * Users are notified only once — either by location or by wilaya, never both.
    */
   private async broadcastByLocationThenWilaya(request: CommunityRequestEntity) {
-    const isBloodDonation = request.category === community_request_category.BLOOD_DONATION;
-    const bloodType = isBloodDonation ? this.resolveRequestBloodType(request) : null;
+    const isBloodDonation =
+      request.category === community_request_category.BLOOD_DONATION;
+    const bloodType = isBloodDonation
+      ? this.resolveRequestBloodType(request)
+      : null;
 
     // Determine radius, priority, and channels based on urgency
     let radius = 10;
@@ -296,10 +329,16 @@ export class CommunityRequestService {
         .innerJoin('p.user', 'user')
         .select('user.id', 'userId')
         .where('user.isActive = :isActive', { isActive: true })
-        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+        .andWhere('user.id != :requesterId', {
+          requesterId: request.requester_id,
+        })
         .andWhere('p.latitude IS NOT NULL AND p.longitude IS NOT NULL')
         .addSelect(distanceExpr, 'distance')
-        .andWhere(`${distanceExpr} < :radius`, { lat: request.latitude, lng: request.longitude, radius })
+        .andWhere(`${distanceExpr} < :radius`, {
+          lat: request.latitude,
+          lng: request.longitude,
+          radius,
+        })
         .getRawMany<{ userId: string }>();
 
       const recipientIds = nearbyPatients.map((r) => r.userId).filter(Boolean);
@@ -345,15 +384,24 @@ export class CommunityRequestService {
       .innerJoin('p.user', 'user')
       .leftJoin('p.branch', 'br')
       .select('user.id', 'userId')
-      .where('(' +
-        (wilayaCode ? 'p.wilaya = :wilayaCode OR br.wilaya = :wilayaCode' : '1=0') +
-        (wilayaName ? ' OR br.wilaya ILIKE :wilayaName OR p.wilaya ILIKE :wilayaName' : '') +
-      ')', {
-        ...(wilayaCode ? { wilayaCode } : {}),
-        ...(wilayaName ? { wilayaName: `%${wilayaName}%` } : {}),
-      })
+      .where(
+        '(' +
+          (wilayaCode
+            ? 'p.wilaya = :wilayaCode OR br.wilaya = :wilayaCode'
+            : '1=0') +
+          (wilayaName
+            ? ' OR br.wilaya ILIKE :wilayaName OR p.wilaya ILIKE :wilayaName'
+            : '') +
+          ')',
+        {
+          ...(wilayaCode ? { wilayaCode } : {}),
+          ...(wilayaName ? { wilayaName: `%${wilayaName}%` } : {}),
+        },
+      )
       .andWhere('user.isActive = :isActive', { isActive: true })
-      .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+      .andWhere('user.id != :requesterId', {
+        requesterId: request.requester_id,
+      })
       .getRawMany<{ userId: string }>();
 
     const recipientIds = wilayaRecipients.map((r) => r.userId).filter(Boolean);
@@ -361,7 +409,7 @@ export class CommunityRequestService {
     if (recipientIds.length > 0) {
       const wilayaFallbackMessage = isBloodDonation
         ? 'Besoin de sang dans votre wilaya.'
-        : 'Besoin d\'aide dans votre wilaya.';
+        : "Besoin d'aide dans votre wilaya.";
 
       this.eventEmitter.emit('notification.dispatch', {
         type: 'community.request.nearby',

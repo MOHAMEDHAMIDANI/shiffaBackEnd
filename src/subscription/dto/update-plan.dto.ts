@@ -1,6 +1,13 @@
 import {
-  IsString, IsEnum, IsInt, IsBoolean, IsOptional, IsNumber,
-  IsObject, Min, MaxLength,
+  IsString,
+  IsEnum,
+  IsInt,
+  IsBoolean,
+  IsOptional,
+  IsNumber,
+  IsObject,
+  Min,
+  MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
@@ -29,7 +36,9 @@ export class UpdatePlanDto {
   @Min(0)
   maxBranches?: number;
 
-  @ApiPropertyOptional({ example: { billing: true, visit: true, inpatient: true, analytics: true } })
+  @ApiPropertyOptional({
+    example: { billing: true, visit: true, inpatient: true, analytics: true },
+  })
   @IsOptional()
   @IsObject()
   features?: Record<string, boolean>;

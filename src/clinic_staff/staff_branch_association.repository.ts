@@ -10,14 +10,18 @@ export class StaffBranchAssociationRepository {
     private readonly repository: Repository<StaffBranchAssociationEntity>,
   ) {}
 
-  async findByStaffId(staffId: string): Promise<StaffBranchAssociationEntity[]> {
+  async findByStaffId(
+    staffId: string,
+  ): Promise<StaffBranchAssociationEntity[]> {
     return this.repository.find({
       where: { staffId },
       relations: ['branch'],
     });
   }
 
-  async findByBranchId(branchId: string): Promise<StaffBranchAssociationEntity[]> {
+  async findByBranchId(
+    branchId: string,
+  ): Promise<StaffBranchAssociationEntity[]> {
     return this.repository.find({
       where: { branchId },
       relations: ['staff'],

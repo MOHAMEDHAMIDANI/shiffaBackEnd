@@ -52,4 +52,4 @@ import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.
   ],
   exports: [SearchService, SearchRepository, SearchIndexerService],
 })
-export class SearchModule { }
+export class SearchModule {}

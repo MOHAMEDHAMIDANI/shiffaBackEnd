@@ -39,7 +39,6 @@ export const configValidationSchema = Joi.object({
   ACCESS_TOKEN_SECRET: Joi.string().required(),
   REFRESH_TOKEN_SECRET: Joi.string().required(),
 
-
   // SMTP (required in production)
   SMTP_HOST: Joi.string().when('NODE_ENV', {
     is: 'production',

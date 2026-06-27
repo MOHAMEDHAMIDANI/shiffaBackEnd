@@ -23,7 +23,10 @@ import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
 import { UpdateMedicalDocumentDto } from './dto/update-medical_document.dto';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
-import { Action, DocumentAccessGuard } from 'src/document_permission/guards/document-access.guard';
+import {
+  Action,
+  DocumentAccessGuard,
+} from 'src/document_permission/guards/document-access.guard';
 import { AuditInterceptor } from 'src/document_permission/interceptors/audit.interceptor';
 import { AuthGuard } from 'src/auth/auth.guard';
 
@@ -68,8 +71,16 @@ export class MedicalDocumentController {
     if (!file) {
       throw new BadRequestException('File is required');
     }
-    if (!uploaderId || !uploaderType || !documentType || !title || !documentDate) {
-      throw new BadRequestException('uploaderId, uploaderType, documentType, title, and documentDate are required');
+    if (
+      !uploaderId ||
+      !uploaderType ||
+      !documentType ||
+      !title ||
+      !documentDate
+    ) {
+      throw new BadRequestException(
+        'uploaderId, uploaderType, documentType, title, and documentDate are required',
+      );
     }
     if (!userId && !patientId) {
       throw new BadRequestException('Either userId or patientId is required');
@@ -86,7 +97,8 @@ export class MedicalDocumentController {
       documentType,
       title,
       description,
-      securityLevel: (securityLevel as security_level) || security_level.PRIVATE,
+      securityLevel:
+        (securityLevel as security_level) || security_level.PRIVATE,
       documentDate,
       tags: parsedTags,
     });
@@ -112,7 +124,11 @@ export class MedicalDocumentController {
       throw new BadRequestException('User ID is required');
     }
     const authenticatedUserId = req.user?.sub || req.user?.id || userId;
-    return this.documentService.downloadDecryptedDocument(documentId, res, authenticatedUserId);
+    return this.documentService.downloadDecryptedDocument(
+      documentId,
+      res,
+      authenticatedUserId,
+    );
   }
 
   /**
@@ -138,7 +154,11 @@ export class MedicalDocumentController {
     // Use authenticated user's ID for watermark (the doctor who is viewing/downloading)
     // JWT payload stores the user ID in 'sub' field
     const authenticatedUserId = req.user?.sub || req.user?.id || userId;
-    return this.documentService.downloadDecryptedDocument(documentId, res, authenticatedUserId);
+    return this.documentService.downloadDecryptedDocument(
+      documentId,
+      res,
+      authenticatedUserId,
+    );
   }
 
   @Get(':id')
@@ -180,7 +200,12 @@ export class MedicalDocumentController {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.documentService.getPatientDocuments(patientId, page, limit, branchId);
+    return this.documentService.getPatientDocuments(
+      patientId,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   @Get('user/:userId/search')
@@ -217,7 +242,11 @@ export class MedicalDocumentController {
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
-    return this.documentService.updateDocumentMetadata(documentId, updateDto, userId);
+    return this.documentService.updateDocumentMetadata(
+      documentId,
+      updateDto,
+      userId,
+    );
   }
 
   @Patch(':id/verify')
@@ -304,7 +333,9 @@ export class MedicalDocumentController {
   }
 
   @Get('user/:userId/count')
-  async getUserDocumentCount(@Param('userId') userId: string): Promise<{ count: number }> {
+  async getUserDocumentCount(
+    @Param('userId') userId: string,
+  ): Promise<{ count: number }> {
     const count = await this.documentService.getUserDocumentCount(userId);
     return { count };
   }
@@ -328,6 +359,10 @@ export class MedicalDocumentController {
 
     // Use authenticated user's ID for watermark
     const authenticatedUserId = req.user?.sub || req.user?.id || userId;
-    return this.documentService.downloadDecryptedDocument(documentId, response, authenticatedUserId);
+    return this.documentService.downloadDecryptedDocument(
+      documentId,
+      response,
+      authenticatedUserId,
+    );
   }
 }

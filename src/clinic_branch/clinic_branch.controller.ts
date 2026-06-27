@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ClinicBranchService } from './clinic_branch.service';
 import { PublicBranchProfileDto } from './dto/public-branch.dto';
 import { Request } from 'express';
@@ -36,4 +45,3 @@ export class ClinicBranchController {
     return this.service.getPublicBranchProfile(id);
   }
 }
-

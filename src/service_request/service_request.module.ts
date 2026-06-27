@@ -22,4 +22,3 @@ import { ServiceRequestWorker } from './workers/service-request.worker';
   exports: [ServiceRequestService],
 })
 export class ServiceRequestModule {}
-

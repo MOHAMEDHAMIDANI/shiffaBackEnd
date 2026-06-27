@@ -1,12 +1,12 @@
 // // Example: File encryption usage in controllers
 
-// import { 
-//     Controller, 
-//     Post, 
-//     Get, 
-//     Param, 
-//     UploadedFile, 
-//     UseInterceptors, 
+// import {
+//     Controller,
+//     Post,
+//     Get,
+//     Param,
+//     UploadedFile,
+//     UseInterceptors,
 //     Res,
 //     HttpException,
 //     HttpStatus,
@@ -376,7 +376,7 @@
 //                     filePath,
 //                     outputPath,
 //                 );
-                
+
 //                 results.push({
 //                     filePath,
 //                     success: true,

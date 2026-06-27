@@ -3,7 +3,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { staff_permission } from 'src/common/enum/all.enum';
 
 export class CreateClinicRoleDto {
-  @ApiProperty({ description: 'Name of the custom role (e.g., Physiotherapist)' })
+  @ApiProperty({
+    description: 'Name of the custom role (e.g., Physiotherapist)',
+  })
   @IsString()
   name: string;
 

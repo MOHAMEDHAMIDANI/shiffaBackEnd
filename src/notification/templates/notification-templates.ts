@@ -93,7 +93,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
     fr: {
       title: 'Reprogrammation requise',
-      body: 'Désolé, votre rendez-vous avec Dr. {{doctorName}} le {{date}} n\'est plus disponible. Veuillez choisir une autre heure. Raison: {{reason}}',
+      body: "Désolé, votre rendez-vous avec Dr. {{doctorName}} le {{date}} n'est plus disponible. Veuillez choisir une autre heure. Raison: {{reason}}",
     },
     en: {
       title: 'Rescheduling Required',
@@ -622,7 +622,7 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       body: '{{requestTitle}} — {{requestDescription}}',
     },
     fr: {
-      title: 'Demande d\'aide à proximité',
+      title: "Demande d'aide à proximité",
       body: '{{requestTitle}} — {{requestDescription}}',
     },
     en: {

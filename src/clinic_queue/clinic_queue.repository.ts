@@ -317,7 +317,9 @@ export class QueueRepository {
 
     const where: any = {
       queueSessionId,
-      status: Not(In([queue_ticket_status.CANCELLED, queue_ticket_status.NO_SHOW])),
+      status: Not(
+        In([queue_ticket_status.CANCELLED, queue_ticket_status.NO_SHOW]),
+      ),
     };
 
     if (identifier.userId) {

@@ -9,7 +9,7 @@ import {
 
 /**
  * Endodontic (root canal) treatment log.
- * 
+ *
  * Records the full details of root canal procedures:
  * number of roots/canals, working lengths, file sizes used,
  * obturation technique, pulp vitality test results,
@@ -67,19 +67,39 @@ export class EndoTreatmentEntity {
   fileSizes: Record<string, string[]> | null;
 
   /** Obturation technique: lateral_condensation, warm_vertical, single_cone, etc. */
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'obturation_technique' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'obturation_technique',
+  })
   obturationTechnique: string | null;
 
   /** Obturation material: gutta_percha, bioceramic, etc. */
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'obturation_material' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'obturation_material',
+  })
   obturationMaterial: string | null;
 
   /** Pulp vitality test result: vital, non_vital, inconclusive */
-  @Column({ type: 'varchar', length: 20, nullable: true, name: 'pulp_vitality' })
+  @Column({
+    type: 'varchar',
+    length: 20,
+    nullable: true,
+    name: 'pulp_vitality',
+  })
   pulpVitality: string | null;
 
   /** Irrigation solution used */
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'irrigation_solution' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'irrigation_solution',
+  })
   irrigationSolution: string | null;
 
   /** Status: initiated, in_progress, completed, failed */

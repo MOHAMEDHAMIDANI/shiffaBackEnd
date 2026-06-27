@@ -38,7 +38,11 @@ export class PermissionRequestEntity {
   @Column({ type: 'text', nullable: true })
   clinicalJustification: string;
 
-  @Column({ type: 'enum', enum: ['URGENT', 'NORMAL', 'LOW'], default: 'NORMAL' })
+  @Column({
+    type: 'enum',
+    enum: ['URGENT', 'NORMAL', 'LOW'],
+    default: 'NORMAL',
+  })
   priority: 'URGENT' | 'NORMAL' | 'LOW';
 
   @Column({ type: 'timestamptz', nullable: true })

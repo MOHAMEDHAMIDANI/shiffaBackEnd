@@ -28,8 +28,8 @@ export class SmsChannel implements INotificationChannel {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const twilio = require('twilio');
         this.twilioClient = twilio(
-          accountSid.replace(/^["']|["']$/g, ''), 
-          authToken.replace(/^["']|["']$/g, '')
+          accountSid.replace(/^["']|["']$/g, ''),
+          authToken.replace(/^["']|["']$/g, ''),
         );
         this.logger.log('Twilio SMS client initialized');
       } catch (error) {

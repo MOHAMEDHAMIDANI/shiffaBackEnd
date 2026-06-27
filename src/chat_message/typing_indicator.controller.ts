@@ -1,4 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+} from '@nestjs/common';
 import { TypingIndicatorService } from './typing_indicator.service';
 
 @Controller('typing')
@@ -16,7 +23,9 @@ export class TypingIndicatorController {
     },
   ) {
     if (!dto?.conversationId || !dto?.userId || !dto?.userType) {
-      throw new BadRequestException('conversationId, userId and userType are required');
+      throw new BadRequestException(
+        'conversationId, userId and userType are required',
+      );
     }
     await this.typingService.startTyping(dto);
     return { success: true };

@@ -61,7 +61,9 @@ export class AnalyticsService {
     const posthogKey = this.configService.get<string>('POSTHOG_API_KEY');
     if (posthogKey) {
       this.posthog = new PostHog(posthogKey, {
-        host: this.configService.get<string>('POSTHOG_HOST') || 'https://app.posthog.com',
+        host:
+          this.configService.get<string>('POSTHOG_HOST') ||
+          'https://app.posthog.com',
       });
       this.logger.log('PostHog initialized');
     }
@@ -82,7 +84,11 @@ export class AnalyticsService {
   /**
    * Tracks an event across PostHog and Mixpanel
    */
-  trackEvent(userId: string, eventName: string, properties?: Record<string, any>) {
+  trackEvent(
+    userId: string,
+    eventName: string,
+    properties?: Record<string, any>,
+  ) {
     try {
       if (this.posthog) {
         this.posthog.capture({
@@ -105,7 +111,11 @@ export class AnalyticsService {
   /**
    * Evaluates a feature flag using PostHog
    */
-  async isFeatureEnabled(flagKey: string, userId: string, clinicId?: string): Promise<boolean> {
+  async isFeatureEnabled(
+    flagKey: string,
+    userId: string,
+    clinicId?: string,
+  ): Promise<boolean> {
     if (!this.posthog) return false;
     try {
       const isEnabled = await this.posthog.isFeatureEnabled(flagKey, userId, {
@@ -113,7 +123,9 @@ export class AnalyticsService {
       });
       return !!isEnabled;
     } catch (error) {
-      this.logger.error(`Error checking feature flag ${flagKey}: ${error.message}`);
+      this.logger.error(
+        `Error checking feature flag ${flagKey}: ${error.message}`,
+      );
       return false;
     }
   }
@@ -132,39 +144,80 @@ export class AnalyticsService {
     const upcomingCount = await this.appointmentRepo.count({
       where: {
         userId,
-        status: In([appointment_status.PENDING, appointment_status.CONFIRMED, appointment_status.BOOKED]),
+        status: In([
+          appointment_status.PENDING,
+          appointment_status.CONFIRMED,
+          appointment_status.BOOKED,
+        ]),
       },
     });
 
     const pastCount = await this.appointmentRepo.count({
       where: {
         userId,
-        status: In([appointment_status.COMPLETED, appointment_status.CANCELLED, appointment_status.NO_SHOW]),
+        status: In([
+          appointment_status.COMPLETED,
+          appointment_status.CANCELLED,
+          appointment_status.NO_SHOW,
+        ]),
       },
     });
 
-    const documentCount = await this.medicalRecordRepo.count({
-      where: { patientId: userId },
-    }).catch(() => 0);
+    const documentCount = await this.medicalRecordRepo
+      .count({
+        where: { patientId: userId },
+      })
+      .catch(() => 0);
 
-    // Active queue ticket 
-    const queueTickets = await this.queueRepository.getActiveTicketByUser(userId);
+    // Active queue ticket
+    const queueTickets =
+      await this.queueRepository.getActiveTicketByUser(userId);
     const activeQueueTicket = queueTickets.length > 0 ? queueTickets[0] : null;
 
     const stats = [
-      { value: String(upcomingCount), label: 'RDV à venir', color: 'blue', icon: 'calendar' },
-      { value: String(pastCount), label: 'Visites passées', color: 'green', icon: 'check-circle' },
-      { value: String(documentCount), label: 'Documents', color: 'purple', icon: 'file-text' },
-      { value: String(activeQueueTicket ? 1 : 0), label: 'Ticket actif', color: 'orange', icon: 'ticket' },
+      {
+        value: String(upcomingCount),
+        label: 'RDV à venir',
+        color: 'blue',
+        icon: 'calendar',
+      },
+      {
+        value: String(pastCount),
+        label: 'Visites passées',
+        color: 'green',
+        icon: 'check-circle',
+      },
+      {
+        value: String(documentCount),
+        label: 'Documents',
+        color: 'purple',
+        icon: 'file-text',
+      },
+      {
+        value: String(activeQueueTicket ? 1 : 0),
+        label: 'Ticket actif',
+        color: 'orange',
+        icon: 'ticket',
+      },
     ];
 
     // Upcoming appointments with details
     const upcomingAppointmentsRaw = await this.appointmentRepo.find({
       where: {
         userId,
-        status: In([appointment_status.PENDING, appointment_status.CONFIRMED, appointment_status.BOOKED]),
+        status: In([
+          appointment_status.PENDING,
+          appointment_status.CONFIRMED,
+          appointment_status.BOOKED,
+        ]),
       },
-      relations: ['slot', 'slot.appointmentDay', 'doctor', 'doctor.user', 'clinic'],
+      relations: [
+        'slot',
+        'slot.appointmentDay',
+        'doctor',
+        'doctor.user',
+        'clinic',
+      ],
       order: { createdAt: 'ASC' },
       take: 5,
     });
@@ -172,7 +225,20 @@ export class AnalyticsService {
     const appointments = upcomingAppointmentsRaw.map((apt) => {
       const day = apt.slot?.appointmentDay;
       const dateObj = day?.date ? new Date(day.date) : new Date(apt.createdAt);
-      const months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
+      const months = [
+        'Jan',
+        'Fév',
+        'Mar',
+        'Avr',
+        'Mai',
+        'Juin',
+        'Juil',
+        'Août',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Déc',
+      ];
       return {
         id: apt.id,
         doctor: apt.doctor?.user
@@ -186,7 +252,8 @@ export class AnalyticsService {
           : '—',
         location: apt.clinic?.name ?? 'Clinique',
         status: apt.status,
-        statusColor: apt.status === appointment_status.CONFIRMED ? 'green' : 'blue',
+        statusColor:
+          apt.status === appointment_status.CONFIRMED ? 'green' : 'blue',
       };
     });
 
@@ -194,12 +261,19 @@ export class AnalyticsService {
     const activeTicket = activeQueueTicket
       ? {
           id: activeQueueTicket.id,
-          title: activeQueueTicket.ticketDisplay || `Ticket #${activeQueueTicket.ticketNumber}`,
+          title:
+            activeQueueTicket.ticketDisplay ||
+            `Ticket #${activeQueueTicket.ticketNumber}`,
           clinic: activeQueueTicket.queueSession?.clinic?.name || 'Clinique',
-          doctor: activeQueueTicket.queueSession?.doctor?.user ? `Dr. ${activeQueueTicket.queueSession.doctor.user.firstName} ${activeQueueTicket.queueSession.doctor.user.lastName}` : null,
-          date: new Date(activeQueueTicket.createdAt).toLocaleDateString('fr-FR'),
+          doctor: activeQueueTicket.queueSession?.doctor?.user
+            ? `Dr. ${activeQueueTicket.queueSession.doctor.user.firstName} ${activeQueueTicket.queueSession.doctor.user.lastName}`
+            : null,
+          date: new Date(activeQueueTicket.createdAt).toLocaleDateString(
+            'fr-FR',
+          ),
           status: activeQueueTicket.status,
-          statusColor: activeQueueTicket.status === 'IN_PROGRESS' ? 'green' : 'yellow',
+          statusColor:
+            activeQueueTicket.status === 'IN_PROGRESS' ? 'green' : 'yellow',
           priority: 'Normal',
           priorityColor: 'blue',
           position: activeQueueTicket.positionInQueue,
@@ -243,7 +317,9 @@ export class AnalyticsService {
       try {
         doctor = await this.doctorRepository.findOne(specificDoctorId);
       } catch (err) {
-        this.logger.warn(`Specific doctor ${specificDoctorId} not found, falling back to current user`);
+        this.logger.warn(
+          `Specific doctor ${specificDoctorId} not found, falling back to current user`,
+        );
       }
     }
 
@@ -280,7 +356,7 @@ export class AnalyticsService {
       id: apt.id,
       patientName: apt.user
         ? `${apt.user.firstName ?? ''} ${apt.user.lastName ?? ''}`.trim()
-        : apt.guestName ?? 'Patient sans compte',
+        : (apt.guestName ?? 'Patient sans compte'),
       time: apt.slot?.startTime ? String(apt.slot.startTime).slice(0, 5) : '—',
       type: apt.appointmentType ?? 'Consultation',
       status: apt.status,
@@ -288,7 +364,9 @@ export class AnalyticsService {
     }));
 
     // Total unique patients
-    const totalPatients = await this.patientRepository.countPatientsByDoctorId(doctorId).catch(() => 0);
+    const totalPatients = await this.patientRepository
+      .countPatientsByDoctorId(doctorId)
+      .catch(() => 0);
 
     // Total medical records
     const totalMedicalRecords = await this.medicalRecordRepo
@@ -298,10 +376,11 @@ export class AnalyticsService {
       .catch(() => 0);
 
     // Stock alerts — find low-stock items at doctor's branches
-    const branchIds = doctor.associations
-      ?.filter((a) => a.isActive)
-      ?.map((a) => a.branch?.id)
-      .filter(Boolean) ?? [];
+    const branchIds =
+      doctor.associations
+        ?.filter((a) => a.isActive)
+        ?.map((a) => a.branch?.id)
+        .filter(Boolean) ?? [];
 
     let stockAlertsCount = 0;
     let urgentStockAlerts: any[] = [];
@@ -335,7 +414,10 @@ export class AnalyticsService {
       .groupBy('apt.appointmentType')
       .getRawMany();
 
-    const totalConsultations = typeBreakdown.reduce((sum, t) => sum + parseInt(t.count, 10), 0);
+    const totalConsultations = typeBreakdown.reduce(
+      (sum, t) => sum + parseInt(t.count, 10),
+      0,
+    );
     const typeColors = {
       ONLINE: { color: 'text-blue-500', barColor: 'bg-blue-500' },
       IN_PERSON: { color: 'text-emerald-500', barColor: 'bg-emerald-500' },
@@ -347,11 +429,17 @@ export class AnalyticsService {
     for (const t of typeBreakdown) {
       const key = t.type ?? 'OTHER';
       const count = parseInt(t.count, 10);
-      const colors = typeColors[key] ?? { color: 'text-gray-500', barColor: 'bg-gray-500' };
+      const colors = typeColors[key] ?? {
+        color: 'text-gray-500',
+        barColor: 'bg-gray-500',
+      };
       consultationTypes[key] = {
         label: this.formatConsultationType(key),
         count,
-        percentage: totalConsultations > 0 ? Math.round((count / totalConsultations) * 100) : 0,
+        percentage:
+          totalConsultations > 0
+            ? Math.round((count / totalConsultations) * 100)
+            : 0,
         ...colors,
       };
     }
@@ -400,9 +488,14 @@ export class AnalyticsService {
 
     const clinics = owner.clinics ?? [];
     const totalClinics = clinics.length;
-    const totalBranches = clinics.reduce((sum, c) => sum + (c.branches?.length ?? 0), 0);
+    const totalBranches = clinics.reduce(
+      (sum, c) => sum + (c.branches?.length ?? 0),
+      0,
+    );
     const clinicIds = clinics.map((c) => c.id);
-    const branchIds = clinics.flatMap((c) => (c.branches ?? []).map((b) => b.id));
+    const branchIds = clinics.flatMap((c) =>
+      (c.branches ?? []).map((b) => b.id),
+    );
 
     // Total doctors across all clinics
     let totalDoctors = 0;
@@ -426,23 +519,27 @@ export class AnalyticsService {
     let totalPatients = 0;
     let newPatients = 0;
     if (branchIds.length) {
-      totalPatients = await this.patientRepository.countPatientsByBranchIds(branchIds).catch(() => 0);
+      totalPatients = await this.patientRepository
+        .countPatientsByBranchIds(branchIds)
+        .catch(() => 0);
 
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-      newPatients = await this.patientRepository.countPatientsByBranchIds(branchIds, thirtyDaysAgo).catch(() => 0);
+      newPatients = await this.patientRepository
+        .countPatientsByBranchIds(branchIds, thirtyDaysAgo)
+        .catch(() => 0);
     }
 
     // Revenue calculation
     let monthlyRevenue = 0;
     let revenueGrowth = 0;
-    
+
     if (clinicIds.length) {
       const now = new Date();
       const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-      
+
       const thisMonthStartStr = thisMonthStart.toISOString().split('T')[0];
       const lastMonthStartStr = lastMonthStart.toISOString().split('T')[0];
       const lastMonthEndStr = lastMonthEnd.toISOString().split('T')[0];
@@ -452,26 +549,47 @@ export class AnalyticsService {
         .createQueryBuilder('inv')
         .where('inv.clinicId IN (:...clinicIds)', { clinicIds })
         .andWhere('inv.createdAt >= :start', { start: thisMonthStartStr })
-        .andWhere('inv.status IN (:...statuses)', { statuses: [invoice_status.PAID, invoice_status.PARTIALLY_PAID, invoice_status.FINALIZED] })
+        .andWhere('inv.status IN (:...statuses)', {
+          statuses: [
+            invoice_status.PAID,
+            invoice_status.PARTIALLY_PAID,
+            invoice_status.FINALIZED,
+          ],
+        })
         .select('SUM(inv.paidAmount)', 'total')
         .getRawOne();
-        
-      monthlyRevenue = thisMonthInvoices?.total ? parseInt(thisMonthInvoices.total, 10) : 0;
+
+      monthlyRevenue = thisMonthInvoices?.total
+        ? parseInt(thisMonthInvoices.total, 10)
+        : 0;
 
       // Revenue for last month
       const lastMonthInvoices = await this.invoiceRepo
         .createQueryBuilder('inv')
         .where('inv.clinicId IN (:...clinicIds)', { clinicIds })
-        .andWhere('inv.createdAt BETWEEN :start AND :end', { start: lastMonthStartStr, end: lastMonthEndStr })
-        .andWhere('inv.status IN (:...statuses)', { statuses: [invoice_status.PAID, invoice_status.PARTIALLY_PAID, invoice_status.FINALIZED] })
+        .andWhere('inv.createdAt BETWEEN :start AND :end', {
+          start: lastMonthStartStr,
+          end: lastMonthEndStr,
+        })
+        .andWhere('inv.status IN (:...statuses)', {
+          statuses: [
+            invoice_status.PAID,
+            invoice_status.PARTIALLY_PAID,
+            invoice_status.FINALIZED,
+          ],
+        })
         .select('SUM(inv.paidAmount)', 'total')
         .getRawOne();
-        
-      const lastMonthRevenue = lastMonthInvoices?.total ? parseInt(lastMonthInvoices.total, 10) : 0;
+
+      const lastMonthRevenue = lastMonthInvoices?.total
+        ? parseInt(lastMonthInvoices.total, 10)
+        : 0;
 
       // Calculate growth
       if (lastMonthRevenue > 0) {
-        revenueGrowth = Math.round(((monthlyRevenue - lastMonthRevenue) / lastMonthRevenue) * 100);
+        revenueGrowth = Math.round(
+          ((monthlyRevenue - lastMonthRevenue) / lastMonthRevenue) * 100,
+        );
       } else if (monthlyRevenue > 0) {
         revenueGrowth = 100;
       }
@@ -503,26 +621,32 @@ export class AnalyticsService {
         .createQueryBuilder('slot')
         .innerJoin('slot.appointmentDay', 'day')
         .where('day.branchId IN (:...branchIds)', { branchIds })
-        .andWhere('day.date BETWEEN :start AND :end', { start: monthStartStr, end: todayStr })
+        .andWhere('day.date BETWEEN :start AND :end', {
+          start: monthStartStr,
+          end: todayStr,
+        })
         .getCount();
 
       const bookedSlots = await this.slotRepo
         .createQueryBuilder('slot')
         .innerJoin('slot.appointmentDay', 'day')
         .where('day.branchId IN (:...branchIds)', { branchIds })
-        .andWhere('day.date BETWEEN :start AND :end', { start: monthStartStr, end: todayStr })
+        .andWhere('day.date BETWEEN :start AND :end', {
+          start: monthStartStr,
+          end: todayStr,
+        })
         .andWhere('slot.isBooked = true')
         .getCount();
 
-      occupancyRate = totalSlots > 0 ? Math.round((bookedSlots / totalSlots) * 100) : 0;
+      occupancyRate =
+        totalSlots > 0 ? Math.round((bookedSlots / totalSlots) * 100) : 0;
 
       const dayCount = Math.max(1, new Date().getDate());
       avgAppointmentsPerDay = Math.round(bookedSlots / dayCount);
     }
 
-    const avgPatientsPerDoctor = totalDoctors > 0
-      ? Math.round(totalPatients / totalDoctors)
-      : 0;
+    const avgPatientsPerDoctor =
+      totalDoctors > 0 ? Math.round(totalPatients / totalDoctors) : 0;
 
     // Available doctors list
     const availableDoctors = await this.getAvailableDoctorsForOwner(branchIds);
@@ -545,9 +669,10 @@ export class AnalyticsService {
 
   private getTimePeriod(startTime: any): string {
     if (!startTime) return 'Matin';
-    const hour = typeof startTime === 'string'
-      ? parseInt(startTime.split(':')[0], 10)
-      : new Date(startTime).getHours();
+    const hour =
+      typeof startTime === 'string'
+        ? parseInt(startTime.split(':')[0], 10)
+        : new Date(startTime).getHours();
     return hour < 12 ? 'Matin' : 'Après-midi';
   }
 
@@ -616,7 +741,20 @@ export class AnalyticsService {
     // Quarter data — last 3 months
     const quarterLabels: string[] = [];
     const quarterCounts: number[] = [];
-    const monthNames = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
+    const monthNames = [
+      'Jan',
+      'Fév',
+      'Mar',
+      'Avr',
+      'Mai',
+      'Juin',
+      'Juil',
+      'Août',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Déc',
+    ];
     for (let m = 2; m >= 0; m--) {
       const mDate = new Date(now.getFullYear(), now.getMonth() - m, 1);
       const mEnd = new Date(now.getFullYear(), now.getMonth() - m + 1, 0);
@@ -651,7 +789,10 @@ export class AnalyticsService {
       },
       quarter: {
         title: 'Ce trimestre',
-        data: quarterLabels.map((label, i) => ({ label, count: quarterCounts[i] })),
+        data: quarterLabels.map((label, i) => ({
+          label,
+          count: quarterCounts[i],
+        })),
         trend: `${quarterTotal} consultations`,
       },
     };
@@ -662,7 +803,20 @@ export class AnalyticsService {
     const values: number[] = [];
     if (!branchIds.length) return { labels, values };
 
-    const monthNames = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
+    const monthNames = [
+      'Jan',
+      'Fév',
+      'Mar',
+      'Avr',
+      'Mai',
+      'Juin',
+      'Juil',
+      'Août',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Déc',
+    ];
     const now = new Date();
 
     for (let m = 5; m >= 0; m--) {
@@ -670,7 +824,9 @@ export class AnalyticsService {
       const mEnd = new Date(now.getFullYear(), now.getMonth() - m + 1, 0);
       labels.push(monthNames[mDate.getMonth()]);
 
-      const count = await this.patientRepository.countPatientsByBranchIds(branchIds, undefined, mEnd).catch(() => 0);
+      const count = await this.patientRepository
+        .countPatientsByBranchIds(branchIds, undefined, mEnd)
+        .catch(() => 0);
 
       values.push(count);
     }
@@ -730,9 +886,12 @@ export class AnalyticsService {
       totalClinics: 0,
       totalBranches: 0,
       globalStats: {
-        totalDoctors: 0, newDoctors: 0,
-        totalPatients: 0, newPatients: 0,
-        monthlyRevenue: 0, revenueGrowth: 0,
+        totalDoctors: 0,
+        newDoctors: 0,
+        totalPatients: 0,
+        newPatients: 0,
+        monthlyRevenue: 0,
+        revenueGrowth: 0,
       },
       patientsData: { labels: [], values: [] },
       occupancyRate: 0,

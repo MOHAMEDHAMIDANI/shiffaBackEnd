@@ -44,7 +44,14 @@ export class MessageService {
     }>;
     metadata?: { ipAddress?: string; deviceInfo?: string };
   }): Promise<MessageEntity> {
-    const { conversationId, senderId, senderType, content, replyToId, mentions } = params;
+    const {
+      conversationId,
+      senderId,
+      senderType,
+      content,
+      replyToId,
+      mentions,
+    } = params;
 
     await this.verifyParticipant(conversationId, senderId, senderType);
 
@@ -142,7 +149,10 @@ export class MessageService {
     });
 
     const saved = await this.messageRepo.save(message);
-    await this.updateConversationLastMessage(params.conversationId, saved.sentAt);
+    await this.updateConversationLastMessage(
+      params.conversationId,
+      saved.sentAt,
+    );
     await this.incrementUnreadCounts(params.conversationId, params.senderId);
 
     this.eventEmitter.emit('message.sent', {
@@ -211,9 +221,8 @@ export class MessageService {
       }),
     );
 
-    const savedAttachments = await this.fileAttachmentRepo.save(
-      attachmentEntities,
-    );
+    const savedAttachments =
+      await this.fileAttachmentRepo.save(attachmentEntities);
 
     saved.attachments = savedAttachments.map((file) => ({
       id: file.id,
@@ -227,7 +236,10 @@ export class MessageService {
     }));
 
     const savedMessage = await this.messageRepo.save(saved);
-    await this.updateConversationLastMessage(params.conversationId, savedMessage.sentAt);
+    await this.updateConversationLastMessage(
+      params.conversationId,
+      savedMessage.sentAt,
+    );
     await this.incrementUnreadCounts(params.conversationId, params.senderId);
 
     this.eventEmitter.emit('message.sent', {
@@ -256,7 +268,11 @@ export class MessageService {
       });
     } else {
       const participant = await this.participantRepo.findOne({
-        where: { conversationId, participantId: userId, participantType: userType },
+        where: {
+          conversationId,
+          participantId: userId,
+          participantType: userType,
+        },
       });
 
       messages = await this.messageRepo.find({
@@ -318,7 +334,11 @@ export class MessageService {
     limit?: number;
     before?: string;
   }): Promise<MessageEntity[]> {
-    await this.verifyParticipant(params.conversationId, params.userId, params.userType);
+    await this.verifyParticipant(
+      params.conversationId,
+      params.userId,
+      params.userType,
+    );
 
     const query = this.messageRepo
       .createQueryBuilder('msg')
@@ -335,7 +355,9 @@ export class MessageService {
         where: { id: params.before },
       });
       if (beforeMessage) {
-        query.andWhere('msg.sentAt < :before', { before: beforeMessage.sentAt });
+        query.andWhere('msg.sentAt < :before', {
+          before: beforeMessage.sentAt,
+        });
       }
     }
 

@@ -64,11 +64,11 @@ export class RecurringAppointmentEntity {
   @Column({ name: 'pattern_id' })
   patternId: string;
 
-  @OneToMany(() => AppointmentEntity, apt => apt.recurringAppointment)
+  @OneToMany(() => AppointmentEntity, (apt) => apt.recurringAppointment)
   appointments: AppointmentEntity[];
 
   @Column({ type: 'time' })
-  preferredStartTime: string; 
+  preferredStartTime: string;
 
   @Column({ type: 'time' })
   preferredEndTime: string;
@@ -76,7 +76,11 @@ export class RecurringAppointmentEntity {
   @Column({ type: 'varchar', length: 50 })
   appointmentType: string;
 
-  @Column({ type: 'text', transformer: getEncryptionTransformer(), nullable: true })
+  @Column({
+    type: 'text',
+    transformer: getEncryptionTransformer(),
+    nullable: true,
+  })
   notes: string;
 
   @Column({ type: 'date' })

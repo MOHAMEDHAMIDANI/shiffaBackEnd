@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards, Query, SetMetadata } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+  Query,
+  SetMetadata,
+} from '@nestjs/common';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
@@ -15,105 +25,148 @@ import { Public } from 'src/common/decorators/public.decorator';
 
 @Controller('auth')
 export class AuthController {
-    constructor(private readonly authService: AuthService) { }
+  constructor(private readonly authService: AuthService) {}
 
-    // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
-    @Public()
-    @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
-    @Post('/signup')
-    async signup(@Body() signUpDto: signUpDto, @Req() request: Request, @Res() response: Response) {
-        return await this.authService.register(signUpDto, request, response)
-    }
+  // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  @Post('/signup')
+  async signup(
+    @Body() signUpDto: signUpDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.register(signUpDto, request, response);
+  }
 
-    // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
-    @Public()
-    @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
-    @Post('/login')
-    async login(@Body() LoginUserDto: LoginUserDto, @Req() request: Request, @Res() response: Response) {
-        return await this.authService.login(LoginUserDto, request, response)
-    }
+  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  @Post('/login')
+  async login(
+    @Body() LoginUserDto: LoginUserDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.login(LoginUserDto, request, response);
+  }
 
-    // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
-    @Public()
-    @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
-    @Post('/verifyOtp')
-    async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Req() request: Request, @Res() response: Response) {
-        return await this.authService.verifyOtp(verifyOtpDto, request, response)
-    }
+  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+  @Post('/verifyOtp')
+  async verifyOtp(
+    @Body() verifyOtpDto: VerifyOtpDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.verifyOtp(verifyOtpDto, request, response);
+  }
 
-    @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
-    @Public()
-    @Post('/regenerateOtp')
-    async regenerateOtp(@Body() sendOtpDto: SendOtpDto, @Req() request: Request, @Res() response: Response) {
-        return await this.authService.regenerateOtp(sendOtpDto, request, response)
-    }
+  @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
+  @Public()
+  @Post('/regenerateOtp')
+  async regenerateOtp(
+    @Body() sendOtpDto: SendOtpDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.regenerateOtp(sendOtpDto, request, response);
+  }
 
-    @UseGuards(AuthGuard)
-    @Post('/logout')
-    async logout(@Req() request: Request, @Res() response: Response) {
-        return await this.authService.logout(request, response)
-    }
+  @UseGuards(AuthGuard)
+  @Post('/logout')
+  async logout(@Req() request: Request, @Res() response: Response) {
+    return await this.authService.logout(request, response);
+  }
 
-    @Public()
-    @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
-    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
-    @Post('/refreshToken')
-    async refreshToken(@Res() response: Response, @Req() request: Request) {
-        return await this.authService.refreshToken(request, response)
-    }
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/refreshToken')
+  async refreshToken(@Res() response: Response, @Req() request: Request) {
+    return await this.authService.refreshToken(request, response);
+  }
 
-    @UseGuards(AuthGuard)
-    @Post('/verifyToken')
-    async verifyToken() {
-        return true;
-    }
-    @UseGuards(AuthGuard)
-    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
-    @Post('/getUserFromToken')
-    async getUserFromToken(@Res() response: Response, @Req() request: Request, @Query('branchId') branchId?: string) {
-        return await this.authService.getUserFromToken(request.user.sub, branchId)
-    }
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    @Post('/createAdminUser')
-    async createAdminUser(@Body() signUpDto: signUpDto, @Req() request: Request, @Res() response: Response) {
-        return await this.authService.createAdminUser(signUpDto, request, response)
-    }
+  @UseGuards(AuthGuard)
+  @Post('/verifyToken')
+  async verifyToken() {
+    return true;
+  }
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/getUserFromToken')
+  async getUserFromToken(
+    @Res() response: Response,
+    @Req() request: Request,
+    @Query('branchId') branchId?: string,
+  ) {
+    return await this.authService.getUserFromToken(request.user.sub, branchId);
+  }
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createAdminUser')
+  async createAdminUser(
+    @Body() signUpDto: signUpDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createAdminUser(signUpDto, request, response);
+  }
 
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    @Post('/createClinicOwnerUser')
-    async createClinicOwnerUser(@Body() createClinicOwnerDto: CreateClinicOwnerDto, @Res() response: Response) {
-        return await this.authService.createClinicOwnerUser(createClinicOwnerDto, response)
-    }
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createClinicOwnerUser')
+  async createClinicOwnerUser(
+    @Body() createClinicOwnerDto: CreateClinicOwnerDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createClinicOwnerUser(
+      createClinicOwnerDto,
+      response,
+    );
+  }
 
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    @Post('/createPharmacyOwnerUser')
-    async createPharmacyOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
-        return await this.authService.createOwnerUser(signUpDto, role_type.PHARMACY_OWNER, response)
-    }
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createPharmacyOwnerUser')
+  async createPharmacyOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.PHARMACY_OWNER,
+      response,
+    );
+  }
 
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    @Post('/createLabOwnerUser')
-    async createLabOwnerUser(@Body() signUpDto: signUpDto, @Res() response: Response) {
-        return await this.authService.createOwnerUser(signUpDto, role_type.LAB_OWNER, response)
-    }
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createLabOwnerUser')
+  async createLabOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.LAB_OWNER,
+      response,
+    );
+  }
 
-    @Get('/myProfile')
-    @UseGuards(AuthGuard)
-    @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
-    async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
-        return await this.authService.getUserFromToken(req?.user.sub!, branchId)
-    }
+  @Get('/myProfile')
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
+    return await this.authService.getUserFromToken(req?.user.sub!, branchId);
+  }
 
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    @Post('/seed-test-users')
-    async seedTestUsers(@Res() response: Response) {
-        const result = await this.authService.seedTestUsers();
-        return response.json(result);
-    }
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/seed-test-users')
+  async seedTestUsers(@Res() response: Response) {
+    const result = await this.authService.seedTestUsers();
+    return response.json(result);
+  }
 }
-

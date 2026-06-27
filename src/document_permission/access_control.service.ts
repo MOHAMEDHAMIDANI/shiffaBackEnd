@@ -3,7 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AccessPolicyRepository } from './access_policy.repository';
 import { DocumentAccessLogRepository } from './document_access_log.repository';
-import { DocumentPermissionService, AccessDecision } from './document_permission.service';
+import {
+  DocumentPermissionService,
+  AccessDecision,
+} from './document_permission.service';
 import { AccessPolicyEntity } from './entity/access_policy.entity';
 import { AccessVerificationDto } from './dto/access-verification.dto';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
@@ -50,11 +53,14 @@ export class AccessControlService {
           where: { id: params.documentId },
           select: ['id', 'userId', 'uploaderId', 'branchId'],
         });
-        
+
         if (doc) {
           let hasFallbackAccess = false;
-          
-          if (doc.userId === params.userId || doc.uploaderId === params.userId) {
+
+          if (
+            doc.userId === params.userId ||
+            doc.uploaderId === params.userId
+          ) {
             hasFallbackAccess = true;
           } else if (doc.branchId) {
             // Check if user is active staff or doctor in the document's branch
@@ -63,19 +69,20 @@ export class AccessControlService {
                LEFT JOIN staff_branch_associations sba ON s.id = sba.staff_id 
                WHERE s.user_id = $1 AND s.status = 'ACTIVE' 
                AND (s.branch_id = $2 OR sba.branch_id = $2) LIMIT 1`,
-              [params.userId, doc.branchId]
+              [params.userId, doc.branchId],
             );
-            
+
             if (isStaff.length > 0) {
               hasFallbackAccess = true;
             } else {
-              const isDoctor = await this.medicalDocumentRepository.manager.query(
-                `SELECT 1 FROM doctor d 
+              const isDoctor =
+                await this.medicalDocumentRepository.manager.query(
+                  `SELECT 1 FROM doctor d 
                  JOIN doctor_branch_associations dba ON d.id = dba.doctor_id
                  WHERE d.user_id = $1 
                  AND dba.branch_id = $2 LIMIT 1`,
-                [params.userId, doc.branchId]
-              );
+                  [params.userId, doc.branchId],
+                );
               if (isDoctor.length > 0) {
                 hasFallbackAccess = true;
               }
@@ -98,7 +105,10 @@ export class AccessControlService {
         }
       } catch (err) {
         // If lookup fails, fall through to original denial
-        this.logger.error(`Error during fallback access check: ${err.message}`, err.stack);
+        this.logger.error(
+          `Error during fallback access check: ${err.message}`,
+          err.stack,
+        );
       }
       return decision;
     }
@@ -360,10 +370,7 @@ export class AccessControlService {
     }
 
     return (
-      ((parts[0] << 24) >>> 0) +
-      (parts[1] << 16) +
-      (parts[2] << 8) +
-      parts[3]
+      ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]
     );
   }
 }

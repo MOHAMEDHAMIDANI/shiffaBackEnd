@@ -27,7 +27,13 @@ export class RecurringGenerationWorker implements OnModuleInit {
 
       await this.boss.work(
         'generate-recurring-initial',
-        async (jobs: Job<{ recurringAppointmentId: string; count: number; firstSlotId?: string }>[]) => {
+        async (
+          jobs: Job<{
+            recurringAppointmentId: string;
+            count: number;
+            firstSlotId?: string;
+          }>[],
+        ) => {
           for (const job of jobs) {
             await this.handleInitial(job);
           }
@@ -59,14 +65,20 @@ export class RecurringGenerationWorker implements OnModuleInit {
         },
       );
 
-      this.logger.log('RecurringGenerationWorker listening on recurring queues');
+      this.logger.log(
+        'RecurringGenerationWorker listening on recurring queues',
+      );
     } catch (err) {
       this.logger.error('Failed to start RecurringGenerationWorker', err);
     }
   }
 
   private async handleInitial(
-    job: Job<{ recurringAppointmentId: string; count: number; firstSlotId?: string }>,
+    job: Job<{
+      recurringAppointmentId: string;
+      count: number;
+      firstSlotId?: string;
+    }>,
   ) {
     try {
       await this.recurringGenerationService.generateInitialOccurrences(

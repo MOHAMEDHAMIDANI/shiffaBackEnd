@@ -1,4 +1,13 @@
-import { IsEnum, IsOptional, IsString, IsUUID, IsArray, IsDateString, IsInt, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  IsArray,
+  IsDateString,
+  IsInt,
+  Min,
+} from 'class-validator';
 import { visit_type, visit_status } from 'src/common/enum/all.enum';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 

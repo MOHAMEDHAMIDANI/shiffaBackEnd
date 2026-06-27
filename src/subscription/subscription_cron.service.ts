@@ -26,10 +26,12 @@ export class SubscriptionCronService {
 
     try {
       // 1. Update expired subscriptions
-      const processed = await this.lifecycleService.checkAndUpdateExpiredSubscriptions();
+      const processed =
+        await this.lifecycleService.checkAndUpdateExpiredSubscriptions();
 
       // 2. Send 7-day expiry warning
-      const expiringSoon = await this.lifecycleService.getExpiringSubscriptions(7);
+      const expiringSoon =
+        await this.lifecycleService.getExpiringSubscriptions(7);
       for (const sub of expiringSoon) {
         this.eventEmitter.emit('subscription.expiry_warning', {
           clinicId: sub.clinicId,
@@ -39,7 +41,8 @@ export class SubscriptionCronService {
       }
 
       // 3. Send same-day expiry warning
-      const expiringToday = await this.lifecycleService.getExpiringSubscriptions(0);
+      const expiringToday =
+        await this.lifecycleService.getExpiringSubscriptions(0);
       for (const sub of expiringToday) {
         this.eventEmitter.emit('subscription.expiry_warning', {
           clinicId: sub.clinicId,
@@ -48,8 +51,14 @@ export class SubscriptionCronService {
         });
       }
 
-      await this.lifecycleService.logJobExecution(jobName, job_execution_status.SUCCESS, processed);
-      this.logger.log(`[${jobName}] Completed. Processed: ${processed}, Warnings sent: ${expiringSoon.length + expiringToday.length}`);
+      await this.lifecycleService.logJobExecution(
+        jobName,
+        job_execution_status.SUCCESS,
+        processed,
+      );
+      this.logger.log(
+        `[${jobName}] Completed. Processed: ${processed}, Warnings sent: ${expiringSoon.length + expiringToday.length}`,
+      );
     } catch (error) {
       this.logger.error(`[${jobName}] Failed: ${error.message}`, error.stack);
 

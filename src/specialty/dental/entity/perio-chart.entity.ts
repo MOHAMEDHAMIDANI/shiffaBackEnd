@@ -8,7 +8,7 @@ import {
 
 /**
  * Periodontal charting session.
- * 
+ *
  * Records 6-point pocket depth measurements per tooth,
  * bleeding on probing, mobility scores, and furcation grades.
  * Each row is ONE charting session (a snapshot in time).

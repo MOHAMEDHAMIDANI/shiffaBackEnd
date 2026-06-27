@@ -1,6 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, Not } from 'typeorm';
+import {
+  Repository,
+  Between,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Not,
+} from 'typeorm';
 import { RecurringAppointmentEntity } from '../entity/recurring-appointment.entity';
 import { RecurringPatternEntity } from '../entity/recurring-pattern.entity';
 import { AppointmentRepository } from './appointment.repository';
@@ -10,154 +16,197 @@ import { CreateRecurringPatternDto } from '../dto/create-recurring_pattern.dto';
 import { CreateRecurringAppointmentDto } from '../dto/create-recurring_appointment.dto';
 @Injectable()
 export class RecurringAppointmentRepository {
-    constructor(
-        @InjectRepository(RecurringAppointmentEntity)
-        private readonly recurringAppointmentRepository: Repository<RecurringAppointmentEntity>,
-        @InjectRepository(RecurringPatternEntity)
-        private readonly recurringPatternRepository: Repository<RecurringPatternEntity>,
-        private appointmentRepository: AppointmentRepository,
-    ) { }
-    // ==================== RECURRING PATTERN CRUD ====================
-    async createPattern(createRecurringPatternDto: CreateRecurringPatternDto): Promise<RecurringPatternEntity> {
-        const entity = this.recurringPatternRepository.create(createRecurringPatternDto);
-        return this.recurringPatternRepository.save(entity );
+  constructor(
+    @InjectRepository(RecurringAppointmentEntity)
+    private readonly recurringAppointmentRepository: Repository<RecurringAppointmentEntity>,
+    @InjectRepository(RecurringPatternEntity)
+    private readonly recurringPatternRepository: Repository<RecurringPatternEntity>,
+    private appointmentRepository: AppointmentRepository,
+  ) {}
+  // ==================== RECURRING PATTERN CRUD ====================
+  async createPattern(
+    createRecurringPatternDto: CreateRecurringPatternDto,
+  ): Promise<RecurringPatternEntity> {
+    const entity = this.recurringPatternRepository.create(
+      createRecurringPatternDto,
+    );
+    return this.recurringPatternRepository.save(entity);
+  }
+
+  async findPatternById(id: string): Promise<RecurringPatternEntity | null> {
+    return this.recurringPatternRepository.findOne({
+      where: { id },
+      relations: ['recurringAppointments'],
+    });
+  }
+
+  async findAllPatterns(): Promise<RecurringPatternEntity[]> {
+    return this.recurringPatternRepository.find({
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async updatePattern(
+    id: string,
+    attrs: Partial<RecurringPatternEntity>,
+  ): Promise<RecurringPatternEntity> {
+    const existing = await this.findPatternById(id);
+    if (!existing) throw new NotFoundException('Pattern not found');
+    Object.assign(existing, attrs);
+    return this.recurringPatternRepository.save(existing);
+  }
+
+  async removePattern(id: string): Promise<void> {
+    await this.recurringPatternRepository.delete(id);
+  }
+
+  // ==================== RECURRING APPOINTMENT CRUD ====================
+
+  async createRecurringAppointment(
+    createRecurringPatternDto: CreateRecurringAppointmentDto,
+  ): Promise<RecurringAppointmentEntity> {
+    const entity = this.recurringAppointmentRepository.create(
+      createRecurringPatternDto,
+    );
+    return this.recurringAppointmentRepository.save(entity);
+  }
+
+  async findRecurringAppointmentById(
+    id: string,
+  ): Promise<RecurringAppointmentEntity | null> {
+    return this.recurringAppointmentRepository.findOne({
+      where: { id },
+      relations: ['pattern', 'user', 'doctor', 'clinic'],
+    });
+  }
+
+  async findAllRecurringAppointments(): Promise<RecurringAppointmentEntity[]> {
+    return this.recurringAppointmentRepository.find({
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async updateRecurringAppointment(
+    id: string,
+    attrs: Partial<RecurringAppointmentEntity>,
+  ): Promise<RecurringAppointmentEntity> {
+    const existing = await this.findRecurringAppointmentById(id);
+    if (!existing)
+      throw new NotFoundException('Recurring appointment not found');
+    Object.assign(existing, attrs);
+    return this.recurringAppointmentRepository.save(existing);
+  }
+
+  async removeRecurringAppointment(id: string): Promise<void> {
+    await this.recurringAppointmentRepository.delete(id);
+  }
+
+  // ==================== RECURRING APPOINTMENT QUERY METHODS ====================
+
+  async findRecurringAppointmentsByUser(
+    userId: string,
+  ): Promise<RecurringAppointmentEntity[]> {
+    return this.recurringAppointmentRepository.find({
+      where: { userId },
+      relations: ['pattern'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findActiveRecurringAppointments(): Promise<
+    RecurringAppointmentEntity[]
+  > {
+    return this.recurringAppointmentRepository.find({
+      where: { isActive: true },
+      relations: ['pattern'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findRecurringAppointmentsByPattern(
+    patternId: string,
+  ): Promise<RecurringAppointmentEntity[]> {
+    return this.recurringAppointmentRepository.find({
+      where: { patternId },
+      relations: ['user', 'doctor', 'clinic'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async generateNextOccurrences(recurringId: string, count: number) {
+    const recurring = await this.recurringAppointmentRepository.findOne({
+      where: { id: recurringId },
+      relations: ['pattern'],
+    });
+
+    const lastAppointment =
+      await this.appointmentRepository.findOneByRecurringPatternId(
+        recurring.patternId,
+      );
+
+    let nextDate = lastAppointment
+      ? new Date(lastAppointment.slot.startTime)
+      : new Date(recurring.startDate);
+
+    const occurrences = [];
+
+    for (let i = 0; i < count; i++) {
+      nextDate = this.calculateNextOccurrence(nextDate, recurring.pattern);
+
+      if (recurring.endDate && nextDate > recurring.endDate) break;
+
+      occurrences.push({
+        date: new Date(nextDate),
+        time: recurring.preferredStartTime,
+      });
     }
 
-    async findPatternById(id: string): Promise<RecurringPatternEntity | null> {
-        return this.recurringPatternRepository.findOne({ where: { id } , relations: ['recurringAppointments'] });
-    }
+    return occurrences;
+  }
+  private calculateNextOccurrence(
+    currentDate: Date,
+    pattern: RecurringPatternEntity,
+  ): Date {
+    const next = new Date(currentDate);
 
-    async findAllPatterns(): Promise<RecurringPatternEntity[]> {
-        return this.recurringPatternRepository.find({ order: { createdAt: 'DESC' }  });
-    }
+    switch (pattern.frequency) {
+      case 'DAILY':
+        next.setDate(next.getDate() + pattern.interval);
+        break;
 
-    async updatePattern(id: string, attrs: Partial<RecurringPatternEntity>): Promise<RecurringPatternEntity> {
-        const existing = await this.findPatternById(id);
-        if (!existing) throw new NotFoundException('Pattern not found');
-        Object.assign(existing, attrs);
-        return this.recurringPatternRepository.save(existing );
-    }
-
-    async removePattern(id: string): Promise<void> {
-        await this.recurringPatternRepository.delete(id);
-    }
-
-    // ==================== RECURRING APPOINTMENT CRUD ====================
-
-    async createRecurringAppointment(createRecurringPatternDto: CreateRecurringAppointmentDto): Promise<RecurringAppointmentEntity> {
-        const entity = this.recurringAppointmentRepository.create(createRecurringPatternDto);
-        return this.recurringAppointmentRepository.save(entity);
-    }
-
-    async findRecurringAppointmentById(id: string): Promise<RecurringAppointmentEntity | null> {
-        return this.recurringAppointmentRepository.findOne({ where: { id } , relations: ['pattern', 'user', 'doctor', 'clinic'] });
-    }
-
-    async findAllRecurringAppointments(): Promise<RecurringAppointmentEntity[]> {
-        return this.recurringAppointmentRepository.find({ order: { createdAt: 'DESC' }  });
-    }
-
-    async updateRecurringAppointment(id: string, attrs: Partial<RecurringAppointmentEntity>): Promise<RecurringAppointmentEntity> {
-        const existing = await this.findRecurringAppointmentById(id);
-        if (!existing) throw new NotFoundException('Recurring appointment not found');
-        Object.assign(existing, attrs);
-        return this.recurringAppointmentRepository.save(existing );
-    }
-
-    async removeRecurringAppointment(id: string): Promise<void> {
-        await this.recurringAppointmentRepository.delete(id);
-    }
-
-    // ==================== RECURRING APPOINTMENT QUERY METHODS ====================
-
-    async findRecurringAppointmentsByUser(userId: string): Promise<RecurringAppointmentEntity[]> {
-        return this.recurringAppointmentRepository.find({
-            where: { userId } ,
-            relations: ['pattern'],
-            order: { createdAt: 'DESC' } ,
-        });
-    }
-
-    async findActiveRecurringAppointments(): Promise<RecurringAppointmentEntity[]> {
-        return this.recurringAppointmentRepository.find({
-            where: { isActive: true } ,
-            relations: ['pattern'],
-            order: { createdAt: 'DESC' } ,
-        });
-    }
-
-    async findRecurringAppointmentsByPattern(patternId: string): Promise<RecurringAppointmentEntity[]> {
-        return this.recurringAppointmentRepository.find({
-            where: { patternId } ,
-            relations: ['user', 'doctor', 'clinic'],
-            order: { createdAt: 'DESC' } ,
-        });
-    }
-
-    async generateNextOccurrences(recurringId: string, count: number) {
-        const recurring = await this.recurringAppointmentRepository.findOne({
-            where: { id: recurringId },
-            relations: ['pattern'],
-        });
-
-        const lastAppointment = await this.appointmentRepository.findOneByRecurringPatternId(recurring.patternId);
-
-        let nextDate = lastAppointment
-            ? new Date(lastAppointment.slot.startTime)
-            : new Date(recurring.startDate);
-
-        const occurrences = [];
-
-        for (let i = 0; i < count; i++) {
-            nextDate = this.calculateNextOccurrence(nextDate, recurring.pattern);
-
-            if (recurring.endDate && nextDate > recurring.endDate) break;
-
-            occurrences.push({
-                date: new Date(nextDate),
-                time: recurring.preferredStartTime,
-            });
+      case 'WEEKLY':
+        // Find next matching day of week
+        next.setDate(next.getDate() + 1);
+        while (!pattern.daysOfWeek.includes(next.getDay())) {
+          next.setDate(next.getDate() + 1);
         }
-        
-        return occurrences;
-    }
-    private calculateNextOccurrence(currentDate: Date, pattern: RecurringPatternEntity): Date {
-        const next = new Date(currentDate);
+        break;
 
-        switch (pattern.frequency) {
-            case 'DAILY':
-                next.setDate(next.getDate() + pattern.interval);
-                break;
-
-            case 'WEEKLY':
-                // Find next matching day of week
-                next.setDate(next.getDate() + 1);
-                while (!pattern.daysOfWeek.includes(next.getDay())) {
-                    next.setDate(next.getDate() + 1);
-                }
-                break;
-
-            case 'MONTHLY':
-                next.setMonth(next.getMonth() + pattern.interval);
-                if (pattern.dayOfMonth) {
-                    next.setDate(pattern.dayOfMonth);
-                }
-                break;
+      case 'MONTHLY':
+        next.setMonth(next.getMonth() + pattern.interval);
+        if (pattern.dayOfMonth) {
+          next.setDate(pattern.dayOfMonth);
         }
-
-        return next;
-    }
-    async findRecurringAppointmentsByUserPaginated(userId: string, skip: number, limit: number): Promise<RecurringAppointmentEntity[]> {
-        return this.recurringAppointmentRepository.find({
-            where: { userId } ,
-            relations: ['pattern', 'doctor', 'clinic'],
-            skip,
-            take: limit,
-            order: { createdAt: 'DESC' } ,
-        });
+        break;
     }
 
-    async countUserRecurringAppointments(userId: string): Promise<number> {
-        return this.recurringAppointmentRepository.count({ where: { userId }  });
-    }
+    return next;
+  }
+  async findRecurringAppointmentsByUserPaginated(
+    userId: string,
+    skip: number,
+    limit: number,
+  ): Promise<RecurringAppointmentEntity[]> {
+    return this.recurringAppointmentRepository.find({
+      where: { userId },
+      relations: ['pattern', 'doctor', 'clinic'],
+      skip,
+      take: limit,
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async countUserRecurringAppointments(userId: string): Promise<number> {
+    return this.recurringAppointmentRepository.count({ where: { userId } });
+  }
 }

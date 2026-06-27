@@ -24,7 +24,9 @@ export class patientRepository {
   /**
    * Create a new patient record (linked to user)
    */
-  async createPatient(createPatientDto: CreatePatientDto): Promise<PatientEntity> {
+  async createPatient(
+    createPatientDto: CreatePatientDto,
+  ): Promise<PatientEntity> {
     const patient = this.patientRepository.create(createPatientDto);
     return this.patientRepository.save(patient);
   }
@@ -62,16 +64,26 @@ export class patientRepository {
   /**
    * Find all clinic patients (junction table OR legacy clinicId, excluding archived)
    */
-  async findPatientsByClinicId(clinicId: string, branchIds?: string[]): Promise<PatientEntity[]> {
+  async findPatientsByClinicId(
+    clinicId: string,
+    branchIds?: string[],
+  ): Promise<PatientEntity[]> {
     const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
-    
+
     return this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
+      .leftJoin(
+        'patient_clinic',
+        'pc',
+        'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
+        { ids },
+      )
       .where('patient.isArchived = false')
-      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids })
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
+        ids,
+      })
       .orderBy('patient.createdAt', 'DESC')
       .getMany();
   }
@@ -96,12 +108,22 @@ export class patientRepository {
       .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
       .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
       .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
+      .leftJoin(
+        'patient_clinic',
+        'pc',
+        'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
+        { ids },
+      )
       .where('patient.isArchived = false')
-      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids });
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
+        ids,
+      });
 
     if (doctorId) {
-      qb.andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId });
+      qb.andWhere(
+        'patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true',
+        { doctorId },
+      );
     }
 
     qb.orderBy('patient.createdAt', 'DESC')
@@ -125,9 +147,16 @@ export class patientRepository {
 
     const qb = this.patientRepository
       .createQueryBuilder('patient')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids: branchIds })
+      .leftJoin(
+        'patient_clinic',
+        'pc',
+        'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
+        { ids: branchIds },
+      )
       .where('patient.isArchived = false')
-      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids: branchIds });
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
+        ids: branchIds,
+      });
 
     if (since) {
       qb.andWhere('patient.createdAt >= :since', { since });
@@ -138,11 +167,10 @@ export class patientRepository {
 
     // Use select COUNT(DISTINCT patient.id) to ensure we don't double count if multiple pc records match
     qb.select('COUNT(DISTINCT patient.id)', 'count');
-    
+
     const result = await qb.getRawOne();
     return parseInt(result?.count ?? '0', 10);
   }
-
 
   /**
    * Find all patients associated with a specific doctor across all branches
@@ -156,7 +184,10 @@ export class patientRepository {
       .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
       .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
       .where('patient.isArchived = false')
-      .andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId })
+      .andWhere(
+        'patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true',
+        { doctorId },
+      )
       .orderBy('patient.createdAt', 'DESC')
       .getMany();
   }
@@ -169,7 +200,10 @@ export class patientRepository {
       .createQueryBuilder('patient')
       .leftJoin('patient.patientDoctors', 'patientDoctors')
       .where('patient.isArchived = false')
-      .andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId })
+      .andWhere(
+        'patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true',
+        { doctorId },
+      )
       .getCount();
   }
 
@@ -274,12 +308,22 @@ export class patientRepository {
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
       .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
-      .leftJoin('patient_clinic', 'pc', 'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true', { ids })
+      .leftJoin(
+        'patient_clinic',
+        'pc',
+        'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
+        { ids },
+      )
       .where('patient.isArchived = false')
-      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', { ids });
+      .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
+        ids,
+      });
 
     if (doctorId) {
-      qb.andWhere('patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true', { doctorId });
+      qb.andWhere(
+        'patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true',
+        { doctorId },
+      );
     }
 
     qb.orderBy('patient.createdAt', 'DESC');
@@ -314,7 +358,11 @@ export class patientRepository {
   /**
    * Add a doctor association for a patient
    */
-  async addDoctorAssociation(patientId: string, doctorId: string, branchId?: string): Promise<PatientDoctorEntity> {
+  async addDoctorAssociation(
+    patientId: string,
+    doctorId: string,
+    branchId?: string,
+  ): Promise<PatientDoctorEntity> {
     const existing = await this.patientDoctorRepository.findOne({
       where: { patientId, doctorId, branchId },
     });
@@ -325,7 +373,11 @@ export class patientRepository {
       }
       return existing;
     }
-    const association = this.patientDoctorRepository.create({ patientId, doctorId, branchId });
+    const association = this.patientDoctorRepository.create({
+      patientId,
+      doctorId,
+      branchId,
+    });
     return this.patientDoctorRepository.save(association);
   }
 
@@ -334,7 +386,10 @@ export class patientRepository {
   /**
    * Add a clinic association for a patient
    */
-  async addClinicAssociation(patientId: string, branchId: string): Promise<PatientClinicEntity> {
+  async addClinicAssociation(
+    patientId: string,
+    branchId: string,
+  ): Promise<PatientClinicEntity> {
     // Check if association already exists
     const existing = await this.patientClinicRepository.findOne({
       where: { patientId, branchId },
@@ -347,7 +402,10 @@ export class patientRepository {
       }
       return existing;
     }
-    const association = this.patientClinicRepository.create({ patientId, branchId });
+    const association = this.patientClinicRepository.create({
+      patientId,
+      branchId,
+    });
     return this.patientClinicRepository.save(association);
   }
 

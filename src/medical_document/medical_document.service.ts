@@ -11,7 +11,11 @@ import { MedicalDocumentRepository } from './medical_document.repository';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
 import { UpdateMedicalDocumentDto } from './dto/update-medical_document.dto';
-import { security_level, uploader_type, permission_type } from 'src/common/enum/all.enum';
+import {
+  security_level,
+  uploader_type,
+  permission_type,
+} from 'src/common/enum/all.enum';
 import { FileEncryptionService } from 'src/encryption/file-encryption.service';
 import { DocumentPermissionService } from 'src/document_permission/document_permission.service';
 import { UserRepository } from 'src/user/user.repository';
@@ -56,8 +60,19 @@ export class MedicalDocumentService {
       );
     }
     // Validate file extension
-    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'dicom', 'tiff', 'tif', 'doc', 'docx'];
-    const fileExtension = file.originalname.split('.').pop()?.toLowerCase() || '';
+    const allowedExtensions = [
+      'pdf',
+      'jpg',
+      'jpeg',
+      'png',
+      'dicom',
+      'tiff',
+      'tif',
+      'doc',
+      'docx',
+    ];
+    const fileExtension =
+      file.originalname.split('.').pop()?.toLowerCase() || '';
     if (!allowedExtensions.includes(fileExtension)) {
       throw new BadRequestException(
         `File type ${fileExtension} is not allowed. Allowed types: ${allowedExtensions.join(', ')}`,
@@ -83,10 +98,14 @@ export class MedicalDocumentService {
     }
 
     // Generate file hash from buffer
-    const fileHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const fileHash = crypto
+      .createHash('sha256')
+      .update(file.buffer)
+      .digest('hex');
 
     // Check for duplicate file
-    const existingDoc = await this.documentRepository.findDocumentByHash(fileHash);
+    const existingDoc =
+      await this.documentRepository.findDocumentByHash(fileHash);
     if (existingDoc) {
       throw new ConflictException(
         `Document with this hash already exists (ID: ${existingDoc.id})`,
@@ -98,13 +117,11 @@ export class MedicalDocumentService {
     const encryptedFileName = `${uniqueId}.enc`;
 
     // Encrypt the file buffer using FileEncryptionService
-    const { encrypted, metadata: encryptionMetadata } = this.fileEncryptionService.encryptBuffer(
-      file.buffer,
-      {
+    const { encrypted, metadata: encryptionMetadata } =
+      this.fileEncryptionService.encryptBuffer(file.buffer, {
         originalName: file.originalname,
         mimeType: file.mimetype,
-      },
-    );
+      });
 
     // Upload encrypted buffer to Supabase Storage (medoc/medoc)
     const supabaseFile: any = {
@@ -208,11 +225,16 @@ export class MedicalDocumentService {
     if (isHttpUrl) {
       // Backward compatibility: older docs might still store a public URL.
       const axios = require('axios');
-      const response = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+      const response = await axios.get(fileUrl, {
+        responseType: 'arraybuffer',
+      });
       encryptedBuffer = Buffer.from(response.data);
     } else {
       // Documents stored in Supabase `medoc` bucket (object key stored in DB).
-      encryptedBuffer = await this.supabaseService.downloadFile('medoc', fileUrl);
+      encryptedBuffer = await this.supabaseService.downloadFile(
+        'medoc',
+        fileUrl,
+      );
     }
 
     if (!document.encryptionMetadata) {
@@ -229,16 +251,24 @@ export class MedicalDocumentService {
     try {
       // The encryption transformer on the entity already decrypts + parses the JSON,
       // so document.encryptionMetadata is an object, not a string.
-      const metadata = typeof document.encryptionMetadata === 'string'
-        ? JSON.parse(document.encryptionMetadata)
-        : document.encryptionMetadata;
-      let decryptedBuffer = this.fileEncryptionService.decryptBuffer(encryptedBuffer, metadata as any);
+      const metadata =
+        typeof document.encryptionMetadata === 'string'
+          ? JSON.parse(document.encryptionMetadata)
+          : document.encryptionMetadata;
+      let decryptedBuffer = this.fileEncryptionService.decryptBuffer(
+        encryptedBuffer,
+        metadata as any,
+      );
 
-      const mimeType = metadata.mimeType || this.getMimeType(document.fileExtension);
+      const mimeType =
+        metadata.mimeType || this.getMimeType(document.fileExtension);
 
       // Apply watermark to PDF files with the requesting user's name
       if (document.fileExtension === 'pdf' && requestingUserId) {
-        decryptedBuffer = await this.applyPdfWatermark(decryptedBuffer, requestingUserId);
+        decryptedBuffer = await this.applyPdfWatermark(
+          decryptedBuffer,
+          requestingUserId,
+        );
       }
 
       res.set({
@@ -248,7 +278,9 @@ export class MedicalDocumentService {
       });
       return new StreamableFile(decryptedBuffer);
     } catch (error: any) {
-      throw new BadRequestException(`Failed to decrypt document: ${error.message}`);
+      throw new BadRequestException(
+        `Failed to decrypt document: ${error.message}`,
+      );
     }
   }
 
@@ -256,7 +288,15 @@ export class MedicalDocumentService {
     createDto: CreateMedicalDocumentDto,
   ): Promise<MedicalDocumentEntity> {
     // Validate file extension
-    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'dicom', 'tiff', 'tif'];
+    const allowedExtensions = [
+      'pdf',
+      'jpg',
+      'jpeg',
+      'png',
+      'dicom',
+      'tiff',
+      'tif',
+    ];
     if (!allowedExtensions.includes(createDto.fileExtension.toLowerCase())) {
       throw new BadRequestException(
         `File type ${createDto.fileExtension} is not allowed. Allowed types: ${allowedExtensions.join(', ')}`,
@@ -284,7 +324,7 @@ export class MedicalDocumentService {
     // Encrypt file before storing (if local file path provided)
     let encryptionMetadata = null;
     let encryptedFileUrl = createDto.fileUrl;
-    
+
     if (createDto.fileUrl && createDto.fileUrl.startsWith('/')) {
       try {
         const fileMetadata = await this.fileEncryptionService.encryptFile(
@@ -299,7 +339,9 @@ export class MedicalDocumentService {
         // Update file URL to point to encrypted file
         encryptedFileUrl = `${createDto.fileUrl}.encrypted`;
       } catch (error: any) {
-        throw new BadRequestException(`File encryption failed: ${error.message}`);
+        throw new BadRequestException(
+          `File encryption failed: ${error.message}`,
+        );
       }
     }
 
@@ -307,7 +349,9 @@ export class MedicalDocumentService {
     const document = await this.documentRepository.createDocument({
       ...createDto,
       fileUrl: encryptedFileUrl,
-      encryptionMetadata: encryptionMetadata ? encryptionMetadata as any : null,
+      encryptionMetadata: encryptionMetadata
+        ? (encryptionMetadata as any)
+        : null,
       securityLevel: createDto.securityLevel || security_level.PRIVATE,
       expiresAt: createDto.expiresAt ? new Date(createDto.expiresAt) : null,
       documentDate: new Date(createDto.documentDate),
@@ -344,7 +388,13 @@ export class MedicalDocumentService {
     if (!patientId) {
       throw new BadRequestException('Patient ID is required');
     }
-    return this.documentRepository.findDocumentsByPatientOrUser(patientId, undefined, page, limit, branchId);
+    return this.documentRepository.findDocumentsByPatientOrUser(
+      patientId,
+      undefined,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   async searchDocuments(
@@ -381,7 +431,9 @@ export class MedicalDocumentService {
 
     // Authorization: only uploader or admin can update
     if (document.uploaderId !== userId && document.userId !== userId) {
-      throw new ForbiddenException('You do not have permission to update this document');
+      throw new ForbiddenException(
+        'You do not have permission to update this document',
+      );
     }
 
     // Prevent changing critical fields
@@ -415,7 +467,9 @@ export class MedicalDocumentService {
     const document = await this.getDocumentById(documentId);
 
     if (document.uploaderId !== userId && document.userId !== userId) {
-      throw new ForbiddenException('You do not have permission to archive this document');
+      throw new ForbiddenException(
+        'You do not have permission to archive this document',
+      );
     }
 
     return this.documentRepository.archiveDocument(documentId);
@@ -449,7 +503,9 @@ export class MedicalDocumentService {
     );
   }
 
-  async getDocumentsByAppointment(appointmentId: string): Promise<MedicalDocumentEntity[]> {
+  async getDocumentsByAppointment(
+    appointmentId: string,
+  ): Promise<MedicalDocumentEntity[]> {
     if (!appointmentId) {
       throw new BadRequestException('Appointment ID is required');
     }
@@ -470,7 +526,12 @@ export class MedicalDocumentService {
       throw new BadRequestException('At least one tag is required');
     }
 
-    return this.documentRepository.findDocumentsByTags(userId, tags, page, limit);
+    return this.documentRepository.findDocumentsByTags(
+      userId,
+      tags,
+      page,
+      limit,
+    );
   }
 
   async getUnverifiedDocuments(
@@ -515,15 +576,16 @@ export class MedicalDocumentService {
     outputPath: string,
   ): Promise<void> {
     const document = await this.getDocumentById(documentId);
-    
+
     if (!document.encryptionMetadata) {
       return;
     }
 
     try {
-      const metadata = typeof document.encryptionMetadata === 'string'
-        ? JSON.parse(document.encryptionMetadata)
-        : document.encryptionMetadata;
+      const metadata =
+        typeof document.encryptionMetadata === 'string'
+          ? JSON.parse(document.encryptionMetadata)
+          : document.encryptionMetadata;
       await this.fileEncryptionService.decryptFile(
         document.fileUrl,
         outputPath,
@@ -565,7 +627,9 @@ export class MedicalDocumentService {
 
     // Authorization: only uploader or owner can delete
     if (document.uploaderId !== userId && document.userId !== userId) {
-      throw new ForbiddenException('You do not have permission to delete this document');
+      throw new ForbiddenException(
+        'You do not have permission to delete this document',
+      );
     }
 
     await this.documentRepository.deleteDocument(documentId);
@@ -591,7 +655,10 @@ export class MedicalDocumentService {
         // If lookup fails, fall back to userId
       }
 
-      const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+      const timestamp = new Date()
+        .toISOString()
+        .replace('T', ' ')
+        .substring(0, 19);
       watermarkText = `${watermarkText} — ${timestamp}`;
 
       const pdfDoc = await PDFDocument.load(pdfBuffer);
@@ -628,7 +695,9 @@ export class MedicalDocumentService {
       const watermarkedBytes = await pdfDoc.save();
       return Buffer.from(watermarkedBytes);
     } catch (error: any) {
-      this.logger.warn(`Failed to apply watermark, returning original PDF: ${error.message}`);
+      this.logger.warn(
+        `Failed to apply watermark, returning original PDF: ${error.message}`,
+      );
       // Return original buffer if watermarking fails (e.g., encrypted/malformed PDF)
       return pdfBuffer;
     }

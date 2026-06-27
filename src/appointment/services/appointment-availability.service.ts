@@ -1,5 +1,10 @@
 // appointment-availability.service.ts
-import { Injectable, Logger, BadRequestException, Inject } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  Inject,
+} from '@nestjs/common';
 import { AppointmentDayRepository } from '../repositories/appointmentDay.repository';
 import { AppointmentSlotRepository } from '../repositories/appointmentSlot.repository';
 import { RecurringAppointmentRepository } from '../repositories/recurringAppointment.repository';
@@ -121,12 +126,17 @@ export class AppointmentAvailabilityService {
     // Process in batches to control concurrency
     for (let i = 0; i < dates.length; i += concurrency) {
       const batch = dates.slice(i, i + concurrency);
-      
+
       await Promise.all(
-        batch.map(date =>
+        batch.map((date) =>
           this.appointmentDayRepository
-            .ensureDayWithSlots(doctorId, clinicId, this.formatDateLocal(date), branchId)
-            .catch(err => {
+            .ensureDayWithSlots(
+              doctorId,
+              clinicId,
+              this.formatDateLocal(date),
+              branchId,
+            )
+            .catch((err) => {
               // Log error but continue with other dates
               this.logger.warn(
                 `Failed to generate day for ${this.formatDateLocal(date)}: ${err.message}`,
@@ -165,7 +175,9 @@ export class AppointmentAvailabilityService {
     today.setHours(0, 0, 0, 0);
 
     if (normalizedEnd < today) {
-      this.logger.debug(`All dates are in the past for doctor=${doctorId}, skipping generation`);
+      this.logger.debug(
+        `All dates are in the past for doctor=${doctorId}, skipping generation`,
+      );
       return;
     }
 
@@ -261,13 +273,13 @@ export class AppointmentAvailabilityService {
     );
   }
 
-      private formatDateLocal(date: Date): string {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, '0');
-        const day = String(date.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
-    }
-    
+  private formatDateLocal(date: Date): string {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
   /**
    * Ensure week has availability
    * Automatically calculates week range from start date

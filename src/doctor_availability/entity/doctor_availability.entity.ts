@@ -17,7 +17,7 @@ export class DoctorAvailabilityEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => DoctorEntity, doctor => doctor.availabilities)
+  @ManyToOne(() => DoctorEntity, (doctor) => doctor.availabilities)
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 

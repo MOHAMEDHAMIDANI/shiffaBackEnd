@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
@@ -29,7 +34,9 @@ export class PlanService {
   async createPlan(dto: CreatePlanDto): Promise<SubscriptionPlanEntity> {
     const existing = await this.planRepo.findOne({ where: { name: dto.name } });
     if (existing) {
-      throw new ConflictException(`A plan with the name "${dto.name}" already exists.`);
+      throw new ConflictException(
+        `A plan with the name "${dto.name}" already exists.`,
+      );
     }
 
     const plan = this.planRepo.create({
@@ -44,7 +51,10 @@ export class PlanService {
     return this.planRepo.save(plan);
   }
 
-  async updatePlan(id: string, dto: UpdatePlanDto): Promise<SubscriptionPlanEntity> {
+  async updatePlan(
+    id: string,
+    dto: UpdatePlanDto,
+  ): Promise<SubscriptionPlanEntity> {
     const plan = await this.planRepo.findOne({ where: { id } });
     if (!plan) {
       throw new NotFoundException(`Plan ${id} not found.`);
@@ -52,9 +62,13 @@ export class PlanService {
 
     // If renaming, check uniqueness
     if (dto.name && dto.name !== plan.name) {
-      const duplicate = await this.planRepo.findOne({ where: { name: dto.name } });
+      const duplicate = await this.planRepo.findOne({
+        where: { name: dto.name },
+      });
       if (duplicate) {
-        throw new ConflictException(`A plan with the name "${dto.name}" already exists.`);
+        throw new ConflictException(
+          `A plan with the name "${dto.name}" already exists.`,
+        );
       }
     }
 
@@ -66,7 +80,9 @@ export class PlanService {
    * Soft-delete: deactivate the plan (sets isActive = false).
    * Called by SubscriptionLifecycleService when active subscriptions exist.
    */
-  async softDeletePlan(id: string): Promise<{ deleted: boolean; message: string }> {
+  async softDeletePlan(
+    id: string,
+  ): Promise<{ deleted: boolean; message: string }> {
     const plan = await this.planRepo.findOne({ where: { id } });
     if (!plan) {
       throw new NotFoundException(`Plan ${id} not found.`);
@@ -84,7 +100,9 @@ export class PlanService {
    * Hard-delete: permanently remove the plan and its overrides.
    * Called by SubscriptionLifecycleService when no active subscriptions reference it.
    */
-  async hardDeletePlan(id: string): Promise<{ deleted: boolean; message: string }> {
+  async hardDeletePlan(
+    id: string,
+  ): Promise<{ deleted: boolean; message: string }> {
     const plan = await this.planRepo.findOne({ where: { id } });
     if (!plan) {
       throw new NotFoundException(`Plan ${id} not found.`);
@@ -107,7 +125,9 @@ export class PlanService {
     return this.planRepo.find({ order: { tier: 'ASC', createdAt: 'ASC' } });
   }
 
-  async findActivePlanByTier(tier: SubscriptionPlanTier): Promise<SubscriptionPlanEntity | null> {
+  async findActivePlanByTier(
+    tier: SubscriptionPlanTier,
+  ): Promise<SubscriptionPlanEntity | null> {
     return this.planRepo.findOne({ where: { tier, isActive: true } });
   }
 
@@ -117,7 +137,9 @@ export class PlanService {
 
   // ─── Clinic Plan Override CRUD ──────────────────────────────────────────
 
-  async createClinicOverride(dto: CreateClinicOverrideDto): Promise<ClinicPlanOverrideEntity> {
+  async createClinicOverride(
+    dto: CreateClinicOverrideDto,
+  ): Promise<ClinicPlanOverrideEntity> {
     // Verify plan exists
     const plan = await this.planRepo.findOne({ where: { id: dto.planId } });
     if (!plan) {
@@ -146,7 +168,10 @@ export class PlanService {
     return this.overrideRepo.save(override);
   }
 
-  async updateClinicOverride(id: string, dto: UpdateClinicOverrideDto): Promise<ClinicPlanOverrideEntity> {
+  async updateClinicOverride(
+    id: string,
+    dto: UpdateClinicOverrideDto,
+  ): Promise<ClinicPlanOverrideEntity> {
     const override = await this.overrideRepo.findOne({ where: { id } });
     if (!override) {
       throw new NotFoundException(`Clinic plan override ${id} not found.`);
@@ -155,7 +180,8 @@ export class PlanService {
     if (dto.maxDoctors !== undefined) override.maxDoctors = dto.maxDoctors;
     if (dto.maxBranches !== undefined) override.maxBranches = dto.maxBranches;
     if (dto.features !== undefined) override.features = dto.features;
-    if (dto.yearlyPriceDZD !== undefined) override.yearlyPriceDZD = dto.yearlyPriceDZD;
+    if (dto.yearlyPriceDZD !== undefined)
+      override.yearlyPriceDZD = dto.yearlyPriceDZD;
     if (dto.notes !== undefined) override.notes = dto.notes;
 
     return this.overrideRepo.save(override);
@@ -167,10 +193,14 @@ export class PlanService {
       throw new NotFoundException(`Clinic plan override ${id} not found.`);
     }
     await this.overrideRepo.remove(override);
-    return { message: 'Override removed. Clinic will now use the base plan values.' };
+    return {
+      message: 'Override removed. Clinic will now use the base plan values.',
+    };
   }
 
-  async getClinicOverrides(clinicId: string): Promise<ClinicPlanOverrideEntity[]> {
+  async getClinicOverrides(
+    clinicId: string,
+  ): Promise<ClinicPlanOverrideEntity[]> {
     return this.overrideRepo.find({
       where: { clinicId },
       relations: ['plan'],
@@ -179,7 +209,10 @@ export class PlanService {
   }
 
   async getOverrideById(id: string): Promise<ClinicPlanOverrideEntity> {
-    const override = await this.overrideRepo.findOne({ where: { id }, relations: ['plan'] });
+    const override = await this.overrideRepo.findOne({
+      where: { id },
+      relations: ['plan'],
+    });
     if (!override) {
       throw new NotFoundException(`Clinic plan override ${id} not found.`);
     }
@@ -190,7 +223,10 @@ export class PlanService {
    * Find the override for a specific clinic + plan combination.
    * Used by SubscriptionLifecycleService.resolveEffectivePlan().
    */
-  async findOverrideForClinicPlan(clinicId: string, planId: string): Promise<ClinicPlanOverrideEntity | null> {
+  async findOverrideForClinicPlan(
+    clinicId: string,
+    planId: string,
+  ): Promise<ClinicPlanOverrideEntity | null> {
     return this.overrideRepo.findOne({ where: { clinicId, planId } });
   }
 }

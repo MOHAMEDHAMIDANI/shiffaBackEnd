@@ -1,4 +1,9 @@
-import { Column, Entity, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+} from 'typeorm';
 import { payment_method, payment_status } from 'src/common/enum/all.enum';
 
 @Entity('billing_payment')
@@ -15,7 +20,11 @@ export class BillingPaymentEntity {
   @Column({ type: 'enum', enum: payment_method, default: payment_method.CASH })
   method: payment_method;
 
-  @Column({ type: 'enum', enum: payment_status, default: payment_status.COMPLETED })
+  @Column({
+    type: 'enum',
+    enum: payment_status,
+    default: payment_status.COMPLETED,
+  })
   status: payment_status;
 
   @Column({ type: 'varchar', length: 200, nullable: true })

@@ -36,7 +36,9 @@ export class DocumentRecordLinkService {
     // Validate relationship type
     if (createDto.relationshipType) {
       const validTypes = Object.values(RelationshipType);
-      if (!validTypes.includes(createDto.relationshipType as RelationshipType)) {
+      if (
+        !validTypes.includes(createDto.relationshipType as RelationshipType)
+      ) {
         throw new BadRequestException(
           `Invalid relationship type. Allowed types: ${validTypes.join(', ')}`,
         );
@@ -58,7 +60,8 @@ export class DocumentRecordLinkService {
     // Create link
     const link = await this.linkRepository.createLink({
       ...createDto,
-      relationshipType: createDto.relationshipType || RelationshipType.REFERENCE,
+      relationshipType:
+        createDto.relationshipType || RelationshipType.REFERENCE,
       createdAt: new Date(),
     });
 
@@ -75,31 +78,30 @@ export class DocumentRecordLinkService {
 
     const link = await this.linkRepository.findLink(documentId, recordId);
     if (!link) {
-      throw new NotFoundException(
-        'Link between document and record not found',
-      );
+      throw new NotFoundException('Link between document and record not found');
     }
     return link;
   }
 
-  async getDocumentsForRecord(recordId: string): Promise<DocumentRecordLinkEntity[]> {
+  async getDocumentsForRecord(
+    recordId: string,
+  ): Promise<DocumentRecordLinkEntity[]> {
     if (!recordId) {
       throw new BadRequestException('Record ID is required');
     }
     return this.linkRepository.findDocumentsByRecordId(recordId);
   }
 
-  async getRecordsForDocument(documentId: string): Promise<DocumentRecordLinkEntity[]> {
+  async getRecordsForDocument(
+    documentId: string,
+  ): Promise<DocumentRecordLinkEntity[]> {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
     }
     return this.linkRepository.findRecordsByDocumentId(documentId);
   }
 
-  async deleteLink(
-    documentId: string,
-    recordId: string,
-  ): Promise<void> {
+  async deleteLink(documentId: string, recordId: string): Promise<void> {
     if (!documentId || !recordId) {
       throw new BadRequestException('Document ID and Record ID are required');
     }

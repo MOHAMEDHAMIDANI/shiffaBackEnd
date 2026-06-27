@@ -36,13 +36,27 @@ export class ChatGateway {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {
-    this.eventEmitter.on('message.sent', (data) => this.handleMessageSent(data));
-    this.eventEmitter.on('message.edited', (data) => this.handleMessageEdited(data));
-    this.eventEmitter.on('message.deleted', (data) => this.handleMessageDeleted(data));
-    this.eventEmitter.on('messages.read', (data) => this.handleMessagesRead(data));
-    this.eventEmitter.on('typing.started', (data) => this.handleTypingStarted(data));
-    this.eventEmitter.on('typing.stopped', (data) => this.handleTypingStopped(data));
-    this.eventEmitter.on('user.mentioned', (data) => this.handleUserMentioned(data));
+    this.eventEmitter.on('message.sent', (data) =>
+      this.handleMessageSent(data),
+    );
+    this.eventEmitter.on('message.edited', (data) =>
+      this.handleMessageEdited(data),
+    );
+    this.eventEmitter.on('message.deleted', (data) =>
+      this.handleMessageDeleted(data),
+    );
+    this.eventEmitter.on('messages.read', (data) =>
+      this.handleMessagesRead(data),
+    );
+    this.eventEmitter.on('typing.started', (data) =>
+      this.handleTypingStarted(data),
+    );
+    this.eventEmitter.on('typing.stopped', (data) =>
+      this.handleTypingStopped(data),
+    );
+    this.eventEmitter.on('user.mentioned', (data) =>
+      this.handleUserMentioned(data),
+    );
   }
 
   async handleConnection(client: Socket) {
@@ -78,13 +92,15 @@ export class ChatGateway {
         userType as ParticipantType,
       );
 
-    conversations.forEach((conv) => {
-      client.join(`conversation:${conv.id}`);
-    });
+      conversations.forEach((conv) => {
+        client.join(`conversation:${conv.id}`);
+      });
 
-    client.join(`user:${userId}`);
-  } catch (error) {
-      this.logger.warn(`Chat client ${client.id} auth failed: ${error.message}`);
+      client.join(`user:${userId}`);
+    } catch (error) {
+      this.logger.warn(
+        `Chat client ${client.id} auth failed: ${error.message}`,
+      );
       client.disconnect(true);
     }
   }
@@ -108,7 +124,13 @@ export class ChatGateway {
   @SubscribeMessage('typing_start')
   async handleTypingStart(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string; userId: string; userType: string; userName?: string },
+    @MessageBody()
+    data: {
+      conversationId: string;
+      userId: string;
+      userType: string;
+      userName?: string;
+    },
   ) {
     await this.typingService.startTyping(data);
   }
@@ -124,7 +146,13 @@ export class ChatGateway {
   @SubscribeMessage('mark_as_read')
   async handleMarkAsRead(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string; userId: string; userType: string; messageIds?: string[] },
+    @MessageBody()
+    data: {
+      conversationId: string;
+      userId: string;
+      userType: string;
+      messageIds?: string[];
+    },
   ) {
     await this.messageService.markAsRead({
       conversationId: data.conversationId,
@@ -148,7 +176,10 @@ export class ChatGateway {
       .emit('message_edited', { message: data.message });
   }
 
-  private handleMessageDeleted(data: { messageId: string; conversationId: string }) {
+  private handleMessageDeleted(data: {
+    messageId: string;
+    conversationId: string;
+  }) {
     if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
@@ -169,7 +200,11 @@ export class ChatGateway {
       });
   }
 
-  private handleTypingStarted(data: { conversationId: string; userId: string; userName?: string }) {
+  private handleTypingStarted(data: {
+    conversationId: string;
+    userId: string;
+    userName?: string;
+  }) {
     if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
@@ -179,7 +214,10 @@ export class ChatGateway {
       });
   }
 
-  private handleTypingStopped(data: { conversationId: string; userId: string }) {
+  private handleTypingStopped(data: {
+    conversationId: string;
+    userId: string;
+  }) {
     if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)

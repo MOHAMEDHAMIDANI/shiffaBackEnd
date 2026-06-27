@@ -19,7 +19,7 @@ export class RoomEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => WardEntity, ward => ward.rooms, { onDelete: 'CASCADE' })
+  @ManyToOne(() => WardEntity, (ward) => ward.rooms, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'ward_id' })
   ward: WardEntity;
 
@@ -46,7 +46,7 @@ export class RoomEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @OneToMany(() => BedEntity, bed => bed.room)
+  @OneToMany(() => BedEntity, (bed) => bed.room)
   beds: BedEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

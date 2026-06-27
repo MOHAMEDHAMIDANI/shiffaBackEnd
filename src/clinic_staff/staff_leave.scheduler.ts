@@ -31,7 +31,10 @@ export class StaffLeaveScheduler {
         `Checked ${allStaff.length} staff, processed ${changed} ON_LEAVE statuses.`,
       );
     } catch (error) {
-      this.logger.error(`Leave status reset failed: ${error.message}`, error.stack);
+      this.logger.error(
+        `Leave status reset failed: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }

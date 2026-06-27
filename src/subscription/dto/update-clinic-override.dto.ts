@@ -1,5 +1,10 @@
 import {
-  IsInt, IsOptional, IsNumber, IsObject, IsString, Min,
+  IsInt,
+  IsOptional,
+  IsNumber,
+  IsObject,
+  IsString,
+  Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -16,7 +21,9 @@ export class UpdateClinicOverrideDto {
   @Min(0)
   maxBranches?: number;
 
-  @ApiPropertyOptional({ example: { inpatient: true, analytics: true, billing: true } })
+  @ApiPropertyOptional({
+    example: { inpatient: true, analytics: true, billing: true },
+  })
   @IsOptional()
   @IsObject()
   features?: Record<string, boolean>;

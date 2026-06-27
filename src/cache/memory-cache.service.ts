@@ -2,11 +2,11 @@
  * ============================================================================
  * In-Memory Cache Service — Drop-in replacement for Redis cache operations
  * ============================================================================
- * 
+ *
  * Replaces Redis CACHE client with a simple in-memory Map + TTL approach.
  * Supports all the Redis-like operations used throughout the codebase:
  *   get, set, setex, del, exists, incr, expire, keys, sadd, smembers, srem
- * 
+ *
  * TRADEOFF: Data is lost on restart (acceptable for caches, OTP attempts,
  * dedup keys, etc.). For production with multiple instances, consider
  * Redis or a shared cache layer.
@@ -31,7 +31,9 @@ export class MemoryCacheService implements OnModuleDestroy {
   constructor() {
     // Periodic cleanup of expired entries every 60 seconds
     this.cleanupInterval = setInterval(() => this.cleanup(), 60_000);
-    this.logger.log('MemoryCacheService initialized (in-memory cache, no Redis)');
+    this.logger.log(
+      'MemoryCacheService initialized (in-memory cache, no Redis)',
+    );
   }
 
   onModuleDestroy() {

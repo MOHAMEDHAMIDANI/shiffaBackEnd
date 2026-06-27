@@ -9,7 +9,12 @@ import { PatientModule } from 'src/patient/patient.module';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([NoteEntity]), JwtModule.register({}), PatientModule, ClinicMemberModule],
+  imports: [
+    TypeOrmModule.forFeature([NoteEntity]),
+    JwtModule.register({}),
+    PatientModule,
+    ClinicMemberModule,
+  ],
   controllers: [NoteController],
   providers: [NoteService, NoteRepository],
   exports: [NoteService, NoteRepository, TypeOrmModule],

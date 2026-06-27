@@ -26,7 +26,10 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 @Controller('user')
 @UseGuards(AuthGuard)
 export class UserController {
-  constructor(private readonly userService: UserService , private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly supabaseService: SupabaseService,
+  ) {}
 
   /** GET /user/profile – return the authenticated user's profile */
   @Get('profile')
@@ -36,29 +39,35 @@ export class UserController {
 
   /** PATCH /user/profile – update basic info (name, language,) */
   @Patch('profile')
-  async updateProfile(
-    @Req() req: Request,
-    @Body() dto: UpdateProfileDto,
-  ) {
+  async updateProfile(@Req() req: Request, @Body() dto: UpdateProfileDto) {
     return this.userService.updateProfile(req.user!.sub, dto);
   }
 
   @Patch('profile/image')
   @UseInterceptors(FileInterceptor('file'))
-   async uploadDoc(@UploadedFile() file: Express.Multer.File , @Req() req: Request) {
-      const user = await this.userService.getProfile(req.user!.sub);
+  async uploadDoc(
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: Request,
+  ) {
+    const user = await this.userService.getProfile(req.user!.sub);
     if (!user) {
       throw new Error('User not found');
     }
-    const { message, path, publicUrl } = await this.supabaseService.uploadFile(file , {
-      bucket: 'profile',
-      folder: 'profile',
-      previousPublicUrl: user.profileImageUrl || null,
-    });
-    if(!publicUrl) {
+    const { message, path, publicUrl } = await this.supabaseService.uploadFile(
+      file,
+      {
+        bucket: 'profile',
+        folder: 'profile',
+        previousPublicUrl: user.profileImageUrl || null,
+      },
+    );
+    if (!publicUrl) {
       throw new Error('Failed to upload file');
     }
-    const updated = await this.userService.updateProfileImageUrl(req.user!.sub, publicUrl);
+    const updated = await this.userService.updateProfileImageUrl(
+      req.user!.sub,
+      publicUrl,
+    );
     if (!updated) {
       throw new Error('Failed to update user profile with image URL');
     }

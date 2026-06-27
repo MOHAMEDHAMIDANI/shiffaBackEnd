@@ -8,4 +8,3 @@ import { MemoryCacheModule } from 'src/cache/memory-cache.module';
   exports: [SecurityAuditService],
 })
 export class SecurityAuditModule {}
-

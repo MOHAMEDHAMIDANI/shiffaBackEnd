@@ -22,17 +22,14 @@ import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 export class AnalyticsController {
   private readonly logger = new Logger(AnalyticsController.name);
 
-  constructor(private readonly analyticsService: AnalyticsService) { }
+  constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get('patient')
   @RequirePlan([])
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @UseGuards(RolesGuard)
   @Roles(role_type.PATIENT, role_type.USER)
-  async getPatientAnalytics(
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
+  async getPatientAnalytics(@Req() req: Request, @Res() res: Response) {
     try {
       const userId = req.user.sub;
       const data = await this.analyticsService.getPatientAnalytics(userId);
@@ -49,7 +46,11 @@ export class AnalyticsController {
   @Get('doctor')
   @UseGuards(RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
-  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
+  @RequirePlan([
+    SubscriptionPlanTier.CLINIC,
+    SubscriptionPlanTier.PREMIUM,
+    SubscriptionPlanTier.ENTERPRISE,
+  ])
   async getDoctorAnalytics(
     @Req() req: Request,
     @Res() res: Response,
@@ -57,7 +58,10 @@ export class AnalyticsController {
   ) {
     try {
       const currentUserId = req.user.sub;
-      const data = await this.analyticsService.getDoctorAnalytics(currentUserId, doctorId);
+      const data = await this.analyticsService.getDoctorAnalytics(
+        currentUserId,
+        doctorId,
+      );
       return res.send(data);
     } catch (err) {
       this.logger.error('getDoctorAnalytics error:', err);
@@ -70,13 +74,13 @@ export class AnalyticsController {
 
   @Get('clinic-owner')
   @UseGuards(RolesGuard)
-    @Roles(role_type.CLINIC_OWNER , role_type.RECEPTIONIST, role_type.NURSE)
-  @RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
-
-  async getClinicOwnerAnalytics(
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
+  @Roles(role_type.CLINIC_OWNER, role_type.RECEPTIONIST, role_type.NURSE)
+  @RequirePlan([
+    SubscriptionPlanTier.CLINIC,
+    SubscriptionPlanTier.PREMIUM,
+    SubscriptionPlanTier.ENTERPRISE,
+  ])
+  async getClinicOwnerAnalytics(@Req() req: Request, @Res() res: Response) {
     try {
       const userId = req.user.sub;
       const data = await this.analyticsService.getClinicOwnerAnalytics(userId);

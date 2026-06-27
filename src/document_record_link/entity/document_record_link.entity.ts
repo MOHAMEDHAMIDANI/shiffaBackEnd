@@ -1,6 +1,13 @@
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { MedicalRecordEntity } from 'src/medical_record/entity/medical_record.entity';
-import { Entity, PrimaryColumn, ManyToOne, JoinColumn, CreateDateColumn, Column } from 'typeorm';
+import {
+  Entity,
+  PrimaryColumn,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+  Column,
+} from 'typeorm';
 
 @Entity('document_record_link')
 export class DocumentRecordLinkEntity {

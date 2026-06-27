@@ -93,11 +93,19 @@ export class ServiceRequestEntity {
   @Column({ type: 'enum', enum: service_request_type })
   type: service_request_type;
 
-  @Column({ type: 'enum', enum: service_request_priority, default: service_request_priority.MEDIUM })
+  @Column({
+    type: 'enum',
+    enum: service_request_priority,
+    default: service_request_priority.MEDIUM,
+  })
   priority: service_request_priority;
 
   @Index()
-  @Column({ type: 'enum', enum: service_request_status, default: service_request_status.PENDING })
+  @Column({
+    type: 'enum',
+    enum: service_request_status,
+    default: service_request_status.PENDING,
+  })
   status: service_request_status;
 
   @Column({ type: 'varchar', length: 300, nullable: true })
@@ -106,7 +114,7 @@ export class ServiceRequestEntity {
   @Column({ type: 'text', nullable: true })
   description: string;
 
-  /** 
+  /**
    * @deprecated Use ServiceRequestOccurrenceEntity instead.
    * Kept for backward compat reads of old data.
    */
@@ -128,10 +136,19 @@ export class ServiceRequestEntity {
   totalOccurrences: number | null;
 
   /** Alert sent X minutes before each occurrence */
-  @Column({ type: 'int', name: 'reminder_minutes_before', default: 15, nullable: true })
+  @Column({
+    type: 'int',
+    name: 'reminder_minutes_before',
+    default: 15,
+    nullable: true,
+  })
   reminderMinutesBefore: number;
 
-  @OneToMany(() => ServiceRequestOccurrenceEntity, (occ) => occ.serviceRequest, { cascade: true })
+  @OneToMany(
+    () => ServiceRequestOccurrenceEntity,
+    (occ) => occ.serviceRequest,
+    { cascade: true },
+  )
   occurrences: ServiceRequestOccurrenceEntity[];
 
   // ─── Scheduling ──────────────────────────────────────────

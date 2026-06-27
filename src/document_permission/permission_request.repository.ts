@@ -58,7 +58,9 @@ export class PermissionRequestRepository {
     });
   }
 
-  async findPendingByPatient(patientId: string): Promise<PermissionRequestEntity[]> {
+  async findPendingByPatient(
+    patientId: string,
+  ): Promise<PermissionRequestEntity[]> {
     return this.permissionRequestRepository.find({
       where: { patientId, status: 'PENDING' },
       order: { requestedAt: 'DESC' },

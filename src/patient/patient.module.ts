@@ -27,7 +27,7 @@ import { PatientDoctorEntity } from './entity/patient-doctor.entity';
       PatientDoctorEntity,
       MedicalDocumentEntity,
       MedicalRecordEntity,
-      ClinicEntity
+      ClinicEntity,
     ]),
     JwtModule.register({}),
     ConfigModule,
@@ -36,7 +36,13 @@ import { PatientDoctorEntity } from './entity/patient-doctor.entity';
     ClinicBranchModule,
   ],
   controllers: [PatientController, PatientClinicController],
-  providers: [PatientService, patientRepository, MedicalDocumentRepository, MedicalRecordRepository, PatientClinicRepository],
+  providers: [
+    PatientService,
+    patientRepository,
+    MedicalDocumentRepository,
+    MedicalRecordRepository,
+    PatientClinicRepository,
+  ],
   exports: [PatientService, patientRepository, TypeOrmModule],
 })
 export class PatientModule {}

@@ -24,7 +24,7 @@ export class ClinicFilterSubscriber implements EntitySubscriberInterface {
     return 'all'; // Listen to all entities conceptually or return undefined
   }
 
-  // BeforeInsert, BeforeUpdate could be handled here to enforce clinicId 
+  // BeforeInsert, BeforeUpdate could be handled here to enforce clinicId
   // if we had a mechanism to extract the current Context (e.g. ClsService).
   // Without AsyncLocalStorage (ALS) / request-scoped providers, passing the clinicId
   // down to the subscriber is non-trivial. It is generally safer to enforce at the Service layer.

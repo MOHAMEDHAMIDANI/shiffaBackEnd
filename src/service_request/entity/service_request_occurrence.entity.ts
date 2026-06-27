@@ -19,7 +19,9 @@ export class ServiceRequestOccurrenceEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => ServiceRequestEntity, (sr) => sr.occurrences, { onDelete: 'CASCADE' })
+  @ManyToOne(() => ServiceRequestEntity, (sr) => sr.occurrences, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'service_request_id' })
   serviceRequest: ServiceRequestEntity;
 
@@ -45,7 +47,11 @@ export class ServiceRequestOccurrenceEntity {
   completedById: string | null;
 
   @Index()
-  @Column({ type: 'enum', enum: occurrence_status, default: occurrence_status.PENDING })
+  @Column({
+    type: 'enum',
+    enum: occurrence_status,
+    default: occurrence_status.PENDING,
+  })
   status: occurrence_status;
 
   @Column({ type: 'boolean', name: 'reminder_sent', default: false })

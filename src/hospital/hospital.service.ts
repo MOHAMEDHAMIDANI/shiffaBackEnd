@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull, DataSource, In } from 'typeorm';
 import { DepartmentEntity } from './entity/department.entity';
@@ -35,21 +40,33 @@ export class HospitalService {
 
   // ─── Department ──────────────────────────────────────────
 
-  async createDepartment(data: Partial<DepartmentEntity>): Promise<DepartmentEntity> {
+  async createDepartment(
+    data: Partial<DepartmentEntity>,
+  ): Promise<DepartmentEntity> {
     return this.deptRepo.save(this.deptRepo.create(data));
   }
 
   async getDepartments(clinicId: string): Promise<DepartmentEntity[]> {
-    return this.deptRepo.find({ where: { clinicId, isActive: true }, relations: ['wards'], order: { name: 'ASC' } });
+    return this.deptRepo.find({
+      where: { clinicId, isActive: true },
+      relations: ['wards'],
+      order: { name: 'ASC' },
+    });
   }
 
   async getDepartmentById(id: string): Promise<DepartmentEntity> {
-    const dept = await this.deptRepo.findOne({ where: { id }, relations: ['wards'] });
+    const dept = await this.deptRepo.findOne({
+      where: { id },
+      relations: ['wards'],
+    });
     if (!dept) throw new NotFoundException(`Department ${id} not found`);
     return dept;
   }
 
-  async updateDepartment(id: string, data: Partial<DepartmentEntity>): Promise<DepartmentEntity> {
+  async updateDepartment(
+    id: string,
+    data: Partial<DepartmentEntity>,
+  ): Promise<DepartmentEntity> {
     await this.getDepartmentById(id);
     await this.deptRepo.update(id, data);
     return this.getDepartmentById(id);
@@ -62,7 +79,11 @@ export class HospitalService {
   }
 
   async getWards(departmentId: string): Promise<WardEntity[]> {
-    return this.wardRepo.find({ where: { departmentId, isActive: true }, relations: ['rooms'], order: { name: 'ASC' } });
+    return this.wardRepo.find({
+      where: { departmentId, isActive: true },
+      relations: ['rooms'],
+      order: { name: 'ASC' },
+    });
   }
 
   async updateWard(id: string, data: Partial<WardEntity>): Promise<WardEntity> {
@@ -77,7 +98,11 @@ export class HospitalService {
   }
 
   async getRooms(wardId: string): Promise<RoomEntity[]> {
-    return this.roomRepo.find({ where: { wardId, isActive: true }, relations: ['beds'], order: { roomNumber: 'ASC' } });
+    return this.roomRepo.find({
+      where: { wardId, isActive: true },
+      relations: ['beds'],
+      order: { roomNumber: 'ASC' },
+    });
   }
 
   async updateRoom(id: string, data: Partial<RoomEntity>): Promise<RoomEntity> {
@@ -92,7 +117,10 @@ export class HospitalService {
   }
 
   async getBeds(roomId: string): Promise<BedEntity[]> {
-    return this.bedRepo.find({ where: { roomId }, order: { bedNumber: 'ASC' } });
+    return this.bedRepo.find({
+      where: { roomId },
+      order: { bedNumber: 'ASC' },
+    });
   }
 
   async updateBed(id: string, data: Partial<BedEntity>): Promise<BedEntity> {
@@ -101,7 +129,8 @@ export class HospitalService {
   }
 
   async getAvailableBeds(clinicId: string): Promise<BedEntity[]> {
-    return this.bedRepo.createQueryBuilder('bed')
+    return this.bedRepo
+      .createQueryBuilder('bed')
       .innerJoin('room', 'room', 'room.id = bed.room_id')
       .innerJoin('ward', 'ward', 'ward.id = room.ward_id')
       .innerJoin('department', 'dept', 'dept.id = ward.department_id')
@@ -112,13 +141,21 @@ export class HospitalService {
 
   // ─── Bed Assignment ──────────────────────────────────────
 
-  async assignBed(data: { bedId: string; patientId: string; admissionId?: string; reason?: string; assignedById?: string }): Promise<BedAssignmentEntity> {
+  async assignBed(data: {
+    bedId: string;
+    patientId: string;
+    admissionId?: string;
+    reason?: string;
+    assignedById?: string;
+  }): Promise<BedAssignmentEntity> {
     // Check for double-booking: no active assignment for this bed
     const existing = await this.assignmentRepo.findOne({
       where: { bedId: data.bedId, dischargeDate: IsNull() },
     });
     if (existing) {
-      throw new ConflictException(`Bed ${data.bedId} is already occupied by patient ${existing.patientId}`);
+      throw new ConflictException(
+        `Bed ${data.bedId} is already occupied by patient ${existing.patientId}`,
+      );
     }
 
     // Mark bed as occupied
@@ -147,14 +184,19 @@ export class HospitalService {
   }
 
   async dischargeBed(assignmentId: string): Promise<BedAssignmentEntity> {
-    const assignment = await this.assignmentRepo.findOne({ where: { id: assignmentId } });
-    if (!assignment) throw new NotFoundException(`Bed assignment ${assignmentId} not found`);
+    const assignment = await this.assignmentRepo.findOne({
+      where: { id: assignmentId },
+    });
+    if (!assignment)
+      throw new NotFoundException(`Bed assignment ${assignmentId} not found`);
 
     assignment.dischargeDate = new Date();
     const saved = await this.assignmentRepo.save(assignment);
 
     // Mark bed as cleaning
-    await this.bedRepo.update(assignment.bedId, { status: bed_status.CLEANING });
+    await this.bedRepo.update(assignment.bedId, {
+      status: bed_status.CLEANING,
+    });
 
     // Cancel all pending/in-progress tasks for this bed assignment via proper cancelTask
     const activeTasks = await this.dataSource.manager.find(
@@ -162,9 +204,13 @@ export class HospitalService {
       {
         where: {
           bedAssignmentId: assignment.id,
-          status: In([service_request_status.PENDING, service_request_status.ASSIGNED, service_request_status.IN_PROGRESS]),
+          status: In([
+            service_request_status.PENDING,
+            service_request_status.ASSIGNED,
+            service_request_status.IN_PROGRESS,
+          ]),
         },
-      }
+      },
     );
     for (const task of activeTasks) {
       await this.serviceRequestService.cancelTask(task.id);
@@ -227,7 +273,8 @@ export class HospitalService {
   }
 
   async getActiveAssignments(clinicId: string): Promise<BedAssignmentEntity[]> {
-    return this.assignmentRepo.createQueryBuilder('assignment')
+    return this.assignmentRepo
+      .createQueryBuilder('assignment')
       .leftJoinAndSelect('assignment.bed', 'bed')
       .leftJoinAndSelect('assignment.patient', 'patient')
       .innerJoin('room', 'room', 'room.id = bed.room_id')
@@ -270,7 +317,11 @@ export class HospitalService {
 
   // ─── Full Hierarchy ──────────────────────────────────────
 
-  async getFullHierarchy(clinicId: string, branchId?: string, includeArchived: boolean = false): Promise<DepartmentEntity[]> {
+  async getFullHierarchy(
+    clinicId: string,
+    branchId?: string,
+    includeArchived: boolean = false,
+  ): Promise<DepartmentEntity[]> {
     const where: any = { clinicId };
     if (!includeArchived) {
       where.isActive = true;
@@ -278,55 +329,71 @@ export class HospitalService {
     if (branchId) {
       where.branchId = branchId;
     }
-    
-    return this.deptRepo.find({
-      where,
-      relations: ['wards', 'wards.rooms', 'wards.rooms.beds', 'wards.rooms.beds.assignments', 'wards.rooms.beds.assignments.patient'],
-      order: { name: 'ASC' },
-    }).then(depts => {
-      depts.forEach(d => {
-        d.wards?.forEach(w => {
-          w.rooms?.forEach(r => {
-            r.beds?.forEach(b => {
-              // Extract the single active assignment if it exists
-              const active = b.assignments?.find(a => !a.dischargeDate);
-              (b as any).activeAssignment = active || null;
-              // Remove the full assignments array to reduce payload size
-              delete b.assignments;
+
+    return this.deptRepo
+      .find({
+        where,
+        relations: [
+          'wards',
+          'wards.rooms',
+          'wards.rooms.beds',
+          'wards.rooms.beds.assignments',
+          'wards.rooms.beds.assignments.patient',
+        ],
+        order: { name: 'ASC' },
+      })
+      .then((depts) => {
+        depts.forEach((d) => {
+          d.wards?.forEach((w) => {
+            w.rooms?.forEach((r) => {
+              r.beds?.forEach((b) => {
+                // Extract the single active assignment if it exists
+                const active = b.assignments?.find((a) => !a.dischargeDate);
+                (b as any).activeAssignment = active || null;
+                // Remove the full assignments array to reduce payload size
+                delete b.assignments;
+              });
             });
           });
         });
+        // Manual filtering for sub-relations if not including archived
+        if (!includeArchived) {
+          depts.forEach((d) => {
+            d.wards = d.wards?.filter((w) => w.isActive) || [];
+            d.wards.forEach((w) => {
+              w.rooms = w.rooms?.filter((r) => r.isActive) || [];
+              w.rooms.forEach((r) => {
+                r.beds = r.beds?.filter((b) => b.isActive) || [];
+              });
+            });
+          });
+        }
+        return depts;
       });
-      // Manual filtering for sub-relations if not including archived
-      if (!includeArchived) {
-        depts.forEach(d => {
-          d.wards = d.wards?.filter(w => w.isActive) || [];
-          d.wards.forEach(w => {
-            w.rooms = w.rooms?.filter(r => r.isActive) || [];
-            w.rooms.forEach(r => {
-              r.beds = r.beds?.filter(b => b.isActive) || [];
-            });
-          });
-        });
-      }
-      return depts;
-    });
   }
   async deleteDepartment(id: string): Promise<void> {
-    const dept = await this.deptRepo.findOne({ where: { id }, relations: ['wards'] });
+    const dept = await this.deptRepo.findOne({
+      where: { id },
+      relations: ['wards'],
+    });
     if (!dept) throw new NotFoundException(`Department ${id} not found`);
     // Check if any sub-entities are active
-    const hasActiveWards = dept.wards?.some(w => w.isActive);
+    const hasActiveWards = dept.wards?.some((w) => w.isActive);
     if (hasActiveWards) {
-      throw new ConflictException('Cannot archive department with active wards');
+      throw new ConflictException(
+        'Cannot archive department with active wards',
+      );
     }
     await this.deptRepo.update(id, { isActive: false });
   }
 
   async deleteWard(id: string): Promise<void> {
-    const ward = await this.wardRepo.findOne({ where: { id }, relations: ['rooms'] });
+    const ward = await this.wardRepo.findOne({
+      where: { id },
+      relations: ['rooms'],
+    });
     if (!ward) throw new NotFoundException(`Ward ${id} not found`);
-    const hasActiveRooms = ward.rooms?.some(r => r.isActive);
+    const hasActiveRooms = ward.rooms?.some((r) => r.isActive);
     if (hasActiveRooms) {
       throw new ConflictException('Cannot archive ward with active rooms');
     }
@@ -334,9 +401,12 @@ export class HospitalService {
   }
 
   async deleteRoom(id: string): Promise<void> {
-    const room = await this.roomRepo.findOne({ where: { id }, relations: ['beds'] });
+    const room = await this.roomRepo.findOne({
+      where: { id },
+      relations: ['beds'],
+    });
     if (!room) throw new NotFoundException(`Room ${id} not found`);
-    const hasActiveBeds = room.beds?.some(b => b.isActive);
+    const hasActiveBeds = room.beds?.some((b) => b.isActive);
     if (hasActiveBeds) {
       throw new ConflictException('Cannot archive room with active beds');
     }
@@ -347,7 +417,9 @@ export class HospitalService {
     const bed = await this.bedRepo.findOne({ where: { id } });
     if (!bed) throw new NotFoundException(`Bed ${id} not found`);
     if (bed.status === bed_status.OCCUPIED) {
-      throw new ConflictException('Cannot archive an occupied bed. Discharge the patient first.');
+      throw new ConflictException(
+        'Cannot archive an occupied bed. Discharge the patient first.',
+      );
     }
     // We keep the bed in DB but mark as inactive to preserve BedAssignment history
     await this.bedRepo.update(id, { isActive: false });

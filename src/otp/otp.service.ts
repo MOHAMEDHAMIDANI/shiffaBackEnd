@@ -73,7 +73,9 @@ export class OtpService {
         });
         this.logger.log(`Invitation email sent successfully to ${email}`);
       } catch (error) {
-        this.logger.error(`Failed to send invitation email to ${email}: ${error.message}`);
+        this.logger.error(
+          `Failed to send invitation email to ${email}: ${error.message}`,
+        );
       }
     });
   }
@@ -108,10 +110,7 @@ export class OtpService {
     });
   }
 
-  async sendSmsOtp(
-    phoneNumber: string,
-    otp: string,
-  ): Promise<void> {
+  async sendSmsOtp(phoneNumber: string, otp: string): Promise<void> {
     await this.smsChannel.send({
       userId: 'system',
       notificationId: `otp-sms-${Date.now()}`,
@@ -126,33 +125,47 @@ export class OtpService {
    * Universal OTP sender - attempts to send via all available channels for the user
    */
   async sendOtpToAllChannels(
-    user: { email: string; phoneNumber?: string; firstName?: string; lastName?: string },
+    user: {
+      email: string;
+      phoneNumber?: string;
+      firstName?: string;
+      lastName?: string;
+    },
     otp: string,
     expirationTime: Date,
   ): Promise<void> {
     const userName = user.firstName || user.lastName || 'User';
 
     // Fire and forget execution to prevent blocking the HTTP request
-    Promise.resolve().then(async () => {
-      // 1. Always send via Email
-      try {
-        await this.sendEmailOtp(user.email, otp, userName, expirationTime);
-      } catch (error) {
-        this.logger.error(`Failed to send email OTP to ${user.email}: ${error.message}`);
-      }
-
-      // 2. Send via SMS if phoneNumber exists
-      if (user.phoneNumber) {
+    Promise.resolve()
+      .then(async () => {
+        // 1. Always send via Email
         try {
-          await this.sendSmsOtp(user.phoneNumber, otp);
-          this.logger.log(`SMS OTP sent to ${user.phoneNumber}`);
+          await this.sendEmailOtp(user.email, otp, userName, expirationTime);
         } catch (error) {
-          this.logger.warn(`Failed to send SMS OTP to ${user.phoneNumber}: ${error.message}`);
+          this.logger.error(
+            `Failed to send email OTP to ${user.email}: ${error.message}`,
+          );
         }
-      }
-    }).catch(err => {
-      this.logger.error(`Unexpected error in background OTP sending: ${err.message}`, err.stack);
-    });
+
+        // 2. Send via SMS if phoneNumber exists
+        if (user.phoneNumber) {
+          try {
+            await this.sendSmsOtp(user.phoneNumber, otp);
+            this.logger.log(`SMS OTP sent to ${user.phoneNumber}`);
+          } catch (error) {
+            this.logger.warn(
+              `Failed to send SMS OTP to ${user.phoneNumber}: ${error.message}`,
+            );
+          }
+        }
+      })
+      .catch((err) => {
+        this.logger.error(
+          `Unexpected error in background OTP sending: ${err.message}`,
+          err.stack,
+        );
+      });
   }
 
   async regenerateOtp(regenerateOtpDto: SendOtpDto): Promise<string> {
@@ -168,7 +181,7 @@ export class OtpService {
       const expirationTime = new Date(Date.now() + 15 * 60 * 1000);
       user.verificationExpiresAt = expirationTime;
       await this.userRepository.save(user);
-      
+
       await this.sendOtpToAllChannels(user, otp, expirationTime);
 
       this.logger.log(`OTP regenerated for ${email}: ${otp}`);
@@ -196,8 +209,9 @@ export class OtpService {
       if (user.verificationExpiresAt < new Date()) {
         throw new OTPExpiredException();
       }
-      const isTestOtp = otp === '000000' && TEST_USERS_EMAILS.includes(email.toLowerCase());
-      const isValidOtp = isTestOtp || await bcrypt.compare(otp, user.otp);
+      const isTestOtp =
+        otp === '000000' && TEST_USERS_EMAILS.includes(email.toLowerCase());
+      const isValidOtp = isTestOtp || (await bcrypt.compare(otp, user.otp));
       if (!isValidOtp) {
         throw new InvalidOTPException();
       }

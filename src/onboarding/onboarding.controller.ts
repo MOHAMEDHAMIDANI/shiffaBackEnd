@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Patch, Body, UseGuards, HttpCode, HttpStatus, SetMetadata } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Body,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+  SetMetadata,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { OnboardingService } from './onboarding.service';
 import { InitOnboardingDto, CompleteStepDto } from './dto/onboarding.dto';
@@ -17,7 +27,11 @@ export class OnboardingController {
   @Post('init')
   @HttpCode(HttpStatus.OK)
   init(@GetUserId() userId: string, @Body() dto: InitOnboardingDto) {
-    return this.onboardingService.initializeForUser(userId, dto.track, dto.clinicId);
+    return this.onboardingService.initializeForUser(
+      userId,
+      dto.track,
+      dto.clinicId,
+    );
   }
 
   @Get('progress')

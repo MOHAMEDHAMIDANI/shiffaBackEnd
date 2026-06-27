@@ -205,7 +205,7 @@ export enum medical_specialty {
   NEUROLOGY = 'NEUROLOGY',
   GASTROENTEROLOGY = 'GASTROENTEROLOGY',
   PULMONOLOGY = 'PULMONOLOGY',
-  PNEUMOLOGY = 'PNEUMOLOGY',           // alias kept for backward compat
+  PNEUMOLOGY = 'PNEUMOLOGY', // alias kept for backward compat
   ENDOCRINOLOGY = 'ENDOCRINOLOGY',
   RHEUMATOLOGY = 'RHEUMATOLOGY',
   NEPHROLOGY = 'NEPHROLOGY',
@@ -359,7 +359,7 @@ export enum MessageType {
   SYSTEM = 'SYSTEM',
 }
 export enum SubscriptionPlan {
-  MANAGEMENT = 'MANAGEMENT', 
+  MANAGEMENT = 'MANAGEMENT',
   STANDARD = 'STANDARD', // Management + online appointments, displayed in search
   PREMIUM = 'PREMIUM', // All features, promoted everywhere
 }
@@ -465,7 +465,6 @@ export enum NotificationStatus {
   FAILED = 'FAILED',
   SKIPPED = 'SKIPPED',
 }
-
 
 // ==================== Clinic Staff Enums ====================
 

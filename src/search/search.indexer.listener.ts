@@ -21,9 +21,15 @@ export class SearchIndexerListener {
   }
 
   @OnEvent('clinic.deleted')
-  async handleClinicDeleted(payload: { clinicId: string; branchIds?: string[] }) {
+  async handleClinicDeleted(payload: {
+    clinicId: string;
+    branchIds?: string[];
+  }) {
     this.logger.debug(`Removing clinic from index: ${payload.clinicId}`);
-    await this.indexer.removeClinicById(payload.clinicId, payload.branchIds ?? []);
+    await this.indexer.removeClinicById(
+      payload.clinicId,
+      payload.branchIds ?? [],
+    );
   }
 
   @OnEvent('branch.created')

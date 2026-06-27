@@ -46,7 +46,7 @@ export class MedicalRecordEntity {
   @Column({ type: 'varchar', length: 100 })
   recordType: string;
 
-  @Column({ type: 'json' ,transformer : getEncryptionTransformer() })
+  @Column({ type: 'json', transformer: getEncryptionTransformer() })
   data: any;
 
   @Column({ type: 'uuid' })

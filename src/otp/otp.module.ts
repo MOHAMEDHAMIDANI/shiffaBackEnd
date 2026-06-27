@@ -5,8 +5,11 @@ import { UserEntity } from 'src/user/entity/user.entity';
 import { UserModule } from 'src/user/user.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserEntity]) , forwardRef(() => UserModule)],
+  imports: [
+    TypeOrmModule.forFeature([UserEntity]),
+    forwardRef(() => UserModule),
+  ],
   providers: [OtpService],
-  exports: [OtpService]
+  exports: [OtpService],
 })
 export class OtpModule {}

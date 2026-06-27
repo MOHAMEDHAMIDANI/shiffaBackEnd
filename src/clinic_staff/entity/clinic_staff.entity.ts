@@ -57,7 +57,11 @@ export class ClinicStaffEntity {
   @Column({ name: 'branch_id', nullable: true })
   branchId: string;
 
-  @ManyToOne(() => ClinicRoleEntity, { nullable: true, onDelete: 'SET NULL', eager: true })
+  @ManyToOne(() => ClinicRoleEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+    eager: true,
+  })
   @JoinColumn({ name: 'custom_role_id' })
   customRole: ClinicRoleEntity;
 

@@ -9,7 +9,7 @@ import {
 
 /**
  * Multi-session treatment plan for a dental patient.
- * 
+ *
  * A plan contains multiple procedures spread across visits,
  * with cost estimates, insurance splits, completion tracking,
  * and digital patient consent.
@@ -49,7 +49,7 @@ export class TreatmentPlanEntity {
 
   /**
    * Planned procedures — each item has:
-   * { 
+   * {
    *   id, toothNumber?, procedureName, description, estimatedCost,
    *   insuranceCoverage?, sequenceOrder, estimatedDate?, status (pending/completed/skipped),
    *   completedAt?, completedBy?, visitId?, notes?
@@ -59,15 +59,33 @@ export class TreatmentPlanEntity {
   procedures: Record<string, any>[];
 
   /** Total estimated cost (sum of all procedures) */
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0, name: 'total_estimated_cost' })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    name: 'total_estimated_cost',
+  })
   totalEstimatedCost: number;
 
   /** Insurance coverage estimate */
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0, name: 'insurance_coverage' })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    name: 'insurance_coverage',
+  })
   insuranceCoverage: number;
 
   /** Patient out-of-pocket estimate */
-  @Column({ type: 'decimal', precision: 10, scale: 2, default: 0, name: 'patient_cost' })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    default: 0,
+    name: 'patient_cost',
+  })
   patientCost: number;
 
   /** Completion percentage (0-100) */

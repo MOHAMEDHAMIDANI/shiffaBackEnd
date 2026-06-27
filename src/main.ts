@@ -54,7 +54,10 @@ async function bootstrap() {
   app.useGlobalFilters(new AllExceptionsFilter());
 
   const configService = app.get(ConfigService);
-  const corsOrigin = configService.get<string>('CORS_ORIGIN', 'http://localhost:3001');
+  const corsOrigin = configService.get<string>(
+    'CORS_ORIGIN',
+    'http://localhost:3001',
+  );
   app.enableCors({
     origin: corsOrigin.split(',').map((o) => o.trim()),
     credentials: true,
@@ -69,7 +72,7 @@ async function bootstrap() {
         // Add profiling integration
         require('@sentry/profiling-node').nodeProfilingIntegration(),
       ],
-      tracesSampleRate: 1.0, 
+      tracesSampleRate: 1.0,
       profilesSampleRate: 1.0,
     });
   }

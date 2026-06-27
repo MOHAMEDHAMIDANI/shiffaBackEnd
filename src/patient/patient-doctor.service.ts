@@ -1,23 +1,29 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PatientDoctorEntity } from './entity/patient-doctor.entity';
 import { PatientEntity } from './entity/patient.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { CreatePatientDoctorDto, UpdatePatientDoctorDto } from './dto/patient-doctor.dto';
+import {
+  CreatePatientDoctorDto,
+  UpdatePatientDoctorDto,
+} from './dto/patient-doctor.dto';
 import { patientRepository } from './patient.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { UserRepository } from 'src/user/user.repository';
-
 
 @Injectable()
 export class PatientDoctorService {
   constructor(
     @InjectRepository(PatientDoctorEntity)
     private patientDoctorRepo: Repository<PatientDoctorEntity>,
-    private readonly patientRepository : patientRepository,
-    private readonly doctorRepository : DoctorRepository,
-    private readonly userrepository : UserRepository
+    private readonly patientRepository: patientRepository,
+    private readonly doctorRepository: DoctorRepository,
+    private readonly userrepository: UserRepository,
   ) {}
 
   async create(dto: CreatePatientDoctorDto): Promise<PatientDoctorEntity> {
@@ -30,13 +36,20 @@ export class PatientDoctorService {
       throw new NotFoundException('Doctor not found');
     }
 
-    const whereClause: any = { patientId: dto.patientId, doctorId: dto.doctorId };
+    const whereClause: any = {
+      patientId: dto.patientId,
+      doctorId: dto.doctorId,
+    };
     if (dto.branchId) {
       whereClause.branchId = dto.branchId;
     }
-    const existing = await this.patientDoctorRepo.findOne({ where: whereClause });
+    const existing = await this.patientDoctorRepo.findOne({
+      where: whereClause,
+    });
     if (existing) {
-      throw new ConflictException('This patient-doctor relationship already exists');
+      throw new ConflictException(
+        'This patient-doctor relationship already exists',
+      );
     }
 
     const newRelation = this.patientDoctorRepo.create({
@@ -52,7 +65,7 @@ export class PatientDoctorService {
   async findAllForPatient(patientId: string): Promise<PatientDoctorEntity[]> {
     const patient = await this.userrepository.findOneById(patientId);
     return this.patientDoctorRepo.find({
-      where: { patientId : patient.id },
+      where: { patientId: patient.id },
       relations: ['doctor'],
     });
   }
@@ -60,7 +73,7 @@ export class PatientDoctorService {
   async findAllForDoctor(doctorId: string): Promise<PatientDoctorEntity[]> {
     const doctor = await this.userrepository.findOneById(doctorId);
     return this.patientDoctorRepo.find({
-      where: { doctorId : doctor.id },
+      where: { doctorId: doctor.id },
       relations: ['patient'],
     });
   }
@@ -73,7 +86,10 @@ export class PatientDoctorService {
     return relation;
   }
 
-  async update(id: string, dto: UpdatePatientDoctorDto): Promise<PatientDoctorEntity> {
+  async update(
+    id: string,
+    dto: UpdatePatientDoctorDto,
+  ): Promise<PatientDoctorEntity> {
     const relation = await this.findOne(id);
     Object.assign(relation, dto);
     return this.patientDoctorRepo.save(relation);

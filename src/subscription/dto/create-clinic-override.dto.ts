@@ -1,5 +1,11 @@
 import {
-  IsUUID, IsInt, IsOptional, IsNumber, IsObject, IsString, Min,
+  IsUUID,
+  IsInt,
+  IsOptional,
+  IsNumber,
+  IsObject,
+  IsString,
+  Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -12,24 +18,36 @@ export class CreateClinicOverrideDto {
   @IsUUID()
   planId: string;
 
-  @ApiPropertyOptional({ example: 25, description: 'Override max doctors (null = use base plan)' })
+  @ApiPropertyOptional({
+    example: 25,
+    description: 'Override max doctors (null = use base plan)',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)
   maxDoctors?: number;
 
-  @ApiPropertyOptional({ example: 10, description: 'Override max branches (null = use base plan)' })
+  @ApiPropertyOptional({
+    example: 10,
+    description: 'Override max branches (null = use base plan)',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)
   maxBranches?: number;
 
-  @ApiPropertyOptional({ example: { inpatient: true, analytics: true }, description: 'Feature overrides merged on top of base plan' })
+  @ApiPropertyOptional({
+    example: { inpatient: true, analytics: true },
+    description: 'Feature overrides merged on top of base plan',
+  })
   @IsOptional()
   @IsObject()
   features?: Record<string, boolean>;
 
-  @ApiPropertyOptional({ example: 39.99, description: 'Custom yearly price for this clinic' })
+  @ApiPropertyOptional({
+    example: 39.99,
+    description: 'Custom yearly price for this clinic',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)

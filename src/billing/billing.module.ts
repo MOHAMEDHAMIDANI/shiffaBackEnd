@@ -38,7 +38,12 @@ import { ConfigModule } from '@nestjs/config';
     ConfigModule,
   ],
   controllers: [BillingController],
-  providers: [BillingService, InvoicePdfService, BillingReportsService, OverdueTrackingJob],
+  providers: [
+    BillingService,
+    InvoicePdfService,
+    BillingReportsService,
+    OverdueTrackingJob,
+  ],
   exports: [BillingService, InvoicePdfService, BillingReportsService],
 })
 export class BillingModule {}

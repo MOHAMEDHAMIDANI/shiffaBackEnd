@@ -487,7 +487,9 @@ export class ClinicStaffService {
     ) {
       branchAssignment = await this.resolveBranchAssignment(adminId, {
         branchId:
-          dto.branchIds !== undefined ? undefined : dto.branchId ?? staff.branchId,
+          dto.branchIds !== undefined
+            ? undefined
+            : (dto.branchId ?? staff.branchId),
         branchIds: dto.branchIds,
         allBranches: dto.allBranches,
         homeClinicId: staff.clinicId,
@@ -528,16 +530,16 @@ export class ClinicStaffService {
       }
     }
 
-    const { branchIds: _branchIds, allBranches: _allBranches, ...staffUpdate } =
-      dto as UpdateClinicStaffDto & {
-        branchIds?: string[];
-        allBranches?: boolean;
-      };
+    const {
+      branchIds: _branchIds,
+      allBranches: _allBranches,
+      ...staffUpdate
+    } = dto as UpdateClinicStaffDto & {
+      branchIds?: string[];
+      allBranches?: boolean;
+    };
 
-    if (
-      branchAssignment &&
-      branchAssignment.homeClinicId !== staff.clinicId
-    ) {
+    if (branchAssignment && branchAssignment.homeClinicId !== staff.clinicId) {
       staffUpdate.clinicId = branchAssignment.homeClinicId;
       if (staff.customRoleId) {
         const role = await this.roleRepository.findById(staff.customRoleId);
@@ -558,7 +560,9 @@ export class ClinicStaffService {
 
       // Auto-add staff to branch chat channels
       try {
-        const participantType = this.mapRoleToParticipantType(dto.role || staff.role);
+        const participantType = this.mapRoleToParticipantType(
+          dto.role || staff.role,
+        );
         const chatBranchIds = branchAssignment.allBranches
           ? []
           : branchAssignment.branchIds.length
@@ -574,7 +578,9 @@ export class ClinicStaffService {
           );
         }
       } catch (err) {
-        this.logger.warn(`Failed to add staff to chat channels: ${err.message}`);
+        this.logger.warn(
+          `Failed to add staff to chat channels: ${err.message}`,
+        );
       }
     }
 
@@ -707,8 +713,10 @@ export class ClinicStaffService {
   }
 
   async findMyStaffRecord(userId: string, clinicId: string): Promise<any> {
-    this.logger.debug(`Finding staff record for user ${userId} in clinic ${clinicId}`);
-    
+    this.logger.debug(
+      `Finding staff record for user ${userId} in clinic ${clinicId}`,
+    );
+
     const staff = await this.staffRepository.findOne({
       where: { userId, clinicId },
       relations: ['user', 'customRole'],
@@ -720,17 +728,22 @@ export class ClinicStaffService {
     }
 
     // If not found, check if this user is the clinic owner
-    const isOwner = await this.clinicOwnerRepository.findByUserAndClinic(userId, clinicId);
+    const isOwner = await this.clinicOwnerRepository.findByUserAndClinic(
+      userId,
+      clinicId,
+    );
 
     if (isOwner) {
-      this.logger.debug(`User ${userId} identified as clinic owner for ${clinicId}`);
+      this.logger.debug(
+        `User ${userId} identified as clinic owner for ${clinicId}`,
+      );
       return {
         id: 'owner',
         userId,
         clinicId,
         role: role_type.CLINIC_OWNER,
         isOwner: true,
-        user: isOwner.user || { id: userId }, 
+        user: isOwner.user || { id: userId },
         customRole: {
           name: 'Clinic Owner',
           permissions: Object.values(staff_permission),
@@ -738,7 +751,9 @@ export class ClinicStaffService {
       };
     }
 
-    this.logger.warn(`No staff or owner record found for user ${userId} in clinic ${clinicId}`);
+    this.logger.warn(
+      `No staff or owner record found for user ${userId} in clinic ${clinicId}`,
+    );
     // Still nothing? Return null instead of throwing to avoid frontend crashes
     return null;
   }
@@ -1181,28 +1196,34 @@ export class ClinicStaffService {
 
   async getStaffRolesWithCounts(clinicId: string, branchId?: string) {
     // 1. Count active staff grouped by system role
-    const systemRoleCounts = await this.staffRepository.getStaffRoleCounts(clinicId, branchId);
+    const systemRoleCounts = await this.staffRepository.getStaffRoleCounts(
+      clinicId,
+      branchId,
+    );
 
     // 2. Get custom roles for this clinic
     const customRoles = await this.roleRepository.findAllByClinic(clinicId);
 
     // 3. Count active staff per custom role
-    const customRoleCounts = await this.staffRepository.getCustomRoleCounts(clinicId, branchId);
+    const customRoleCounts = await this.staffRepository.getCustomRoleCounts(
+      clinicId,
+      branchId,
+    );
 
     // 4. Merge into unified response
     return [
-      ...systemRoleCounts.map(r => ({
+      ...systemRoleCounts.map((r) => ({
         role: r.role,
         label: r.role.replace(/_/g, ' '),
         activeCount: parseInt(r.count, 10),
         isCustom: false,
       })),
-      ...customRoles.map(cr => ({
+      ...customRoles.map((cr) => ({
         role: cr.id,
         label: cr.name,
         activeCount: parseInt(
-          customRoleCounts.find(c => c.customRoleId === cr.id)?.count || '0',
-          10
+          customRoleCounts.find((c) => c.customRoleId === cr.id)?.count || '0',
+          10,
         ),
         isCustom: true,
       })),

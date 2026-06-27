@@ -4,6 +4,6 @@ import { DoctorClinicService } from './doctor_clinic.service';
 
 @Module({
   controllers: [DoctorClinicController],
-  providers: [DoctorClinicService]
+  providers: [DoctorClinicService],
 })
 export class DoctorClinicModule {}

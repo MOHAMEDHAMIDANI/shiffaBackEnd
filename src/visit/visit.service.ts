@@ -7,7 +7,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { VisitEntity } from './entity/visit.entity';
-import { CreateVisitDto, UpdateVisitDto, VisitFilterDto } from './dto/visit.dto';
+import {
+  CreateVisitDto,
+  UpdateVisitDto,
+  VisitFilterDto,
+} from './dto/visit.dto';
 import { visit_status } from 'src/common/enum/all.enum';
 
 @Injectable()
@@ -18,7 +22,11 @@ export class VisitService {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  async create(clinicId: string, userId: string, dto: CreateVisitDto): Promise<VisitEntity> {
+  async create(
+    clinicId: string,
+    userId: string,
+    dto: CreateVisitDto,
+  ): Promise<VisitEntity> {
     const finalClinicId = clinicId || dto.clinicId;
     const visit = this.visitRepo.create({
       ...dto,
@@ -33,7 +41,15 @@ export class VisitService {
   }
 
   async findAll(clinicId: string, filter: VisitFilterDto) {
-    const { patientId, doctorId, branchId, status, visitType, page = 1, limit = 20 } = filter;
+    const {
+      patientId,
+      doctorId,
+      branchId,
+      status,
+      visitType,
+      page = 1,
+      limit = 20,
+    } = filter;
     const qb = this.visitRepo
       .createQueryBuilder('v')
       .leftJoin('doctor', 'dr', 'dr.id = v.doctor_id')
@@ -43,7 +59,7 @@ export class VisitService {
     // SCOPING LOGIC: Prioritize Branch/Doctor filtering for history
     if (patientId) {
       qb.where('v.patientId = :patientId', { patientId });
-      
+
       if (doctorId && doctorId !== 'undefined') {
         // Doctor's View: All visits for this patient by this doctor
         qb.andWhere('v.doctorId = :doctorId', { doctorId });
@@ -58,9 +74,10 @@ export class VisitService {
       // General list (not patient history)
       qb.where('v.clinicId = :clinicId', { clinicId });
       if (branchId) qb.andWhere('v.branchId = :branchId', { branchId });
-      if (doctorId && doctorId !== 'undefined') qb.andWhere('v.doctorId = :doctorId', { doctorId });
+      if (doctorId && doctorId !== 'undefined')
+        qb.andWhere('v.doctorId = :doctorId', { doctorId });
     }
-    
+
     if (status) qb.andWhere('v.status = :status', { status });
     if (visitType) qb.andWhere('v.visitType = :visitType', { visitType });
 
@@ -91,17 +108,17 @@ export class VisitService {
       'br.id AS br_id',
       'br.address AS br_address',
       'br.wilaya AS br_wilaya',
-      'br.commune AS br_commune'
+      'br.commune AS br_commune',
     ])
-    .orderBy('v.createdAt', 'DESC')
-    .skip((page - 1) * limit)
-    .take(limit);
+      .orderBy('v.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
 
     const total = await qb.getCount();
     const raw = await qb.getRawMany();
-    
+
     return {
-      data: raw.map(r => ({
+      data: raw.map((r) => ({
         id: r.v_id,
         patientId: r.v_patient_id,
         doctorId: r.v_doctor_id,
@@ -122,23 +139,27 @@ export class VisitService {
         appointmentId: r.v_appointment_id,
         createdAt: r.v_created_at,
         updatedAt: r.v_updated_at,
-        doctor: r.dr_id ? {
-          id: r.dr_id,
-          user: {
-            firstName: r.u_firstname,
-            lastName: r.u_lastname
-          }
-        } : null,
-        branch: r.br_id ? {
-          id: r.br_id,
-          address: r.br_address,
-          wilaya: r.br_wilaya,
-          commune: r.br_commune
-        } : null
+        doctor: r.dr_id
+          ? {
+              id: r.dr_id,
+              user: {
+                firstName: r.u_firstname,
+                lastName: r.u_lastname,
+              },
+            }
+          : null,
+        branch: r.br_id
+          ? {
+              id: r.br_id,
+              address: r.br_address,
+              wilaya: r.br_wilaya,
+              commune: r.br_commune,
+            }
+          : null,
       })),
       total,
       page,
-      limit
+      limit,
     };
   }
 
@@ -148,7 +169,12 @@ export class VisitService {
     return visit;
   }
 
-  async update(clinicId: string, id: string, userId: string, dto: UpdateVisitDto): Promise<VisitEntity> {
+  async update(
+    clinicId: string,
+    id: string,
+    userId: string,
+    dto: UpdateVisitDto,
+  ): Promise<VisitEntity> {
     const visit = await this.findOne(clinicId, id);
     if (visit.status === visit_status.CANCELLED) {
       throw new ForbiddenException('Cannot update a cancelled visit');

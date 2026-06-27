@@ -43,7 +43,9 @@ export class DocumentAccessGuard implements CanActivate {
 
     if (!userId) {
       this.logger.warn('DocumentAccessGuard: No authenticated user found');
-      throw new ForbiddenException('Authentication required for document access');
+      throw new ForbiddenException(
+        'Authentication required for document access',
+      );
     }
 
     const accessContext = {
@@ -96,15 +98,18 @@ export class DocumentAccessGuard implements CanActivate {
       throw new ForbiddenException(accessDecision.reason);
     }
 
-    const suspiciousEvents = await this.securityMonitoringService.detectSuspiciousActivity({
-      documentId,
-      accessedBy: userId,
-      ipAddress: ip,
-      location: request.headers['x-location'],
-    });
+    const suspiciousEvents =
+      await this.securityMonitoringService.detectSuspiciousActivity({
+        documentId,
+        accessedBy: userId,
+        ipAddress: ip,
+        location: request.headers['x-location'],
+      });
 
     if (suspiciousEvents.some((event) => event.severity === 'CRITICAL')) {
-      throw new UnauthorizedException('Access blocked due to security concerns');
+      throw new UnauthorizedException(
+        'Access blocked due to security concerns',
+      );
     }
 
     request.permission = accessDecision.permission;

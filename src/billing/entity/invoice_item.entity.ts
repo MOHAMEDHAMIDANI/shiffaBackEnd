@@ -1,4 +1,11 @@
-import { Column, Entity, ManyToOne, JoinColumn, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  ManyToOne,
+  JoinColumn,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+} from 'typeorm';
 import { InvoiceEntity } from './invoice.entity';
 
 @Entity('billing_invoice_item')
@@ -9,7 +16,9 @@ export class InvoiceItemEntity {
   @Column({ type: 'uuid', name: 'invoice_id' })
   invoiceId: string;
 
-  @ManyToOne(() => InvoiceEntity, invoice => invoice.items, { onDelete: 'CASCADE' })
+  @ManyToOne(() => InvoiceEntity, (invoice) => invoice.items, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'invoice_id' })
   invoice: InvoiceEntity;
 
@@ -25,7 +34,13 @@ export class InvoiceItemEntity {
   @Column({ type: 'decimal', precision: 10, scale: 2, name: 'unit_price' })
   unitPrice: number;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, name: 'discount_pct', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    name: 'discount_pct',
+    default: 0,
+  })
   discountPct: number;
 
   /** Computed: quantity * unitPrice * (1 - discountPct/100) */

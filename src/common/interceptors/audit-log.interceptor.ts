@@ -25,8 +25,8 @@ export class AuditLogInterceptor implements NestInterceptor {
       // Log before execution
       this.logger.log(
         `[AUDIT] User: ${userId} (${role}) | Clinic: ${clinicId} | Action: ${method} ${url} | Payload: ${JSON.stringify(
-          this.sanitizePayload(body)
-        )}`
+          this.sanitizePayload(body),
+        )}`,
       );
     }
 
@@ -34,12 +34,16 @@ export class AuditLogInterceptor implements NestInterceptor {
       tap({
         next: (val: unknown) => {
           if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-            this.logger.log(`[AUDIT] Action: ${method} ${url} | Status: SUCCESS`);
+            this.logger.log(
+              `[AUDIT] Action: ${method} ${url} | Status: SUCCESS`,
+            );
           }
         },
         error: (err: Error) => {
           if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-            this.logger.error(`[AUDIT] Action: ${method} ${url} | Status: FAILED | Error: ${err.message}`);
+            this.logger.error(
+              `[AUDIT] Action: ${method} ${url} | Status: FAILED | Error: ${err.message}`,
+            );
           }
         },
       }),

@@ -68,7 +68,7 @@ export class ChatEventsListener {
             where: { id: assoc.branchId },
             select: ['clinicId'],
           });
-          
+
           if (branch?.clinicId) {
             await this.addDoctorToClinicChatWithRetry(
               assoc.doctor.userId,
@@ -99,7 +99,11 @@ export class ChatEventsListener {
     } catch (error) {
       if (attempt < this.MAX_RETRIES) {
         await this.delay(this.RETRY_DELAY_MS * attempt);
-        return this.addDoctorToBranchChatWithRetry(userId, branchId, attempt + 1);
+        return this.addDoctorToBranchChatWithRetry(
+          userId,
+          branchId,
+          attempt + 1,
+        );
       } else {
         this.logger.error(
           `Failed to add doctor ${userId} to branch chat ${branchId} after ${this.MAX_RETRIES} attempts`,
@@ -115,11 +119,17 @@ export class ChatEventsListener {
   ): Promise<void> {
     try {
       await this.conversationService.addDoctorToClinicChat(userId, clinicId);
-      this.logger.log(`✓ Doctor ${userId} added to clinic staff chat ${clinicId}`);
+      this.logger.log(
+        `✓ Doctor ${userId} added to clinic staff chat ${clinicId}`,
+      );
     } catch (error) {
       if (attempt < this.MAX_RETRIES) {
         await this.delay(this.RETRY_DELAY_MS * attempt);
-        return this.addDoctorToClinicChatWithRetry(userId, clinicId, attempt + 1);
+        return this.addDoctorToClinicChatWithRetry(
+          userId,
+          clinicId,
+          attempt + 1,
+        );
       } else {
         this.logger.error(
           `Failed to add doctor ${userId} to clinic chat ${clinicId} after ${this.MAX_RETRIES} attempts`,
@@ -186,7 +196,11 @@ export class ChatEventsListener {
           error?.message,
         );
         await this.delay(this.RETRY_DELAY_MS * attempt);
-        return this.createClinicChatWithRetry(clinicId, clinicOwnerId, attempt + 1);
+        return this.createClinicChatWithRetry(
+          clinicId,
+          clinicOwnerId,
+          attempt + 1,
+        );
       } else {
         this.logger.error(
           `Failed to create clinic staff chat for clinic ${clinicId} after ${this.MAX_RETRIES} attempts`,
@@ -240,7 +254,11 @@ export class ChatEventsListener {
           error?.message,
         );
         await this.delay(this.RETRY_DELAY_MS * attempt);
-        return this.createBranchChatWithRetry(branchId, clinicOwnerId, attempt + 1);
+        return this.createBranchChatWithRetry(
+          branchId,
+          clinicOwnerId,
+          attempt + 1,
+        );
       } else {
         this.logger.error(
           `Failed to create branch staff chat for branch ${branchId} after ${this.MAX_RETRIES} attempts`,

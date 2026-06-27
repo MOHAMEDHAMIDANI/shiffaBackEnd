@@ -36,10 +36,13 @@ export class CalendarService {
     return events.map((event) => this.sanitizeEvent(event)) as ClinicEvent[];
   }
 
-  async create(createDto: CreateClinicEventDto, userId: string): Promise<ClinicEvent[]> {
+  async create(
+    createDto: CreateClinicEventDto,
+    userId: string,
+  ): Promise<ClinicEvent[]> {
     const events: ClinicEvent[] = [];
     const repeatGroupId = createDto.repeatRule !== 'none' ? uuidv4() : null;
-    
+
     // Determine how many events to generate based on repeatRule
     let count = 1;
     if (createDto.repeatRule === 'daily') count = 365;
@@ -87,7 +90,7 @@ export class CalendarService {
     }
 
     const savedEvents = await this.eventRepo.save(events);
-    
+
     // Schedule reminder jobs for the new events
     for (const savedEvent of savedEvents) {
       if (!savedEvent.reminders || savedEvent.reminders.length === 0) continue;
@@ -96,10 +99,15 @@ export class CalendarService {
       }
     }
 
-    return savedEvents.map((event) => this.sanitizeEvent(event)) as ClinicEvent[];
+    return savedEvents.map((event) =>
+      this.sanitizeEvent(event),
+    ) as ClinicEvent[];
   }
 
-  async update(id: string, updateDto: UpdateClinicEventDto): Promise<ClinicEvent> {
+  async update(
+    id: string,
+    updateDto: UpdateClinicEventDto,
+  ): Promise<ClinicEvent> {
     const event = await this.eventRepo.findOne({
       where: { id },
       relations: ['reminders'],
@@ -130,14 +138,14 @@ export class CalendarService {
         });
       }
       const savedEvent = await this.eventRepo.save(event);
-      
+
       // Schedule reminder jobs for the updated event
       if (savedEvent.reminders && savedEvent.reminders.length > 0) {
         for (const reminder of savedEvent.reminders) {
           await this.scheduleReminderJob(savedEvent, reminder);
         }
       }
-      
+
       return this.sanitizeEvent(savedEvent) as ClinicEvent;
     }
 
@@ -167,10 +175,13 @@ export class CalendarService {
     }
   }
 
-  private async scheduleReminderJob(event: ClinicEvent, reminder: ClinicEventReminder) {
+  private async scheduleReminderJob(
+    event: ClinicEvent,
+    reminder: ClinicEventReminder,
+  ) {
     const startAt = this.normalizeDate(event.startAt, 'event start time');
     const fireTimeMs = startAt.getTime() - reminder.offsetMin * 60_000;
-    
+
     // Past fire times: skip scheduling if the fire time has already passed
     if (fireTimeMs <= Date.now()) {
       return;
@@ -182,8 +193,8 @@ export class CalendarService {
       { reminderId: reminder.id, scheduledFireTime: fireTimeMs },
       {
         startAfter: new Date(fireTimeMs),
-        singletonKey: `calendar-reminder:${reminder.id}`
-      }
+        singletonKey: `calendar-reminder:${reminder.id}`,
+      },
     );
   }
 
@@ -208,9 +219,10 @@ export class CalendarService {
     return {
       ...event,
       reminders: event.reminders.map((reminder) => {
-        const { event: _event, ...safeReminder } = reminder as ClinicEventReminder & {
-          event?: ClinicEvent;
-        };
+        const { event: _event, ...safeReminder } =
+          reminder as ClinicEventReminder & {
+            event?: ClinicEvent;
+          };
         return safeReminder as ClinicEventReminder;
       }),
     };

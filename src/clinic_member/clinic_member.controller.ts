@@ -1,4 +1,12 @@
-import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ClinicMemberService } from './clinic_member.service';
 import { ClinicMemberEntity } from './entity/clinic_member.entity';
 import { AuthGuard } from 'src/auth/auth.guard';

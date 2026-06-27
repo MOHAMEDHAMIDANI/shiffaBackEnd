@@ -1,4 +1,11 @@
-import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  IsArray,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 
 export class EmergencyAccessDto {
   @IsArray()
@@ -17,7 +24,14 @@ export class EmergencyAccessDto {
   @IsNotEmpty()
   justification: string;
 
-  @IsEnum(['CARDIAC_EMERGENCY', 'TRAUMA', 'DRUG_INTERACTION', 'ALLERGIES', 'SURGERY', 'OTHER'])
+  @IsEnum([
+    'CARDIAC_EMERGENCY',
+    'TRAUMA',
+    'DRUG_INTERACTION',
+    'ALLERGIES',
+    'SURGERY',
+    'OTHER',
+  ])
   emergencyType:
     | 'CARDIAC_EMERGENCY'
     | 'TRAUMA'

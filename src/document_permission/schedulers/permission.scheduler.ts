@@ -16,7 +16,10 @@ export class PermissionScheduler {
         this.logger.log(`Cleaned up ${count} expired permissions`);
       }
     } catch (error) {
-      this.logger.error(`Failed to cleanup expired permissions: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to cleanup expired permissions: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }

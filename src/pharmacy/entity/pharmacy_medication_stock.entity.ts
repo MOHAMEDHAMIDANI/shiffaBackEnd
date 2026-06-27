@@ -42,7 +42,12 @@ export class PharmacyMedicationStockEntity {
   @Column({ name: 'medication_id', nullable: true })
   medicationId: string;
 
-  @Column({ name: 'custom_medication_name', type: 'varchar', length: 255, nullable: true })
+  @Column({
+    name: 'custom_medication_name',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
   customMedicationName: string;
 
   @Column({ type: 'varchar', length: 50, nullable: true })

@@ -24,12 +24,18 @@ import { QueueSessionEntity } from './queue_session.entity';
 @Index(['queueSessionId', 'priorityScore', 'joinedAt'])
 @Index('uq_active_ticket_per_user_session', ['userId', 'queueSessionId'], {
   unique: true,
-  where: '"user_id" IS NOT NULL AND "status" NOT IN (\'CANCELLED\', \'NO_SHOW\')',
+  where:
+    '"user_id" IS NOT NULL AND "status" NOT IN (\'CANCELLED\', \'NO_SHOW\')',
 })
-@Index('uq_active_ticket_per_patient_session', ['patientId', 'queueSessionId'], {
-  unique: true,
-  where: '"patient_id" IS NOT NULL AND "status" NOT IN (\'CANCELLED\', \'NO_SHOW\')',
-})
+@Index(
+  'uq_active_ticket_per_patient_session',
+  ['patientId', 'queueSessionId'],
+  {
+    unique: true,
+    where:
+      '"patient_id" IS NOT NULL AND "status" NOT IN (\'CANCELLED\', \'NO_SHOW\')',
+  },
+)
 export class QueueTicketEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

@@ -61,7 +61,8 @@ describe('DocumentPermissionService', () => {
       allowedActions: [permission_type.VIEW, permission_type.DOWNLOAD] as any,
     });
 
-    const payload = documentPermissionRepository.createPermission.mock.calls[0][0];
+    const payload =
+      documentPermissionRepository.createPermission.mock.calls[0][0];
     expect(payload.allowedActions).toEqual(['VIEW', 'DOWNLOAD']);
   });
 

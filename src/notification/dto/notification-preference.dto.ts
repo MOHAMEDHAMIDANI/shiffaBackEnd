@@ -1,4 +1,10 @@
-import { IsEnum, IsBoolean, IsOptional, IsArray, ValidateNested } from 'class-validator';
+import {
+  IsEnum,
+  IsBoolean,
+  IsOptional,
+  IsArray,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { notification_category } from 'src/common/enum/all.enum';
 
@@ -9,7 +15,6 @@ export class UpdatePreferenceItemDto {
   @IsOptional()
   @IsBoolean()
   inAppEnabled?: boolean;
-
 
   @IsOptional()
   @IsBoolean()

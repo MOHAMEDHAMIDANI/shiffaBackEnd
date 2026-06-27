@@ -1,6 +1,12 @@
 import {
-  Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn,
-  ManyToOne, JoinColumn, Unique,
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  ManyToOne,
+  JoinColumn,
+  Unique,
 } from 'typeorm';
 import { SubscriptionPlanEntity } from './subscription_plan.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
@@ -38,7 +44,13 @@ export class ClinicPlanOverrideEntity {
   features: Record<string, boolean> | null;
 
   /** Override: custom yearly price for this clinic (null = use base plan price) */
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'yearly_price_dzd', nullable: true })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'yearly_price_dzd',
+    nullable: true,
+  })
   yearlyPriceDZD: number | null;
 
   /** Admin note explaining why this override exists */

@@ -1,5 +1,12 @@
-
-import { Injectable, BadRequestException, NotFoundException, ConflictException, Inject, forwardRef, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+  Inject,
+  forwardRef,
+  Logger,
+} from '@nestjs/common';
 import { patientRepository } from './patient.repository';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -29,7 +36,9 @@ export class PatientService {
   /**
    * Create a new patient record linked to a user
    */
-  async createPatient(createPatientDto: CreatePatientDto): Promise<PatientEntity> {
+  async createPatient(
+    createPatientDto: CreatePatientDto,
+  ): Promise<PatientEntity> {
     if (!createPatientDto.userId) {
       throw new BadRequestException('userId is required for patient creation');
     }
@@ -42,7 +51,8 @@ export class PatientService {
       throw new ConflictException('This user already has a patient record');
     }
 
-    const patient = await this.patientRepository.createPatient(createPatientDto);
+    const patient =
+      await this.patientRepository.createPatient(createPatientDto);
 
     // Ensure the linked user has the PATIENT role
     await this.userRepository.update(createPatientDto.userId, {
@@ -60,13 +70,19 @@ export class PatientService {
     createClinicPatientDto: CreateClinicPatientDto,
   ): Promise<PatientEntity> {
     if (!createClinicPatientDto.clinicId) {
-      throw new BadRequestException('clinicId is required for clinic patient creation');
+      throw new BadRequestException(
+        'clinicId is required for clinic patient creation',
+      );
     }
 
-    const patient = await this.patientRepository.createClinicPatient(createClinicPatientDto);
+    const patient = await this.patientRepository.createClinicPatient(
+      createClinicPatientDto,
+    );
 
     // Resolve a valid Branch ID for the junction table (avoid FK 500 errors)
-    const branchId = await this.resolveToBranchId(createClinicPatientDto.clinicId);
+    const branchId = await this.resolveToBranchId(
+      createClinicPatientDto.clinicId,
+    );
 
     // Add junction table entry for multi-clinic support
     await this.patientRepository.addClinicAssociation(patient.id, branchId);
@@ -100,7 +116,9 @@ export class PatientService {
   async getPatientByUserId(userId: string): Promise<PatientEntity> {
     const patient = await this.patientRepository.findPatientByUserId(userId);
     if (!patient) {
-      throw new NotFoundException(`Patient record not found for user ${userId}`);
+      throw new NotFoundException(
+        `Patient record not found for user ${userId}`,
+      );
     }
     return patient;
   }
@@ -122,11 +140,14 @@ export class PatientService {
         page,
         limit,
         doctorId,
-        branchIds
+        branchIds,
       );
     }
 
-    const data = await this.patientRepository.findPatientsByClinicId(clinicId, branchIds);
+    const data = await this.patientRepository.findPatientsByClinicId(
+      clinicId,
+      branchIds,
+    );
     return { data };
   }
 
@@ -190,8 +211,9 @@ export class PatientService {
 
     // Validate clinic patient exists
     const clinicPatient = await this.getPatientById(patientId);
-    const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(patientId);
-    
+    const oldClinicIds =
+      await this.patientRepository.getClinicIdsForPatient(patientId);
+
     if (!clinicPatient.branchId && oldClinicIds.length === 0) {
       throw new BadRequestException(
         'Only clinic-created patient records can be linked to users',
@@ -199,7 +221,8 @@ export class PatientService {
     }
 
     // Check if user already has a patient record — auto-merge if so
-    const existingPatient = await this.patientRepository.findPatientByUserId(userId);
+    const existingPatient =
+      await this.patientRepository.findPatientByUserId(userId);
     if (existingPatient) {
       this.logger.log(
         `User ${userId} already has patient ${existingPatient.id} — auto-merging clinic patient ${patientId}`,
@@ -209,7 +232,9 @@ export class PatientService {
       const mergedData = this.mergePatientData(existingPatient, clinicPatient);
       const updateDto: UpdatePatientDto = {
         dateOfBirth: mergedData.dateOfBirth
-          ? (mergedData.dateOfBirth instanceof Date ? mergedData.dateOfBirth.toISOString().split('T')[0] : mergedData.dateOfBirth)
+          ? mergedData.dateOfBirth instanceof Date
+            ? mergedData.dateOfBirth.toISOString().split('T')[0]
+            : mergedData.dateOfBirth
           : undefined,
         gender: mergedData.gender,
         bloodType: mergedData.bloodType,
@@ -227,8 +252,13 @@ export class PatientService {
 
       // Migrate documents & records from clinic patient to the user
       try {
-        const migratedDocs = await this.documentRepository.migrateDocumentsToUser(patientId, userId);
-        const migratedRecords = await this.recordRepository.migrateRecordsToUser(patientId, userId);
+        const migratedDocs =
+          await this.documentRepository.migrateDocumentsToUser(
+            patientId,
+            userId,
+          );
+        const migratedRecords =
+          await this.recordRepository.migrateRecordsToUser(patientId, userId);
         this.logger.log(
           `Migrated ${migratedDocs} documents and ${migratedRecords} records from clinic patient ${patientId} to user ${userId}`,
         );
@@ -241,17 +271,26 @@ export class PatientService {
       // Add clinic association via junction table (multi-clinic support)
       // The existing patient now belongs to this clinic too
       if (clinicPatient.branchId) {
-        await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.branchId);
+        await this.patientRepository.addClinicAssociation(
+          existingPatient.id,
+          clinicPatient.branchId,
+        );
       }
 
       // Also preserve any existing clinic associations from the clinic patient
       try {
-        const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(patientId);
+        const oldClinicIds =
+          await this.patientRepository.getClinicIdsForPatient(patientId);
         for (const cid of oldClinicIds) {
-          await this.patientRepository.addClinicAssociation(existingPatient.id, cid);
+          await this.patientRepository.addClinicAssociation(
+            existingPatient.id,
+            cid,
+          );
         }
       } catch (error: any) {
-        this.logger.warn(`Failed to migrate clinic associations: ${error.message}`);
+        this.logger.warn(
+          `Failed to migrate clinic associations: ${error.message}`,
+        );
       }
 
       // Archive the clinic patient record (it's now merged)
@@ -274,13 +313,22 @@ export class PatientService {
 
     // Add clinic association via junction table
     if (clinicPatient.branchId) {
-      await this.patientRepository.addClinicAssociation(patientId, clinicPatient.branchId);
+      await this.patientRepository.addClinicAssociation(
+        patientId,
+        clinicPatient.branchId,
+      );
     }
 
     // Migrate documents and records from patientId to the new userId
     try {
-      const migratedDocs = await this.documentRepository.migrateDocumentsToUser(patientId, userId);
-      const migratedRecords = await this.recordRepository.migrateRecordsToUser(patientId, userId);
+      const migratedDocs = await this.documentRepository.migrateDocumentsToUser(
+        patientId,
+        userId,
+      );
+      const migratedRecords = await this.recordRepository.migrateRecordsToUser(
+        patientId,
+        userId,
+      );
       this.logger.log(
         `Migrated ${migratedDocs} documents and ${migratedRecords} records from patient ${patientId} to user ${userId}`,
       );
@@ -302,8 +350,10 @@ export class PatientService {
     userId: string,
   ): Promise<PatientEntity> {
     const clinicPatient = await this.getPatientById(clinicPatientId);
-    const existingPatient = await this.patientRepository.findPatientByUserId(userId);
-    const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(clinicPatientId);
+    const existingPatient =
+      await this.patientRepository.findPatientByUserId(userId);
+    const oldClinicIds =
+      await this.patientRepository.getClinicIdsForPatient(clinicPatientId);
 
     if (!clinicPatient.branchId && oldClinicIds.length === 0) {
       throw new BadRequestException(
@@ -312,16 +362,18 @@ export class PatientService {
     }
 
     if (!existingPatient) {
-      throw new NotFoundException(
-        `No patient record found for user ${userId}`,
-      );
+      throw new NotFoundException(`No patient record found for user ${userId}`);
     }
 
     // Merge clinic patient data into user's patient record
     const mergedData = this.mergePatientData(existingPatient, clinicPatient);
     // Convert Date to string for DTO
     const updateDto: UpdatePatientDto = {
-      dateOfBirth: mergedData.dateOfBirth ? (mergedData.dateOfBirth instanceof Date ? mergedData.dateOfBirth.toISOString().split('T')[0] : mergedData.dateOfBirth) : undefined,
+      dateOfBirth: mergedData.dateOfBirth
+        ? mergedData.dateOfBirth instanceof Date
+          ? mergedData.dateOfBirth.toISOString().split('T')[0]
+          : mergedData.dateOfBirth
+        : undefined,
       gender: mergedData.gender,
       bloodType: mergedData.bloodType,
       height: mergedData.height,
@@ -341,17 +393,26 @@ export class PatientService {
 
     // Add clinic association via junction table (multi-clinic support)
     if (clinicPatient.branchId) {
-      await this.patientRepository.addClinicAssociation(existingPatient.id, clinicPatient.branchId);
+      await this.patientRepository.addClinicAssociation(
+        existingPatient.id,
+        clinicPatient.branchId,
+      );
     }
 
     // Preserve any other clinic associations from the clinic patient
     try {
-      const oldClinicIds = await this.patientRepository.getClinicIdsForPatient(clinicPatientId);
+      const oldClinicIds =
+        await this.patientRepository.getClinicIdsForPatient(clinicPatientId);
       for (const cid of oldClinicIds) {
-        await this.patientRepository.addClinicAssociation(existingPatient.id, cid);
+        await this.patientRepository.addClinicAssociation(
+          existingPatient.id,
+          cid,
+        );
       }
     } catch (error: any) {
-      this.logger.warn(`Failed to migrate clinic associations: ${error.message}`);
+      this.logger.warn(
+        `Failed to migrate clinic associations: ${error.message}`,
+      );
     }
 
     // Archive the clinic patient record
@@ -402,7 +463,7 @@ export class PatientService {
       searchTerm,
       limit || 20,
       doctorId,
-      ids
+      ids,
     );
   }
 
@@ -510,7 +571,11 @@ export class PatientService {
       if (branchId) {
         await this.patientRepository.addClinicAssociation(patient.id, branchId);
         if (doctorId) {
-          await this.patientRepository.addDoctorAssociation(patient.id, doctorId, branchId);
+          await this.patientRepository.addDoctorAssociation(
+            patient.id,
+            doctorId,
+            branchId,
+          );
         }
       }
     } else if (doctorId) {
@@ -520,7 +585,6 @@ export class PatientService {
 
     return this.patientRepository.findPatientById(patient.id);
   }
-
 
   /**
    * Create a new user account for an existing clinic patient and link them.
@@ -534,7 +598,9 @@ export class PatientService {
     // 1 – Validate the patient exists and has no user yet
     const patient = await this.getPatientById(patientId);
     if (patient.userId) {
-      throw new ConflictException('This patient already has a linked user account');
+      throw new ConflictException(
+        'This patient already has a linked user account',
+      );
     }
 
     // 2 – Check no duplicate user with this phone/email
@@ -543,7 +609,9 @@ export class PatientService {
       phoneNumber,
     );
     if (existingUser) {
-      throw new ConflictException('A user with this phone number or email already exists');
+      throw new ConflictException(
+        'A user with this phone number or email already exists',
+      );
     }
 
     // 3 – Create the user
@@ -557,23 +625,37 @@ export class PatientService {
     });
 
     // 4 – Link the patient to the new user
-    const linkedPatient = await this.patientRepository.linkPatientToUser(patientId, newUser.id);
+    const linkedPatient = await this.patientRepository.linkPatientToUser(
+      patientId,
+      newUser.id,
+    );
     await this.userRepository.update(newUser.id, { role: role_type.PATIENT });
 
     // Add clinic association via junction table
     if (patient.branchId) {
-      await this.patientRepository.addClinicAssociation(patientId, patient.branchId);
+      await this.patientRepository.addClinicAssociation(
+        patientId,
+        patient.branchId,
+      );
     }
 
     // 5 – Migrate documents & records
     try {
-      const migratedDocs = await this.documentRepository.migrateDocumentsToUser(patientId, newUser.id);
-      const migratedRecords = await this.recordRepository.migrateRecordsToUser(patientId, newUser.id);
+      const migratedDocs = await this.documentRepository.migrateDocumentsToUser(
+        patientId,
+        newUser.id,
+      );
+      const migratedRecords = await this.recordRepository.migrateRecordsToUser(
+        patientId,
+        newUser.id,
+      );
       this.logger.log(
         `createAccountForPatient: Migrated ${migratedDocs} docs and ${migratedRecords} records for patient ${patientId}`,
       );
     } catch (error: any) {
-      this.logger.error(`Failed to migrate data for patient ${patientId}: ${error.message}`);
+      this.logger.error(
+        `Failed to migrate data for patient ${patientId}: ${error.message}`,
+      );
     }
 
     return { user: newUser, patient: linkedPatient };
@@ -608,7 +690,10 @@ export class PatientService {
     if (!userPatient.allergies?.length && clinicPatient.allergies?.length) {
       merged.allergies = clinicPatient.allergies;
     }
-    if (!userPatient.chronicConditions?.length && clinicPatient.chronicConditions?.length) {
+    if (
+      !userPatient.chronicConditions?.length &&
+      clinicPatient.chronicConditions?.length
+    ) {
       merged.chronicConditions = clinicPatient.chronicConditions;
     }
     if (!userPatient.address && clinicPatient.address) {
@@ -620,13 +705,22 @@ export class PatientService {
     if (!userPatient.latitude && clinicPatient.latitude) {
       merged.latitude = clinicPatient.latitude;
     }
-    if (!userPatient.emergencyContactName && clinicPatient.emergencyContactName) {
+    if (
+      !userPatient.emergencyContactName &&
+      clinicPatient.emergencyContactName
+    ) {
       merged.emergencyContactName = clinicPatient.emergencyContactName;
     }
-    if (!userPatient.emergencyContactPhone && clinicPatient.emergencyContactPhone) {
+    if (
+      !userPatient.emergencyContactPhone &&
+      clinicPatient.emergencyContactPhone
+    ) {
       merged.emergencyContactPhone = clinicPatient.emergencyContactPhone;
     }
-    if (!userPatient.emergencyContactRelation && clinicPatient.emergencyContactRelation) {
+    if (
+      !userPatient.emergencyContactRelation &&
+      clinicPatient.emergencyContactRelation
+    ) {
       merged.emergencyContactRelation = clinicPatient.emergencyContactRelation;
     }
 
@@ -643,7 +737,10 @@ export class PatientService {
   /**
    * Add a clinic association for a patient (multi-clinic)
    */
-  async addClinicAssociation(patientId: string, clinicId: string): Promise<void> {
+  async addClinicAssociation(
+    patientId: string,
+    clinicId: string,
+  ): Promise<void> {
     await this.patientRepository.addClinicAssociation(patientId, clinicId);
   }
 
@@ -651,7 +748,13 @@ export class PatientService {
    * Find a user by phone number or email, restricted to USER role only.
    * Returns basic user info (id, name, phone, email) or null.
    */
-  async findUserByContact(contact: string): Promise<{ id: string; firstName: string; lastName: string; phoneNumber: string; email: string } | null> {
+  async findUserByContact(contact: string): Promise<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    phoneNumber: string;
+    email: string;
+  } | null> {
     if (!contact || contact.trim().length < 3) {
       throw new BadRequestException('Contact must be at least 3 characters');
     }
@@ -674,7 +777,8 @@ export class PatientService {
     }
 
     if (!user) return null;
-    if (user.role !== role_type.USER && user.role !== role_type.PATIENT) return null;
+    if (user.role !== role_type.USER && user.role !== role_type.PATIENT)
+      return null;
 
     return {
       id: user.id,
@@ -705,10 +809,17 @@ export class PatientService {
     }
 
     // 1. Link patient to the branch (clinic association)
-    const clinicLink = await this.patientRepository.addClinicAssociation(patientId, branchId);
+    const clinicLink = await this.patientRepository.addClinicAssociation(
+      patientId,
+      branchId,
+    );
 
     // 2. Link patient to the doctor
-    const doctorLink = await this.patientRepository.addDoctorAssociation(patientId, doctorId, branchId);
+    const doctorLink = await this.patientRepository.addDoctorAssociation(
+      patientId,
+      doctorId,
+      branchId,
+    );
 
     this.logger.log(
       `Cross-clinic link created: patient ${patientId} ↔ doctor ${doctorId} at branch ${branchId}`,
@@ -730,17 +841,18 @@ export class PatientService {
    */
   private async resolveToBranchId(id: string): Promise<string> {
     if (!id) return id;
-    
+
     // Check if it's already a branch
     const branch = await this.clinicBranchRepository.findById(id);
     if (branch) return id;
 
     // If not, treat as Clinic ID and find its branches
-    const clinicBranches = await this.clinicBranchRepository.findAllWithClinic();
-    const branchForClinic = clinicBranches.find(b => b.clinicId === id);
-    
+    const clinicBranches =
+      await this.clinicBranchRepository.findAllWithClinic();
+    const branchForClinic = clinicBranches.find((b) => b.clinicId === id);
+
     if (branchForClinic) return branchForClinic.id;
-    
+
     return id; // Fallback to original
   }
 
@@ -756,10 +868,11 @@ export class PatientService {
     if (branch) return [id];
 
     // If not, find all branches for this clinicId
-    const clinicBranches = await this.clinicBranchRepository.findAllWithClinic();
+    const clinicBranches =
+      await this.clinicBranchRepository.findAllWithClinic();
     const branchIds = clinicBranches
-      .filter(b => b.clinicId === id && b.isActive)
-      .map(b => b.id);
+      .filter((b) => b.clinicId === id && b.isActive)
+      .map((b) => b.id);
 
     return branchIds.length > 0 ? branchIds : [id];
   }

@@ -24,7 +24,10 @@ export class AppointmentSlotEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => AppointmentDayEntity, (AppointmentDayEntity) => AppointmentDayEntity.slots)
+  @ManyToOne(
+    () => AppointmentDayEntity,
+    (AppointmentDayEntity) => AppointmentDayEntity.slots,
+  )
   @JoinColumn({ name: 'appointment_day_id' })
   appointmentDay: AppointmentDayEntity;
 

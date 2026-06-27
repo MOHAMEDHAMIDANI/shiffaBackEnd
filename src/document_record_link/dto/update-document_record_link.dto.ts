@@ -6,5 +6,3 @@ export class UpdateDocumentRecordLinkDto {
   @MaxLength(100)
   relationshipType?: string;
 }
-
-

@@ -100,5 +100,3 @@ export class NotificationEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 }
-
-

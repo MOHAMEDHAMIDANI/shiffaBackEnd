@@ -1,4 +1,10 @@
-import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateMedicalRecordDto {
   @IsUUID()
@@ -30,5 +36,3 @@ export class CreateMedicalRecordDto {
   @MaxLength(50)
   createdByType: string;
 }
-
-

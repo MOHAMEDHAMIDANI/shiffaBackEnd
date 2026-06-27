@@ -63,11 +63,18 @@ export class ServiceRequestController {
     @Param('id') id: string,
     @Body() body: { status: service_request_status; completedById?: string },
   ) {
-    return this.srService.updateRequestStatus(id, body.status, body.completedById);
+    return this.srService.updateRequestStatus(
+      id,
+      body.status,
+      body.completedById,
+    );
   }
 
   @Put(':id/escalate')
-  async escalate(@Param('id') id: string, @Body() body: { escalatedToId: string }) {
+  async escalate(
+    @Param('id') id: string,
+    @Body() body: { escalatedToId: string },
+  ) {
     return this.srService.escalateRequest(id, body.escalatedToId);
   }
 
@@ -78,7 +85,11 @@ export class ServiceRequestController {
     @Param('index') index: string,
     @Body() body: { completedById: string },
   ) {
-    return this.srService.completeChecklistItem(id, parseInt(index), body.completedById);
+    return this.srService.completeChecklistItem(
+      id,
+      parseInt(index),
+      body.completedById,
+    );
   }
 
   @Patch(':id/complete/:occurrenceId')
@@ -87,7 +98,11 @@ export class ServiceRequestController {
     @Param('occurrenceId') occurrenceId: string,
     @Body() body: { completedById: string },
   ) {
-    return this.srService.completeOccurrence(id, occurrenceId, body.completedById);
+    return this.srService.completeOccurrence(
+      id,
+      occurrenceId,
+      body.completedById,
+    );
   }
 
   @Patch(':id/skip/:occurrenceId')
@@ -96,7 +111,12 @@ export class ServiceRequestController {
     @Param('occurrenceId') occurrenceId: string,
     @Body() body: { skippedById: string; reason?: string },
   ) {
-    return this.srService.skipOccurrence(id, occurrenceId, body.skippedById, body.reason);
+    return this.srService.skipOccurrence(
+      id,
+      occurrenceId,
+      body.skippedById,
+      body.reason,
+    );
   }
 
   @Post(':id/cancel')
@@ -116,7 +136,10 @@ export class ServiceRequestController {
     @Param('patientId') patientId: string,
     @Query('activeOnly') activeOnly?: string,
   ) {
-    return this.srService.getSchedulesForPatient(patientId, activeOnly !== 'false');
+    return this.srService.getSchedulesForPatient(
+      patientId,
+      activeOnly !== 'false',
+    );
   }
 
   @Get('schedule/clinic/:clinicId')

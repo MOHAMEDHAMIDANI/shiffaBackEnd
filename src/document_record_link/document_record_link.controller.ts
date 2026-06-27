@@ -66,7 +66,11 @@ export class DocumentRecordLinkController {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.linkService.getLinksByRelationshipType(relationshipType, page, limit);
+    return this.linkService.getLinksByRelationshipType(
+      relationshipType,
+      page,
+      limit,
+    );
   }
 
   @Patch(':documentId/:recordId')

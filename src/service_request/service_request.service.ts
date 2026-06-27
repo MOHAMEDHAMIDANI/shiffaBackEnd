@@ -34,10 +34,14 @@ export class ServiceRequestService {
   // ─── Service Requests ────────────────────────────────────
 
   async createRequest(data: any): Promise<ServiceRequestEntity> {
-    const isRecurring = data.isRecurring === true || data.isRecurring === 'true';
+    const isRecurring =
+      data.isRecurring === true || data.isRecurring === 'true';
     const occurrences = parseInt(data.occurrences) || 1;
     const intervalHours = parseFloat(data.intervalHours) || 0;
-    const reminderMinutesBefore = data.reminderMinutesBefore !== undefined ? parseInt(data.reminderMinutesBefore) : 10;
+    const reminderMinutesBefore =
+      data.reminderMinutesBefore !== undefined
+        ? parseInt(data.reminderMinutesBefore)
+        : 10;
 
     const newRequest = this.requestRepo.create({
       ...data,
@@ -84,42 +88,59 @@ export class ServiceRequestService {
 
     // Schedule Jobs
     for (const occ of savedOccurrences) {
-       const reminderFireTime = occ.scheduledAt.getTime() - reminderMinutesBefore * 60_000;
-       const escalationFireTime = occ.scheduledAt.getTime(); // Escalate at the exact time
-       const now = Date.now();
+      const reminderFireTime =
+        occ.scheduledAt.getTime() - reminderMinutesBefore * 60_000;
+      const escalationFireTime = occ.scheduledAt.getTime(); // Escalate at the exact time
+      const now = Date.now();
 
-       this.logger.log(
-         `[SR-SCHEDULE] Occurrence ${occ.id}: scheduledAt=${occ.scheduledAt.toISOString()}, ` +
-         `reminderFireTime=${new Date(reminderFireTime).toISOString()} (${reminderMinutesBefore}m before), ` +
-         `escalationFireTime=${new Date(escalationFireTime).toISOString()}, now=${new Date(now).toISOString()}`
-       );
+      this.logger.log(
+        `[SR-SCHEDULE] Occurrence ${occ.id}: scheduledAt=${occ.scheduledAt.toISOString()}, ` +
+          `reminderFireTime=${new Date(reminderFireTime).toISOString()} (${reminderMinutesBefore}m before), ` +
+          `escalationFireTime=${new Date(escalationFireTime).toISOString()}, now=${new Date(now).toISOString()}`,
+      );
 
-       if (reminderFireTime > now) {
-         await this.boss.send('service-request-reminder', {
-           occurrenceId: occ.id,
-           minutesAway: reminderMinutesBefore,
-           scheduledFireTime: reminderFireTime,
-         }, {
-           startAfter: new Date(reminderFireTime),
-           singletonKey: `sr-reminder:${occ.id}`,
-         });
-         this.logger.log(`[SR-SCHEDULE] Reminder job CREATED for occ ${occ.id}, fires at ${new Date(reminderFireTime).toISOString()}`);
-       } else {
-         this.logger.warn(`[SR-SCHEDULE] Reminder job SKIPPED for occ ${occ.id} — fire time is in the past`);
-       }
+      if (reminderFireTime > now) {
+        await this.boss.send(
+          'service-request-reminder',
+          {
+            occurrenceId: occ.id,
+            minutesAway: reminderMinutesBefore,
+            scheduledFireTime: reminderFireTime,
+          },
+          {
+            startAfter: new Date(reminderFireTime),
+            singletonKey: `sr-reminder:${occ.id}`,
+          },
+        );
+        this.logger.log(
+          `[SR-SCHEDULE] Reminder job CREATED for occ ${occ.id}, fires at ${new Date(reminderFireTime).toISOString()}`,
+        );
+      } else {
+        this.logger.warn(
+          `[SR-SCHEDULE] Reminder job SKIPPED for occ ${occ.id} — fire time is in the past`,
+        );
+      }
 
-       if (escalationFireTime > now) {
-         await this.boss.send('service-request-escalation', {
-           occurrenceId: occ.id,
-           scheduledFireTime: escalationFireTime,
-         }, {
-           startAfter: new Date(escalationFireTime),
-           singletonKey: `sr-escalation:${occ.id}`,
-         });
-         this.logger.log(`[SR-SCHEDULE] Escalation job CREATED for occ ${occ.id}, fires at ${new Date(escalationFireTime).toISOString()}`);
-       } else {
-         this.logger.warn(`[SR-SCHEDULE] Escalation job SKIPPED for occ ${occ.id} — fire time is in the past`);
-       }
+      if (escalationFireTime > now) {
+        await this.boss.send(
+          'service-request-escalation',
+          {
+            occurrenceId: occ.id,
+            scheduledFireTime: escalationFireTime,
+          },
+          {
+            startAfter: new Date(escalationFireTime),
+            singletonKey: `sr-escalation:${occ.id}`,
+          },
+        );
+        this.logger.log(
+          `[SR-SCHEDULE] Escalation job CREATED for occ ${occ.id}, fires at ${new Date(escalationFireTime).toISOString()}`,
+        );
+      } else {
+        this.logger.warn(
+          `[SR-SCHEDULE] Escalation job SKIPPED for occ ${occ.id} — fire time is in the past`,
+        );
+      }
     }
 
     // Return with occurrences loaded
@@ -129,14 +150,24 @@ export class ServiceRequestService {
   async findRequestById(id: string): Promise<ServiceRequestEntity> {
     const req = await this.requestRepo.findOne({
       where: { id },
-      relations: ['requester', 'assignee', 'patient', 'occurrences', 'occurrences.completedBy'],
+      relations: [
+        'requester',
+        'assignee',
+        'patient',
+        'occurrences',
+        'occurrences.completedBy',
+      ],
       order: { occurrences: { scheduledAt: 'ASC' } },
     });
     if (!req) throw new NotFoundException(`Service request ${id} not found`);
     return req;
   }
 
-  async getRequestsByClinic(clinicId: string, status?: service_request_status, branchId?: string): Promise<ServiceRequestEntity[]> {
+  async getRequestsByClinic(
+    clinicId: string,
+    status?: service_request_status,
+    branchId?: string,
+  ): Promise<ServiceRequestEntity[]> {
     const where: any = { clinicId };
     if (status) where.status = status;
     if (branchId) where.branchId = branchId;
@@ -148,7 +179,10 @@ export class ServiceRequestService {
     });
   }
 
-  async getRequestsByAssignee(assigneeId: string, status?: service_request_status): Promise<ServiceRequestEntity[]> {
+  async getRequestsByAssignee(
+    assigneeId: string,
+    status?: service_request_status,
+  ): Promise<ServiceRequestEntity[]> {
     const where: any = { assigneeId };
     if (status) where.status = status;
     return this.requestRepo.find({
@@ -179,7 +213,9 @@ export class ServiceRequestService {
     });
   }
 
-  async getRequestsByBedAssignment(bedAssignmentId: string): Promise<ServiceRequestEntity[]> {
+  async getRequestsByBedAssignment(
+    bedAssignmentId: string,
+  ): Promise<ServiceRequestEntity[]> {
     return this.requestRepo.find({
       where: { bedAssignmentId },
       relations: ['assignee', 'occurrences', 'occurrences.completedBy'],
@@ -187,7 +223,11 @@ export class ServiceRequestService {
     });
   }
 
-  async updateRequestStatus(id: string, status: service_request_status, completedById?: string): Promise<ServiceRequestEntity> {
+  async updateRequestStatus(
+    id: string,
+    status: service_request_status,
+    completedById?: string,
+  ): Promise<ServiceRequestEntity> {
     const req = await this.findRequestById(id);
     req.status = status;
     if (status === service_request_status.COMPLETED) {
@@ -200,7 +240,11 @@ export class ServiceRequestService {
   /**
    * Race-safe occurrence completion with pessimistic lock on parent task.
    */
-  async completeOccurrence(taskId: string, occurrenceId: string, completedById: string): Promise<ServiceRequestEntity> {
+  async completeOccurrence(
+    taskId: string,
+    occurrenceId: string,
+    completedById: string,
+  ): Promise<ServiceRequestEntity> {
     const qr = this.dataSource.createQueryRunner();
     await qr.connect();
     await qr.startTransaction();
@@ -252,7 +296,12 @@ export class ServiceRequestService {
    * Skip an occurrence (patient refused, contraindication, etc.)
    * Same pessimistic-lock pattern as completeOccurrence.
    */
-  async skipOccurrence(taskId: string, occurrenceId: string, skippedById: string, reason?: string): Promise<ServiceRequestEntity> {
+  async skipOccurrence(
+    taskId: string,
+    occurrenceId: string,
+    skippedById: string,
+    reason?: string,
+  ): Promise<ServiceRequestEntity> {
     const qr = this.dataSource.createQueryRunner();
     await qr.connect();
     await qr.startTransaction();
@@ -302,7 +351,10 @@ export class ServiceRequestService {
    */
   async cancelTask(taskId: string): Promise<ServiceRequestEntity> {
     await this.occurrenceRepo.update(
-      { serviceRequestId: taskId, status: In([occurrence_status.PENDING, occurrence_status.OVERDUE]) },
+      {
+        serviceRequestId: taskId,
+        status: In([occurrence_status.PENDING, occurrence_status.OVERDUE]),
+      },
       { status: occurrence_status.CANCELLED },
     );
     await this.requestRepo.update(taskId, {
@@ -313,13 +365,17 @@ export class ServiceRequestService {
   }
 
   /** @deprecated Use completeOccurrence instead */
-  async completeChecklistItem(id: string, index: number, completedById: string): Promise<ServiceRequestEntity> {
+  async completeChecklistItem(
+    id: string,
+    index: number,
+    completedById: string,
+  ): Promise<ServiceRequestEntity> {
     const req = await this.findRequestById(id);
     if (!req.checklist || !Array.isArray(req.checklist)) {
       throw new NotFoundException(`No checklist found for task ${id}`);
     }
 
-    const item = req.checklist.find(i => i.occurrenceIndex === index);
+    const item = req.checklist.find((i) => i.occurrenceIndex === index);
     if (!item) {
       throw new NotFoundException(`Checklist item index ${index} not found`);
     }
@@ -329,7 +385,7 @@ export class ServiceRequestService {
     item.completedById = completedById;
 
     // Check if all items are completed
-    const allCompleted = req.checklist.every(i => i.completed);
+    const allCompleted = req.checklist.every((i) => i.completed);
     if (allCompleted) {
       req.status = service_request_status.COMPLETED;
       req.completedAt = new Date();
@@ -341,7 +397,10 @@ export class ServiceRequestService {
     return this.requestRepo.save(req);
   }
 
-  async escalateRequest(id: string, escalatedToId: string): Promise<ServiceRequestEntity> {
+  async escalateRequest(
+    id: string,
+    escalatedToId: string,
+  ): Promise<ServiceRequestEntity> {
     const req = await this.findRequestById(id);
     req.isEscalated = true;
     req.escalatedToId = escalatedToId;
@@ -354,7 +413,10 @@ export class ServiceRequestService {
   async getOverdueRequests(): Promise<ServiceRequestEntity[]> {
     return this.requestRepo.find({
       where: {
-        status: In([service_request_status.PENDING, service_request_status.ASSIGNED]),
+        status: In([
+          service_request_status.PENDING,
+          service_request_status.ASSIGNED,
+        ]),
         scheduledTime: LessThanOrEqual(new Date()),
         isEscalated: false,
       },
@@ -363,12 +425,20 @@ export class ServiceRequestService {
   }
 
   /** Find upcoming requests (within N minutes) for sending alerts */
-  async getUpcomingRequests(withinMinutes: number): Promise<ServiceRequestEntity[]> {
+  async getUpcomingRequests(
+    withinMinutes: number,
+  ): Promise<ServiceRequestEntity[]> {
     const now = new Date();
     const threshold = new Date(now.getTime() + withinMinutes * 60 * 1000);
 
-    return this.requestRepo.createQueryBuilder('req')
-      .where('req.status IN (:...statuses)', { statuses: [service_request_status.PENDING, service_request_status.ASSIGNED] })
+    return this.requestRepo
+      .createQueryBuilder('req')
+      .where('req.status IN (:...statuses)', {
+        statuses: [
+          service_request_status.PENDING,
+          service_request_status.ASSIGNED,
+        ],
+      })
       .andWhere('req.scheduled_time <= :threshold', { threshold })
       .andWhere('req.scheduled_time > :now', { now })
       .andWhere('req.alert_sent = false')
@@ -382,7 +452,9 @@ export class ServiceRequestService {
 
   // ─── Medication Schedule ─────────────────────────────────
 
-  async createSchedule(data: Partial<MedicationScheduleEntity>): Promise<MedicationScheduleEntity> {
+  async createSchedule(
+    data: Partial<MedicationScheduleEntity>,
+  ): Promise<MedicationScheduleEntity> {
     const schedule = this.scheduleRepo.create({
       ...data,
       nextDoseAt: data.startDate || new Date(),
@@ -391,22 +463,31 @@ export class ServiceRequestService {
 
     if (saved.nextDoseAt) {
       const fireTime = saved.nextDoseAt.getTime();
-      await this.boss.send('medication-dose-alert', { scheduleId: saved.id }, {
-        startAfter: new Date(fireTime),
-        singletonKey: `medication-dose:${saved.id}:${fireTime}`,
-      });
+      await this.boss.send(
+        'medication-dose-alert',
+        { scheduleId: saved.id },
+        {
+          startAfter: new Date(fireTime),
+          singletonKey: `medication-dose:${saved.id}:${fireTime}`,
+        },
+      );
     }
 
     return saved;
   }
 
-  async getSchedulesForPatient(patientId: string, activeOnly = true): Promise<MedicationScheduleEntity[]> {
+  async getSchedulesForPatient(
+    patientId: string,
+    activeOnly = true,
+  ): Promise<MedicationScheduleEntity[]> {
     const where: any = { patientId };
     if (activeOnly) where.isActive = true;
     return this.scheduleRepo.find({ where, order: { nextDoseAt: 'ASC' } });
   }
 
-  async getSchedulesForClinic(clinicId: string): Promise<MedicationScheduleEntity[]> {
+  async getSchedulesForClinic(
+    clinicId: string,
+  ): Promise<MedicationScheduleEntity[]> {
     return this.scheduleRepo.find({
       where: { clinicId, isActive: true },
       order: { nextDoseAt: 'ASC' },
@@ -419,8 +500,11 @@ export class ServiceRequestService {
 
   /** Called after a dose is given: advance nextDoseAt, increment dosesGiven */
   async advanceSchedule(scheduleId: string): Promise<MedicationScheduleEntity> {
-    const schedule = await this.scheduleRepo.findOne({ where: { id: scheduleId } });
-    if (!schedule) throw new NotFoundException(`Schedule ${scheduleId} not found`);
+    const schedule = await this.scheduleRepo.findOne({
+      where: { id: scheduleId },
+    });
+    if (!schedule)
+      throw new NotFoundException(`Schedule ${scheduleId} not found`);
 
     schedule.dosesGiven += 1;
 
@@ -432,17 +516,23 @@ export class ServiceRequestService {
       schedule.isActive = false;
       schedule.nextDoseAt = null;
     } else {
-      schedule.nextDoseAt = new Date(Date.now() + schedule.intervalMinutes * 60 * 1000);
+      schedule.nextDoseAt = new Date(
+        Date.now() + schedule.intervalMinutes * 60 * 1000,
+      );
     }
 
     const saved = await this.scheduleRepo.save(schedule);
 
     if (saved.isActive && saved.nextDoseAt) {
       const fireTime = saved.nextDoseAt.getTime();
-      await this.boss.send('medication-dose-alert', { scheduleId: saved.id }, {
-        startAfter: new Date(fireTime),
-        singletonKey: `medication-dose:${saved.id}:${fireTime}`,
-      });
+      await this.boss.send(
+        'medication-dose-alert',
+        { scheduleId: saved.id },
+        {
+          startAfter: new Date(fireTime),
+          singletonKey: `medication-dose:${saved.id}:${fireTime}`,
+        },
+      );
     }
 
     return saved;
@@ -461,7 +551,9 @@ export class ServiceRequestService {
 
   // ─── Dose History ────────────────────────────────────────
 
-  async recordDose(data: Partial<DoseHistoryEntity>): Promise<DoseHistoryEntity> {
+  async recordDose(
+    data: Partial<DoseHistoryEntity>,
+  ): Promise<DoseHistoryEntity> {
     const dose = this.doseRepo.create(data);
     const saved = await this.doseRepo.save(dose);
 
@@ -472,13 +564,20 @@ export class ServiceRequestService {
 
     // Complete the linked service request
     if (data.serviceRequestId) {
-      await this.updateRequestStatus(data.serviceRequestId, service_request_status.COMPLETED, data.administeredById);
+      await this.updateRequestStatus(
+        data.serviceRequestId,
+        service_request_status.COMPLETED,
+        data.administeredById,
+      );
     }
 
     return saved;
   }
 
-  async getDoseHistory(patientId: string, scheduleId?: string): Promise<DoseHistoryEntity[]> {
+  async getDoseHistory(
+    patientId: string,
+    scheduleId?: string,
+  ): Promise<DoseHistoryEntity[]> {
     const where: any = { patientId };
     if (scheduleId) where.scheduleId = scheduleId;
     return this.doseRepo.find({ where, order: { administeredAt: 'DESC' } });
@@ -486,7 +585,9 @@ export class ServiceRequestService {
 
   @OnEvent('medication_dose.process_job')
   async handleMedicationDoseProcess(payload: { scheduleId: string }) {
-    const schedule = await this.scheduleRepo.findOne({ where: { id: payload.scheduleId } });
+    const schedule = await this.scheduleRepo.findOne({
+      where: { id: payload.scheduleId },
+    });
     if (!schedule || !schedule.isActive || !schedule.nextDoseAt) return;
 
     // Double-check that it is due

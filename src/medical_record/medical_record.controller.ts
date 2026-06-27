@@ -27,7 +27,7 @@ export class MedicalRecordController {
   constructor(
     private readonly recordService: MedicalRecordService,
     private readonly patientService: PatientService,
-  ) { }
+  ) {}
 
   @Post()
   async createRecord(
@@ -50,7 +50,7 @@ export class MedicalRecordController {
 
     const patient = await this.patientService.getPatientByUserId(userId);
     if (!patient) {
-        return { data: [], total: 0 };
+      return { data: [], total: 0 };
     }
 
     // Attempt to get patient profile if available, otherwise just query by userId
@@ -58,7 +58,13 @@ export class MedicalRecordController {
     // where either the `userId` matches, OR the `patientId` matches.
     // Let's rely on the service to lookup the user.
     // Pass both patient profile ID and user ID to ensure all records (shared or own) are found
-    return this.recordService.getPatientRecords(patient.id, userId, page, limit, branchId);
+    return this.recordService.getPatientRecords(
+      patient.id,
+      userId,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   @Get(':id')
@@ -91,7 +97,13 @@ export class MedicalRecordController {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.recordService.getPatientRecords(patientId, undefined, page, limit, branchId);
+    return this.recordService.getPatientRecords(
+      patientId,
+      undefined,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   @Get('user/:userId/timeline')
@@ -150,7 +162,13 @@ export class MedicalRecordController {
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
-    return this.recordService.searchRecords(userId, searchTerm, recordType, page, limit);
+    return this.recordService.searchRecords(
+      userId,
+      searchTerm,
+      recordType,
+      page,
+      limit,
+    );
   }
 
   @Get('user/:userId/types')
@@ -201,8 +219,10 @@ export class MedicalRecordController {
     @Param('userId') userId: string,
     @Param('recordType') recordType: string,
   ): Promise<{ count: number }> {
-    const count = await this.recordService.getRecordCountByType(userId, recordType);
+    const count = await this.recordService.getRecordCountByType(
+      userId,
+      recordType,
+    );
     return { count };
   }
-
 }

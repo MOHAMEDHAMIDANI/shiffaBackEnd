@@ -23,7 +23,9 @@ export class ClinicMemberRepository {
     return this.repository.findOne({ where: { clinicId, userId } });
   }
 
-  async createMember(input: CreateClinicMemberInput): Promise<ClinicMemberEntity> {
+  async createMember(
+    input: CreateClinicMemberInput,
+  ): Promise<ClinicMemberEntity> {
     const entity = this.repository.create({
       clinicId: input.clinicId,
       userId: input.userId,

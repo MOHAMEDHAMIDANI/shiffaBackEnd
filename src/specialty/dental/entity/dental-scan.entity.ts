@@ -8,7 +8,7 @@ import {
 
 /**
  * 3D and 2D dental scan/imaging record.
- * 
+ *
  * Supports intraoral scans (STL/OBJ/PLY), CBCT scans (DICOM),
  * and traditional X-rays (periapical, bitewing, panoramic).
  * Files are stored in Supabase/R2; this entity holds metadata + storage key.
@@ -45,7 +45,12 @@ export class DentalScanEntity {
   scanType: string;
 
   /** Scanner brand: 3Shape, Medit, iTero, Carestream, etc. */
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'scanner_brand' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'scanner_brand',
+  })
   scannerBrand: string | null;
 
   /** Human-readable title / description */
@@ -73,7 +78,12 @@ export class DentalScanEntity {
   // ─── Tooth linkage ──────────────────────────────
 
   /** FDI tooth numbers this scan covers (null = full arch / panoramic) */
-  @Column({ type: 'int', array: true, nullable: true, name: 'linked_tooth_numbers' })
+  @Column({
+    type: 'int',
+    array: true,
+    nullable: true,
+    name: 'linked_tooth_numbers',
+  })
   linkedToothNumbers: number[] | null;
 
   // ─── Lab sharing ────────────────────────────────
@@ -83,7 +93,11 @@ export class DentalScanEntity {
   shareToken: string | null;
 
   /** When the share token expires */
-  @Column({ type: 'timestamptz', nullable: true, name: 'share_token_expires_at' })
+  @Column({
+    type: 'timestamptz',
+    nullable: true,
+    name: 'share_token_expires_at',
+  })
   shareTokenExpiresAt: Date | null;
 
   // ─── Annotations ────────────────────────────────

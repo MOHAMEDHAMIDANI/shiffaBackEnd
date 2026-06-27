@@ -4,6 +4,6 @@ import { PermissionAuditLogService } from './permission_audit_log.service';
 
 @Module({
   controllers: [PermissionAuditLogController],
-  providers: [PermissionAuditLogService]
+  providers: [PermissionAuditLogService],
 })
 export class PermissionAuditLogModule {}

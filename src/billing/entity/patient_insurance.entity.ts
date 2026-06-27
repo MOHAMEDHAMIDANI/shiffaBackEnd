@@ -1,4 +1,10 @@
-import { Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 import { insurance_status } from 'src/common/enum/all.enum';
 
 @Entity('patient_insurance')
@@ -15,7 +21,11 @@ export class PatientInsuranceEntity {
   @Column({ type: 'varchar', length: 100, name: 'policy_number' })
   policyNumber: string;
 
-  @Column({ type: 'enum', enum: insurance_status, default: insurance_status.ACTIVE })
+  @Column({
+    type: 'enum',
+    enum: insurance_status,
+    default: insurance_status.ACTIVE,
+  })
   status: insurance_status;
 
   @Column({ type: 'timestamptz', name: 'expires_at', nullable: true })

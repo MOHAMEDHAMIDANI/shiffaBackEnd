@@ -17,7 +17,10 @@ export class SecurityMonitoringService {
     const events: SecurityEventEntity[] = [];
 
     if (accessLog.accessedBy) {
-      const massDownload = await this.detectMassDownload(accessLog.accessedBy, 60);
+      const massDownload = await this.detectMassDownload(
+        accessLog.accessedBy,
+        60,
+      );
       if (massDownload) {
         const event = await this.securityEventRepository.createEvent({
           eventType: 'MASS_DOWNLOAD',
@@ -54,7 +57,10 @@ export class SecurityMonitoringService {
     return events;
   }
 
-  async detectMassDownload(userId: string, timeWindowMinutes: number): Promise<boolean> {
+  async detectMassDownload(
+    userId: string,
+    timeWindowMinutes: number,
+  ): Promise<boolean> {
     const windowStart = new Date(Date.now() - timeWindowMinutes * 60 * 1000);
     const count = await this.accessLogRepository.countAccessesSince(
       userId,
@@ -65,7 +71,10 @@ export class SecurityMonitoringService {
     return count >= 10;
   }
 
-  async detectGeographicAnomaly(userId: string, currentLocation: string): Promise<boolean> {
+  async detectGeographicAnomaly(
+    userId: string,
+    currentLocation: string,
+  ): Promise<boolean> {
     const recent = await this.accessLogRepository.findByUser(userId, 50);
     const locations = recent.map((entry) => entry.location).filter(Boolean);
     if (locations.length === 0) {

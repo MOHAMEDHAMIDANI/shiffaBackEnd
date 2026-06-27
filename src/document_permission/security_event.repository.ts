@@ -27,7 +27,9 @@ export class SecurityEventRepository {
     return this.securityEventRepository.count();
   }
 
-  async countBySeverity(severity: SecurityEventEntity['severity']): Promise<number> {
+  async countBySeverity(
+    severity: SecurityEventEntity['severity'],
+  ): Promise<number> {
     return this.securityEventRepository.count({ where: { severity } });
   }
 

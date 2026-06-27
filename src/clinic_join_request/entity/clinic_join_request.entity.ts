@@ -62,7 +62,11 @@ export class ClinicJoinRequestEntity {
   status: JoinRequestStatus;
 
   // Optional message from clinic owner to doctor
-  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   message: string;
 
   // Proposed consultation fee for this clinic
@@ -90,7 +94,11 @@ export class ClinicJoinRequestEntity {
   respondedAt: Date;
 
   // Rejection reason (if rejected)
-  @Column({ type: 'text', nullable: true , transformer : getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   rejectionReason: string;
 
   @CreateDateColumn({ type: 'timestamptz' })
