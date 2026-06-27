@@ -95,7 +95,9 @@ describe('SubscriptionLifecycleService', () => {
         gracePeriodDays: 7, // Still in grace period
       };
 
-      subscriptionRepo.find.mockResolvedValue([subExpired, subGrace]);
+      subscriptionRepo.find
+        .mockResolvedValueOnce([subExpired, subGrace])
+        .mockResolvedValueOnce([]);
       queryBuilder.execute.mockResolvedValue({ affected: 1 }); // Mock trial update affected
 
       const processedCount = await service.checkAndUpdateExpiredSubscriptions();
