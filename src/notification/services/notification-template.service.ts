@@ -39,10 +39,7 @@ export class NotificationTemplateService {
   /**
    * Replace {{key}} placeholders with values from context.
    */
-  private interpolate(
-    text: string,
-    context: Record<string, any>,
-  ): string {
+  private interpolate(text: string, context: Record<string, any>): string {
     return text.replace(/\{\{(\w+)\}\}/g, (match, key) => {
       const value = context[key];
       if (value === undefined || value === null) return match;

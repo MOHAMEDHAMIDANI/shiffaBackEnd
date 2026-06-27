@@ -6,11 +6,11 @@ import { IsNotEmpty, IsUUID } from 'class-validator';
  * to an existing user account (of role USER or PATIENT)
  */
 export class LinkPatientToUserDto {
-    @IsUUID()
-    @IsNotEmpty()
-    patientId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  patientId: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    userId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  userId: string;
 }

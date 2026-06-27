@@ -1,4 +1,10 @@
-import { IsEnum, IsUUID, IsDateString, IsOptional, IsString } from 'class-validator';
+import {
+  IsEnum,
+  IsUUID,
+  IsDateString,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { leave_type } from 'src/common/enum/all.enum';
 

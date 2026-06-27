@@ -1,21 +1,20 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Param,
-  Body,
-  Query,
-} from '@nestjs/common';
+import { Controller, Get, Post, Put, Param, Body, Query } from '@nestjs/common';
 import { HospitalService } from './hospital.service';
 
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { ALL_CLINIC_ROLES, SubscriptionPlanTier } from 'src/common/enum/all.enum';
+import {
+  ALL_CLINIC_ROLES,
+  SubscriptionPlanTier,
+} from 'src/common/enum/all.enum';
 import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
 
 @Controller('hospital')
 @Roles(...ALL_CLINIC_ROLES)
-@RequirePlan([SubscriptionPlanTier.CLINIC, SubscriptionPlanTier.PREMIUM, SubscriptionPlanTier.ENTERPRISE])
+@RequirePlan([
+  SubscriptionPlanTier.CLINIC,
+  SubscriptionPlanTier.PREMIUM,
+  SubscriptionPlanTier.ENTERPRISE,
+])
 export class HospitalController {
   constructor(private readonly hospitalService: HospitalService) {}
 
@@ -170,7 +169,11 @@ export class HospitalController {
     @Query('clinicId') clinicId: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.hospitalService.getPatientBedHistory(patientId, clinicId, branchId);
+    return this.hospitalService.getPatientBedHistory(
+      patientId,
+      clinicId,
+      branchId,
+    );
   }
 
   // ─── Full Hierarchy ──────────────────────────────────────
@@ -181,6 +184,10 @@ export class HospitalController {
     @Query('branchId') branchId?: string,
     @Query('includeArchived') includeArchived?: string,
   ) {
-    return this.hospitalService.getFullHierarchy(clinicId, branchId, includeArchived === 'true');
+    return this.hospitalService.getFullHierarchy(
+      clinicId,
+      branchId,
+      includeArchived === 'true',
+    );
   }
 }

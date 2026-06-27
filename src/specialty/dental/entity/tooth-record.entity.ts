@@ -9,11 +9,11 @@ import {
 
 /**
  * Per-tooth status and metadata record.
- * 
+ *
  * Each row represents the CURRENT state of a single tooth for a patient.
  * Historical changes are tracked via the `tooth_history` jsonb array,
  * which logs every status change with date, doctor, and notes.
- * 
+ *
  * Tooth numbering uses FDI notation:
  *   Adults: 11-18, 21-28, 31-38, 41-48
  *   Primary (baby): 51-55, 61-65, 71-75, 81-85

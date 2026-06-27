@@ -9,7 +9,10 @@ export class ConfiguredIoAdapter extends IoAdapter {
   constructor(app: INestApplicationContext) {
     super(app);
     const configService = app.get(ConfigService);
-    const origin = configService.get<string>('CORS_ORIGIN', 'http://localhost:3001');
+    const origin = configService.get<string>(
+      'CORS_ORIGIN',
+      'http://localhost:3001',
+    );
     this.corsOrigins = origin.split(',').map((o) => o.trim());
   }
 

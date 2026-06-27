@@ -78,7 +78,9 @@ export class NotificationOrchestrator {
     }
 
     if (isQuietTime && event.priority !== notification_priority.URGENT) {
-      this.logger.debug(`Quiet hours for ${recipientId}, skipping non-urgent notification`);
+      this.logger.debug(
+        `Quiet hours for ${recipientId}, skipping non-urgent notification`,
+      );
       return;
     }
 

@@ -13,7 +13,7 @@ export class SearchController {
   constructor(
     private readonly searchService: SearchService,
     private readonly searchIndexerService: SearchIndexerService,
-  ) { }
+  ) {}
 
   @Public()
   @Get('doctors')
@@ -35,11 +35,20 @@ export class SearchController {
     @Query('longitude') longitude?: string,
     @Query('radiusKm') radiusKm?: string,
   ) {
-    const names = medications?.split(',').map(n => n.trim()).filter(Boolean) || [];
+    const names =
+      medications
+        ?.split(',')
+        .map((n) => n.trim())
+        .filter(Boolean) || [];
     const lat = latitude ? Number(latitude) : undefined;
     const lng = longitude ? Number(longitude) : undefined;
     const radius = radiusKm ? Number(radiusKm) : undefined;
-    return this.searchService.searchPharmacyByMedications(names, lat, lng, radius);
+    return this.searchService.searchPharmacyByMedications(
+      names,
+      lat,
+      lng,
+      radius,
+    );
   }
 
   @Post('reindex')

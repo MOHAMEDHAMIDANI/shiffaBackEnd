@@ -30,7 +30,14 @@ export class EmergencyAccessEntity {
 
   @Column({
     type: 'enum',
-    enum: ['CARDIAC_EMERGENCY', 'TRAUMA', 'DRUG_INTERACTION', 'ALLERGIES', 'SURGERY', 'OTHER'],
+    enum: [
+      'CARDIAC_EMERGENCY',
+      'TRAUMA',
+      'DRUG_INTERACTION',
+      'ALLERGIES',
+      'SURGERY',
+      'OTHER',
+    ],
   })
   emergencyType:
     | 'CARDIAC_EMERGENCY'
@@ -69,7 +76,11 @@ export class EmergencyAccessEntity {
     enum: ['JUSTIFIED', 'UNJUSTIFIED', 'PENDING', 'REQUIRES_INVESTIGATION'],
     default: 'PENDING',
   })
-  reviewStatus: 'JUSTIFIED' | 'UNJUSTIFIED' | 'PENDING' | 'REQUIRES_INVESTIGATION';
+  reviewStatus:
+    | 'JUSTIFIED'
+    | 'UNJUSTIFIED'
+    | 'PENDING'
+    | 'REQUIRES_INVESTIGATION';
 
   @Column({ type: 'text', nullable: true })
   reviewNotes: string;

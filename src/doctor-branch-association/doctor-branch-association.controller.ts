@@ -3,5 +3,7 @@ import { DoctorBranchAssociationService } from './doctor-branch-association.serv
 
 @Controller('doctor-branch-association')
 export class DoctorBranchAssociationController {
-  constructor(private readonly doctorBranchAssociationService: DoctorBranchAssociationService) {}
+  constructor(
+    private readonly doctorBranchAssociationService: DoctorBranchAssociationService,
+  ) {}
 }

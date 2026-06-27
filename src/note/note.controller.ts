@@ -14,7 +14,10 @@ import { AuthGuard } from '../auth/auth.guard';
 import { NoteService } from './note.service';
 import { CreateNoteDto } from './dto/create-note.dto';
 import { UpdateNoteDto } from './dto/update-note.dto';
-import { UpdateNoteVisibilityDto, AcknowledgeNoteDto } from './dto/note-visibility.dto';
+import {
+  UpdateNoteVisibilityDto,
+  AcknowledgeNoteDto,
+} from './dto/note-visibility.dto';
 import { NoteEntity } from './entity/note.entity';
 
 @Controller('note')
@@ -25,7 +28,7 @@ export class NoteController {
   /**
    * Create a new clinical note
    * POST /note
-   * 
+   *
    * Doctors can create notes attached to patient records containing:
    * - Clinical observations
    * - Treatment plans
@@ -150,7 +153,11 @@ export class NoteController {
     if (!updateNoteDto.userId) {
       throw new BadRequestException('userId is required in the request body');
     }
-    return this.noteService.updateNote(noteId, updateNoteDto, updateNoteDto.userId);
+    return this.noteService.updateNote(
+      noteId,
+      updateNoteDto,
+      updateNoteDto.userId,
+    );
   }
 
   /**
@@ -178,7 +185,9 @@ export class NoteController {
     @Body() body: AcknowledgeNoteDto & { patientId?: string },
   ): Promise<NoteEntity> {
     if (!body.patientId) {
-      throw new BadRequestException('patientId is required in the request body');
+      throw new BadRequestException(
+        'patientId is required in the request body',
+      );
     }
     return this.noteService.acknowledgeNote(noteId, body.patientId);
   }

@@ -16,7 +16,10 @@ export class EmailChannel implements INotificationChannel {
   channel = NotificationChannel.EMAIL;
   private readonly logger = new Logger(EmailChannel.name);
   private transporter: nodemailer.Transporter | null = null;
-  private readonly templateCache = new Map<string, Handlebars.TemplateDelegate>();
+  private readonly templateCache = new Map<
+    string,
+    Handlebars.TemplateDelegate
+  >();
 
   constructor(private readonly configService: ConfigService) {
     this.initTransporter();
@@ -84,7 +87,7 @@ export class EmailChannel implements INotificationChannel {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${resendApiKey}`,
+            Authorization: `Bearer ${resendApiKey}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({

@@ -1,44 +1,49 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsDateString,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 
 export class CreatePrescriptionHistoryDto {
-    @IsUUID()
-    @IsNotEmpty()
-    prescriptionId: string;
+  @IsUUID()
+  @IsNotEmpty()
+  prescriptionId: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    action: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  action: string;
 
-    @IsUUID()
-    @IsNotEmpty()
-    performedBy: string;
+  @IsUUID()
+  @IsNotEmpty()
+  performedBy: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    performedByType: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  performedByType: string;
 
-    @IsOptional()
-    changeDetails?: any;
+  @IsOptional()
+  changeDetails?: any;
 
-    @IsString()
-    @IsOptional()
-    notes?: string;
+  @IsString()
+  @IsOptional()
+  notes?: string;
 
-    @IsString()
-    @IsOptional()
-    @MaxLength(100)
-    ipAddress?: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  ipAddress?: string;
 
-    @IsString()
-    @IsOptional()
-    @MaxLength(255)
-    userAgent?: string;
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  userAgent?: string;
 
-    @IsDateString()
-    @IsOptional()
-    timestamp?: string;
+  @IsDateString()
+  @IsOptional()
+  timestamp?: string;
 }
-
-

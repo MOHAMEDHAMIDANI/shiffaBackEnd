@@ -19,7 +19,9 @@ export class PatientClinicController {
    * GET /patient-clinic/patient/:patientId/clinics
    */
   @Get('patient/:patientId/clinics')
-  async getClinicsForPatient(@Param('patientId') patientId: string): Promise<ClinicBranchEntity[]> {
+  async getClinicsForPatient(
+    @Param('patientId') patientId: string,
+  ): Promise<ClinicBranchEntity[]> {
     return this.patientClinicRepository.getClinicsForPatient(patientId);
   }
 

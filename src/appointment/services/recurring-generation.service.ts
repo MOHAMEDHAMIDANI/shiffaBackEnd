@@ -62,11 +62,17 @@ export class RecurringGenerationService {
           ? this.normalizeDateOnly(recurring.startDate)
           : this.calculateNextOccurrence(baseDate, recurring.pattern);
 
-      if (recurring.endDate && targetDate > this.normalizeDateOnly(recurring.endDate)) {
+      if (
+        recurring.endDate &&
+        targetDate > this.normalizeDateOnly(recurring.endDate)
+      ) {
         break;
       }
 
-      const appointment = await this.createOccurrenceOnDate(recurring, targetDate);
+      const appointment = await this.createOccurrenceOnDate(
+        recurring,
+        targetDate,
+      );
       if (!appointment) break;
 
       created.push(appointment);
@@ -98,7 +104,10 @@ export class RecurringGenerationService {
 
     for (const recurring of recurringAppointments) {
       if (!recurring.isActive) continue;
-      const created = await this.generateInitialOccurrences(recurring.id, count);
+      const created = await this.generateInitialOccurrences(
+        recurring.id,
+        count,
+      );
       totalCreated += created.length;
     }
 
@@ -188,12 +197,13 @@ export class RecurringGenerationService {
   ): Promise<AppointmentEntity | null> {
     const dateOnly = this.normalizeDateOnly(occurrenceDate);
 
-    const appointmentDay = await this.appointmentDayRepository.ensureDayWithSlots(
-      recurring.doctorId,
-      recurring.clinicId,
-      this.formatDateLocal(dateOnly),
-      recurring.branchId,
-    );
+    const appointmentDay =
+      await this.appointmentDayRepository.ensureDayWithSlots(
+        recurring.doctorId,
+        recurring.clinicId,
+        this.formatDateLocal(dateOnly),
+        recurring.branchId,
+      );
     if (!appointmentDay) return null;
 
     const desiredStart = this.normalizeTime(recurring.preferredStartTime);
@@ -227,7 +237,10 @@ export class RecurringGenerationService {
     }
 
     if (!slot.isBooked) {
-      await this.appointmentSlotRepository.bookSlot(slot.id, recurring.userId ?? null);
+      await this.appointmentSlotRepository.bookSlot(
+        slot.id,
+        recurring.userId ?? null,
+      );
     }
 
     const appointment = await this.appointmentRepository.createAppointment({
@@ -291,10 +304,7 @@ export class RecurringGenerationService {
         next.setDate(next.getDate() + 7 * intervalWeeks);
         if (pattern.daysOfWeek?.length) {
           let attempts = 0;
-          while (
-            !pattern.daysOfWeek.includes(next.getDay()) &&
-            attempts < 14
-          ) {
+          while (!pattern.daysOfWeek.includes(next.getDay()) && attempts < 14) {
             next.setDate(next.getDate() + 1);
             attempts++;
           }

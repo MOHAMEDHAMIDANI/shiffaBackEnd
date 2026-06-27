@@ -21,10 +21,10 @@ import { Public } from '../../common/decorators/public.decorator';
 
 /**
  * Dental specialty REST controller.
- * 
+ *
  * All endpoints are branch-scoped — branchId comes from query param
  * (validated against the user's JWT in production via BranchGuard).
- * 
+ *
  * Pattern: /specialty/dental/patient/:patientId/{resource}
  */
 @Controller('specialty/dental')
@@ -41,7 +41,8 @@ export class DentalController {
   }
 
   private requireBranch(branchId?: string): string {
-    if (!branchId) throw new BadRequestException('branchId query parameter is required');
+    if (!branchId)
+      throw new BadRequestException('branchId query parameter is required');
     return branchId;
   }
 
@@ -50,7 +51,12 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/teeth')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getTeeth(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -65,7 +71,13 @@ export class DentalController {
     @Param('patientId') patientId: string,
     @Param('toothNumber') toothNumber: string,
     @Query('branchId') branchId: string,
-    @Body() body: { status: string; surfaces?: Record<string, string>; visitId?: string; notes?: string },
+    @Body()
+    body: {
+      status: string;
+      surfaces?: Record<string, string>;
+      visitId?: string;
+      notes?: string;
+    },
   ) {
     return this.dentalService.upsertToothStatus(
       patientId,
@@ -80,12 +92,20 @@ export class DentalController {
   }
 
   @Get('patient/:patientId/teeth/:toothNumber/history')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getToothHistory(
     @Param('patientId') patientId: string,
     @Param('toothNumber') toothNumber: string,
   ) {
-    return this.dentalService.getToothHistory(patientId, parseInt(toothNumber, 10));
+    return this.dentalService.getToothHistory(
+      patientId,
+      parseInt(toothNumber, 10),
+    );
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -93,7 +113,12 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/treatment-plans')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getPlans(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -124,11 +149,20 @@ export class DentalController {
     @Query('branchId') branchId: string,
     @Body() body: any,
   ) {
-    return this.dentalService.updatePlan(planId, this.requireBranch(branchId), body);
+    return this.dentalService.updatePlan(
+      planId,
+      this.requireBranch(branchId),
+      body,
+    );
   }
 
   @Get('patient/:patientId/treatment-plans/:planId')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getPlan(
     @Param('planId') planId: string,
     @Query('branchId') branchId: string,
@@ -141,12 +175,20 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/perio-charts')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getPerioCharts(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
   ) {
-    return this.dentalService.getPerioCharts(patientId, this.requireBranch(branchId));
+    return this.dentalService.getPerioCharts(
+      patientId,
+      this.requireBranch(branchId),
+    );
   }
 
   @Post('patient/:patientId/perio-charts')
@@ -170,7 +212,12 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/scans')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getScans(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -179,7 +226,12 @@ export class DentalController {
   }
 
   @Get('patient/:patientId/scans/:scanId')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getScan(
     @Param('scanId') scanId: string,
     @Query('branchId') branchId: string,
@@ -253,12 +305,20 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/implants')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getImplants(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
   ) {
-    return this.dentalService.getImplants(patientId, this.requireBranch(branchId));
+    return this.dentalService.getImplants(
+      patientId,
+      this.requireBranch(branchId),
+    );
   }
 
   @Post('patient/:patientId/implants')
@@ -284,7 +344,11 @@ export class DentalController {
     @Query('branchId') branchId: string,
     @Body() body: any,
   ) {
-    return this.dentalService.updateImplant(implantId, this.requireBranch(branchId), body);
+    return this.dentalService.updateImplant(
+      implantId,
+      this.requireBranch(branchId),
+      body,
+    );
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -292,12 +356,20 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   @Get('patient/:patientId/endo-treatments')
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.NURSE, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.NURSE,
+    role_type.CLINIC_ADMIN,
+  )
   async getEndoTreatments(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
   ) {
-    return this.dentalService.getEndoTreatments(patientId, this.requireBranch(branchId));
+    return this.dentalService.getEndoTreatments(
+      patientId,
+      this.requireBranch(branchId),
+    );
   }
 
   @Post('patient/:patientId/endo-treatments')
@@ -323,7 +395,11 @@ export class DentalController {
     @Query('branchId') branchId: string,
     @Body() body: any,
   ) {
-    return this.dentalService.updateEndoTreatment(treatmentId, this.requireBranch(branchId), body);
+    return this.dentalService.updateEndoTreatment(
+      treatmentId,
+      this.requireBranch(branchId),
+      body,
+    );
   }
 
   // ════════════════════════════════════════════════════════════════

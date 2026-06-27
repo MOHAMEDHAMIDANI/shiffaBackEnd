@@ -32,7 +32,7 @@ export class DoctorController {
   constructor(
     private readonly service: DoctorService,
     private readonly ratingRepository: RatingRepository,
-  ) { }
+  ) {}
 
   @Post()
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
@@ -62,7 +62,7 @@ export class DoctorController {
     const userId = req.user?.sub;
     return this.service.findOne(userId);
   }
-  
+
   @Public()
   @Post('claim-invitation')
   claimInvitation(@Body() dto: ClaimInvitationDto) {
@@ -76,13 +76,19 @@ export class DoctorController {
   }
 
   @Patch(':id/activate')
-  activate(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+  activate(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
     const ownerId = req.user?.sub;
     return this.service.activateDoctor(id, ownerId);
   }
 
   @Post(':id/resend-invitation')
-  resendInvitation(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string, @Req() req: Request) {
+  resendInvitation(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
     const ownerId = req.user?.sub;
     return this.service.resendInvitation(id, ownerId);
   }
@@ -131,7 +137,7 @@ export class DoctorController {
 /** Public doctor profile — no auth, separate controller to avoid route conflicts. */
 @Controller('public')
 export class PublicDoctorController {
-  constructor(private readonly service: DoctorService) { }
+  constructor(private readonly service: DoctorService) {}
 
   @Get('doctor/:id')
   getPublicDoctor(
@@ -140,4 +146,3 @@ export class PublicDoctorController {
     return this.service.getPublicDoctorProfile(id);
   }
 }
-

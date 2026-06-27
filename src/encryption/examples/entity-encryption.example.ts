@@ -85,7 +85,7 @@
 //     async create(data: { patientId: number; diagnosis: string; notes: string; doctorId: number }) {
 //         const record = new MedicalRecord();
 //         record.patientId = data.patientId;
-        
+
 //         // Encrypt sensitive fields before saving
 //         record.diagnosis = this.encryptionService.encrypt(data.diagnosis);
 //         record.notes = this.encryptionService.encrypt(data.notes);
@@ -96,7 +96,7 @@
 
 //     async findById(id: number): Promise<any> {
 //         const record = await this.medicalRecordRepository.findOne({ where: { id } });
-        
+
 //         if (!record) return null;
 
 //         // Decrypt sensitive fields after loading
@@ -108,8 +108,8 @@
 //     }
 
 //     async findByPatient(patientId: number): Promise<any[]> {
-//         const records = await this.medicalRecordRepository.find({ 
-//             where: { patientId } 
+//         const records = await this.medicalRecordRepository.find({
+//             where: { patientId }
 //         });
 
 //         // Decrypt all records
@@ -122,7 +122,7 @@
 
 //     async update(id: number, data: Partial<{ diagnosis: string; notes: string }>) {
 //         const record = await this.medicalRecordRepository.findOne({ where: { id } });
-        
+
 //         if (!record) throw new Error('Record not found');
 
 //         // Encrypt updated fields

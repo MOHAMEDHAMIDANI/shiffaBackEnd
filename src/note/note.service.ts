@@ -48,7 +48,10 @@ export class NoteService {
         });
       }
     } catch (error) {
-      console.warn('Failed to create clinic member record from note:', error?.message || error);
+      console.warn(
+        'Failed to create clinic member record from note:',
+        error?.message || error,
+      );
     }
 
     return note;
@@ -211,7 +214,10 @@ export class NoteService {
    * Mark note as acknowledged by patient
    * Only the associated patient can acknowledge
    */
-  async acknowledgeNote(noteId: string, patientId: string): Promise<NoteEntity> {
+  async acknowledgeNote(
+    noteId: string,
+    patientId: string,
+  ): Promise<NoteEntity> {
     const note = await this.getNoteById(noteId);
 
     if (note.patientId !== patientId) {
@@ -239,7 +245,9 @@ export class NoteService {
     const note = await this.getNoteById(noteId);
 
     if (note.userId !== userId) {
-      throw new ForbiddenException('Only the note creator can delete this note');
+      throw new ForbiddenException(
+        'Only the note creator can delete this note',
+      );
     }
 
     // Optional: Prevent deletion of published notes
@@ -269,11 +277,7 @@ export class NoteService {
       throw new BadRequestException('Search term is required');
     }
 
-    return this.noteRepository.searchNotes(
-      branchId,
-      searchTerm,
-      limit || 20,
-    );
+    return this.noteRepository.searchNotes(branchId, searchTerm, limit || 20);
   }
 
   /**

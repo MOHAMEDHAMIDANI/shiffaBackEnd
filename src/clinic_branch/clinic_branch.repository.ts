@@ -17,7 +17,7 @@ export class ClinicBranchRepository {
     private readonly clinicBranchRepository: Repository<ClinicBranchEntity>,
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly assocRepository: Repository<DoctorBranchAssociationEntity>,
-  ) { }
+  ) {}
   normalizeTime(t?: string, fallback = '08:00') {
     if (!t) return fallback;
     const cleaned = t.replace(/\s+/g, '');
@@ -49,7 +49,6 @@ export class ClinicBranchRepository {
       wilaya,
       onlineBookingEnabled,
       isMainBranch: _isMainBranch, // ignore if provided in DTO, use function arg
-
     } = createBranchDto;
 
     const safeOpeningTime = this.normalizeTime(openingTime, '08:00');
@@ -145,7 +144,10 @@ export class ClinicBranchRepository {
       return [];
     }
 
-    return this.clinicBranchRepository.find({ where: { id: In(branchIds) }, relations: ['clinic'] });
+    return this.clinicBranchRepository.find({
+      where: { id: In(branchIds) },
+      relations: ['clinic'],
+    });
   }
 
   async findById(branchId: string): Promise<ClinicBranchEntity | null> {
@@ -209,10 +211,19 @@ export class ClinicBranchRepository {
   async save(branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
     return this.clinicBranchRepository.save(branch);
   }
-  async rateBranch(branchId: string, userId: string, rating: number, comment?: string) {
-    const branch = await this.clinicBranchRepository.findOne({ where: { id: branchId } });
+  async rateBranch(
+    branchId: string,
+    userId: string,
+    rating: number,
+    comment?: string,
+  ) {
+    const branch = await this.clinicBranchRepository.findOne({
+      where: { id: branchId },
+    });
     if (!branch) throw new Error('Branch not found');
-    const existingRating = await this.ratingRepository.findOne({ where: { branch: { id: branchId }, user: { id: userId } } });
+    const existingRating = await this.ratingRepository.findOne({
+      where: { branch: { id: branchId }, user: { id: userId } },
+    });
     if (existingRating) {
       existingRating.rating = rating;
       return await this.ratingRepository.save(existingRating);
@@ -221,7 +232,12 @@ export class ClinicBranchRepository {
     const userRepo = this.clinicBranchRepository.manager.getRepository('User');
     const user = await userRepo.findOne({ where: { id: userId } });
     if (!user) throw new Error('User not found');
-    const newRating = await this.ratingRepository.create({ branch: branch, userId: user.id, rating, comment });
+    const newRating = await this.ratingRepository.create({
+      branch: branch,
+      userId: user.id,
+      rating,
+      comment,
+    });
     return await this.ratingRepository.save(newRating);
   }
 }

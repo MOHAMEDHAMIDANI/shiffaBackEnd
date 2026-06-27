@@ -42,24 +42,23 @@ export class PrescriptionRepository {
     patientOrUserId: string,
     filters?: FilterPrescriptionDto,
   ): Promise<{ data: PrescriptionEntity[]; total: number }> {
-    let customWhere = '(prescription.patientId = :id OR prescription.userId = :id)';
-    let params: any = { id: patientOrUserId };
+    let customWhere =
+      '(prescription.patientId = :id OR prescription.userId = :id)';
+    const params: any = { id: patientOrUserId };
 
     // Attempt to find patient to see if they have a userId.
     // We use a try-catch or .catch to handle the case where patientOrUserId is actually a userId.
-    const patient = await this.repository.manager
+    const patient = (await this.repository.manager
       .findOne('PatientEntity', { where: { id: patientOrUserId } })
-      .catch(() => null) as any;
+      .catch(() => null)) as any;
 
     if (patient && patient.userId) {
-      customWhere = '(prescription.patientId = :id OR prescription.userId = :userId OR prescription.userId = :id)';
+      customWhere =
+        '(prescription.patientId = :id OR prescription.userId = :userId OR prescription.userId = :id)';
       params.userId = patient.userId;
     }
 
-    return this.findWithFilters(
-      { customWhere, params },
-      filters
-    );
+    return this.findWithFilters({ customWhere, params }, filters);
   }
 
   async findByDoctor(
@@ -132,7 +131,9 @@ export class PrescriptionRepository {
   }
 
   private async findWithFilters(
-    baseWhere: Record<string, any> | { customWhere: string; params: Record<string, any> },
+    baseWhere:
+      | Record<string, any>
+      | { customWhere: string; params: Record<string, any> },
     filters?: FilterPrescriptionDto,
   ): Promise<{ data: PrescriptionEntity[]; total: number }> {
     const qb = this.repository

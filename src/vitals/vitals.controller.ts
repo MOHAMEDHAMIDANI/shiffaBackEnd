@@ -11,8 +11,14 @@ export class VitalsController {
   }
 
   @Get('patient/:patientId')
-  async getVitals(@Param('patientId') patientId: string, @Query('limit') limit?: string) {
-    return this.vitalsService.getVitalsForPatient(patientId, limit ? Number(limit) : 50);
+  async getVitals(
+    @Param('patientId') patientId: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.vitalsService.getVitalsForPatient(
+      patientId,
+      limit ? Number(limit) : 50,
+    );
   }
 
   @Get('patient/:patientId/trend')
@@ -21,6 +27,10 @@ export class VitalsController {
     @Query('from') from: string,
     @Query('to') to: string,
   ) {
-    return this.vitalsService.getVitalsTrend(patientId, new Date(from), new Date(to));
+    return this.vitalsService.getVitalsTrend(
+      patientId,
+      new Date(from),
+      new Date(to),
+    );
   }
 }

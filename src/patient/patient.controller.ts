@@ -76,7 +76,11 @@ export class PatientController {
     if (!body.userId) {
       throw new BadRequestException('userId is required');
     }
-    return this.patientService.linkExistingUserToClinic(body.userId, body.clinicId, body.doctorId);
+    return this.patientService.linkExistingUserToClinic(
+      body.userId,
+      body.clinicId,
+      body.doctorId,
+    );
   }
 
   /**
@@ -84,10 +88,9 @@ export class PatientController {
    * GET /patient/find-user-by-contact?contact=...
    */
   @Get('find-user-by-contact')
-  async findUserByContact(
-    @Query('contact') contact: string,
-  ) {
-    if (!contact) throw new BadRequestException('contact query param is required');
+  async findUserByContact(@Query('contact') contact: string) {
+    if (!contact)
+      throw new BadRequestException('contact query param is required');
     return this.patientService.findUserByContact(contact);
   }
 
@@ -108,7 +111,9 @@ export class PatientController {
    */
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Get(':id')
-  async getPatientById(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<PatientEntity> {
+  async getPatientById(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+  ): Promise<PatientEntity> {
     return this.patientService.getPatientById(patientId);
   }
 
@@ -132,7 +137,12 @@ export class PatientController {
       throw new BadRequestException('page and limit must be valid numbers');
     }
 
-    return this.patientService.getClinicPatients(clinicId, pageNum, limitNum, doctorId);
+    return this.patientService.getClinicPatients(
+      clinicId,
+      pageNum,
+      limitNum,
+      doctorId,
+    );
   }
 
   /**
@@ -154,7 +164,9 @@ export class PatientController {
    */
   @Delete(':id')
   @UseGuards(AuthGuard)
-  async archivePatient(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<{ message: string }> {
+  async archivePatient(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+  ): Promise<{ message: string }> {
     await this.patientService.archivePatient(patientId);
     return { message: `Patient ${patientId} has been archived` };
   }
@@ -165,7 +177,9 @@ export class PatientController {
    */
   @Post(':id/restore')
   @UseGuards(AuthGuard)
-  async restorePatient(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<{ message: string }> {
+  async restorePatient(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+  ): Promise<{ message: string }> {
     await this.patientService.restorePatient(patientId);
     return { message: `Patient ${patientId} has been restored` };
   }
@@ -173,7 +187,7 @@ export class PatientController {
   /**
    * Link a clinic patient record to an existing user account
    * POST /patient/link-to-user
-   * 
+   *
    * Process:
    * 1. Validates clinic patient exists
    * 2. Checks user exists
@@ -196,13 +210,17 @@ export class PatientController {
     @Param('patientId', new ParseUUIDPipe()) patientId: string,
     @Body() body: { phoneNumber: string; email?: string },
   ) {
-    return this.patientService.createAccountForPatient(patientId, body.phoneNumber, body.email);
+    return this.patientService.createAccountForPatient(
+      patientId,
+      body.phoneNumber,
+      body.email,
+    );
   }
 
   /**
    * Merge a clinic patient with an existing user's patient record
    * POST /patient/:clinicPatientId/merge-with-user
-   * 
+   *
    * This merges clinic patient data with the user's existing patient record
    * and archives the clinic patient record
    */
@@ -211,7 +229,10 @@ export class PatientController {
     @Param('clinicPatientId', new ParseUUIDPipe()) clinicPatientId: string,
     @Param('userId', new ParseUUIDPipe()) userId: string,
   ): Promise<PatientEntity> {
-    return this.patientService.mergeClinicPatientWithUser(clinicPatientId, userId);
+    return this.patientService.mergeClinicPatientWithUser(
+      clinicPatientId,
+      userId,
+    );
   }
 
   /**
@@ -219,7 +240,9 @@ export class PatientController {
    * POST /patient/:id/unlink-from-user
    */
   @Post(':id/unlink-from-user')
-  async unlinkPatientFromUser(@Param('id', new ParseUUIDPipe()) patientId: string): Promise<PatientEntity> {
+  async unlinkPatientFromUser(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+  ): Promise<PatientEntity> {
     return this.patientService.unlinkPatientFromUser(patientId);
   }
 
@@ -239,7 +262,12 @@ export class PatientController {
     if (limitNum && isNaN(limitNum)) {
       throw new BadRequestException('limit must be a valid number');
     }
-    return this.patientService.searchClinicPatients(clinicId, searchTerm, limitNum, doctorId);
+    return this.patientService.searchClinicPatients(
+      clinicId,
+      searchTerm,
+      limitNum,
+      doctorId,
+    );
   }
 
   /**

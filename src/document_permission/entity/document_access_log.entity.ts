@@ -34,7 +34,14 @@ export class DocumentAccessLogEntity {
     type: 'enum',
     enum: ['VIEW', 'DOWNLOAD', 'PRINT', 'SHARE', 'EDIT', 'DELETE', 'EXPORT'],
   })
-  accessType: 'VIEW' | 'DOWNLOAD' | 'PRINT' | 'SHARE' | 'EDIT' | 'DELETE' | 'EXPORT';
+  accessType:
+    | 'VIEW'
+    | 'DOWNLOAD'
+    | 'PRINT'
+    | 'SHARE'
+    | 'EDIT'
+    | 'DELETE'
+    | 'EXPORT';
 
   @CreateDateColumn({ type: 'timestamptz' })
   accessedAt: Date;

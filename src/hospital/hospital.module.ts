@@ -27,4 +27,3 @@ import { ServiceRequestModule } from 'src/service_request/service_request.module
   exports: [HospitalService],
 })
 export class HospitalModule {}
-

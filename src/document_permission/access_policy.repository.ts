@@ -10,7 +10,9 @@ export class AccessPolicyRepository {
     private readonly accessPolicyRepository: Repository<AccessPolicyEntity>,
   ) {}
 
-  async findByPermissionId(permissionId: string): Promise<AccessPolicyEntity | null> {
+  async findByPermissionId(
+    permissionId: string,
+  ): Promise<AccessPolicyEntity | null> {
     return this.accessPolicyRepository.findOne({
       where: { permissionId },
     });

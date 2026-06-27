@@ -38,7 +38,7 @@ export class PrescriptionController {
   constructor(
     private readonly prescriptionService: PrescriptionService,
     private readonly prescriptionItemService: PrescriptionItemService,
-  ) { }
+  ) {}
 
   @Post()
   @RequirePlan([])
@@ -115,7 +115,10 @@ export class PrescriptionController {
     @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,
     @Query() filters: FilterPrescriptionDto,
   ) {
-    return this.prescriptionService.getPrescriptionsByPatient(patientId, filters);
+    return this.prescriptionService.getPrescriptionsByPatient(
+      patientId,
+      filters,
+    );
   }
 
   @Get('doctor/:doctorId')
@@ -339,11 +342,11 @@ export class PrescriptionController {
     }
     const clinicInfo = clinicName
       ? {
-        name: clinicName,
-        specialty: clinicSpecialty,
-        address: clinicAddress,
-        phone: clinicPhone,
-      }
+          name: clinicName,
+          specialty: clinicSpecialty,
+          address: clinicAddress,
+          phone: clinicPhone,
+        }
       : undefined;
 
     const doctorInfo =

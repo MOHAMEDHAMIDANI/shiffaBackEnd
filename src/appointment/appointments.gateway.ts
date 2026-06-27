@@ -43,7 +43,8 @@ export interface AppointmentEventPayload {
   },
 })
 export class AppointmentsGateway
-  implements OnGatewayConnection, OnGatewayDisconnect {
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer()
   server: Server;
 
@@ -54,7 +55,7 @@ export class AppointmentsGateway
     private readonly configService: ConfigService,
     @InjectRepository(DoctorEntity)
     private readonly doctorRepo: Repository<DoctorEntity>,
-  ) { }
+  ) {}
 
   // ════════════════════════════════════════════
   // Helpers
@@ -171,7 +172,9 @@ export class AppointmentsGateway
   ): void {
     if (data.clinicId) {
       client.join(`clinic:${data.clinicId}`);
-      this.logger.log(`[${client.id}] Joined clinic room: clinic:${data.clinicId}`);
+      this.logger.log(
+        `[${client.id}] Joined clinic room: clinic:${data.clinicId}`,
+      );
     }
   }
 
@@ -182,7 +185,9 @@ export class AppointmentsGateway
   ): void {
     if (data.doctorId) {
       client.join(`doctor:${data.doctorId}`);
-      this.logger.log(`[${client.id}] Joined doctor room: doctor:${data.doctorId}`);
+      this.logger.log(
+        `[${client.id}] Joined doctor room: doctor:${data.doctorId}`,
+      );
     }
   }
 

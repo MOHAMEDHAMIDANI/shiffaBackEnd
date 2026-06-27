@@ -11,10 +11,20 @@ import {
 import { LaboratoryService } from './laboratory.service';
 import { Public } from 'src/common/decorators/public.decorator';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { lab_request_status, role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
+import {
+  lab_request_status,
+  role_type,
+  ALL_CLINIC_ROLES,
+} from 'src/common/enum/all.enum';
 
 @Controller('laboratory')
-@Roles(role_type.LAB_OWNER, role_type.LAB_TECHNICIAN, role_type.DOCTOR, role_type.PATIENT, ...ALL_CLINIC_ROLES)
+@Roles(
+  role_type.LAB_OWNER,
+  role_type.LAB_TECHNICIAN,
+  role_type.DOCTOR,
+  role_type.PATIENT,
+  ...ALL_CLINIC_ROLES,
+)
 export class LaboratoryController {
   constructor(private readonly labService: LaboratoryService) {}
 

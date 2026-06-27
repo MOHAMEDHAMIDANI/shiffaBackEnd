@@ -5,11 +5,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DoctorBranchAssociationEntity } from './doctor_branch_associations.entity';
 import { DoctorBranchAssociationRepository } from './doctor_branch_association.repository';
 
-
 @Module({
   imports: [TypeOrmModule.forFeature([DoctorBranchAssociationEntity])],
   controllers: [DoctorBranchAssociationController],
-  providers: [DoctorBranchAssociationService, DoctorBranchAssociationRepository],
+  providers: [
+    DoctorBranchAssociationService,
+    DoctorBranchAssociationRepository,
+  ],
   exports: [DoctorBranchAssociationService, DoctorBranchAssociationRepository],
 })
 export class DoctorBranchAssociationModule {}

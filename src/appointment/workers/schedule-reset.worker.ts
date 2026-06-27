@@ -30,7 +30,9 @@ export class ScheduleResetWorker implements OnModuleInit {
           }
         },
       );
-      this.logger.log(`ScheduleResetWorker listening on queue: ${this.QUEUE_NAME}`);
+      this.logger.log(
+        `ScheduleResetWorker listening on queue: ${this.QUEUE_NAME}`,
+      );
     } catch (err) {
       this.logger.error(`Failed to start worker for ${this.QUEUE_NAME}`, err);
     }
@@ -46,7 +48,10 @@ export class ScheduleResetWorker implements OnModuleInit {
       await this.scheduleResetService.execute(doctorId, clinicId, branchId);
       this.logger.log(`[schedule-reset] Background job ${job.id} completed`);
     } catch (err) {
-      this.logger.error(`[schedule-reset] Background job ${job.id} failed`, err);
+      this.logger.error(
+        `[schedule-reset] Background job ${job.id} failed`,
+        err,
+      );
       throw err;
     }
   }

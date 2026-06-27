@@ -48,7 +48,11 @@ export class DoctorLeaveRequestEntity {
   @Column({ type: 'date' })
   endDate: Date;
 
-  @Column({ type: 'text', nullable: true ,transformer : getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   reason: string;
 
   @Column({ type: 'enum', enum: leave_type, default: leave_type.SICK })
@@ -71,7 +75,11 @@ export class DoctorLeaveRequestEntity {
   @Column({ type: 'timestamptz', nullable: true })
   approvedAt: Date;
 
-  @Column({ type: 'text', nullable: true  , transformer : getEncryptionTransformer() })
+  @Column({
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   rejectionReason: string;
 
   @CreateDateColumn({ type: 'timestamptz' })

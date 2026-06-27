@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { notification_category, NotificationChannel } from 'src/common/enum/all.enum';
+import {
+  notification_category,
+  NotificationChannel,
+} from 'src/common/enum/all.enum';
 import { NotificationPreferenceRepository } from '../repositories/notification-preference.repository';
 import { NotificationPreferenceEntity } from '../entity/notification-preference.entity';
 import { UpdatePreferenceItemDto } from '../dto/notification-preference.dto';
@@ -47,9 +50,7 @@ export class NotificationPreferenceService {
   /**
    * Get all preferences for a user.
    */
-  async getAllForUser(
-    userId: string,
-  ): Promise<NotificationPreferenceEntity[]> {
+  async getAllForUser(userId: string): Promise<NotificationPreferenceEntity[]> {
     return this.prefRepo.findAllForUser(userId);
   }
 
@@ -82,7 +83,10 @@ export class NotificationPreferenceService {
     const channels: NotificationChannel[] = [];
 
     // In-App always delivers, even in quiet hours
-    if (pref.inAppEnabled && requestedChannels.includes(NotificationChannel.IN_APP)) {
+    if (
+      pref.inAppEnabled &&
+      requestedChannels.includes(NotificationChannel.IN_APP)
+    ) {
       channels.push(NotificationChannel.IN_APP);
     }
 

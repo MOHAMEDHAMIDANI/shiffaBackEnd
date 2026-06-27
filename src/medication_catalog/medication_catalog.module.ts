@@ -9,9 +9,7 @@ import { MedicationCatalogRepository } from './medication_catalog.repository';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature(
-      [MedicationCatalogEntity, ClinicMedicationEntity]
-    ),
+    TypeOrmModule.forFeature([MedicationCatalogEntity, ClinicMedicationEntity]),
     JwtModule.register({}),
   ],
   controllers: [MedicationCatalogController],

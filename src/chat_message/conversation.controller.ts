@@ -11,10 +11,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { ConversationService } from './conversation.service';
-import {
-  ParticipantRole,
-  ParticipantType,
-} from 'src/common/enum/all.enum';
+import { ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
 
 @Controller('conversations')
 @UseGuards(AuthGuard)
@@ -81,7 +78,12 @@ export class ConversationController {
 
   @Post('clinic-doctor')
   async getOrCreateClinicDoctorChat(
-    @Body() dto: { clinicManagerId: string; doctorUserId: string; createdBy: string },
+    @Body()
+    dto: {
+      clinicManagerId: string;
+      doctorUserId: string;
+      createdBy: string;
+    },
   ) {
     if (!dto?.clinicManagerId || !dto?.doctorUserId || !dto?.createdBy) {
       throw new BadRequestException(
@@ -97,7 +99,12 @@ export class ConversationController {
 
   @Post('clinic-patient')
   async getOrCreateClinicPatientChat(
-    @Body() dto: { clinicManagerId: string; patientUserId: string; createdBy: string },
+    @Body()
+    dto: {
+      clinicManagerId: string;
+      patientUserId: string;
+      createdBy: string;
+    },
   ) {
     if (!dto?.clinicManagerId || !dto?.patientUserId || !dto?.createdBy) {
       throw new BadRequestException(
@@ -113,7 +120,12 @@ export class ConversationController {
 
   @Post('clinic-staff-1on1')
   async getOrCreateClinicStaff1on1Chat(
-    @Body() dto: { clinicManagerId: string; staffUserId: string; createdBy: string },
+    @Body()
+    dto: {
+      clinicManagerId: string;
+      staffUserId: string;
+      createdBy: string;
+    },
   ) {
     if (!dto?.clinicManagerId || !dto?.staffUserId || !dto?.createdBy) {
       throw new BadRequestException(
@@ -140,7 +152,9 @@ export class ConversationController {
     },
   ) {
     if (!dto?.participantId || !dto?.participantType) {
-      throw new BadRequestException('participantId and participantType are required');
+      throw new BadRequestException(
+        'participantId and participantType are required',
+      );
     }
 
     return this.conversationService.addParticipant({

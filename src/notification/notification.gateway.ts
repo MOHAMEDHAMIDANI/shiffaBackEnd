@@ -36,11 +36,14 @@ export class NotificationGateway
 
       // Fallback: try to get from cookies (important for httpOnly flows)
       if (!token && client.handshake.headers.cookie) {
-        const cookies = client.handshake.headers.cookie.split(';').reduce((acc, c) => {
-          const [key, val] = c.trim().split('=');
-          acc[key] = val;
-          return acc;
-        }, {} as Record<string, string>);
+        const cookies = client.handshake.headers.cookie.split(';').reduce(
+          (acc, c) => {
+            const [key, val] = c.trim().split('=');
+            acc[key] = val;
+            return acc;
+          },
+          {} as Record<string, string>,
+        );
         token = cookies['access_token'];
       }
 
@@ -64,9 +67,7 @@ export class NotificationGateway
         `Notification client connected: ${client.id} (user: ${userId})`,
       );
     } catch (error) {
-      this.logger.warn(
-        `Client ${client.id} auth failed: ${error.message}`,
-      );
+      this.logger.warn(`Client ${client.id} auth failed: ${error.message}`);
       client.disconnect();
     }
   }

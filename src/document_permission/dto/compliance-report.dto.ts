@@ -1,7 +1,20 @@
-import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 
 export class ComplianceReportDto {
-  @IsEnum(['HIPAA', 'GDPR', 'INTERNAL_AUDIT', 'QUARTERLY', 'ANNUAL', 'INCIDENT'])
+  @IsEnum([
+    'HIPAA',
+    'GDPR',
+    'INTERNAL_AUDIT',
+    'QUARTERLY',
+    'ANNUAL',
+    'INCIDENT',
+  ])
   reportType:
     | 'HIPAA'
     | 'GDPR'

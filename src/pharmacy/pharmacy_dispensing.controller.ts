@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Put, Param, Query, Req, Body, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
+  Query,
+  Req,
+  Body,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
@@ -7,7 +18,11 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PharmacyStockService } from './pharmacy_stock.service';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { dispensing_status, prescription_status, role_type } from 'src/common/enum/all.enum';
+import {
+  dispensing_status,
+  prescription_status,
+  role_type,
+} from 'src/common/enum/all.enum';
 import { isPrescriptionDispensable } from 'src/prescription/prescription-status.util';
 import { Public } from 'src/common/decorators/public.decorator';
 
@@ -37,7 +52,9 @@ export class PharmacyDispensingController {
     @Query('name') name?: string,
   ) {
     if (!email && !phone && !name) {
-      throw new BadRequestException('Must provide either email, phone or name to search for patient prescriptions');
+      throw new BadRequestException(
+        'Must provide either email, phone or name to search for patient prescriptions',
+      );
     }
 
     let user: UserEntity | null = null;
@@ -47,8 +64,11 @@ export class PharmacyDispensingController {
     } else if (phone) {
       user = await this.userRepo.findOne({ where: { phoneNumber: phone } });
     } else if (name) {
-      user = await this.userRepo.createQueryBuilder('user')
-        .where("CONCAT(user.firstName, ' ', user.lastName) ILIKE :name", { name: `%${name}%` })
+      user = await this.userRepo
+        .createQueryBuilder('user')
+        .where("CONCAT(user.firstName, ' ', user.lastName) ILIKE :name", {
+          name: `%${name}%`,
+        })
         .getOne();
     }
 
@@ -71,7 +91,17 @@ export class PharmacyDispensingController {
   async dispensePrescription(
     @Param('prescriptionId') prescriptionId: string,
     @Req() req: any,
-    @Body() body: { pharmacyId: string; branchId: string; itemsDispensed: { itemId: string; medicationId?: string; medicationName: string; quantity: number }[] }
+    @Body()
+    body: {
+      pharmacyId: string;
+      branchId: string;
+      itemsDispensed: {
+        itemId: string;
+        medicationId?: string;
+        medicationName: string;
+        quantity: number;
+      }[];
+    },
   ) {
     const prescription = await this.prescriptionRepo.findOne({
       where: { id: prescriptionId },
@@ -90,7 +120,7 @@ export class PharmacyDispensingController {
 
     // Deduct stock for each dispensed item
     for (const itemData of body.itemsDispensed) {
-      const rxItem = prescription.items.find(i => i.id === itemData.itemId);
+      const rxItem = prescription.items.find((i) => i.id === itemData.itemId);
       if (!rxItem) continue;
       if (rxItem.isDispensed) continue;
 
@@ -103,10 +133,16 @@ export class PharmacyDispensingController {
 
       let stockEntry = null;
       if (itemData.medicationId) {
-        stockEntry = await this.stockService.findByBranchAndMedicationId(body.branchId, itemData.medicationId);
+        stockEntry = await this.stockService.findByBranchAndMedicationId(
+          body.branchId,
+          itemData.medicationId,
+        );
       }
       if (!stockEntry) {
-        stockEntry = await this.stockService.findByBranchAndMedicationName(body.branchId, itemData.medicationName);
+        stockEntry = await this.stockService.findByBranchAndMedicationName(
+          body.branchId,
+          itemData.medicationName,
+        );
       }
 
       if (stockEntry) {
@@ -129,8 +165,8 @@ export class PharmacyDispensingController {
       where: { prescriptionId },
     });
 
-    const allDispensed = refreshedItems.every(i => i.isDispensed);
-    const someDispensed = refreshedItems.some(i => i.isDispensed);
+    const allDispensed = refreshedItems.every((i) => i.isDispensed);
+    const someDispensed = refreshedItems.some((i) => i.isDispensed);
 
     const prescriptionUpdate: Partial<PrescriptionEntity> = {
       dispensedBy: req.user.id,
@@ -143,7 +179,8 @@ export class PharmacyDispensingController {
       prescriptionUpdate.dispensedAt = new Date();
     } else if (someDispensed) {
       prescriptionUpdate.status = prescription_status.PARTIALLY_FILLED;
-      prescriptionUpdate.dispensingStatus = dispensing_status.PARTIALLY_DISPENSED;
+      prescriptionUpdate.dispensingStatus =
+        dispensing_status.PARTIALLY_DISPENSED;
     }
 
     await this.prescriptionRepo.update(prescriptionId, prescriptionUpdate);

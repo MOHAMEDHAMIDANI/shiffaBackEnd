@@ -17,10 +17,10 @@ export class ClinicOwnerRepository {
     return this.clinicOwnerRepository.findOne({
       where: { userId: id },
       relations: [
-        'clinics', 
-        'clinics.branches', 
-        'clinics.subscription', 
-        'clinics.subscription.plan'
+        'clinics',
+        'clinics.branches',
+        'clinics.subscription',
+        'clinics.subscription.plan',
       ],
     });
   }
@@ -43,10 +43,10 @@ export class ClinicOwnerRepository {
     return this.clinicOwnerRepository.findOne({
       where: { userId },
       relations: [
-        'clinics', 
-        'clinics.branches', 
-        'clinics.subscription', 
-        'clinics.subscription.plan'
+        'clinics',
+        'clinics.branches',
+        'clinics.subscription',
+        'clinics.subscription.plan',
       ],
     });
   }

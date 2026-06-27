@@ -1,97 +1,107 @@
-import { IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, IsUUID } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+  IsUUID,
+} from 'class-validator';
 import { frequency_type } from 'src/common/enum/all.enum';
 
 export class CreateRecurringPatternDto {
-    @IsEnum(frequency_type)
-    @IsOptional()
-    frequency?: frequency_type;
-    
-    @IsInt()
-    @IsOptional()
-    @Min(1)
-    interval?: number;
+  @IsEnum(frequency_type)
+  @IsOptional()
+  frequency?: frequency_type;
 
-    @IsInt()
-    @IsOptional()
-    count?: number;
+  @IsInt()
+  @IsOptional()
+  @Min(1)
+  interval?: number;
 
-    @IsDateString()
-    @IsOptional()
-    untilDate?: string;
+  @IsInt()
+  @IsOptional()
+  count?: number;
 
-    @IsArray()
-    @IsOptional()
-    daysOfWeek?: number[];
+  @IsDateString()
+  @IsOptional()
+  untilDate?: string;
 
-    @IsInt()
-    @IsOptional()
-    dayOfMonth?: number;
+  @IsArray()
+  @IsOptional()
+  daysOfWeek?: number[];
 
-    @IsUUID()
-    @IsOptional()
-    clinicId?: string;
+  @IsInt()
+  @IsOptional()
+  dayOfMonth?: number;
 
-    @IsUUID()
-    @IsOptional()
-    branchId?: string;
+  @IsUUID()
+  @IsOptional()
+  clinicId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(50)
-    timezone: string;
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
 
-    @IsString()
-    @IsNotEmpty()
-    preferredStartTime: string;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  timezone: string;
 
-    @IsString()
-    @IsNotEmpty()
-    preferredEndTime: string;
+  @IsString()
+  @IsNotEmpty()
+  preferredStartTime: string;
 
-    @IsBoolean()
-    @IsOptional()
-    isActive?: boolean;
+  @IsString()
+  @IsNotEmpty()
+  preferredEndTime: string;
 
-    @IsDateString()
-    @IsOptional()
-    startDate?: Date;
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
 
-    @IsDateString()
-    @IsOptional()
-    endDate?: Date;
+  @IsDateString()
+  @IsOptional()
+  startDate?: Date;
 
-    @IsUUID()
-    @IsOptional()
-    patientId?: string;
+  @IsDateString()
+  @IsOptional()
+  endDate?: Date;
 
-    @IsString()
-    @IsOptional()
-    nom?: string;
+  @IsUUID()
+  @IsOptional()
+  patientId?: string;
 
-    @IsString()
-    @IsOptional()
-    prenom?: string;
+  @IsString()
+  @IsOptional()
+  nom?: string;
 
-    @IsString()
-    @IsOptional()
-    phone?: string;
+  @IsString()
+  @IsOptional()
+  prenom?: string;
 
-    @IsString()
-    @IsOptional()
-    type?: string;
+  @IsString()
+  @IsOptional()
+  phone?: string;
 
-    @IsString()
-    @IsOptional()
-    reason?: string;
+  @IsString()
+  @IsOptional()
+  type?: string;
 
-    @IsUUID()
-    @IsOptional()
-    doctorId?: string;
+  @IsString()
+  @IsOptional()
+  reason?: string;
 
-    /** When booking from a calendar slot, book this slot as the first occurrence immediately. */
-    @IsUUID()
-    @IsOptional()
-    slotId?: string;
+  @IsUUID()
+  @IsOptional()
+  doctorId?: string;
+
+  /** When booking from a calendar slot, book this slot as the first occurrence immediately. */
+  @IsUUID()
+  @IsOptional()
+  slotId?: string;
 }
-
-

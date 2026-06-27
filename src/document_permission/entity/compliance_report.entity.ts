@@ -14,7 +14,14 @@ export class ComplianceReportEntity {
 
   @Column({
     type: 'enum',
-    enum: ['HIPAA', 'GDPR', 'INTERNAL_AUDIT', 'QUARTERLY', 'ANNUAL', 'INCIDENT'],
+    enum: [
+      'HIPAA',
+      'GDPR',
+      'INTERNAL_AUDIT',
+      'QUARTERLY',
+      'ANNUAL',
+      'INCIDENT',
+    ],
   })
   reportType:
     | 'HIPAA'

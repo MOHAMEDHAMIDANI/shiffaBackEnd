@@ -1,4 +1,10 @@
-import { Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
 
 @Entity('subscription_plan')
@@ -22,7 +28,13 @@ export class SubscriptionPlanEntity {
   @Column({ type: 'jsonb', default: {} })
   features: Record<string, boolean>;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'yearly_price_dzd', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'yearly_price_dzd',
+    default: 0,
+  })
   yearlyPriceDZD: number;
 
   @Column({ type: 'boolean', name: 'is_active', default: true })

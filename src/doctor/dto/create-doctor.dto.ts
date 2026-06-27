@@ -26,7 +26,7 @@ export class CreateDoctorDto {
   @IsUUID('4', { each: true })
   branchIds?: string[];
   @IsNotEmpty()
-  user: createUserDto
+  user: createUserDto;
 
   @IsString()
   @IsNotEmpty()

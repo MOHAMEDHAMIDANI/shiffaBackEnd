@@ -74,7 +74,10 @@ export class AppointmentNotFoundException extends HttpException {
 
 export class AppointmentConflictException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Appointment time conflicts with existing appointments', HttpStatus.CONFLICT);
+    super(
+      message || 'Appointment time conflicts with existing appointments',
+      HttpStatus.CONFLICT,
+    );
   }
 }
 
@@ -92,7 +95,10 @@ export class VideoConsultationNotFoundException extends HttpException {
 
 export class ConsultationConflictException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Consultation time conflicts with existing consultations', HttpStatus.CONFLICT);
+    super(
+      message || 'Consultation time conflicts with existing consultations',
+      HttpStatus.CONFLICT,
+    );
   }
 }
 
@@ -104,13 +110,19 @@ export class InvalidConsultationStatusException extends HttpException {
 
 export class GoogleMeetException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Failed to create Google Meet session', HttpStatus.INTERNAL_SERVER_ERROR);
+    super(
+      message || 'Failed to create Google Meet session',
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    );
   }
 }
 
 export class DatabaseException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Database operation failed', HttpStatus.INTERNAL_SERVER_ERROR);
+    super(
+      message || 'Database operation failed',
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    );
   }
 }
 
@@ -134,7 +146,10 @@ export class InvalidPhoneNumberException extends HttpException {
 
 export class NotificationFailedException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Failed to send notification', HttpStatus.INTERNAL_SERVER_ERROR);
+    super(
+      message || 'Failed to send notification',
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    );
   }
 }
 
@@ -187,7 +202,11 @@ export class NotificationNotFoundException extends HttpException {
 }
 export class clinicOwnerReachedLImitException extends HttpException {
   constructor(message?: string) {
-    super(message || 'Clinic owner has reached the limit of clinics they can create', HttpStatus.FORBIDDEN);
+    super(
+      message ||
+        'Clinic owner has reached the limit of clinics they can create',
+      HttpStatus.FORBIDDEN,
+    );
   }
 }
 
@@ -195,4 +214,4 @@ export class ClinicOwnerNotFoundException extends HttpException {
   constructor(message?: string) {
     super(message || 'Clinic owner not found', HttpStatus.NOT_FOUND);
   }
-} 
+}

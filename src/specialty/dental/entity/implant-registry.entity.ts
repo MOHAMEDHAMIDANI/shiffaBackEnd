@@ -9,7 +9,7 @@ import {
 
 /**
  * Materials & implant registry.
- * 
+ *
  * Tracks every material placed in a patient's mouth:
  * implants, crowns, bridges, composite fillings, amalgams, veneers.
  * Includes warranty tracking and follow-up alerts.
@@ -51,7 +51,12 @@ export class ImplantRegistryEntity {
   brand: string | null;
 
   /** Catalogue / reference number */
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'reference_number' })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    name: 'reference_number',
+  })
   referenceNumber: string | null;
 
   /** Lot / batch number */

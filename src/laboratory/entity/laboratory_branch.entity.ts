@@ -16,7 +16,9 @@ export class LaboratoryBranchEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => LaboratoryEntity, (lab) => lab.branches, { onDelete: 'CASCADE' })
+  @ManyToOne(() => LaboratoryEntity, (lab) => lab.branches, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'laboratory_id' })
   laboratory: LaboratoryEntity;
 

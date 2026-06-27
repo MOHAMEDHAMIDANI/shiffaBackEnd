@@ -73,7 +73,8 @@ export class UserRepository {
       phoneNumber: createUserDto.phoneNumber,
       otp: createUserDto.otp ? createUserDto.otp : null,
       role: createUserDto.role,
-      isActive: createUserDto.isActive !== undefined ? createUserDto.isActive : true,
+      isActive:
+        createUserDto.isActive !== undefined ? createUserDto.isActive : true,
       invitationToken: createUserDto.invitationToken,
       invitationExpiresAt: createUserDto.invitationExpiresAt,
       verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000),

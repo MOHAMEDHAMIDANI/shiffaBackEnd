@@ -10,11 +10,14 @@ import { RatingModule } from '../rating/rating.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ClinicBranchEntity, DoctorBranchAssociationEntity]),
+    TypeOrmModule.forFeature([
+      ClinicBranchEntity,
+      DoctorBranchAssociationEntity,
+    ]),
     forwardRef(() => RatingModule),
   ],
   controllers: [ClinicBranchController],
   providers: [ClinicBranchService, ClinicBranchRepository],
   exports: [ClinicBranchService, ClinicBranchRepository],
 })
-export class ClinicBranchModule { }
+export class ClinicBranchModule {}

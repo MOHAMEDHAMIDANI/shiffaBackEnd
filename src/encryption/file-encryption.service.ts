@@ -7,261 +7,259 @@ import { pipeline } from 'stream/promises';
 import { KeyManagementService } from './key-management.service';
 
 interface EncryptedFileMetadata {
-    versionTag: string; // Changed from version: number to versionTag: string
-    algorithm: string;
-    iv: string;
-    authTag: string;
-    originalName: string;
-    mimeType?: string;
-    size: number;
-    // Legacy support
-    version?: number;
+  versionTag: string; // Changed from version: number to versionTag: string
+  algorithm: string;
+  iv: string;
+  authTag: string;
+  originalName: string;
+  mimeType?: string;
+  size: number;
+  // Legacy support
+  version?: number;
 }
 
 @Injectable()
 export class FileEncryptionService {
-    private readonly logger = new Logger(FileEncryptionService.name);
-    private readonly algorithm = 'aes-256-gcm';
-    private readonly ivLength = 16;
+  private readonly logger = new Logger(FileEncryptionService.name);
+  private readonly algorithm = 'aes-256-gcm';
+  private readonly ivLength = 16;
 
-    constructor(private readonly keyManagementService: KeyManagementService) {}
+  constructor(private readonly keyManagementService: KeyManagementService) {}
 
-    /**
-     * CLIENT-SIDE ENCRYPTION: Encrypt file in chunks (streaming)
-     * This is suitable for large files and provides better memory efficiency
-     */
-    async encryptFile(
-        inputPath: string,
-        outputPath: string,
-        metadata?: { originalName?: string; mimeType?: string },
-    ): Promise<EncryptedFileMetadata> {
-        const key = this.keyManagementService.getActiveKey();
-        const iv = crypto.randomBytes(this.ivLength);
-        
-        const cipher = crypto.createCipheriv(this.algorithm, key, iv);
-        
-        // Create streams
-        const input = createReadStream(inputPath);
-        const output = createWriteStream(outputPath);
+  /**
+   * CLIENT-SIDE ENCRYPTION: Encrypt file in chunks (streaming)
+   * This is suitable for large files and provides better memory efficiency
+   */
+  async encryptFile(
+    inputPath: string,
+    outputPath: string,
+    metadata?: { originalName?: string; mimeType?: string },
+  ): Promise<EncryptedFileMetadata> {
+    const key = this.keyManagementService.getActiveKey();
+    const iv = crypto.randomBytes(this.ivLength);
 
-        // Encrypt file using stream pipeline
-        await pipeline(input, cipher, output);
+    const cipher = crypto.createCipheriv(this.algorithm, key, iv);
 
-        // Get auth tag after encryption
-        const authTag = cipher.getAuthTag();
+    // Create streams
+    const input = createReadStream(inputPath);
+    const output = createWriteStream(outputPath);
 
-        // Get file stats
-        const stats = await fs.stat(inputPath);
+    // Encrypt file using stream pipeline
+    await pipeline(input, cipher, output);
 
-        const fileMetadata: EncryptedFileMetadata = {
-            versionTag: this.keyManagementService.getActiveVersionTag(),
-            algorithm: this.algorithm,
-            iv: iv.toString('base64'),
-            authTag: authTag.toString('base64'),
-            originalName: metadata?.originalName || inputPath.split('/').pop() || 'file',
-            mimeType: metadata?.mimeType,
-            size: stats.size,
-        };
+    // Get auth tag after encryption
+    const authTag = cipher.getAuthTag();
 
-        // Save metadata alongside encrypted file
-        await this.saveMetadata(outputPath, fileMetadata);
+    // Get file stats
+    const stats = await fs.stat(inputPath);
 
-        this.logger.log(`File encrypted: ${inputPath} -> ${outputPath}`);
-        return fileMetadata;
+    const fileMetadata: EncryptedFileMetadata = {
+      versionTag: this.keyManagementService.getActiveVersionTag(),
+      algorithm: this.algorithm,
+      iv: iv.toString('base64'),
+      authTag: authTag.toString('base64'),
+      originalName:
+        metadata?.originalName || inputPath.split('/').pop() || 'file',
+      mimeType: metadata?.mimeType,
+      size: stats.size,
+    };
+
+    // Save metadata alongside encrypted file
+    await this.saveMetadata(outputPath, fileMetadata);
+
+    this.logger.log(`File encrypted: ${inputPath} -> ${outputPath}`);
+    return fileMetadata;
+  }
+
+  /**
+   * CLIENT-SIDE DECRYPTION: Decrypt file in chunks (streaming)
+   */
+  async decryptFile(
+    inputPath: string,
+    outputPath: string,
+    metadata?: EncryptedFileMetadata,
+  ): Promise<void> {
+    // Load metadata if not provided
+    const fileMetadata = metadata || (await this.loadMetadata(inputPath));
+
+    const key = this.getEncryptionKeyFromMetadata(fileMetadata);
+    const iv = Buffer.from(fileMetadata.iv, 'base64');
+    const authTag = Buffer.from(fileMetadata.authTag, 'base64');
+
+    const decipher = crypto.createDecipheriv(this.algorithm, key, iv);
+    decipher.setAuthTag(authTag);
+
+    // Create streams
+    const input = createReadStream(inputPath);
+    const output = createWriteStream(outputPath);
+
+    // Decrypt file using stream pipeline
+    try {
+      await pipeline(input, decipher, output);
+      this.logger.log(`File decrypted: ${inputPath} -> ${outputPath}`);
+    } catch (error) {
+      this.logger.error(`Failed to decrypt file: ${error.message}`);
+      throw new Error(
+        'File decryption failed - possibly corrupted or wrong key',
+      );
+    }
+  }
+
+  /**
+   * Encrypt file buffer (for small files in memory)
+   * Use this for files < 10MB
+   */
+  encryptBuffer(
+    buffer: Buffer,
+    metadata?: any,
+  ): {
+    encrypted: Buffer;
+    metadata: EncryptedFileMetadata;
+  } {
+    const key = this.keyManagementService.getActiveKey();
+    const iv = crypto.randomBytes(this.ivLength);
+
+    const cipher = crypto.createCipheriv(this.algorithm, key, iv);
+
+    const encrypted = Buffer.concat([cipher.update(buffer), cipher.final()]);
+
+    const authTag = cipher.getAuthTag();
+
+    const fileMetadata: EncryptedFileMetadata = {
+      versionTag: this.keyManagementService.getActiveVersionTag(),
+      algorithm: this.algorithm,
+      iv: iv.toString('base64'),
+      authTag: authTag.toString('base64'),
+      originalName: metadata?.originalName || 'buffer',
+      mimeType: metadata?.mimeType,
+      size: buffer.length,
+    };
+
+    return { encrypted, metadata: fileMetadata };
+  }
+
+  /**
+   * Decrypt file buffer
+   */
+  decryptBuffer(encrypted: Buffer, metadata: EncryptedFileMetadata): Buffer {
+    const key = this.getEncryptionKeyFromMetadata(metadata);
+    const iv = Buffer.from(metadata.iv, 'base64');
+    const authTag = Buffer.from(metadata.authTag, 'base64');
+
+    const decipher = crypto.createDecipheriv(this.algorithm, key, iv);
+    decipher.setAuthTag(authTag);
+
+    try {
+      return Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    } catch (error) {
+      this.logger.error(`Failed to decrypt buffer: ${error.message}`);
+      throw new Error('Buffer decryption failed');
+    }
+  }
+
+  /**
+   * CLIENT-SIDE: Generate encryption key pair for client
+   * Client stores the private key, server never sees it
+   */
+  generateClientKeyPair(): {
+    publicKey: string;
+    privateKey: string;
+    keyId: string;
+  } {
+    // Generate RSA key pair for hybrid encryption
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: {
+        type: 'spki',
+        format: 'pem',
+      },
+      privateKeyEncoding: {
+        type: 'pkcs8',
+        format: 'pem',
+      },
+    });
+
+    const keyId = crypto.randomBytes(16).toString('hex');
+
+    return {
+      publicKey,
+      privateKey,
+      keyId,
+    };
+  }
+
+  /**
+   * Save metadata to a .meta file
+   */
+  private async saveMetadata(
+    filePath: string,
+    metadata: EncryptedFileMetadata,
+  ): Promise<void> {
+    const metadataPath = `${filePath}.meta`;
+    await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2));
+  }
+
+  /**
+   * Load metadata from .meta file
+   */
+  private async loadMetadata(filePath: string): Promise<EncryptedFileMetadata> {
+    const metadataPath = `${filePath}.meta`;
+    try {
+      const data = await fs.readFile(metadataPath, 'utf-8');
+      return JSON.parse(data);
+    } catch (error) {
+      throw new Error(`Metadata file not found: ${metadataPath}`);
+    }
+  }
+
+  /**
+   * Get encryption key supporting both legacy version numbers and new version tags
+   */
+  private getEncryptionKeyFromMetadata(
+    metadata: EncryptedFileMetadata,
+  ): Buffer {
+    let versionTag = metadata.versionTag;
+
+    // Handle legacy metadata where version was a number (e.g. 1)
+    if (!versionTag && metadata.version !== undefined) {
+      versionTag = `v${metadata.version}`;
     }
 
-    /**
-     * CLIENT-SIDE DECRYPTION: Decrypt file in chunks (streaming)
-     */
-    async decryptFile(
-        inputPath: string,
-        outputPath: string,
-        metadata?: EncryptedFileMetadata,
-    ): Promise<void> {
-        // Load metadata if not provided
-        const fileMetadata = metadata || await this.loadMetadata(inputPath);
-        
-        const key = this.getEncryptionKeyFromMetadata(fileMetadata);
-        const iv = Buffer.from(fileMetadata.iv, 'base64');
-        const authTag = Buffer.from(fileMetadata.authTag, 'base64');
-
-        const decipher = crypto.createDecipheriv(this.algorithm, key, iv);
-        decipher.setAuthTag(authTag);
-
-        // Create streams
-        const input = createReadStream(inputPath);
-        const output = createWriteStream(outputPath);
-
-        // Decrypt file using stream pipeline
-        try {
-            await pipeline(input, decipher, output);
-            this.logger.log(`File decrypted: ${inputPath} -> ${outputPath}`);
-        } catch (error) {
-            this.logger.error(`Failed to decrypt file: ${error.message}`);
-            throw new Error('File decryption failed - possibly corrupted or wrong key');
-        }
+    if (!versionTag) {
+      // Default legacy fallback
+      versionTag = 'v1';
     }
 
-    /**
-     * Encrypt file buffer (for small files in memory)
-     * Use this for files < 10MB
-     */
-    encryptBuffer(buffer: Buffer, metadata?: any): {
-        encrypted: Buffer;
-        metadata: EncryptedFileMetadata;
-    } {
-        const key = this.keyManagementService.getActiveKey();
-        const iv = crypto.randomBytes(this.ivLength);
-        
-        const cipher = crypto.createCipheriv(this.algorithm, key, iv);
-        
-        const encrypted = Buffer.concat([
-            cipher.update(buffer),
-            cipher.final(),
-        ]);
+    return this.keyManagementService.getKeyByVersionTag(versionTag);
+  }
 
-        const authTag = cipher.getAuthTag();
+  /**
+   * Re-encrypt file with new key (for key rotation)
+   */
+  async reEncryptFile(
+    filePath: string,
+    tempPath: string,
+  ): Promise<EncryptedFileMetadata> {
+    // Load old metadata
+    const oldMetadata = await this.loadMetadata(filePath);
 
-        const fileMetadata: EncryptedFileMetadata = {
-            versionTag: this.keyManagementService.getActiveVersionTag(),
-            algorithm: this.algorithm,
-            iv: iv.toString('base64'),
-            authTag: authTag.toString('base64'),
-            originalName: metadata?.originalName || 'buffer',
-            mimeType: metadata?.mimeType,
-            size: buffer.length,
-        };
+    // Decrypt with old key
+    await this.decryptFile(filePath, tempPath, oldMetadata);
 
-        return { encrypted, metadata: fileMetadata };
-    }
+    // Re-encrypt with new key
+    const newMetadata = await this.encryptFile(tempPath, `${filePath}.new`, {
+      originalName: oldMetadata.originalName,
+      mimeType: oldMetadata.mimeType,
+    });
 
-    /**
-     * Decrypt file buffer
-     */
-    decryptBuffer(encrypted: Buffer, metadata: EncryptedFileMetadata): Buffer {
-        const key = this.getEncryptionKeyFromMetadata(metadata);
-        const iv = Buffer.from(metadata.iv, 'base64');
-        const authTag = Buffer.from(metadata.authTag, 'base64');
+    // Replace old file with new one
+    await fs.unlink(filePath);
+    await fs.rename(`${filePath}.new`, filePath);
 
-        const decipher = crypto.createDecipheriv(this.algorithm, key, iv);
-        decipher.setAuthTag(authTag);
+    // Clean up temp file
+    await fs.unlink(tempPath);
 
-        try {
-            return Buffer.concat([
-                decipher.update(encrypted),
-                decipher.final(),
-            ]);
-        } catch (error) {
-            this.logger.error(`Failed to decrypt buffer: ${error.message}`);
-            throw new Error('Buffer decryption failed');
-        }
-    }
-
-    /**
-     * CLIENT-SIDE: Generate encryption key pair for client
-     * Client stores the private key, server never sees it
-     */
-    generateClientKeyPair(): {
-        publicKey: string;
-        privateKey: string;
-        keyId: string;
-    } {
-        // Generate RSA key pair for hybrid encryption
-        const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
-            modulusLength: 2048,
-            publicKeyEncoding: {
-                type: 'spki',
-                format: 'pem',
-            },
-            privateKeyEncoding: {
-                type: 'pkcs8',
-                format: 'pem',
-            },
-        });
-
-        const keyId = crypto.randomBytes(16).toString('hex');
-
-        return {
-            publicKey,
-            privateKey,
-            keyId,
-        };
-    }
-
-    /**
-     * Save metadata to a .meta file
-     */
-    private async saveMetadata(
-        filePath: string,
-        metadata: EncryptedFileMetadata,
-    ): Promise<void> {
-        const metadataPath = `${filePath}.meta`;
-        await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2));
-    }
-
-    /**
-     * Load metadata from .meta file
-     */
-    private async loadMetadata(filePath: string): Promise<EncryptedFileMetadata> {
-        const metadataPath = `${filePath}.meta`;
-        try {
-            const data = await fs.readFile(metadataPath, 'utf-8');
-            return JSON.parse(data);
-        } catch (error) {
-            throw new Error(`Metadata file not found: ${metadataPath}`);
-        }
-    }
-
-    /**
-     * Get encryption key supporting both legacy version numbers and new version tags
-     */
-    private getEncryptionKeyFromMetadata(metadata: EncryptedFileMetadata): Buffer {
-        let versionTag = metadata.versionTag;
-        
-        // Handle legacy metadata where version was a number (e.g. 1)
-        if (!versionTag && metadata.version !== undefined) {
-            versionTag = `v${metadata.version}`;
-        }
-
-        if (!versionTag) {
-            // Default legacy fallback
-            versionTag = 'v1';
-        }
-
-        return this.keyManagementService.getKeyByVersionTag(versionTag);
-    }
-
-    /**
-     * Re-encrypt file with new key (for key rotation)
-     */
-    async reEncryptFile(
-        filePath: string,
-        tempPath: string,
-    ): Promise<EncryptedFileMetadata> {
-        // Load old metadata
-        const oldMetadata = await this.loadMetadata(filePath);
-
-        // Decrypt with old key
-        await this.decryptFile(filePath, tempPath, oldMetadata);
-
-        // Re-encrypt with new key
-        const newMetadata = await this.encryptFile(
-            tempPath,
-            `${filePath}.new`,
-            {
-                originalName: oldMetadata.originalName,
-                mimeType: oldMetadata.mimeType,
-            },
-        );
-
-        // Replace old file with new one
-        await fs.unlink(filePath);
-        await fs.rename(`${filePath}.new`, filePath);
-
-        // Clean up temp file
-        await fs.unlink(tempPath);
-
-        this.logger.log(`File re-encrypted: ${filePath}`);
-        return newMetadata;
-    }
+    this.logger.log(`File re-encrypted: ${filePath}`);
+    return newMetadata;
+  }
 }

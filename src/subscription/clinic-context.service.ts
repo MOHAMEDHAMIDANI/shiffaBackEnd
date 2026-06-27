@@ -27,7 +27,9 @@ export class ClinicContextService {
         .getRawOne();
       return result?.clinic_id ?? null;
     } catch (error) {
-      this.logger.warn(`Could not resolve branchId ${branchId} to a clinic: ${error.message}`);
+      this.logger.warn(
+        `Could not resolve branchId ${branchId} to a clinic: ${error.message}`,
+      );
       return null;
     }
   }
@@ -47,7 +49,9 @@ export class ClinicContextService {
         .getRawOne();
       return result?.id ?? null;
     } catch (error) {
-      this.logger.warn(`Could not resolve owner clinic for user ${userId}: ${error.message}`);
+      this.logger.warn(
+        `Could not resolve owner clinic for user ${userId}: ${error.message}`,
+      );
       return null;
     }
   }
@@ -82,7 +86,9 @@ export class ClinicContextService {
 
       return result?.clinic_id ?? null;
     } catch (error) {
-      this.logger.warn(`Could not resolve doctorId ${doctorId} to a clinic: ${error.message}`);
+      this.logger.warn(
+        `Could not resolve doctorId ${doctorId} to a clinic: ${error.message}`,
+      );
       return null;
     }
   }
@@ -91,7 +97,10 @@ export class ClinicContextService {
    * Resolve clinicId from a staff user's userId and role.
    * Checks clinic_staff, clinic_member (legacy), and doctor branch mappings.
    */
-  async resolveFromStaffUser(userId: string, role: role_type): Promise<string | null> {
+  async resolveFromStaffUser(
+    userId: string,
+    role: role_type,
+  ): Promise<string | null> {
     try {
       // 1. Check clinic_staff
       let result = await this.dataSource
@@ -117,7 +126,9 @@ export class ClinicContextService {
 
       // 3. DOCTOR-specific alternative mappings
       if (role === role_type.DOCTOR) {
-        this.logger.debug(`[clinic-context] User ${userId} is DOCTOR, trying branch mappings...`);
+        this.logger.debug(
+          `[clinic-context] User ${userId} is DOCTOR, trying branch mappings...`,
+        );
 
         // Try primary branch
         result = await this.dataSource
@@ -147,7 +158,9 @@ export class ClinicContextService {
 
       return null;
     } catch (error) {
-      this.logger.warn(`Could not resolve user ${userId} to a clinic: ${error.message}`);
+      this.logger.warn(
+        `Could not resolve user ${userId} to a clinic: ${error.message}`,
+      );
       return null;
     }
   }
@@ -192,13 +205,23 @@ export class ClinicContextService {
     }
 
     // 4. From staff/user context (non-owner roles)
-    if (!clinicId && user && (user.sub || user.id) && user.role && user.role !== role_type.CLINIC_OWNER) {
+    if (
+      !clinicId &&
+      user &&
+      (user.sub || user.id) &&
+      user.role &&
+      user.role !== role_type.CLINIC_OWNER
+    ) {
       const userId = user.sub || user.id;
       clinicId = await this.resolveFromStaffUser(userId, user.role);
       if (clinicId) {
-        this.logger.debug(`[clinic-context] Resolved clinicId ${clinicId} for user ${userId}`);
+        this.logger.debug(
+          `[clinic-context] Resolved clinicId ${clinicId} for user ${userId}`,
+        );
       } else {
-        this.logger.warn(`[clinic-context] Failed to resolve clinicId for user ${userId} (Role: ${user.role})`);
+        this.logger.warn(
+          `[clinic-context] Failed to resolve clinicId for user ${userId} (Role: ${user.role})`,
+        );
       }
     }
 

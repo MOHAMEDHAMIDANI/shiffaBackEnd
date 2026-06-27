@@ -1,4 +1,12 @@
-import { Body, Controller, Post, UseGuards, Patch, Param, ParseIntPipe } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  UseGuards,
+  Patch,
+  Param,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ClinicApplicationService } from './clinic_application.service';
 import { CreateClinicApplicationDto } from './dto/create-clinic-application.dto';
@@ -12,30 +20,30 @@ import { Public } from 'src/common/decorators';
 @Controller('clinic-applications')
 @UseGuards(ThrottlerGuard)
 export class ClinicApplicationController {
-    constructor(private readonly service: ClinicApplicationService) { }
+  constructor(private readonly service: ClinicApplicationService) {}
 
-    @Post() 
-    @Public()
-    async createApplication(@Body() dto: CreateClinicApplicationDto) {
-        const application = await this.service.createApplication(dto);
-        return {
-            success: true,
-            message: 'Application submitted successfully',
-            data: application,
-        };
-    }
-    @Patch(':id/status')
-    @UseGuards(AuthGuard, RolesGuard)
-    @Roles(role_type.ADMIN)
-    async updateStatus(
-        @Param('id', ParseIntPipe) id: number,
-        @Body() dto: UpdateClinicApplicationDto
-    ) {
-        const application = await this.service.updateApplicationStatus(id, dto);
-        return {
-            success: true,
-            message: 'Application status updated successfully',
-            data: application,
-        };
-    }
+  @Post()
+  @Public()
+  async createApplication(@Body() dto: CreateClinicApplicationDto) {
+    const application = await this.service.createApplication(dto);
+    return {
+      success: true,
+      message: 'Application submitted successfully',
+      data: application,
+    };
+  }
+  @Patch(':id/status')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  async updateStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateClinicApplicationDto,
+  ) {
+    const application = await this.service.updateApplicationStatus(id, dto);
+    return {
+      success: true,
+      message: 'Application status updated successfully',
+      data: application,
+    };
+  }
 }

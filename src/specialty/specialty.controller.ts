@@ -9,9 +9,7 @@ import { SpecialtyRegistryService } from './specialty-registry.service';
  */
 @Controller('specialty')
 export class SpecialtyController {
-  constructor(
-    private readonly registryService: SpecialtyRegistryService,
-  ) {}
+  constructor(private readonly registryService: SpecialtyRegistryService) {}
 
   /**
    * Returns the list of specialties with dedicated pages.

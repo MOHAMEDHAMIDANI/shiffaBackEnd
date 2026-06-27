@@ -148,7 +148,10 @@ export class PrescriptionService {
     if (!prescriptionData.userId || prescriptionData.userId.trim() === '') {
       prescriptionData.userId = null;
     }
-    if (!prescriptionData.patientId || prescriptionData.patientId.trim() === '') {
+    if (
+      !prescriptionData.patientId ||
+      prescriptionData.patientId.trim() === ''
+    ) {
       prescriptionData.patientId = null;
     }
 
@@ -759,10 +762,7 @@ export class PrescriptionService {
 
           const dispensedQty = Number(item.quantity ?? 0);
           if (stockEntry && dispensedQty > 0) {
-            await this.stockRepository.deductStock(
-              stockEntry.id,
-              dispensedQty,
-            );
+            await this.stockRepository.deductStock(stockEntry.id, dispensedQty);
           } else if (!stockEntry) {
             this.logger.warn(
               `No stock entry found for medication "${item.medicationName}" in clinic ${prescription.clinicId}. Skipping stock deduction.`,

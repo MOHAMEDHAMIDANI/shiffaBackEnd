@@ -114,14 +114,17 @@ export class ClinicStaffRepository {
     });
   }
 
-  async getStaffRoleCounts(clinicId: string, branchId?: string): Promise<{ role: string; count: string }[]> {
+  async getStaffRoleCounts(
+    clinicId: string,
+    branchId?: string,
+  ): Promise<{ role: string; count: string }[]> {
     const qb = this.repo
       .createQueryBuilder('s')
       .select('s.role', 'role')
       .addSelect('COUNT(*)', 'count')
       .where('s.clinicId = :clinicId', { clinicId })
       .andWhere("s.status = 'ACTIVE'");
-      
+
     if (branchId) {
       qb.andWhere('s.branchId = :branchId', { branchId });
     }
@@ -129,7 +132,10 @@ export class ClinicStaffRepository {
     return qb.groupBy('s.role').getRawMany();
   }
 
-  async getCustomRoleCounts(clinicId: string, branchId?: string): Promise<{ customRoleId: string; count: string }[]> {
+  async getCustomRoleCounts(
+    clinicId: string,
+    branchId?: string,
+  ): Promise<{ customRoleId: string; count: string }[]> {
     const qb = this.repo
       .createQueryBuilder('s')
       .select('s.custom_role_id', 'customRoleId')
@@ -137,7 +143,7 @@ export class ClinicStaffRepository {
       .where('s.clinicId = :clinicId', { clinicId })
       .andWhere("s.status = 'ACTIVE'")
       .andWhere('s.custom_role_id IS NOT NULL');
-      
+
     if (branchId) {
       qb.andWhere('s.branchId = :branchId', { branchId });
     }

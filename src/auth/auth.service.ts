@@ -93,13 +93,17 @@ export class AuthService {
    * Get cookie options with explicit path and security settings
    */
   private getCookieOptions(maxAge: number) {
-    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+    const isProduction =
+      this.configService.get<string>('NODE_ENV') === 'production';
     const isRender = !!this.configService.get<string>('RENDER'); // Check if running on Render
-    
+
     // In production (Render/Vercel/etc.), we always want Secure and potentially SameSite=None
     // for cross-domain API access (e.g., local frontend -> Render backend).
-    const secure = isProduction || isRender || this.configService.get<boolean>('DB_SSL', false);
-    
+    const secure =
+      isProduction ||
+      isRender ||
+      this.configService.get<boolean>('DB_SSL', false);
+
     return {
       httpOnly: true,
       secure: secure,
@@ -235,7 +239,7 @@ export class AuthService {
     const firstName = loginDto.firstName?.trim();
     const lastName = loginDto.lastName?.trim();
     const phoneNumber = loginDto.phoneNumber?.trim();
-    
+
     const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
       firstName,
       lastName,
@@ -308,11 +312,7 @@ export class AuthService {
       otp: hashedOtp,
       verificationExpiresAt: expirationTime,
     });
-    await this.OtpService.sendOtpToAllChannels(
-      user,
-      otp,
-      expirationTime,
-    );
+    await this.OtpService.sendOtpToAllChannels(user, otp, expirationTime);
 
     this.logSecurityEvent({
       eventType: SecurityEventType.OTP_SENT,
@@ -330,7 +330,8 @@ export class AuthService {
     req: Request,
     res: Response,
   ): Promise<Response> {
-    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth } = createUserDto;
+    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth } =
+      createUserDto;
     this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
       email,
@@ -369,7 +370,11 @@ export class AuthService {
       'EX',
       Math.floor(this.OTP_EXPIRY_MS / 1000),
     );
-    await this.OtpService.sendOtpToAllChannels(pendingPayload, otp, expirationTime);
+    await this.OtpService.sendOtpToAllChannels(
+      pendingPayload,
+      otp,
+      expirationTime,
+    );
 
     this.logSecurityEvent({
       eventType: SecurityEventType.OTP_SENT,
@@ -421,13 +426,19 @@ export class AuthService {
 
     // Include entity-specific IDs in the payload for easier controller access
     if (user.role === role_type.DOCTOR) {
-      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      const doctor = await this.dataSource
+        .getRepository(DoctorEntity)
+        .findOne({ where: { userId: user.id } });
       if (doctor) payload.doctorId = doctor.id;
     } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource.getRepository(PharmacyEntity).findOne({ where: { ownerId: user.id } });
+      const pharmacy = await this.dataSource
+        .getRepository(PharmacyEntity)
+        .findOne({ where: { ownerId: user.id } });
       if (pharmacy) payload.pharmacyId = pharmacy.id;
     } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource.getRepository(LaboratoryEntity).findOne({ where: { ownerId: user.id } });
+      const lab = await this.dataSource
+        .getRepository(LaboratoryEntity)
+        .findOne({ where: { ownerId: user.id } });
       if (lab) payload.labId = lab.id;
     }
 
@@ -457,7 +468,7 @@ export class AuthService {
 
     // Only return sanitized user data — tokens are in httpOnly cookies only
     const { otp, verificationExpiresAt, ...safeUser } = user as any;
-    
+
     // Enrich with clinic/subscription for frontend UX
     const enrichedUser = await this.getUserFromToken(user.id);
     res.json({ user: enrichedUser });
@@ -496,25 +507,32 @@ export class AuthService {
       throw new BadRequestException('User no longer exists');
     }
 
-    const userPayload: any = { phoneNumber: user.phoneNumber, sub: user.id, role: user.role };
+    const userPayload: any = {
+      phoneNumber: user.phoneNumber,
+      sub: user.id,
+      role: user.role,
+    };
     if (user.role === role_type.DOCTOR) {
-      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      const doctor = await this.dataSource
+        .getRepository(DoctorEntity)
+        .findOne({ where: { userId: user.id } });
       if (doctor) userPayload.doctorId = doctor.id;
     } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource.getRepository(PharmacyEntity).findOne({ where: { ownerId: user.id } });
+      const pharmacy = await this.dataSource
+        .getRepository(PharmacyEntity)
+        .findOne({ where: { ownerId: user.id } });
       if (pharmacy) userPayload.pharmacyId = pharmacy.id;
     } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource.getRepository(LaboratoryEntity).findOne({ where: { ownerId: user.id } });
+      const lab = await this.dataSource
+        .getRepository(LaboratoryEntity)
+        .findOne({ where: { ownerId: user.id } });
       if (lab) userPayload.labId = lab.id;
     }
 
-    const accessToken = this.jwtService.sign(
-      userPayload,
-      {
-        secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
-        expiresIn: '15m',
-      },
-    );
+    const accessToken = this.jwtService.sign(userPayload, {
+      secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
+      expiresIn: '15m',
+    });
 
     const refreshTokenExpiresIn = Math.floor(payload.exp - Date.now() / 1000);
     let newRefreshToken: string | null = null;
@@ -525,13 +543,10 @@ export class AuthService {
       await this.blacklistRefreshToken(refreshToken);
 
       // Generate new refresh token
-      newRefreshToken = this.jwtService.sign(
-        userPayload,
-        {
-          secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
-          expiresIn: '7d',
-        },
-      );
+      newRefreshToken = this.jwtService.sign(userPayload, {
+        secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
+        expiresIn: '7d',
+      });
 
       // Store new token and remove old one from user's token set
       await this.storeRefreshTokenForUser(user.id, newRefreshToken);
@@ -589,18 +604,23 @@ export class AuthService {
       permissions = Array.from(permsSet);
     }
 
-    this.logger.debug(`[auth] Resolving clinic context for user ${id} (Role: ${user.role})`);
-    const context = await this.subscriptionService.resolveClinicIdAndSubscription(
-      null,
-      providedBranchId,
-      null,
-      user
+    this.logger.debug(
+      `[auth] Resolving clinic context for user ${id} (Role: ${user.role})`,
     );
+    const context =
+      await this.subscriptionService.resolveClinicIdAndSubscription(
+        null,
+        providedBranchId,
+        null,
+        user,
+      );
 
     let clinicData = null;
     if (context.clinicId) {
       clinicData = await this.getClinicSubscriptionData(context.clinicId);
-      this.logger.debug(`[auth] Clinic subscription data found: ${clinicData?.subscription ? 'YES' : 'NO'} (Plan: ${clinicData?.subscription?.plan?.tier})`);
+      this.logger.debug(
+        `[auth] Clinic subscription data found: ${clinicData?.subscription ? 'YES' : 'NO'} (Plan: ${clinicData?.subscription?.plan?.tier})`,
+      );
     } else {
       this.logger.warn(`[auth] No clinicId resolved for user ${id}`);
     }
@@ -618,9 +638,11 @@ export class AuthService {
     // For Clinic Owners, fetch their account limits (maxClinics)
     let maxClinics = 1;
     if (user.role === role_type.CLINIC_OWNER) {
-      const owner = await this.dataSource.getRepository(ClinicOwnerEntity).findOne({
-        where: { userId: user.id },
-      });
+      const owner = await this.dataSource
+        .getRepository(ClinicOwnerEntity)
+        .findOne({
+          where: { userId: user.id },
+        });
       if (owner) maxClinics = owner.maxClinics;
     }
 
@@ -628,7 +650,9 @@ export class AuthService {
     let doctorId = null;
     let specialization = null;
     if (user.role === role_type.DOCTOR) {
-      const doctor = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      const doctor = await this.dataSource
+        .getRepository(DoctorEntity)
+        .findOne({ where: { userId: user.id } });
       if (doctor) {
         doctorId = doctor.id;
         specialization = doctor.specialization;
@@ -647,26 +671,32 @@ export class AuthService {
   }
 
   private async getClinicSubscriptionData(clinicId: string) {
-    const subscription = await this.dataSource.getRepository(ClinicSubscriptionEntity).findOne({
-      where: { clinicId },
-      relations: ['plan'],
-    });
+    const subscription = await this.dataSource
+      .getRepository(ClinicSubscriptionEntity)
+      .findOne({
+        where: { clinicId },
+        relations: ['plan'],
+      });
 
     return {
       id: clinicId,
-      subscription: subscription ? {
-        status: subscription.status,
-        trialEndsAt: subscription.trialEndsAt,
-        endDate: subscription.endDate,
-        gracePeriodDays: subscription.gracePeriodDays,
-        plan: subscription.plan ? {
-          tier: subscription.plan.tier,
-          name: subscription.plan.name,
-          features: subscription.plan.features,
-          maxDoctors: subscription.plan.maxDoctors,
-          maxBranches: subscription.plan.maxBranches,
-        } : null,
-      } : null,
+      subscription: subscription
+        ? {
+            status: subscription.status,
+            trialEndsAt: subscription.trialEndsAt,
+            endDate: subscription.endDate,
+            gracePeriodDays: subscription.gracePeriodDays,
+            plan: subscription.plan
+              ? {
+                  tier: subscription.plan.tier,
+                  name: subscription.plan.name,
+                  features: subscription.plan.features,
+                  maxDoctors: subscription.plan.maxDoctors,
+                  maxBranches: subscription.plan.maxBranches,
+                }
+              : null,
+          }
+        : null,
     };
   }
 
@@ -690,12 +720,23 @@ export class AuthService {
       throw new BadRequestException('Account is temporarily locked.');
     }
 
-    const existingUser = await this.userRepository.findOneByEmail(normalizedEmail);
+    const existingUser =
+      await this.userRepository.findOneByEmail(normalizedEmail);
     if (existingUser) {
-      const isVerified = await this.OtpService.VerifyOtp({ email: normalizedEmail, otp }, res);
+      const isVerified = await this.OtpService.VerifyOtp(
+        { email: normalizedEmail, otp },
+        res,
+      );
       if (isVerified) {
         await this.resetOtpAttempts(normalizedEmail);
-        this.logSecurityEvent({ eventType: SecurityEventType.LOGIN_SUCCESS, userId: existingUser.id, email: normalizedEmail, ipAddress: req.ip, userAgent: req.get('user-agent'), timestamp: new Date() });
+        this.logSecurityEvent({
+          eventType: SecurityEventType.LOGIN_SUCCESS,
+          userId: existingUser.id,
+          email: normalizedEmail,
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+          timestamp: new Date(),
+        });
         await this.issueTokens(existingUser, res);
         return;
       }
@@ -703,12 +744,17 @@ export class AuthService {
       throw new OTPExpiredException('Invalid OTP.');
     }
 
-    const pendingRaw = await this.redisCache.get(this.getSignupOtpKey(normalizedEmail));
-    if (!pendingRaw) throw new OTPExpiredException('OTP has expired or is invalid.');
+    const pendingRaw = await this.redisCache.get(
+      this.getSignupOtpKey(normalizedEmail),
+    );
+    if (!pendingRaw)
+      throw new OTPExpiredException('OTP has expired or is invalid.');
 
     const pending = JSON.parse(pendingRaw);
-    const isTestOtp = String(otp) === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
-    const isValidOtp = isTestOtp || await bcrypt.compare(String(otp), pending.otpHash);
+    const isTestOtp =
+      String(otp) === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
+    const isValidOtp =
+      isTestOtp || (await bcrypt.compare(String(otp), pending.otpHash));
     if (!isValidOtp) {
       await this.incrementOtpAttempts(normalizedEmail);
       throw new InvalidOTPException('Invalid OTP.');
@@ -744,14 +790,20 @@ export class AuthService {
 
   async regenerateOtp(signUpDto: SendOtpDto, req: Request, res: Response) {
     const { email } = signUpDto;
-    const existingUser = await this.userRepository.findOneByEmail(email.toLowerCase());
+    const existingUser = await this.userRepository.findOneByEmail(
+      email.toLowerCase(),
+    );
 
     if (existingUser) {
-      const message = await this.OtpService.regenerateOtp({ email: email.toLowerCase() });
+      const message = await this.OtpService.regenerateOtp({
+        email: email.toLowerCase(),
+      });
       return res.send({ message, email: email.toLowerCase() });
     }
 
-    const pendingRaw = await this.redisCache.get(this.getSignupOtpKey(email.toLowerCase()));
+    const pendingRaw = await this.redisCache.get(
+      this.getSignupOtpKey(email.toLowerCase()),
+    );
     if (!pendingRaw) throw new OTPExpiredException('No pending signup found.');
 
     const otp = await this.OtpService.generateOtp();
@@ -759,23 +811,59 @@ export class AuthService {
     const pending = JSON.parse(pendingRaw);
     pending.otpHash = hashedOtp;
     pending.expiresAt = Date.now() + this.OTP_EXPIRY_MS;
-    await this.redisCache.set(this.getSignupOtpKey(email.toLowerCase()), JSON.stringify(pending), 'EX', Math.floor(this.OTP_EXPIRY_MS / 1000));
-    await this.OtpService.sendOtpToAllChannels(pending, otp, new Date(pending.expiresAt));
+    await this.redisCache.set(
+      this.getSignupOtpKey(email.toLowerCase()),
+      JSON.stringify(pending),
+      'EX',
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
+    );
+    await this.OtpService.sendOtpToAllChannels(
+      pending,
+      otp,
+      new Date(pending.expiresAt),
+    );
 
-    return res.send({ message: 'A new OTP has been sent.', email: email.toLowerCase() });
+    return res.send({
+      message: 'A new OTP has been sent.',
+      email: email.toLowerCase(),
+    });
   }
 
-  async createAdminUser(createUserDto: signUpDto, req: Request, res: Response): Promise<Response> {
+  async createAdminUser(
+    createUserDto: signUpDto,
+    req: Request,
+    res: Response,
+  ): Promise<Response> {
     const { email, firstName, lastName, phoneNumber } = createUserDto;
     const otp = await this.OtpService.generateOtp();
     const hashedOtp = await bcrypt.hash(String(otp), 10);
-    const pendingPayload = { firstName, lastName, email: email.toLowerCase(), phoneNumber, role: role_type.ADMIN, otpHash: hashedOtp, expiresAt: Date.now() + this.OTP_EXPIRY_MS };
-    await this.redisCache.set(this.getSignupOtpKey(email), JSON.stringify(pendingPayload), 'EX', Math.floor(this.OTP_EXPIRY_MS / 1000));
-    await this.OtpService.sendOtpToAllChannels(pendingPayload, otp, new Date(pendingPayload.expiresAt));
+    const pendingPayload = {
+      firstName,
+      lastName,
+      email: email.toLowerCase(),
+      phoneNumber,
+      role: role_type.ADMIN,
+      otpHash: hashedOtp,
+      expiresAt: Date.now() + this.OTP_EXPIRY_MS,
+    };
+    await this.redisCache.set(
+      this.getSignupOtpKey(email),
+      JSON.stringify(pendingPayload),
+      'EX',
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
+    );
+    await this.OtpService.sendOtpToAllChannels(
+      pendingPayload,
+      otp,
+      new Date(pendingPayload.expiresAt),
+    );
     return res.send({ message: 'OTP sent to your email', email });
   }
 
-  async createClinicOwnerUser(createClinicOwnerDto: CreateClinicOwnerDto, res: Response): Promise<Response> {
+  async createClinicOwnerUser(
+    createClinicOwnerDto: CreateClinicOwnerDto,
+    res: Response,
+  ): Promise<Response> {
     const { user, businessLicense } = createClinicOwnerDto;
     const createdUser = await this.userRepository.create({
       firstName: user.firstName,
@@ -785,14 +873,24 @@ export class AuthService {
       phoneNumber: user.phoneNumber,
       otp: null,
     });
-    const clinicOwner = await this.clinicOwnerRepository.createCLinicOwner(businessLicense, createdUser);
+    const clinicOwner = await this.clinicOwnerRepository.createCLinicOwner(
+      businessLicense,
+      createdUser,
+    );
     await this.clinicOwnerRepository.save(clinicOwner);
     return res.send({ message: 'Clinic owner user created successfully' });
   }
 
-  async createOwnerUser(signUpDto: signUpDto, role: role_type, res: Response): Promise<Response> {
+  async createOwnerUser(
+    signUpDto: signUpDto,
+    role: role_type,
+    res: Response,
+  ): Promise<Response> {
     const { email, firstName, lastName, phoneNumber } = signUpDto;
-    const existingUser = await this.userRepository.findOneByEmailOrPhone(email, phoneNumber);
+    const existingUser = await this.userRepository.findOneByEmailOrPhone(
+      email,
+      phoneNumber,
+    );
     if (existingUser) {
       throw new BadRequestException('User already exists');
     }
@@ -806,7 +904,7 @@ export class AuthService {
       otp: null,
       isActive: true, // Auto-activate for admin-created owners
     });
-    
+
     await this.userRepository.save(user);
     return res.send({ message: `${role} user created successfully` });
   }
@@ -826,31 +924,49 @@ export class AuthService {
           isActive: true,
         });
         await this.userRepository.save(user);
-        
+
         if (testUser.role === role_type.PATIENT) {
-          try { await this.patientRepository.createPatient({ userId: user.id, firstName: user.firstName, lastName: user.lastName } as any); } catch {}
+          try {
+            await this.patientRepository.createPatient({
+              userId: user.id,
+              firstName: user.firstName,
+              lastName: user.lastName,
+            } as any);
+          } catch {}
         } else if (testUser.role === role_type.CLINIC_OWNER) {
-          try { 
-            const owner = await this.clinicOwnerRepository.createCLinicOwner("TEST_LICENSE", user);
+          try {
+            const owner = await this.clinicOwnerRepository.createCLinicOwner(
+              'TEST_LICENSE',
+              user,
+            );
             await this.clinicOwnerRepository.save(owner);
           } catch {}
         } else if (testUser.role === role_type.DOCTOR) {
-           try {
-             const doctor = await this.dataSource.getRepository(DoctorEntity).create({ userId: user.id, specialization: 'GENERAL_MEDICINE' as any });
-             await this.dataSource.getRepository(DoctorEntity).save(doctor);
-           } catch {}
+          try {
+            const doctor = await this.dataSource
+              .getRepository(DoctorEntity)
+              .create({
+                userId: user.id,
+                specialization: 'GENERAL_MEDICINE' as any,
+              });
+            await this.dataSource.getRepository(DoctorEntity).save(doctor);
+          } catch {}
         } else if (testUser.role === role_type.PHARMACY_OWNER) {
-           try {
-             const pharm = await this.dataSource.getRepository(PharmacyEntity).create({ ownerId: user.id });
-             await this.dataSource.getRepository(PharmacyEntity).save(pharm);
-           } catch {}
+          try {
+            const pharm = await this.dataSource
+              .getRepository(PharmacyEntity)
+              .create({ ownerId: user.id });
+            await this.dataSource.getRepository(PharmacyEntity).save(pharm);
+          } catch {}
         } else if (testUser.role === role_type.LAB_OWNER) {
-           try {
-             const lab = await this.dataSource.getRepository(LaboratoryEntity).create({ ownerId: user.id });
-             await this.dataSource.getRepository(LaboratoryEntity).save(lab);
-           } catch {}
+          try {
+            const lab = await this.dataSource
+              .getRepository(LaboratoryEntity)
+              .create({ ownerId: user.id });
+            await this.dataSource.getRepository(LaboratoryEntity).save(lab);
+          } catch {}
         }
-        
+
         results.push(`Created: ${testUser.role} (${testUser.email})`);
       } else {
         results.push(`Exists: ${testUser.role} (${testUser.email})`);

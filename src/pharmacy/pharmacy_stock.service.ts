@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PharmacyMedicationStockEntity } from './entity/pharmacy_medication_stock.entity';
@@ -13,8 +18,12 @@ export class PharmacyStockService {
     private readonly stockRepo: Repository<PharmacyMedicationStockEntity>,
   ) {}
 
-  async addStock(pharmacyId: string, branchId: string, data: Partial<PharmacyMedicationStockEntity>): Promise<PharmacyMedicationStockEntity> {
-    if (data.expiryDate === '' as any) data.expiryDate = null;
+  async addStock(
+    pharmacyId: string,
+    branchId: string,
+    data: Partial<PharmacyMedicationStockEntity>,
+  ): Promise<PharmacyMedicationStockEntity> {
+    if (data.expiryDate === ('' as any)) data.expiryDate = null;
 
     // Check if medication already exists in this branch's stock
     // We check for the same medicationId (catalog) or the same custom name (manual)
@@ -23,14 +32,16 @@ export class PharmacyStockService {
       where: {
         branchId,
         medicationId: data.medicationId || undefined,
-        customMedicationName: data.medicationId ? undefined : data.customMedicationName,
+        customMedicationName: data.medicationId
+          ? undefined
+          : data.customMedicationName,
         expiryDate: data.expiryDate || undefined,
-        status: stock_status.IN_STOCK
-      }
+        status: stock_status.IN_STOCK,
+      },
     });
 
     if (existing) {
-      existing.quantity += (data.quantity || 0);
+      existing.quantity += data.quantity || 0;
       // Update other fields if they were provided (like price)
       if (data.sellingPrice) existing.sellingPrice = data.sellingPrice;
       return this.stockRepo.save(existing);
@@ -40,7 +51,9 @@ export class PharmacyStockService {
     return this.stockRepo.save(stock);
   }
 
-  async getStockByBranch(branchId: string): Promise<PharmacyMedicationStockEntity[]> {
+  async getStockByBranch(
+    branchId: string,
+  ): Promise<PharmacyMedicationStockEntity[]> {
     return this.stockRepo.find({
       where: { branchId },
       relations: ['medication'],
@@ -48,7 +61,9 @@ export class PharmacyStockService {
     });
   }
 
-  async getStockByPharmacy(pharmacyId: string): Promise<PharmacyMedicationStockEntity[]> {
+  async getStockByPharmacy(
+    pharmacyId: string,
+  ): Promise<PharmacyMedicationStockEntity[]> {
     return this.stockRepo.find({
       where: { pharmacyId },
       relations: ['medication'],
@@ -56,35 +71,50 @@ export class PharmacyStockService {
     });
   }
 
-  async findByBranchAndMedicationId(branchId: string, medicationId: string): Promise<PharmacyMedicationStockEntity | null> {
+  async findByBranchAndMedicationId(
+    branchId: string,
+    medicationId: string,
+  ): Promise<PharmacyMedicationStockEntity | null> {
     return this.stockRepo.findOne({
       where: { branchId, medicationId, status: stock_status.IN_STOCK },
-      order: { expiryDate: 'ASC' }
+      order: { expiryDate: 'ASC' },
     });
   }
 
-  async findByBranchAndMedicationName(branchId: string, medicationName: string): Promise<PharmacyMedicationStockEntity | null> {
-    return this.stockRepo.createQueryBuilder('stock')
+  async findByBranchAndMedicationName(
+    branchId: string,
+    medicationName: string,
+  ): Promise<PharmacyMedicationStockEntity | null> {
+    return this.stockRepo
+      .createQueryBuilder('stock')
       .leftJoinAndSelect('stock.medication', 'medication')
       .where('stock.branch_id = :branchId', { branchId })
       .andWhere('stock.status = :status', { status: stock_status.IN_STOCK })
-      .andWhere('(stock.custom_medication_name ILIKE :name OR medication.nom_de_marque ILIKE :name OR medication.dci ILIKE :name)', { name: `%${medicationName}%` })
+      .andWhere(
+        '(stock.custom_medication_name ILIKE :name OR medication.nom_de_marque ILIKE :name OR medication.dci ILIKE :name)',
+        { name: `%${medicationName}%` },
+      )
       .orderBy('stock.expiryDate', 'ASC')
       .getOne();
   }
 
-  async deductStock(stockId: string, quantityToDeduct: number): Promise<PharmacyMedicationStockEntity> {
+  async deductStock(
+    stockId: string,
+    quantityToDeduct: number,
+  ): Promise<PharmacyMedicationStockEntity> {
     const stock = await this.stockRepo.findOne({ where: { id: stockId } });
     if (!stock) {
       throw new NotFoundException(`Stock entry ${stockId} not found`);
     }
 
     if (stock.quantity < quantityToDeduct) {
-      throw new BadRequestException(`Insufficient stock. Requested: ${quantityToDeduct}, Available: ${stock.quantity}`);
+      throw new BadRequestException(
+        `Insufficient stock. Requested: ${quantityToDeduct}, Available: ${stock.quantity}`,
+      );
     }
 
     stock.quantity -= quantityToDeduct;
-    
+
     if (stock.quantity === 0) {
       stock.status = stock_status.OUT_OF_STOCK;
     } else if (stock.quantity <= stock.threshold) {
@@ -96,11 +126,14 @@ export class PharmacyStockService {
     return this.stockRepo.save(stock);
   }
 
-  async updateStock(id: string, data: Partial<PharmacyMedicationStockEntity>): Promise<PharmacyMedicationStockEntity> {
+  async updateStock(
+    id: string,
+    data: Partial<PharmacyMedicationStockEntity>,
+  ): Promise<PharmacyMedicationStockEntity> {
     const stock = await this.stockRepo.findOne({ where: { id } });
     if (!stock) throw new NotFoundException(`Stock entry ${id} not found`);
-    
-    if (data.expiryDate === '' as any) data.expiryDate = null;
+
+    if (data.expiryDate === ('' as any)) data.expiryDate = null;
     Object.assign(stock, data);
     return this.stockRepo.save(stock);
   }
@@ -113,19 +146,21 @@ export class PharmacyStockService {
     return this.stockRepo.count({
       where: [
         { branchId, status: stock_status.LOW_STOCK },
-        { branchId, status: stock_status.OUT_OF_STOCK }
-      ]
+        { branchId, status: stock_status.OUT_OF_STOCK },
+      ],
     });
   }
 
-  async getLowStockItems(branchId: string): Promise<PharmacyMedicationStockEntity[]> {
+  async getLowStockItems(
+    branchId: string,
+  ): Promise<PharmacyMedicationStockEntity[]> {
     return this.stockRepo.find({
       where: [
         { branchId, status: stock_status.LOW_STOCK },
-        { branchId, status: stock_status.OUT_OF_STOCK }
+        { branchId, status: stock_status.OUT_OF_STOCK },
       ],
       relations: ['medication'],
-      take: 5
+      take: 5,
     });
   }
 }

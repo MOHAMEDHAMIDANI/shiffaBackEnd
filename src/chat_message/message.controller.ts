@@ -65,7 +65,9 @@ export class MessageController {
     },
   ) {
     if (!dto?.senderId || !dto?.senderType || !dto?.content) {
-      throw new BadRequestException('senderId, senderType and content are required');
+      throw new BadRequestException(
+        'senderId, senderType and content are required',
+      );
     }
 
     return this.messageService.sendTextMessage({
@@ -102,7 +104,9 @@ export class MessageController {
     },
   ) {
     if (!dto?.senderId || !dto?.senderType || !dto?.voiceData) {
-      throw new BadRequestException('senderId, senderType and voiceData are required');
+      throw new BadRequestException(
+        'senderId, senderType and voiceData are required',
+      );
     }
 
     return this.messageService.sendVoiceMessage({
@@ -139,7 +143,9 @@ export class MessageController {
     },
   ) {
     if (!dto?.senderId || !dto?.senderType || !dto?.attachments) {
-      throw new BadRequestException('senderId, senderType and attachments are required');
+      throw new BadRequestException(
+        'senderId, senderType and attachments are required',
+      );
     }
 
     return this.messageService.sendFileMessage({
@@ -161,7 +167,9 @@ export class MessageController {
     @Body() dto: { userId: string; userType: ParticipantType; content: string },
   ) {
     if (!dto?.userId || !dto?.userType || !dto?.content) {
-      throw new BadRequestException('userId, userType and content are required');
+      throw new BadRequestException(
+        'userId, userType and content are required',
+      );
     }
 
     return this.messageService.editMessage({

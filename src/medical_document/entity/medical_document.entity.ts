@@ -135,7 +135,11 @@ export class MedicalDocumentEntity {
   @Column({ type: 'date' })
   documentDate: Date;
 
-  @Column({ type: 'jsonb', nullable: true , transformer : getEncryptionTransformer()})
+  @Column({
+    type: 'jsonb',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
   encryptionMetadata: string;
 
   @Column({ type: 'boolean', default: false })

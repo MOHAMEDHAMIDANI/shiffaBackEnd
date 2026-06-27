@@ -40,4 +40,4 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
   ],
   exports: [DoctorAvailabilityService, DoctorAvailabilityRepository],
 })
-export class DoctorAvailabilityModule { }
+export class DoctorAvailabilityModule {}

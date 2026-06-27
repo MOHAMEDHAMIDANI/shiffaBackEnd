@@ -1,5 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
-import { medical_specialty, leave_type, gender_type, employment_type, staff_role_type } from '../common/enum/all.enum';
+import {
+  medical_specialty,
+  leave_type,
+  gender_type,
+  employment_type,
+  staff_role_type,
+} from '../common/enum/all.enum';
 import { Public } from '../common/decorators/public.decorator';
 
 @Controller('common')

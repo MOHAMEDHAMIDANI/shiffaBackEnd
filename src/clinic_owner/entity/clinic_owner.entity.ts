@@ -24,7 +24,7 @@ export class ClinicOwnerEntity {
   @Column({ name: 'user_id' })
   userId: string;
 
-  @OneToMany(() => ClinicEntity, clinic => clinic.owner)
+  @OneToMany(() => ClinicEntity, (clinic) => clinic.owner)
   clinics: ClinicEntity[];
 
   @Column({ type: 'varchar', length: 100, nullable: true })

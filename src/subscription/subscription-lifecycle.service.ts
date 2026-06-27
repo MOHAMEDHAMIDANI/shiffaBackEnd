@@ -5,7 +5,11 @@ import { Repository, LessThan } from 'typeorm';
 import { ClinicSubscriptionEntity } from './entity/clinic_subscription.entity';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { JobExecutionLogEntity } from './entity/job_execution_log.entity';
-import { SubscriptionStatus, SubscriptionPlanTier, job_execution_status } from 'src/common/enum/all.enum';
+import {
+  SubscriptionStatus,
+  SubscriptionPlanTier,
+  job_execution_status,
+} from 'src/common/enum/all.enum';
 import { PlanService } from './plan.service';
 import { ClinicContextService } from './clinic-context.service';
 
@@ -46,7 +50,9 @@ export class SubscriptionLifecycleService {
 
   // ─── Subscription Queries ───────────────────────────────────────────────
 
-  async getSubscription(clinicId: string): Promise<ClinicSubscriptionEntity | null> {
+  async getSubscription(
+    clinicId: string,
+  ): Promise<ClinicSubscriptionEntity | null> {
     return this.subscriptionRepo.findOne({
       where: { clinicId },
       relations: ['plan'],
@@ -57,7 +63,9 @@ export class SubscriptionLifecycleService {
     const sub = await this.getSubscription(clinicId);
     if (!sub) return false;
     // Business rule: after trial ends, clinic is blocked until marked paid (ACTIVE).
-    return [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status);
+    return [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
+      sub.status,
+    );
   }
 
   // ─── Clinic + Subscription Resolution ───────────────────────────────────
@@ -71,7 +79,10 @@ export class SubscriptionLifecycleService {
     providedBranchId?: string | null,
     providedDoctorId?: string | null,
     user?: any | null,
-  ): Promise<{ clinicId: string | null; subscription: ClinicSubscriptionEntity | null }> {
+  ): Promise<{
+    clinicId: string | null;
+    subscription: ClinicSubscriptionEntity | null;
+  }> {
     let clinicId = await this.clinicContextService.resolve({
       clinicId: providedClinicId,
       branchId: providedBranchId,
@@ -87,7 +98,8 @@ export class SubscriptionLifecycleService {
 
     // Resilience: If no subscription found, the provided clinicId might actually be a branchId
     if (!subscription && clinicId) {
-      const resolvedClinicId = await this.clinicContextService.resolveFromBranch(clinicId);
+      const resolvedClinicId =
+        await this.clinicContextService.resolveFromBranch(clinicId);
       if (resolvedClinicId) {
         const resolvedSub = await this.getSubscription(resolvedClinicId);
         if (resolvedSub) {
@@ -108,7 +120,10 @@ export class SubscriptionLifecycleService {
    *
    * @param includePrice  If false, monthlyPriceUSD is omitted (for non-admin users)
    */
-  async resolveEffectivePlan(clinicId: string, includePrice = false): Promise<EffectivePlan | null> {
+  async resolveEffectivePlan(
+    clinicId: string,
+    includePrice = false,
+  ): Promise<EffectivePlan | null> {
     const subscription = await this.subscriptionRepo.findOne({
       where: { clinicId },
       relations: ['plan'],
@@ -116,9 +131,12 @@ export class SubscriptionLifecycleService {
     if (!subscription || !subscription.plan) return null;
 
     const basePlan = subscription.plan;
-    const override = await this.planService.findOverrideForClinicPlan(clinicId, basePlan.id);
+    const override = await this.planService.findOverrideForClinicPlan(
+      clinicId,
+      basePlan.id,
+    );
 
-    const  effective: EffectivePlan = {
+    const effective: EffectivePlan = {
       id: basePlan.id,
       name: basePlan.name,
       tier: basePlan.tier,
@@ -132,9 +150,10 @@ export class SubscriptionLifecycleService {
     };
 
     if (includePrice) {
-      effective.yearlyPriceDZD = override?.yearlyPriceDZD != null
-        ? Number(override.yearlyPriceDZD)
-        : Number(basePlan.yearlyPriceDZD);
+      effective.yearlyPriceDZD =
+        override?.yearlyPriceDZD != null
+          ? Number(override.yearlyPriceDZD)
+          : Number(basePlan.yearlyPriceDZD);
     }
 
     return effective;
@@ -176,16 +195,26 @@ export class SubscriptionLifecycleService {
     return d;
   }
 
-  async createForSoloDoctor(clinicId: string): Promise<ClinicSubscriptionEntity> {
-    const existing = await this.subscriptionRepo.findOne({ where: { clinicId } });
+  async createForSoloDoctor(
+    clinicId: string,
+  ): Promise<ClinicSubscriptionEntity> {
+    const existing = await this.subscriptionRepo.findOne({
+      where: { clinicId },
+    });
     if (existing) return existing;
 
-    let plan = await this.planService.findActivePlanByTier(SubscriptionPlanTier.SOLO);
+    const plan = await this.planService.findActivePlanByTier(
+      SubscriptionPlanTier.SOLO,
+    );
     if (!plan) {
       // This should never happen because SubscriptionSeeder seeds on bootstrap.
       // But log it if it does.
-      this.logger.error(`No active SOLO plan found. Ensure SubscriptionSeeder is running.`);
-      throw new NotFoundException('No active SOLO plan found. Please contact support.');
+      this.logger.error(
+        `No active SOLO plan found. Ensure SubscriptionSeeder is running.`,
+      );
+      throw new NotFoundException(
+        'No active SOLO plan found. Please contact support.',
+      );
     }
 
     const trialEndsAt = this.addOneMonth(new Date());
@@ -201,14 +230,23 @@ export class SubscriptionLifecycleService {
     return this.subscriptionRepo.save(sub);
   }
 
-  async createForClinic(clinicId: string, planTier = SubscriptionPlanTier.CLINIC): Promise<ClinicSubscriptionEntity> {
-    const existing = await this.subscriptionRepo.findOne({ where: { clinicId } });
+  async createForClinic(
+    clinicId: string,
+    planTier = SubscriptionPlanTier.CLINIC,
+  ): Promise<ClinicSubscriptionEntity> {
+    const existing = await this.subscriptionRepo.findOne({
+      where: { clinicId },
+    });
     if (existing) return existing;
 
-    let plan = await this.planService.findActivePlanByTier(planTier);
+    const plan = await this.planService.findActivePlanByTier(planTier);
     if (!plan) {
-      this.logger.error(`No active ${planTier} plan found. Ensure SubscriptionSeeder is running.`);
-      throw new NotFoundException(`No active ${planTier} plan found. Please contact support.`);
+      this.logger.error(
+        `No active ${planTier} plan found. Ensure SubscriptionSeeder is running.`,
+      );
+      throw new NotFoundException(
+        `No active ${planTier} plan found. Please contact support.`,
+      );
     }
 
     const trialEndsAt = this.addOneMonth(new Date());
@@ -228,7 +266,9 @@ export class SubscriptionLifecycleService {
    * Mark a clinic subscription as paid for one year.
    * Throws NotFoundException if no subscription exists — no silent fallback.
    */
-  async markPaidForOneYear(clinicId: string): Promise<ClinicSubscriptionEntity> {
+  async markPaidForOneYear(
+    clinicId: string,
+  ): Promise<ClinicSubscriptionEntity> {
     const sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
     if (!sub) {
       throw new NotFoundException(
@@ -247,7 +287,10 @@ export class SubscriptionLifecycleService {
    * If the clinic already has a subscription, update its plan.
    * If not, create a new subscription on TRIAL.
    */
-  async assignPlanToClinic(clinicId: string, planId: string): Promise<ClinicSubscriptionEntity> {
+  async assignPlanToClinic(
+    clinicId: string,
+    planId: string,
+  ): Promise<ClinicSubscriptionEntity> {
     const plan = await this.planService.getPlanById(planId); // throws if not found
 
     let sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
@@ -374,7 +417,9 @@ export class SubscriptionLifecycleService {
   }
 
   /** Get subscriptions expiring in exactly N days */
-  async getExpiringSubscriptions(daysAhead: number): Promise<ClinicSubscriptionEntity[]> {
+  async getExpiringSubscriptions(
+    daysAhead: number,
+  ): Promise<ClinicSubscriptionEntity[]> {
     const targetStart = new Date();
     targetStart.setDate(targetStart.getDate() + daysAhead);
     targetStart.setHours(0, 0, 0, 0);
@@ -384,12 +429,23 @@ export class SubscriptionLifecycleService {
 
     return this.subscriptionRepo
       .createQueryBuilder('s')
-      .where('s.status IN (:...statuses)', { statuses: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL] })
-      .andWhere('s.endDate BETWEEN :start AND :end', { start: targetStart, end: targetEnd })
+      .where('s.status IN (:...statuses)', {
+        statuses: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL],
+      })
+      .andWhere('s.endDate BETWEEN :start AND :end', {
+        start: targetStart,
+        end: targetEnd,
+      })
       .getMany();
   }
 
-  async logJobExecution(jobName: string, status: job_execution_status, records = 0, error?: string, meta?: any): Promise<void> {
+  async logJobExecution(
+    jobName: string,
+    status: job_execution_status,
+    records = 0,
+    error?: string,
+    meta?: any,
+  ): Promise<void> {
     const log = this.jobLogRepo.create({
       jobName,
       status,
@@ -405,7 +461,9 @@ export class SubscriptionLifecycleService {
   @OnEvent('clinic.created')
   async handleClinicCreated(payload: { clinicId: string }) {
     await this.createForSoloDoctor(payload.clinicId);
-    this.logger.log(`Created default SOLO subscription for new clinic ${payload.clinicId}`);
+    this.logger.log(
+      `Created default SOLO subscription for new clinic ${payload.clinicId}`,
+    );
   }
 
   @OnEvent('clinic.upgraded')
@@ -414,18 +472,26 @@ export class SubscriptionLifecycleService {
     const sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
     if (!sub) {
       await this.createForClinic(clinicId, SubscriptionPlanTier.CLINIC);
-      this.logger.log(`Created FULL CLINIC subscription for upgraded clinic ${clinicId}`);
+      this.logger.log(
+        `Created FULL CLINIC subscription for upgraded clinic ${clinicId}`,
+      );
       return;
     }
 
-    let plan = await this.planService.findActivePlanByTier(SubscriptionPlanTier.CLINIC);
+    const plan = await this.planService.findActivePlanByTier(
+      SubscriptionPlanTier.CLINIC,
+    );
     if (!plan) {
-      this.logger.error('No active CLINIC plan found during upgrade. Ensure SubscriptionSeeder is running.');
+      this.logger.error(
+        'No active CLINIC plan found during upgrade. Ensure SubscriptionSeeder is running.',
+      );
       return;
     }
 
     sub.planId = plan.id;
     await this.subscriptionRepo.save(sub);
-    this.logger.log(`Upgraded existing subscription for clinic ${clinicId} to FULL CLINIC tier`);
+    this.logger.log(
+      `Upgraded existing subscription for clinic ${clinicId} to FULL CLINIC tier`,
+    );
   }
 }

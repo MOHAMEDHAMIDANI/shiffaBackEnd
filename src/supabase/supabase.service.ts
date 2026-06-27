@@ -5,18 +5,21 @@ import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class SupabaseService {
-    public readonly supabase: SupabaseClient;
+  public readonly supabase: SupabaseClient;
 
-    constructor(private readonly configService: ConfigService) {
-        this.supabase = createClient(
-            this.configService.get<string>('SUPABASE_URL'),
-            // Prefer service role key in backend to allow private buckets.
-            this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') ||
-              this.configService.get<string>('SUPABASE_ANON_KEY'),
-        );
-    }
+  constructor(private readonly configService: ConfigService) {
+    this.supabase = createClient(
+      this.configService.get<string>('SUPABASE_URL'),
+      // Prefer service role key in backend to allow private buckets.
+      this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY') ||
+        this.configService.get<string>('SUPABASE_ANON_KEY'),
+    );
+  }
 
-  public extractObjectPathFromPublicUrl(bucketName: string, url: string): string | null {
+  public extractObjectPathFromPublicUrl(
+    bucketName: string,
+    url: string,
+  ): string | null {
     // Expected patterns (Supabase Storage):
     // - .../storage/v1/object/public/<bucket>/<path>
     // - .../storage/v1/object/sign/<bucket>/<path>?token=...
@@ -37,7 +40,8 @@ export class SupabaseService {
   }
 
   async deleteFromUrl(bucketName: string, publicUrl: string): Promise<void> {
-    const cleanPath = this.extractObjectPathFromPublicUrl(bucketName, publicUrl) || publicUrl;
+    const cleanPath =
+      this.extractObjectPathFromPublicUrl(bucketName, publicUrl) || publicUrl;
     try {
       await this.supabase.storage.from(bucketName).remove([cleanPath]);
     } catch (error) {
@@ -55,7 +59,9 @@ export class SupabaseService {
     },
   ): Promise<{ message: string; path: string; publicUrl: string }> {
     const bucketName = options?.bucket ?? 'profile';
-    const folder = (options?.folder ?? 'shiffa').replace(/^\//, '').replace(/\/$/, '');
+    const folder = (options?.folder ?? 'shiffa')
+      .replace(/^\//, '')
+      .replace(/\/$/, '');
     const upsert = options?.upsert ?? false;
 
     const safeOriginal = (file.originalname || 'file')
@@ -67,8 +73,10 @@ export class SupabaseService {
     // Delete previous file if one exists (best-effort)
     if (options?.previousPublicUrl) {
       const cleanPath =
-        this.extractObjectPathFromPublicUrl(bucketName, options.previousPublicUrl) ||
-        options.previousPublicUrl;
+        this.extractObjectPathFromPublicUrl(
+          bucketName,
+          options.previousPublicUrl,
+        ) || options.previousPublicUrl;
       try {
         await this.supabase.storage.from(bucketName).remove([cleanPath]);
       } catch (error) {
@@ -87,7 +95,9 @@ export class SupabaseService {
       throw new Error(`Upload failed: ${error.message}`);
     }
 
-    const { data: publicUrlData } = this.supabase.storage.from(bucketName).getPublicUrl(filePath);
+    const { data: publicUrlData } = this.supabase.storage
+      .from(bucketName)
+      .getPublicUrl(filePath);
 
     return {
       message: 'File uploaded successfully',
@@ -97,7 +107,9 @@ export class SupabaseService {
   }
 
   async downloadFile(bucketName: string, objectKey: string): Promise<Buffer> {
-    const { data, error } = await this.supabase.storage.from(bucketName).download(objectKey);
+    const { data, error } = await this.supabase.storage
+      .from(bucketName)
+      .download(objectKey);
     if (error) {
       throw new Error(`Download failed: ${error.message}`);
     }
@@ -119,7 +131,7 @@ export class SupabaseService {
       const decodedUrl = decodeURIComponent(url);
       const urlObj = new URL(decodedUrl);
       const parts = urlObj.pathname.split('/');
-      
+
       // Typical Supabase URL: /storage/v1/object/public/bucket/folder/file.ext
       // Parts: ["", "storage", "v1", "object", "public", "bucket", "folder", "file.ext"]
       const objectIdx = parts.indexOf('object');

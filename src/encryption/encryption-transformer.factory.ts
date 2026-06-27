@@ -29,7 +29,9 @@ function createEncryptionService(): EncryptionService {
  */
 export function getEncryptionTransformer(): EncryptionTransformer {
   if (!encryptionTransformer) {
-    encryptionTransformer = new EncryptionTransformer(createEncryptionService());
+    encryptionTransformer = new EncryptionTransformer(
+      createEncryptionService(),
+    );
   }
   return encryptionTransformer;
 }
@@ -40,7 +42,9 @@ export function getEncryptionTransformer(): EncryptionTransformer {
  */
 export function getEncryptionArrayTransformer(): EncryptionArrayTransformer {
   if (!encryptionArrayTransformer) {
-    encryptionArrayTransformer = new EncryptionArrayTransformer(createEncryptionService());
+    encryptionArrayTransformer = new EncryptionArrayTransformer(
+      createEncryptionService(),
+    );
   }
   return encryptionArrayTransformer;
 }

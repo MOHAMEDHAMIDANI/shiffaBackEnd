@@ -38,7 +38,7 @@ export class AppointmentController {
     private readonly appointmentService: AppointmentService,
     private readonly calendarService: CalenderService,
     private readonly appointmentAvailabilityService: AppointmentAvailabilityService,
-  ) { }
+  ) {}
 
   // ==========================================
   // APPOINTMENT MANAGEMENT
@@ -51,7 +51,11 @@ export class AppointmentController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    return this.appointmentService.userBookAppointment(bookAppointmentDto, req, res);
+    return this.appointmentService.userBookAppointment(
+      bookAppointmentDto,
+      req,
+      res,
+    );
   }
 
   @Get('my-appointments')
@@ -64,7 +68,14 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.appointmentService.getUserAppointments(page, limit, status, branchId, req, res);
+    return this.appointmentService.getUserAppointments(
+      page,
+      limit,
+      status,
+      branchId,
+      req,
+      res,
+    );
   }
 
   @Get('upcoming')
@@ -157,7 +168,12 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.appointmentService.doctorCancelAppointment(id, body.reason, req, res);
+    return this.appointmentService.doctorCancelAppointment(
+      id,
+      body.reason,
+      req,
+      res,
+    );
   }
 
   @Patch('doctor-reschedule/:id')
@@ -204,7 +220,12 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.appointmentService.getUserRecurringAppointments(page, limit, req, res);
+    return this.appointmentService.getUserRecurringAppointments(
+      page,
+      limit,
+      req,
+      res,
+    );
   }
 
   @Get('recurring/:id')
@@ -361,7 +382,14 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getMonthView(clinicId, branchId, doctorId, year, month, res);
+    return this.calendarService.getMonthView(
+      clinicId,
+      branchId,
+      doctorId,
+      year,
+      month,
+      res,
+    );
   }
 
   @Get('calendar/week')
@@ -375,7 +403,13 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getWeekView(clinicId, branchId, doctorId, new Date(startDate), res);
+    return this.calendarService.getWeekView(
+      clinicId,
+      branchId,
+      doctorId,
+      new Date(startDate),
+      res,
+    );
   }
 
   @Get('calendar/day')
@@ -389,7 +423,13 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
-    return this.calendarService.getDayView(clinicId, branchId, doctorId, new Date(date), res);
+    return this.calendarService.getDayView(
+      clinicId,
+      branchId,
+      doctorId,
+      new Date(date),
+      res,
+    );
   }
 
   @Get('slots/available')
@@ -460,9 +500,14 @@ export class AppointmentController {
     @Body() body: { notes: string },
     @Res() res: Response,
   ) {
-    const success = await this.appointmentService.addNoteToAppointment(id, body.notes);
+    const success = await this.appointmentService.addNoteToAppointment(
+      id,
+      body.notes,
+    );
     if (success) {
-      return res.status(HttpStatus.OK).send({ message: 'Notes updated successfully' });
+      return res
+        .status(HttpStatus.OK)
+        .send({ message: 'Notes updated successfully' });
     }
     return res
       .status(HttpStatus.BAD_REQUEST)

@@ -58,7 +58,7 @@ export class AppointmentDayEntity {
   isActive: boolean;
 
   @Column({ type: 'json', nullable: true })
-  breaks: any; 
+  breaks: any;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

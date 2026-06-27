@@ -94,5 +94,3 @@ export class CreateNoteDto {
   @IsOptional()
   nextAppointmentDate?: string;
 }
-
-

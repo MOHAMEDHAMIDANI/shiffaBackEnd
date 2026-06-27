@@ -12,10 +12,14 @@ import { OtpModule } from 'src/otp/otp.module';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 
-
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserEntity, PatientEntity, DoctorEntity, ClinicOwnerEntity]),
+    TypeOrmModule.forFeature([
+      UserEntity,
+      PatientEntity,
+      DoctorEntity,
+      ClinicOwnerEntity,
+    ]),
     JwtModule.register({}),
     ConfigModule,
     forwardRef(() => PatientModule),
@@ -23,6 +27,6 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
   ],
   controllers: [UserController],
   providers: [UserService, UserRepository],
-  exports: [UserService, UserRepository]
+  exports: [UserService, UserRepository],
 })
-export class UserModule { }
+export class UserModule {}

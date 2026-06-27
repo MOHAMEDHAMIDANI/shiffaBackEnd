@@ -51,7 +51,10 @@ export class EmergencyAccessRepository {
     });
   }
 
-  async updateReview(accessId: string, payload: Partial<EmergencyAccessEntity>): Promise<void> {
+  async updateReview(
+    accessId: string,
+    payload: Partial<EmergencyAccessEntity>,
+  ): Promise<void> {
     await this.emergencyAccessRepository.update({ id: accessId }, payload);
   }
 

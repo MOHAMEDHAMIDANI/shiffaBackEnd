@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -12,11 +17,24 @@ import { InsurancePlanEntity } from './entity/insurance_plan.entity';
 import { InsuranceProviderEntity } from './entity/insurance_provider.entity';
 import { InvoiceSequenceEntity } from './entity/invoice_sequence.entity';
 import { RefundEntity } from './entity/refund.entity';
-import { invoice_status, payment_method, payment_status, TaxType, refund_status } from 'src/common/enum/all.enum';
 import {
-  CreateInvoiceDto, UpdateInvoiceDto, AddInvoiceItemDto, RecordPaymentDto, CreatePriceListDto,
-  CreateInsuranceProviderDto, CreateInsurancePlanDto, CreateCorporateAccountDto,
-  CreateRefundDto, ApproveRefundDto,
+  invoice_status,
+  payment_method,
+  payment_status,
+  TaxType,
+  refund_status,
+} from 'src/common/enum/all.enum';
+import {
+  CreateInvoiceDto,
+  UpdateInvoiceDto,
+  AddInvoiceItemDto,
+  RecordPaymentDto,
+  CreatePriceListDto,
+  CreateInsuranceProviderDto,
+  CreateInsurancePlanDto,
+  CreateCorporateAccountDto,
+  CreateRefundDto,
+  ApproveRefundDto,
 } from './dto/billing.dto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotificationChannel } from 'src/common/enum/all.enum';
@@ -57,7 +75,9 @@ export class BillingService {
   async handleVisitCompleted(payload: { visit: any; clinicId: string }) {
     try {
       const { visit, clinicId } = payload;
-      const existing = await this.invoiceRepo.findOne({ where: { visitId: visit.id, clinicId } });
+      const existing = await this.invoiceRepo.findOne({
+        where: { visitId: visit.id, clinicId },
+      });
       if (existing) return; // Already has an invoice
 
       const invoice = this.invoiceRepo.create({
@@ -78,7 +98,7 @@ export class BillingService {
         updatedById: visit.updatedById,
       });
       const saved = await this.invoiceRepo.save(invoice);
-      
+
       const notificationPayload = {
         eventName: 'billing.invoice.generated',
         invoiceId: saved.id,
@@ -93,7 +113,10 @@ export class BillingService {
       this.eventEmitter.emit('billing.invoice.generated', notificationPayload);
       this.logger.log(`Auto-drafted invoice ${saved.id} for visit ${visit.id}`);
     } catch (err) {
-      this.logger.error('Failed to auto-draft invoice for completed visit', err);
+      this.logger.error(
+        'Failed to auto-draft invoice for completed visit',
+        err,
+      );
     }
   }
 
@@ -101,10 +124,17 @@ export class BillingService {
 
   async generateInvoiceNumber(clinicId: string): Promise<string> {
     const year = new Date().getFullYear();
-    let sequence = await this.sequenceRepo.findOne({ where: { clinicId, year } });
+    let sequence = await this.sequenceRepo.findOne({
+      where: { clinicId, year },
+    });
 
     if (!sequence) {
-      sequence = this.sequenceRepo.create({ clinicId, year, lastSeq: 0, prefix: 'INV' });
+      sequence = this.sequenceRepo.create({
+        clinicId,
+        year,
+        lastSeq: 0,
+        prefix: 'INV',
+      });
     }
 
     let invoiceNumber = '';
@@ -112,33 +142,38 @@ export class BillingService {
 
     // Safety loop to skip already taken numbers
     while (exists) {
-        sequence.lastSeq += 1;
-        const seqStr = sequence.lastSeq.toString().padStart(4, '0');
-        invoiceNumber = `${sequence.prefix}-${year}-${seqStr}`;
+      sequence.lastSeq += 1;
+      const seqStr = sequence.lastSeq.toString().padStart(4, '0');
+      invoiceNumber = `${sequence.prefix}-${year}-${seqStr}`;
 
-        // Check if this number is already used in the invoice table for this clinic
-        const existing = await this.invoiceRepo.findOne({ 
-            where: { clinicId, invoiceNumber },
-            select: ['id']
-        });
+      // Check if this number is already used in the invoice table for this clinic
+      const existing = await this.invoiceRepo.findOne({
+        where: { clinicId, invoiceNumber },
+        select: ['id'],
+      });
 
-        if (!existing) {
-            exists = false;
-        }
+      if (!existing) {
+        exists = false;
+      }
     }
 
     await this.sequenceRepo.save(sequence);
     return invoiceNumber;
   }
 
-  async createInvoice(clinicId: string, userId: string, dto: CreateInvoiceDto): Promise<InvoiceEntity> {
+  async createInvoice(
+    clinicId: string,
+    userId: string,
+    dto: CreateInvoiceDto,
+  ): Promise<InvoiceEntity> {
     const invoice = this.invoiceRepo.create({
       ...dto,
       clinicId,
       createdById: userId,
       updatedById: userId,
       status: invoice_status.DRAFT,
-      invoiceNumber: dto.invoiceNumber || await this.generateInvoiceNumber(clinicId),
+      invoiceNumber:
+        dto.invoiceNumber || (await this.generateInvoiceNumber(clinicId)),
       taxType: dto.taxType || TaxType.VAT,
       taxRate: dto.taxRate ?? (dto.taxType === TaxType.EXEMPT ? 0 : 19),
       isTaxExempt: dto.isTaxExempt || false,
@@ -160,7 +195,12 @@ export class BillingService {
     return saved;
   }
 
-  async updateInvoice(clinicId: string, invoiceId: string, userId: string, dto: UpdateInvoiceDto): Promise<InvoiceEntity> {
+  async updateInvoice(
+    clinicId: string,
+    invoiceId: string,
+    userId: string,
+    dto: UpdateInvoiceDto,
+  ): Promise<InvoiceEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     if (invoice.status !== invoice_status.DRAFT) {
       throw new BadRequestException('Only DRAFT invoices can be edited');
@@ -173,10 +213,21 @@ export class BillingService {
     return this.invoiceRepo.save(invoice);
   }
 
-  async cancelInvoice(clinicId: string, invoiceId: string, userId: string, reason: string): Promise<InvoiceEntity> {
+  async cancelInvoice(
+    clinicId: string,
+    invoiceId: string,
+    userId: string,
+    reason: string,
+  ): Promise<InvoiceEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
-    if ([invoice_status.PAID, invoice_status.PARTIALLY_PAID].includes(invoice.status)) {
-      throw new BadRequestException('Cannot cancel a paid or partially paid invoice. Use refund instead.');
+    if (
+      [invoice_status.PAID, invoice_status.PARTIALLY_PAID].includes(
+        invoice.status,
+      )
+    ) {
+      throw new BadRequestException(
+        'Cannot cancel a paid or partially paid invoice. Use refund instead.',
+      );
     }
 
     invoice.status = invoice_status.CANCELLED;
@@ -190,42 +241,52 @@ export class BillingService {
     const where: any = { clinicId };
     if (patientId) where.patientId = patientId;
     if (doctorId) where.doctorId = doctorId;
-    return this.invoiceRepo.find({ 
-      where, 
-      relations: ['items', 'patient', 'doctor', 'doctor.user'], 
-      order: { createdAt: 'DESC' } 
+    return this.invoiceRepo.find({
+      where,
+      relations: ['items', 'patient', 'doctor', 'doctor.user'],
+      order: { createdAt: 'DESC' },
     });
   }
 
   async findInvoice(clinicId: string, id: string): Promise<InvoiceEntity> {
-    const invoice = await this.invoiceRepo.findOne({ 
-      where: { id, clinicId }, 
-      relations: ['items', 'patient', 'doctor', 'doctor.user'] 
+    const invoice = await this.invoiceRepo.findOne({
+      where: { id, clinicId },
+      relations: ['items', 'patient', 'doctor', 'doctor.user'],
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     return invoice;
   }
 
-  async addItem(clinicId: string, invoiceId: string, dto: AddInvoiceItemDto): Promise<InvoiceItemEntity> {
+  async addItem(
+    clinicId: string,
+    invoiceId: string,
+    dto: AddInvoiceItemDto,
+  ): Promise<InvoiceItemEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     if (invoice.status !== invoice_status.DRAFT) {
       throw new BadRequestException('Can only add items to DRAFT invoices');
     }
 
     // Check for existing item to group (by priceListItemId or description)
-    let item = await this.itemRepo.findOne({ 
+    let item = await this.itemRepo.findOne({
       where: [
         { invoiceId, priceListItemId: dto.priceListItemId },
-        { invoiceId, description: dto.description }
-      ].filter(w => w.priceListItemId || w.description)
+        { invoiceId, description: dto.description },
+      ].filter((w) => w.priceListItemId || w.description),
     });
 
     if (item) {
       item.quantity = Number(item.quantity) + Number(dto.quantity || 1);
-      item.total = Number(item.quantity) * Number(item.unitPrice) * (1 - (item.discountPct || 0) / 100);
+      item.total =
+        Number(item.quantity) *
+        Number(item.unitPrice) *
+        (1 - (item.discountPct || 0) / 100);
       await this.itemRepo.save(item);
     } else {
-      const total = Number(dto.quantity) * Number(dto.unitPrice) * (1 - (dto.discountPct || 0) / 100);
+      const total =
+        Number(dto.quantity) *
+        Number(dto.unitPrice) *
+        (1 - (dto.discountPct || 0) / 100);
       item = this.itemRepo.create({ ...dto, invoiceId, total });
       await this.itemRepo.save(item);
     }
@@ -234,13 +295,21 @@ export class BillingService {
     return item;
   }
 
-  async removeItem(clinicId: string, invoiceId: string, itemId: string): Promise<void> {
+  async removeItem(
+    clinicId: string,
+    invoiceId: string,
+    itemId: string,
+  ): Promise<void> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     if (invoice.status !== invoice_status.DRAFT) {
-      throw new BadRequestException('Can only remove items from DRAFT invoices');
+      throw new BadRequestException(
+        'Can only remove items from DRAFT invoices',
+      );
     }
 
-    const item = await this.itemRepo.findOne({ where: { id: itemId, invoiceId } });
+    const item = await this.itemRepo.findOne({
+      where: { id: itemId, invoiceId },
+    });
     if (!item) throw new NotFoundException('Invoice item not found');
 
     await this.itemRepo.remove(item);
@@ -248,13 +317,21 @@ export class BillingService {
     await this.invoiceRepo.save(invoice);
   }
 
-  async updateInvoicePdfUrl(clinicId: string, invoiceId: string, pdfUrl: string): Promise<void> {
+  async updateInvoicePdfUrl(
+    clinicId: string,
+    invoiceId: string,
+    pdfUrl: string,
+  ): Promise<void> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     invoice.pdfUrl = pdfUrl;
     await this.invoiceRepo.save(invoice);
   }
 
-  async finalizeInvoice(clinicId: string, invoiceId: string, userId: string): Promise<InvoiceEntity> {
+  async finalizeInvoice(
+    clinicId: string,
+    invoiceId: string,
+    userId: string,
+  ): Promise<InvoiceEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     if (invoice.status !== invoice_status.DRAFT) {
       throw new BadRequestException('Only DRAFT invoices can be finalized');
@@ -279,10 +356,21 @@ export class BillingService {
     return saved;
   }
 
-  async recordPayment(clinicId: string, invoiceId: string, userId: string, dto: RecordPaymentDto): Promise<BillingPaymentEntity> {
+  async recordPayment(
+    clinicId: string,
+    invoiceId: string,
+    userId: string,
+    dto: RecordPaymentDto,
+  ): Promise<BillingPaymentEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
-    if (![invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID].includes(invoice.status)) {
-      throw new BadRequestException('Invoice must be FINALIZED or PARTIALLY_PAID to record payment');
+    if (
+      ![invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID].includes(
+        invoice.status,
+      )
+    ) {
+      throw new BadRequestException(
+        'Invoice must be FINALIZED or PARTIALLY_PAID to record payment',
+      );
     }
 
     const payment = this.paymentRepo.create({
@@ -302,7 +390,7 @@ export class BillingService {
     } else {
       invoice.status = invoice_status.PARTIALLY_PAID;
     }
-    
+
     if (invoice.pdfUrl) {
       try {
         await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
@@ -329,47 +417,80 @@ export class BillingService {
     return payment;
   }
 
-  async getPayments(clinicId: string, invoiceId: string): Promise<BillingPaymentEntity[]> {
+  async getPayments(
+    clinicId: string,
+    invoiceId: string,
+  ): Promise<BillingPaymentEntity[]> {
     await this.findInvoice(clinicId, invoiceId); // Verify access
-    return this.paymentRepo.find({ where: { invoiceId }, order: { paidAt: 'DESC' } });
+    return this.paymentRepo.find({
+      where: { invoiceId },
+      order: { paidAt: 'DESC' },
+    });
   }
 
   // ─── Price List ────────────────────────────────────────────────────────────
 
-  async createPriceListItem(clinicId: string, userId: string, dto: CreatePriceListDto): Promise<PriceListEntity> {
-    const item = this.priceListRepo.create({ ...dto, clinicId, createdById: userId, updatedById: userId });
+  async createPriceListItem(
+    clinicId: string,
+    userId: string,
+    dto: CreatePriceListDto,
+  ): Promise<PriceListEntity> {
+    const item = this.priceListRepo.create({
+      ...dto,
+      clinicId,
+      createdById: userId,
+      updatedById: userId,
+    });
     return this.priceListRepo.save(item);
   }
 
-  async getPriceList(clinicId: string, branchId?: string): Promise<PriceListEntity[]> {
-    const qb = this.priceListRepo.createQueryBuilder('pl')
+  async getPriceList(
+    clinicId: string,
+    branchId?: string,
+  ): Promise<PriceListEntity[]> {
+    const qb = this.priceListRepo
+      .createQueryBuilder('pl')
       .where('pl.clinicId = :clinicId', { clinicId })
       .andWhere('pl.isActive = true');
-    if (branchId) qb.andWhere('(pl.branchId = :branchId OR pl.branchId IS NULL)', { branchId });
+    if (branchId)
+      qb.andWhere('(pl.branchId = :branchId OR pl.branchId IS NULL)', {
+        branchId,
+      });
     return qb.orderBy('pl.serviceName', 'ASC').getMany();
   }
 
   // ─── Insurance & Corporate ─────────────────────────────────────────────────
 
   async getInsuranceProviders() {
-    return this.providerRepo.find({ where: { isActive: true }, relations: ['plans'] });
+    return this.providerRepo.find({
+      where: { isActive: true },
+      relations: ['plans'],
+    });
   }
 
   async getCorporateAccounts(clinicId: string) {
     return this.corporateRepo.find({ where: { clinicId, isActive: true } });
   }
 
-  async createInsuranceProvider(dto: CreateInsuranceProviderDto): Promise<InsuranceProviderEntity> {
+  async createInsuranceProvider(
+    dto: CreateInsuranceProviderDto,
+  ): Promise<InsuranceProviderEntity> {
     const provider = this.providerRepo.create(dto);
     return this.providerRepo.save(provider);
   }
 
-  async createInsurancePlan(providerId: string, dto: CreateInsurancePlanDto): Promise<InsurancePlanEntity> {
+  async createInsurancePlan(
+    providerId: string,
+    dto: CreateInsurancePlanDto,
+  ): Promise<InsurancePlanEntity> {
     const plan = this.insurancePlanRepo.create({ ...dto, providerId });
     return this.insurancePlanRepo.save(plan);
   }
 
-  async createCorporateAccount(clinicId: string, dto: CreateCorporateAccountDto): Promise<CorporateAccountEntity> {
+  async createCorporateAccount(
+    clinicId: string,
+    dto: CreateCorporateAccountDto,
+  ): Promise<CorporateAccountEntity> {
     const account = this.corporateRepo.create({ ...dto, clinicId });
     return this.corporateRepo.save(account);
   }
@@ -384,7 +505,8 @@ export class BillingService {
   async deleteInsuranceProvider(id: string): Promise<void> {
     // Soft delete or hide
     const res = await this.providerRepo.update(id, { isActive: false });
-    if (!res.affected) throw new NotFoundException('Insurance provider not found');
+    if (!res.affected)
+      throw new NotFoundException('Insurance provider not found');
   }
 
   async deleteInsurancePlan(providerId: string, planId: string): Promise<void> {
@@ -393,18 +515,31 @@ export class BillingService {
   }
 
   async deleteCorporateAccount(clinicId: string, id: string): Promise<void> {
-    const res = await this.corporateRepo.update({ id, clinicId }, { isActive: false });
-    if (!res.affected) throw new NotFoundException('Corporate account not found');
+    const res = await this.corporateRepo.update(
+      { id, clinicId },
+      { isActive: false },
+    );
+    if (!res.affected)
+      throw new NotFoundException('Corporate account not found');
   }
 
-  async findPayment(clinicId: string, paymentId: string): Promise<BillingPaymentEntity> {
-    const payment = await this.paymentRepo.findOne({ where: { id: paymentId } });
+  async findPayment(
+    clinicId: string,
+    paymentId: string,
+  ): Promise<BillingPaymentEntity> {
+    const payment = await this.paymentRepo.findOne({
+      where: { id: paymentId },
+    });
     if (!payment) throw new NotFoundException('Payment not found');
     await this.findInvoice(clinicId, payment.invoiceId); // Verify access
     return payment;
   }
 
-  async createRefund(clinicId: string, userId: string, dto: CreateRefundDto): Promise<RefundEntity> {
+  async createRefund(
+    clinicId: string,
+    userId: string,
+    dto: CreateRefundDto,
+  ): Promise<RefundEntity> {
     const payment = await this.findPayment(clinicId, dto.paymentId);
     if (payment.status !== payment_status.COMPLETED) {
       throw new BadRequestException('Can only refund completed payments');
@@ -419,7 +554,11 @@ export class BillingService {
     return this.refundRepo.save(refund);
   }
 
-  async approveRefund(clinicId: string, refundId: string, userId: string): Promise<RefundEntity> {
+  async approveRefund(
+    clinicId: string,
+    refundId: string,
+    userId: string,
+  ): Promise<RefundEntity> {
     const refund = await this.refundRepo.findOne({ where: { id: refundId } });
     if (!refund) throw new NotFoundException('Refund not found');
     if (refund.status !== refund_status.PENDING) {
@@ -444,7 +583,7 @@ export class BillingService {
     } else {
       invoice.status = invoice_status.PARTIALLY_PAID;
     }
-    
+
     if (invoice.pdfUrl) {
       try {
         await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
@@ -458,17 +597,25 @@ export class BillingService {
     return refund;
   }
 
-  async rejectRefund(clinicId: string, refundId: string, userId: string, notes: string): Promise<RefundEntity> {
+  async rejectRefund(
+    clinicId: string,
+    refundId: string,
+    userId: string,
+    notes: string,
+  ): Promise<RefundEntity> {
     const refund = await this.refundRepo.findOne({ where: { id: refundId } });
     if (!refund) throw new NotFoundException('Refund not found');
-    
+
     refund.status = refund_status.REJECTED;
     refund.notes = notes;
     refund.approvedById = userId;
     return this.refundRepo.save(refund);
   }
 
-  async getRefunds(clinicId: string, invoiceId?: string): Promise<RefundEntity[]> {
+  async getRefunds(
+    clinicId: string,
+    invoiceId?: string,
+  ): Promise<RefundEntity[]> {
     const where: any = {};
     if (invoiceId) {
       await this.findInvoice(clinicId, invoiceId); // Verify access
@@ -480,13 +627,16 @@ export class BillingService {
   // ─── Private helpers ───────────────────────────────────────────────────────
 
   private async recalculateInvoice(invoice: InvoiceEntity): Promise<void> {
-    const items = await this.itemRepo.find({ where: { invoiceId: invoice.id } });
+    const items = await this.itemRepo.find({
+      where: { invoiceId: invoice.id },
+    });
     invoice.items = items; // Update in-memory relation to prevent TypeORM orphan removal on cascade save
     const subtotal = items.reduce((acc, i) => acc + Number(i.total), 0);
-    
+
     // Apply Invoice-level Discount
     const discountFromPct = subtotal * (Number(invoice.discountPct) / 100);
-    const totalAfterDiscount = subtotal - discountFromPct - Number(invoice.discountAmount);
+    const totalAfterDiscount =
+      subtotal - discountFromPct - Number(invoice.discountAmount);
 
     // Calculate Tax
     if (invoice.isTaxExempt || invoice.taxType === TaxType.EXEMPT) {
@@ -496,7 +646,10 @@ export class BillingService {
     }
 
     // Total Amount = (Subtotal - Discounts + Tax) - Insurance Coverage
-    const totalAmount = (totalAfterDiscount + Number(invoice.taxAmount)) - Number(invoice.insuranceCoverage);
+    const totalAmount =
+      totalAfterDiscount +
+      Number(invoice.taxAmount) -
+      Number(invoice.insuranceCoverage);
 
     invoice.subtotal = subtotal;
     invoice.totalAmount = Math.max(0, totalAmount);

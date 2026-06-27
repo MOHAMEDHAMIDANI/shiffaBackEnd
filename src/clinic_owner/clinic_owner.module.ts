@@ -20,4 +20,4 @@ import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
   providers: [ClinicOwnerService, ClinicOwnerRepository],
   exports: [ClinicOwnerService, ClinicOwnerRepository],
 })
-export class ClinicOwnerModule { }
+export class ClinicOwnerModule {}

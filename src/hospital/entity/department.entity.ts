@@ -38,7 +38,11 @@ export class DepartmentEntity {
   @Column({ type: 'varchar', length: 200 })
   name: string;
 
-  @Column({ type: 'enum', enum: department_type, default: department_type.GENERAL })
+  @Column({
+    type: 'enum',
+    enum: department_type,
+    default: department_type.GENERAL,
+  })
   type: department_type;
 
   @Column({ type: 'text', nullable: true })
@@ -54,7 +58,7 @@ export class DepartmentEntity {
   @Column({ type: 'jsonb', nullable: true })
   layoutData: any;
 
-  @OneToMany(() => WardEntity, ward => ward.department)
+  @OneToMany(() => WardEntity, (ward) => ward.department)
   wards: WardEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

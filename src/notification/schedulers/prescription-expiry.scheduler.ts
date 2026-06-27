@@ -4,7 +4,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Equal } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
-import { prescription_status, NotificationChannel } from 'src/common/enum/all.enum';
+import {
+  prescription_status,
+  NotificationChannel,
+} from 'src/common/enum/all.enum';
 import * as dayjs from 'dayjs';
 
 @Injectable()
@@ -36,24 +39,30 @@ export class PrescriptionExpiryScheduler {
     });
 
     for (const prescription of prescriptions) {
-      this.logger.log(`Dispatching expiry warning for prescription ${prescription.prescriptionNumber} to user ${prescription.userId}`);
-      
+      this.logger.log(
+        `Dispatching expiry warning for prescription ${prescription.prescriptionNumber} to user ${prescription.userId}`,
+      );
+
       this.eventEmitter.emit('prescription.expiring', {
-          eventName: 'prescription.expiring',
+        eventName: 'prescription.expiring',
+        prescriptionId: prescription.id,
+        userId: prescription.userId,
+        doctorId: prescription.doctorId,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        context: {
+          patientName: prescription.user
+            ? `${prescription.user.firstName} ${prescription.user.lastName}`
+            : 'Patient',
+          doctorName: prescription.doctor?.user
+            ? `${prescription.doctor.user.firstName} ${prescription.doctor.user.lastName}`
+            : 'Doctor',
+          expiryDate: in7Days,
+          prescriptionNumber: prescription.prescriptionNumber,
+        },
+        data: {
           prescriptionId: prescription.id,
-          userId: prescription.userId,
-          doctorId: prescription.doctorId,
-          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-          context: {
-              patientName: prescription.user ? `${prescription.user.firstName} ${prescription.user.lastName}` : 'Patient',
-              doctorName: prescription.doctor?.user ? `${prescription.doctor.user.firstName} ${prescription.doctor.user.lastName}` : 'Doctor',
-              expiryDate: in7Days,
-              prescriptionNumber: prescription.prescriptionNumber,
-          },
-          data: {
-              prescriptionId: prescription.id,
-              expiryDate: in7Days,
-          }
+          expiryDate: in7Days,
+        },
       });
     }
   }

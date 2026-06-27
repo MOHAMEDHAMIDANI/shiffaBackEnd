@@ -1,6 +1,15 @@
 import {
-  BadRequestException, Controller, Get, Param, Post, Patch, Delete,
-  Query, UseGuards, Body, Req,
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Patch,
+  Delete,
+  Query,
+  UseGuards,
+  Body,
+  Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -82,7 +91,9 @@ export class SubscriptionController {
   @Delete('plans/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
-  @ApiOperation({ summary: '[Admin] Soft-delete or remove a subscription plan' })
+  @ApiOperation({
+    summary: '[Admin] Soft-delete or remove a subscription plan',
+  })
   deletePlan(@Param('id') id: string) {
     return this.lifecycleService.deletePlan(id);
   }
@@ -117,14 +128,19 @@ export class SubscriptionController {
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Update a clinic plan override' })
-  updateClinicOverride(@Param('id') id: string, @Body() dto: UpdateClinicOverrideDto) {
+  updateClinicOverride(
+    @Param('id') id: string,
+    @Body() dto: UpdateClinicOverrideDto,
+  ) {
     return this.planService.updateClinicOverride(id, dto);
   }
 
   @Delete('clinic-overrides/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
-  @ApiOperation({ summary: '[Admin] Remove a clinic plan override (reverts to base plan)' })
+  @ApiOperation({
+    summary: '[Admin] Remove a clinic plan override (reverts to base plan)',
+  })
   deleteClinicOverride(@Param('id') id: string) {
     return this.planService.deleteClinicOverride(id);
   }
@@ -132,7 +148,10 @@ export class SubscriptionController {
   // ─── Effective Plan (resolved base + overrides) ─────────────────────────
 
   @Get('effective-plan/:clinicId')
-  @ApiOperation({ summary: 'Get the effective (resolved) plan for a clinic. Price hidden for non-admins.' })
+  @ApiOperation({
+    summary:
+      'Get the effective (resolved) plan for a clinic. Price hidden for non-admins.',
+  })
   getEffectivePlan(@Param('clinicId') clinicId: string, @Req() req: any) {
     const isAdmin = req.user?.role === role_type.ADMIN;
     return this.lifecycleService.resolveEffectivePlan(clinicId, isAdmin);
@@ -147,7 +166,9 @@ export class SubscriptionController {
   @Post('mark-paid/:clinicId')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
-  @ApiOperation({ summary: '[Admin] Mark a clinic subscription as paid for one year' })
+  @ApiOperation({
+    summary: '[Admin] Mark a clinic subscription as paid for one year',
+  })
   markPaid(@Param('clinicId') clinicId: string) {
     return this.lifecycleService.markPaidForOneYear(clinicId);
   }
@@ -159,7 +180,10 @@ export class SubscriptionController {
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
   @ApiOperation({ summary: '[Admin] Assign a specific plan to a clinic' })
-  assignPlan(@Param('clinicId') clinicId: string, @Param('planId') planId: string) {
+  assignPlan(
+    @Param('clinicId') clinicId: string,
+    @Param('planId') planId: string,
+  ) {
     return this.lifecycleService.assignPlanToClinic(clinicId, planId);
   }
 }

@@ -44,7 +44,8 @@ export class NotificationPreferenceRepository {
           existing.inAppEnabled = pref.inAppEnabled;
         if (pref.emailEnabled !== undefined)
           existing.emailEnabled = pref.emailEnabled;
-        if (pref.smsEnabled !== undefined) existing.smsEnabled = pref.smsEnabled;
+        if (pref.smsEnabled !== undefined)
+          existing.smsEnabled = pref.smsEnabled;
         existing = await this.repo.save(existing);
         results.push(existing);
       } else {

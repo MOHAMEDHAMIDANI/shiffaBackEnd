@@ -1,6 +1,12 @@
 import {
-  IsString, IsBoolean, IsOptional, IsEnum,
-  MinLength, MaxLength, Matches, IsNotEmpty
+  IsString,
+  IsBoolean,
+  IsOptional,
+  IsEnum,
+  MinLength,
+  MaxLength,
+  Matches,
+  IsNotEmpty,
 } from 'class-validator';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { clinic_type } from 'src/common/enum/all.enum';
@@ -26,7 +32,8 @@ export class CreateClinicDto {
   @IsString()
   @IsNotEmpty()
   @Matches(/^[a-z0-9-]+$/, {
-    message: 'Subdomain can only contain lowercase letters, numbers, and hyphens'
+    message:
+      'Subdomain can only contain lowercase letters, numbers, and hyphens',
   })
   @MinLength(3)
   @MaxLength(50)

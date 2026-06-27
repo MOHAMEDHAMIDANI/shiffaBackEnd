@@ -748,13 +748,18 @@ export class NotificationListener {
     if (event.assigneeId) {
       recipientIds.push(event.assigneeId);
     }
-    
+
     // Read from systemRoles (current) or notifiedRoles (legacy fallback)
-    const systemRoles = event.systemRoles?.length ? event.systemRoles : (event.notifiedRoles || []);
+    const systemRoles = event.systemRoles?.length
+      ? event.systemRoles
+      : event.notifiedRoles || [];
     const customRoleIds = event.customRoleIds || [];
 
     // Scope role lookup to staff within the specific branch (fall back to clinic if no branch)
-    if ((systemRoles.length > 0 || customRoleIds.length > 0) && event.clinicId) {
+    if (
+      (systemRoles.length > 0 || customRoleIds.length > 0) &&
+      event.clinicId
+    ) {
       const qb = this.clinicStaffRepo
         .createQueryBuilder('staff')
         .where('staff.clinicId = :clinicId', { clinicId: event.clinicId })
@@ -763,26 +768,28 @@ export class NotificationListener {
       // Build the role condition
       const roleConditions = [];
       const roleParams: any = {};
-      
+
       if (systemRoles.length > 0) {
         roleConditions.push('staff.role IN (:...systemRoles)');
         roleParams.systemRoles = systemRoles;
       }
-      
+
       if (customRoleIds.length > 0) {
         roleConditions.push('staff.customRoleId IN (:...customRoleIds)');
         roleParams.customRoleIds = customRoleIds;
       }
-      
+
       qb.andWhere(`(${roleConditions.join(' OR ')})`, roleParams);
 
       if (event.branchId) {
-        qb.leftJoin('staff.branchAssociations', 'sba')
-          .andWhere('(staff.branchId = :branchId OR sba.branchId = :branchId)', { branchId: event.branchId });
+        qb.leftJoin('staff.branchAssociations', 'sba').andWhere(
+          '(staff.branchId = :branchId OR sba.branchId = :branchId)',
+          { branchId: event.branchId },
+        );
       }
 
       const staffMembers = await qb.getMany();
-      recipientIds.push(...staffMembers.map(s => s.userId));
+      recipientIds.push(...staffMembers.map((s) => s.userId));
     }
 
     recipientIds = [...new Set(recipientIds)]; // deduplicate
@@ -796,7 +803,9 @@ export class NotificationListener {
 
     // Build title & message based on event type
     const isOverdue = event.eventName === 'service_request.overdue';
-    const isUrgent = event.priority === 'URGENT' || event.eventName === 'service_request.urgent_reminder';
+    const isUrgent =
+      event.priority === 'URGENT' ||
+      event.eventName === 'service_request.urgent_reminder';
     const patientName = event.patientName || 'Unknown Patient';
 
     let title: string;
@@ -836,7 +845,10 @@ export class NotificationListener {
           email: user.email,
         },
         groupKey: `service-request:${event.requestId}:${event.occurrenceId || event.occurrenceIndex}`,
-        priority: isOverdue || isUrgent ? notification_priority.URGENT : notification_priority.HIGH,
+        priority:
+          isOverdue || isUrgent
+            ? notification_priority.URGENT
+            : notification_priority.HIGH,
       });
     }
   }
@@ -845,8 +857,14 @@ export class NotificationListener {
 
   @OnEvent('notification.dispatch')
   async handleGenericDispatch(event: NotificationEvent) {
-    if (!event?.type || !event?.recipientIds || event.recipientIds.length === 0) {
-      this.logger.warn('[GENERIC-DISPATCH] Invalid event received, missing type or recipientIds');
+    if (
+      !event?.type ||
+      !event?.recipientIds ||
+      event.recipientIds.length === 0
+    ) {
+      this.logger.warn(
+        '[GENERIC-DISPATCH] Invalid event received, missing type or recipientIds',
+      );
       return;
     }
     this.logger.debug(
@@ -860,7 +878,9 @@ export class NotificationListener {
       });
 
       if (!user) {
-        this.logger.warn(`[GENERIC-DISPATCH] User ${recipientId} not found, skipping`);
+        this.logger.warn(
+          `[GENERIC-DISPATCH] User ${recipientId} not found, skipping`,
+        );
         continue;
       }
 
@@ -880,7 +900,9 @@ export class NotificationListener {
       }
 
       const category =
-        event.category || EVENT_CATEGORY_MAP[event.type] || notification_category.GENERAL_ALERT;
+        event.category ||
+        EVENT_CATEGORY_MAP[event.type] ||
+        notification_category.GENERAL_ALERT;
 
       await this.orchestrator.dispatch({
         type: event.type,

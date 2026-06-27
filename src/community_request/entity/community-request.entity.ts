@@ -32,11 +32,19 @@ export class CommunityRequestEntity {
   category: community_request_category;
 
   @Index()
-  @Column({ type: 'enum', enum: community_request_urgency, default: community_request_urgency.NORMAL })
+  @Column({
+    type: 'enum',
+    enum: community_request_urgency,
+    default: community_request_urgency.NORMAL,
+  })
   urgency: community_request_urgency;
 
   @Index()
-  @Column({ type: 'enum', enum: community_request_status, default: community_request_status.ACTIVE })
+  @Column({
+    type: 'enum',
+    enum: community_request_status,
+    default: community_request_status.ACTIVE,
+  })
   status: community_request_status;
 
   @Column()

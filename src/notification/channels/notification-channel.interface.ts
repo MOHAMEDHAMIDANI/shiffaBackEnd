@@ -1,4 +1,7 @@
-import { notification_category, NotificationChannel } from 'src/common/enum/all.enum';
+import {
+  notification_category,
+  NotificationChannel,
+} from 'src/common/enum/all.enum';
 
 export interface ChannelPayload {
   notificationId: string;

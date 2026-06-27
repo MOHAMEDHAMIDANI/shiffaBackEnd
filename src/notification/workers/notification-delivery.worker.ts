@@ -1,12 +1,18 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { NotificationChannel, NotificationStatus } from 'src/common/enum/all.enum';
+import {
+  NotificationChannel,
+  NotificationStatus,
+} from 'src/common/enum/all.enum';
 import { NotificationEntity } from '../entity/notification.entity';
 import { InAppChannel } from '../channels/in-app.channel';
 import { EmailChannel } from '../channels/email.channel';
 import { SmsChannel } from '../channels/sms.channel';
-import { INotificationChannel, ChannelPayload } from '../channels/notification-channel.interface';
+import {
+  INotificationChannel,
+  ChannelPayload,
+} from '../channels/notification-channel.interface';
 import { PgBoss } from 'pg-boss';
 import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
 
@@ -27,7 +33,10 @@ interface DeliveryJobData {
 @Injectable()
 export class NotificationDeliveryWorker implements OnModuleInit {
   private readonly logger = new Logger(NotificationDeliveryWorker.name);
-  private readonly channelMap = new Map<NotificationChannel, INotificationChannel>();
+  private readonly channelMap = new Map<
+    NotificationChannel,
+    INotificationChannel
+  >();
 
   constructor(
     private readonly inAppChannel: InAppChannel,
@@ -51,7 +60,10 @@ export class NotificationDeliveryWorker implements OnModuleInit {
     });
   }
 
-  private async process(job: { id: string; data: DeliveryJobData }): Promise<void> {
+  private async process(job: {
+    id: string;
+    data: DeliveryJobData;
+  }): Promise<void> {
     const { channel, recipientId } = job.data;
 
     this.logger.debug(
@@ -89,7 +101,9 @@ export class NotificationDeliveryWorker implements OnModuleInit {
       }
       this.logger.debug(`${channel} delivery succeeded for ${recipientId}`);
     } else {
-      this.logger.warn(`${channel} delivery failed for ${recipientId}: ${result.error}`);
+      this.logger.warn(
+        `${channel} delivery failed for ${recipientId}: ${result.error}`,
+      );
 
       // pg-boss handles retries based on the throw, so we throw if failed
       throw new Error(result.error || 'Delivery failed');

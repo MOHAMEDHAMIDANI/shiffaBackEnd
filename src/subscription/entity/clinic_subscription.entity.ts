@@ -1,5 +1,13 @@
 import {
-  Column, Entity, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn, Index, ManyToOne, JoinColumn, OneToOne,
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+  ManyToOne,
+  JoinColumn,
+  OneToOne,
 } from 'typeorm';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
 import { SubscriptionPlanEntity } from './subscription_plan.entity';
@@ -25,7 +33,11 @@ export class ClinicSubscriptionEntity {
   @JoinColumn({ name: 'plan_id' })
   plan: SubscriptionPlanEntity;
 
-  @Column({ type: 'enum', enum: SubscriptionStatus, default: SubscriptionStatus.TRIAL })
+  @Column({
+    type: 'enum',
+    enum: SubscriptionStatus,
+    default: SubscriptionStatus.TRIAL,
+  })
   status: SubscriptionStatus;
 
   @Column({ type: 'timestamptz', name: 'start_date' })

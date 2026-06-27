@@ -29,7 +29,6 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(10)
   preferredLanguage?: string;
-
 }
 
 /** Step 1 – request email change (sends OTP to the NEW email) */

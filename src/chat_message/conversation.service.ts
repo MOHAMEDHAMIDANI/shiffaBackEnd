@@ -86,14 +86,16 @@ export class ConversationService {
         role: p.role,
         isActive: p.isActive,
         joinedAt: p.joinedAt,
-        userName: user
-          ? `${user.firstName} ${user.lastName}`
-          : p.participantId,
+        userName: user ? `${user.firstName} ${user.lastName}` : p.participantId,
       };
     });
   }
 
-  async createClinicStaffChat(dto: { clinicId: string; createdBy: string; name?: string }): Promise<ConversationEntity> {
+  async createClinicStaffChat(dto: {
+    clinicId: string;
+    createdBy: string;
+    name?: string;
+  }): Promise<ConversationEntity> {
     const { clinicId, createdBy, name } = dto;
     // Check if it already exists
     let conversation = await this.conversationRepo.findOne({
@@ -137,7 +139,11 @@ export class ConversationService {
     return savedConversation;
   }
 
-  async createBranchStaffChat(dto: { branchId: string; createdBy: string; name?: string }): Promise<ConversationEntity> {
+  async createBranchStaffChat(dto: {
+    branchId: string;
+    createdBy: string;
+    name?: string;
+  }): Promise<ConversationEntity> {
     const { branchId, createdBy, name } = dto;
     // Check if it already exists
     let conversation = await this.conversationRepo.findOne({
@@ -256,10 +262,14 @@ export class ConversationService {
             }),
           );
         }
-        this.logger.log(`Auto-linked patient ${patientId} ↔ doctor ${doctorId} at branch ${doctor.primaryBranchId}`);
+        this.logger.log(
+          `Auto-linked patient ${patientId} ↔ doctor ${doctorId} at branch ${doctor.primaryBranchId}`,
+        );
       }
     } catch (linkErr) {
-      this.logger.warn(`Failed to auto-link chat participants: ${linkErr.message}`);
+      this.logger.warn(
+        `Failed to auto-link chat participants: ${linkErr.message}`,
+      );
     }
 
     await this.addParticipant({
@@ -341,7 +351,11 @@ export class ConversationService {
     return saved;
   }
 
-  async addStaffToClinicChat(staffId: string, staffType: ParticipantType, clinicId: string) {
+  async addStaffToClinicChat(
+    staffId: string,
+    staffType: ParticipantType,
+    clinicId: string,
+  ) {
     const conversation = await this.conversationRepo.findOne({
       where: { type: ConversationType.CLINIC_STAFF, clinicId },
     });
@@ -390,7 +404,11 @@ export class ConversationService {
     userType: ParticipantType,
   ): Promise<ConversationWithMetadata[]> {
     const userParticipants = await this.participantRepo.find({
-      where: { participantId: userId, participantType: userType, isActive: true },
+      where: {
+        participantId: userId,
+        participantType: userType,
+        isActive: true,
+      },
       relations: ['conversation'],
       order: { isPinned: 'DESC', pinnedOrder: 'ASC' },
     });
@@ -423,7 +441,9 @@ export class ConversationService {
     }));
   }
 
-  async getConversation(conversationId: string): Promise<ConversationWithMetadata> {
+  async getConversation(
+    conversationId: string,
+  ): Promise<ConversationWithMetadata> {
     const conversation = await this.conversationRepo.findOne({
       where: { id: conversationId },
     });
@@ -449,7 +469,11 @@ export class ConversationService {
     userType: ParticipantType,
   ): Promise<void> {
     const participant = await this.participantRepo.findOne({
-      where: { conversationId, participantId: userId, participantType: userType },
+      where: {
+        conversationId,
+        participantId: userId,
+        participantType: userType,
+      },
       relations: ['conversation'],
     });
 
@@ -478,7 +502,11 @@ export class ConversationService {
     userType: ParticipantType,
   ): Promise<void> {
     const participant = await this.participantRepo.findOne({
-      where: { conversationId, participantId: userId, participantType: userType },
+      where: {
+        conversationId,
+        participantId: userId,
+        participantType: userType,
+      },
     });
 
     if (!participant) {
@@ -496,7 +524,11 @@ export class ConversationService {
     muteUntil?: Date,
   ): Promise<void> {
     const participant = await this.participantRepo.findOne({
-      where: { conversationId, participantId: userId, participantType: userType },
+      where: {
+        conversationId,
+        participantId: userId,
+        participantType: userType,
+      },
     });
 
     if (!participant) {
@@ -517,7 +549,11 @@ export class ConversationService {
       throw new BadRequestException('patientId and doctorId are required');
     }
 
-    return this.getOrCreatePatientDoctorConversation(patientId, doctorId, createdBy);
+    return this.getOrCreatePatientDoctorConversation(
+      patientId,
+      doctorId,
+      createdBy,
+    );
   }
 
   async getOrCreateClinicDoctorConversation(
@@ -526,7 +562,9 @@ export class ConversationService {
     createdBy: string,
   ): Promise<ConversationEntity> {
     if (!clinicManagerId || !doctorUserId) {
-      throw new BadRequestException('clinicManagerId and doctorUserId are required');
+      throw new BadRequestException(
+        'clinicManagerId and doctorUserId are required',
+      );
     }
 
     // Check for existing conversation
@@ -582,7 +620,9 @@ export class ConversationService {
     createdBy: string,
   ): Promise<ConversationEntity> {
     if (!clinicManagerId || !patientUserId) {
-      throw new BadRequestException('clinicManagerId and patientUserId are required');
+      throw new BadRequestException(
+        'clinicManagerId and patientUserId are required',
+      );
     }
 
     let conversation = await this.conversationRepo.findOne({
@@ -637,7 +677,9 @@ export class ConversationService {
     createdBy: string,
   ): Promise<ConversationEntity> {
     if (!clinicManagerId || !staffUserId) {
-      throw new BadRequestException('clinicManagerId and staffUserId are required');
+      throw new BadRequestException(
+        'clinicManagerId and staffUserId are required',
+      );
     }
 
     let conversation = await this.conversationRepo.findOne({

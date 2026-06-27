@@ -34,9 +34,7 @@ export interface SecurityAuditLog {
 export class SecurityAuditService {
   private readonly logger = new Logger(SecurityAuditService.name);
 
-  constructor(
-    private readonly redisCache: MemoryCacheService,
-  ) {}
+  constructor(private readonly redisCache: MemoryCacheService) {}
 
   /**
    * Log a security event for audit purposes
@@ -76,7 +74,7 @@ export class SecurityAuditService {
     try {
       const pattern = `security:audit:${userId}:*`;
       const keys = await this.redisCache.keys(pattern);
-      
+
       if (keys.length === 0) return [];
 
       // Get the most recent logs
@@ -102,4 +100,3 @@ export class SecurityAuditService {
     }
   }
 }
-

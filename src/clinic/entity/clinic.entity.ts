@@ -16,24 +16,25 @@ import {
   OneToOne,
 } from 'typeorm';
 
-
 @Entity('clinic')
 export class ClinicEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => ClinicOwnerEntity, owner => owner.clinics, { onDelete: 'CASCADE', nullable: true })
+  @ManyToOne(() => ClinicOwnerEntity, (owner) => owner.clinics, {
+    onDelete: 'CASCADE',
+    nullable: true,
+  })
   @JoinColumn({ name: 'owner_id' })
   owner: ClinicOwnerEntity | null;
 
   @Column({ name: 'owner_id', nullable: true, type: 'uuid' })
   ownerId: string | null;
 
-
-  @OneToMany(() => ClinicBranchEntity, branch => branch.clinic)
+  @OneToMany(() => ClinicBranchEntity, (branch) => branch.clinic)
   branches: ClinicBranchEntity[];
 
-  @OneToOne(() => ClinicSubscriptionEntity, sub => sub.clinic)
+  @OneToOne(() => ClinicSubscriptionEntity, (sub) => sub.clinic)
   subscription: ClinicSubscriptionEntity;
 
   @Column({ type: 'varchar', length: 200 })
@@ -66,7 +67,6 @@ export class ClinicEntity {
 
   @Column({ type: 'varchar', length: 50, default: 'ACTIVE' })
   status: string;
-
 
   @Column({ type: 'json', nullable: true })
   documents: any;
@@ -104,4 +104,4 @@ export class ClinicEntity {
 
   @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })
   deletedAt: Date | null;
-}
+}

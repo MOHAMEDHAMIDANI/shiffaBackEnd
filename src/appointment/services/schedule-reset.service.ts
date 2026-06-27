@@ -5,7 +5,10 @@ import { AppointmentEntity } from '../entity/appointment.entity';
 import { AppointmentSlotEntity } from '../entity/appointment_slot.entity';
 import { AppointmentDayEntity } from '../entity/appointment-day.entity';
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
-import { appointment_status, NotificationChannel } from 'src/common/enum/all.enum';
+import {
+  appointment_status,
+  NotificationChannel,
+} from 'src/common/enum/all.enum';
 import { AppointmentDayRepository } from '../repositories/appointmentDay.repository';
 import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
@@ -253,7 +256,9 @@ export class ScheduleResetService {
           .where('day.doctorId = :doctorId', { doctorId })
           .andWhere('day.clinicId = :clinicId', { clinicId })
           .andWhere('day.branchId = :branchId', { branchId })
-          .andWhere('CAST(day.date AS DATE) = :dateKey', { dateKey: app.dateKey })
+          .andWhere('CAST(day.date AS DATE) = :dateKey', {
+            dateKey: app.dateKey,
+          })
           .getOne();
 
         let newSlot: AppointmentSlotEntity | null = null;
@@ -292,10 +297,11 @@ export class ScheduleResetService {
           reassigned++;
 
           let doctorName = '';
-          let formattedDate = app.dateKey;
-          
+          const formattedDate = app.dateKey;
+
           if (day?.doctor?.user) {
-            doctorName = `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
+            doctorName =
+              `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
           }
 
           this.eventEmitter.emit('appointment.rescheduled', {
@@ -323,10 +329,11 @@ export class ScheduleResetService {
           needsRescheduling++;
 
           let doctorName = '';
-          let formattedDate = app.dateKey;
-          
+          const formattedDate = app.dateKey;
+
           if (day?.doctor?.user) {
-            doctorName = `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
+            doctorName =
+              `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
           }
 
           this.eventEmitter.emit('appointment.needs_rescheduling', {

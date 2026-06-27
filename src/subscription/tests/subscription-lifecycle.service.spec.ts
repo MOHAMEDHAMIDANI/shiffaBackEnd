@@ -54,7 +54,9 @@ describe('SubscriptionLifecycleService', () => {
       ],
     }).compile();
 
-    service = module.get<SubscriptionLifecycleService>(SubscriptionLifecycleService);
+    service = module.get<SubscriptionLifecycleService>(
+      SubscriptionLifecycleService,
+    );
   });
 
   afterEach(() => {
@@ -78,7 +80,7 @@ describe('SubscriptionLifecycleService', () => {
   describe('checkAndUpdateExpiredSubscriptions', () => {
     it('should bulk update expired and grace subscriptions', async () => {
       const now = new Date();
-      
+
       const subExpired = {
         id: 'sub-1',
         status: SubscriptionStatus.ACTIVE,
@@ -99,11 +101,17 @@ describe('SubscriptionLifecycleService', () => {
       const processedCount = await service.checkAndUpdateExpiredSubscriptions();
 
       // Expect to be partitioned properly
-      expect(queryBuilder.update).toHaveBeenCalledWith(ClinicSubscriptionEntity);
-      expect(queryBuilder.set).toHaveBeenCalledWith({ status: SubscriptionStatus.EXPIRED });
+      expect(queryBuilder.update).toHaveBeenCalledWith(
+        ClinicSubscriptionEntity,
+      );
+      expect(queryBuilder.set).toHaveBeenCalledWith({
+        status: SubscriptionStatus.EXPIRED,
+      });
       expect(queryBuilder.whereInIds).toHaveBeenCalledWith(['sub-1']);
-      
-      expect(queryBuilder.set).toHaveBeenCalledWith({ status: SubscriptionStatus.GRACE });
+
+      expect(queryBuilder.set).toHaveBeenCalledWith({
+        status: SubscriptionStatus.GRACE,
+      });
       expect(queryBuilder.whereInIds).toHaveBeenCalledWith(['sub-2']);
 
       expect(processedCount).toBe(3); // 1 expired + 1 grace + 1 trial update (mocked)

@@ -147,9 +147,7 @@ export class NotificationService {
   /**
    * Create a notification record (used by InAppChannel).
    */
-  async create(
-    data: Partial<NotificationEntity>,
-  ): Promise<NotificationEntity> {
+  async create(data: Partial<NotificationEntity>): Promise<NotificationEntity> {
     const entity = this.repo.create(data);
     return this.repo.save(entity);
   }

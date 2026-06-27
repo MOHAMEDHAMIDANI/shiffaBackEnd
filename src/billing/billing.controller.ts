@@ -1,17 +1,40 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus, BadRequestException, Res,
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  ParseUUIDPipe,
+  HttpCode,
+  HttpStatus,
+  BadRequestException,
+  Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { BillingService } from './billing.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
 import {
-  CreateInvoiceDto, UpdateInvoiceDto, AddInvoiceItemDto, RecordPaymentDto, CreatePriceListDto,
-  CreateInsuranceProviderDto, CreateInsurancePlanDto, CreateCorporateAccountDto,
-  CreateRefundDto, ApproveRefundDto,
+  CreateInvoiceDto,
+  UpdateInvoiceDto,
+  AddInvoiceItemDto,
+  RecordPaymentDto,
+  CreatePriceListDto,
+  CreateInsuranceProviderDto,
+  CreateInsurancePlanDto,
+  CreateCorporateAccountDto,
+  CreateRefundDto,
+  ApproveRefundDto,
 } from './dto/billing.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
-import { GetUserClinicId, GetUserId } from 'src/common/decorators/user.decorator';
+import {
+  GetUserClinicId,
+  GetUserId,
+} from 'src/common/decorators/user.decorator';
 
 @ApiTags('Billing')
 @ApiBearerAuth()
@@ -32,7 +55,11 @@ export class BillingController {
     @Query('startDate') start: string,
     @Query('endDate') end: string,
   ) {
-    return this.reportsService.getRevenueReport(clinicId, new Date(start), new Date(end));
+    return this.reportsService.getRevenueReport(
+      clinicId,
+      new Date(start),
+      new Date(end),
+    );
   }
 
   @Get('reports/aging')
@@ -46,7 +73,11 @@ export class BillingController {
     @Query('startDate') start: string,
     @Query('endDate') end: string,
   ) {
-    return this.reportsService.getCollectionsSummary(clinicId, new Date(start), new Date(end));
+    return this.reportsService.getCollectionsSummary(
+      clinicId,
+      new Date(start),
+      new Date(end),
+    );
   }
 
   // ─── Invoices ─────────────────────────────────────────────────────────────
@@ -63,7 +94,7 @@ export class BillingController {
       invoice.pdfUrl = pdfUrl;
       await this.billingService.updateInvoicePdfUrl(clinicId, id, pdfUrl);
     }
-    
+
     const buffer = await this.pdfService.downloadAndDecrypt(invoice.pdfUrl);
     res.set({
       'Content-Type': 'application/pdf',
@@ -92,7 +123,9 @@ export class BillingController {
   ) {
     const cid = clinicId || dto.clinicId;
     if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException('clinicId is required to create an invoice');
+      throw new BadRequestException(
+        'clinicId is required to create an invoice',
+      );
     }
     return this.billingService.createInvoice(cid, userId, dto);
   }
@@ -136,7 +169,8 @@ export class BillingController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body('reason') reason: string,
   ) {
-    if (!reason) throw new BadRequestException('reason is required to cancel an invoice');
+    if (!reason)
+      throw new BadRequestException('reason is required to cancel an invoice');
     return this.billingService.cancelInvoice(clinicId, id, userId, reason);
   }
 
@@ -243,7 +277,9 @@ export class BillingController {
   ) {
     const cid = clinicId || dto.clinicId;
     if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException('clinicId is required for price list items');
+      throw new BadRequestException(
+        'clinicId is required for price list items',
+      );
     }
     return this.billingService.createPriceListItem(cid, userId, dto);
   }
@@ -296,7 +332,9 @@ export class BillingController {
   ) {
     const cid = clinicId || dto.clinicId;
     if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException('clinicId is required for corporate accounts');
+      throw new BadRequestException(
+        'clinicId is required for corporate accounts',
+      );
     }
     return this.billingService.createCorporateAccount(cid, dto);
   }
@@ -311,7 +349,9 @@ export class BillingController {
   ) {
     const cid = clinicId || queryClinicId;
     if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException('clinicId is required to delete price list item');
+      throw new BadRequestException(
+        'clinicId is required to delete price list item',
+      );
     }
     return this.billingService.deletePriceListItem(cid, id);
   }
@@ -337,7 +377,9 @@ export class BillingController {
   ) {
     const cid = clinicId || queryClinicId;
     if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException('clinicId is required to delete corporate account');
+      throw new BadRequestException(
+        'clinicId is required to delete corporate account',
+      );
     }
     return this.billingService.deleteCorporateAccount(cid, id);
   }

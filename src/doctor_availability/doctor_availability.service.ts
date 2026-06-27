@@ -48,8 +48,12 @@ export class DoctorAvailabilityService {
     const requestedDays = this.resolveRequestedDays(dto);
     const start = this.normalizeHour(dto.startTime);
     const end = this.normalizeHour(dto.endTime);
-    const breakStart = dto.breakStartTime ? this.normalizeHour(dto.breakStartTime) : null;
-    const breakEnd = dto.breakEndTime ? this.normalizeHour(dto.breakEndTime) : null;
+    const breakStart = dto.breakStartTime
+      ? this.normalizeHour(dto.breakStartTime)
+      : null;
+    const breakEnd = dto.breakEndTime
+      ? this.normalizeHour(dto.breakEndTime)
+      : null;
 
     this.validateTimeWindows(start, end, breakStart, breakEnd);
 
@@ -120,12 +124,18 @@ export class DoctorAvailabilityService {
 
     const start = this.normalizeHour(dto.startTime ?? availability.startTime);
     const end = this.normalizeHour(dto.endTime ?? availability.endTime);
-    const breakStart = dto.breakStartTime !== undefined 
-      ? (dto.breakStartTime ? this.normalizeHour(dto.breakStartTime) : null)
-      : availability.breakStartTime;
-    const breakEnd = dto.breakEndTime !== undefined 
-      ? (dto.breakEndTime ? this.normalizeHour(dto.breakEndTime) : null)
-      : availability.breakEndTime;
+    const breakStart =
+      dto.breakStartTime !== undefined
+        ? dto.breakStartTime
+          ? this.normalizeHour(dto.breakStartTime)
+          : null
+        : availability.breakStartTime;
+    const breakEnd =
+      dto.breakEndTime !== undefined
+        ? dto.breakEndTime
+          ? this.normalizeHour(dto.breakEndTime)
+          : null
+        : availability.breakEndTime;
 
     this.validateTimeWindows(start, end, breakStart, breakEnd);
 
@@ -153,7 +163,11 @@ export class DoctorAvailabilityService {
       breakEndTime: breakEnd,
     };
 
-    const result = await this.doctorAvailabilityRepository.update(id, payload, availability);
+    const result = await this.doctorAvailabilityRepository.update(
+      id,
+      payload,
+      availability,
+    );
 
     // Auto-reinitialize appointment schedule for affected doctor
     await this.triggerScheduleReset(
@@ -319,13 +333,16 @@ export class DoctorAvailabilityService {
     return parsed;
   }
 
-  private resolveRequestedDays(
-    dto: CreateDoctorAvailabilityDto,
-  ): number[] {
-    const candidateDays =
-      dto.selectedDays?.length ? dto.selectedDays : [dto.dayOfWeek];
+  private resolveRequestedDays(dto: CreateDoctorAvailabilityDto): number[] {
+    const candidateDays = dto.selectedDays?.length
+      ? dto.selectedDays
+      : [dto.dayOfWeek];
 
-    const uniqueDays = [...new Set(candidateDays.filter((day) => day !== undefined && day !== null))];
+    const uniqueDays = [
+      ...new Set(
+        candidateDays.filter((day) => day !== undefined && day !== null),
+      ),
+    ];
 
     if (!uniqueDays.length) {
       throw new BadRequestException(
@@ -803,10 +820,18 @@ export class DoctorAvailabilityService {
 
         // Overlap check: two intervals [a,b) and [c,d) overlap when a < d && c < b
         if (newStartMin < existEnd && existStart < newEndMin) {
-          const dayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+          const dayNames = [
+            'Sunday',
+            'Monday',
+            'Tuesday',
+            'Wednesday',
+            'Thursday',
+            'Friday',
+            'Saturday',
+          ];
           throw new BadRequestException(
             `Overlapping availability already exists on ${dayNames[day]} (${slot.startTime} – ${slot.endTime}). ` +
-            `Please choose a non-overlapping time window or edit the existing slot.`,
+              `Please choose a non-overlapping time window or edit the existing slot.`,
           );
         }
       }

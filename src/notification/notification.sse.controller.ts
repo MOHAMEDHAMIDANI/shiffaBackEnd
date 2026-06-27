@@ -1,10 +1,4 @@
-import {
-  Controller,
-  MessageEvent,
-  Req,
-  Sse,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, MessageEvent, Req, Sse, UseGuards } from '@nestjs/common';
 import { interval, map, merge, Observable, Subject } from 'rxjs';
 import { NotificationService } from './services/notification.service';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -54,5 +48,3 @@ export class NotificationSseController {
     return merge(preload$, stream$, heartbeat$);
   }
 }
-
-

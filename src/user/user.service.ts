@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { UserRepository } from './user.repository';
 import { OtpService } from 'src/otp/otp.service';
@@ -125,11 +121,13 @@ export class UserService {
       role: updated.role,
     };
   }
- async updateProfileImageUrl(userId: string, imageUrl: string) {
+  async updateProfileImageUrl(userId: string, imageUrl: string) {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
 
-    const updated = await this.userRepository.update(userId, { profileImageUrl: imageUrl });
+    const updated = await this.userRepository.update(userId, {
+      profileImageUrl: imageUrl,
+    });
     if (!updated) {
       throw new BadRequestException('Failed to update profile image URL');
     }
@@ -145,7 +143,9 @@ export class UserService {
     // Make sure the new email isn't already taken
     const existing = await this.userRepository.findOneByEmail(dto.newEmail);
     if (existing && existing.id !== userId) {
-      throw new BadRequestException('Cet email est déjà utilisé par un autre compte.');
+      throw new BadRequestException(
+        'Cet email est déjà utilisé par un autre compte.',
+      );
     }
 
     // Generate OTP & hash it
@@ -165,7 +165,9 @@ export class UserService {
     const userName = user.firstName || user.lastName || 'User';
     await this.otpService.sendEmailOtp(dto.newEmail, otp, userName, expiresAt);
 
-    this.logger.log(`Email-change OTP sent to ${dto.newEmail} for user ${userId}`);
+    this.logger.log(
+      `Email-change OTP sent to ${dto.newEmail} for user ${userId}`,
+    );
     return { message: 'Un code OTP a été envoyé au nouvel email.' };
   }
 
@@ -175,12 +177,16 @@ export class UserService {
   async verifyEmailChange(userId: string, dto: VerifyContactChangeDto) {
     const raw = await this.redisCache.get(this.emailChangeKey(userId));
     if (!raw) {
-      throw new BadRequestException('Aucune demande de changement d\'email en cours ou le délai est expiré.');
+      throw new BadRequestException(
+        "Aucune demande de changement d'email en cours ou le délai est expiré.",
+      );
     }
 
     const { newEmail, otp: hashedOtp } = JSON.parse(raw);
-    const isTestOtp = dto.otp === '000000' && TEST_USERS_EMAILS.includes(newEmail.toLowerCase());
-    const isValid = isTestOtp || await bcrypt.compare(dto.otp, hashedOtp);
+    const isTestOtp =
+      dto.otp === '000000' &&
+      TEST_USERS_EMAILS.includes(newEmail.toLowerCase());
+    const isValid = isTestOtp || (await bcrypt.compare(dto.otp, hashedOtp));
     if (!isValid) {
       throw new BadRequestException('Code OTP invalide.');
     }
@@ -208,7 +214,9 @@ export class UserService {
     // Make sure the new phone isn't already taken
     const existing = await this.userRepository.findByEmailOrPhone(dto.newPhone);
     if (existing && existing.id !== userId) {
-      throw new BadRequestException('Ce numéro de téléphone est déjà utilisé par un autre compte.');
+      throw new BadRequestException(
+        'Ce numéro de téléphone est déjà utilisé par un autre compte.',
+      );
     }
 
     const otp = await this.otpService.generateOtp();
@@ -227,13 +235,22 @@ export class UserService {
     if (user.email) {
       const userName = user.firstName || user.lastName || 'User';
       await this.otpService.sendEmailOtp(user.email, otp, userName, expiresAt);
-      this.logger.log(`Phone-change OTP sent to email ${user.email} for user ${userId}`);
+      this.logger.log(
+        `Phone-change OTP sent to email ${user.email} for user ${userId}`,
+      );
     } else {
-      this.logger.warn(`No email for user ${userId} – cannot deliver phone-change OTP`);
-      throw new BadRequestException('Impossible d\'envoyer le code OTP. Aucun email associé.');
+      this.logger.warn(
+        `No email for user ${userId} – cannot deliver phone-change OTP`,
+      );
+      throw new BadRequestException(
+        "Impossible d'envoyer le code OTP. Aucun email associé.",
+      );
     }
 
-    return { message: 'Un code OTP a été envoyé à votre email pour vérifier le changement de numéro.' };
+    return {
+      message:
+        'Un code OTP a été envoyé à votre email pour vérifier le changement de numéro.',
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -242,14 +259,19 @@ export class UserService {
   async verifyPhoneChange(userId: string, dto: VerifyContactChangeDto) {
     const raw = await this.redisCache.get(this.phoneChangeKey(userId));
     if (!raw) {
-      throw new BadRequestException('Aucune demande de changement de téléphone en cours ou le délai est expiré.');
+      throw new BadRequestException(
+        'Aucune demande de changement de téléphone en cours ou le délai est expiré.',
+      );
     }
 
     const { newPhone, otp: hashedOtp } = JSON.parse(raw);
     // Note: Phone change bypass is less secure unless we check the user's email, so we fetch it.
     const user = await this.userRepository.findOneById(userId);
-    const isTestOtp = dto.otp === '000000' && user && TEST_USERS_EMAILS.includes(user.email?.toLowerCase());
-    const isValid = isTestOtp || await bcrypt.compare(dto.otp, hashedOtp);
+    const isTestOtp =
+      dto.otp === '000000' &&
+      user &&
+      TEST_USERS_EMAILS.includes(user.email?.toLowerCase());
+    const isValid = isTestOtp || (await bcrypt.compare(dto.otp, hashedOtp));
     if (!isValid) {
       throw new BadRequestException('Code OTP invalide.');
     }
@@ -272,20 +294,26 @@ export class UserService {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
     if (user.role !== role_type.DOCTOR) {
-      throw new BadRequestException('Only doctors can update doctor profile fields.');
+      throw new BadRequestException(
+        'Only doctors can update doctor profile fields.',
+      );
     }
 
     const doctor = await this.doctorRepo.findOne({ where: { userId } });
     if (!doctor) throw new BadRequestException('Doctor profile not found.');
 
     const updates: Partial<DoctorEntity> = {};
-    if (dto.specialization !== undefined) updates.specialization = dto.specialization;
-    if (dto.subSpecializations !== undefined) updates.subSpecializations = dto.subSpecializations;
+    if (dto.specialization !== undefined)
+      updates.specialization = dto.specialization;
+    if (dto.subSpecializations !== undefined)
+      updates.subSpecializations = dto.subSpecializations;
     if (dto.languages !== undefined) updates.languages = dto.languages;
     if (dto.bio !== undefined) updates.bio = dto.bio;
     if (dto.education !== undefined) updates.education = dto.education;
-    if (dto.certifications !== undefined) updates.certifications = dto.certifications;
-    if (dto.yearsOfExperience !== undefined) updates.yearsOfExperience = dto.yearsOfExperience;
+    if (dto.certifications !== undefined)
+      updates.certifications = dto.certifications;
+    if (dto.yearsOfExperience !== undefined)
+      updates.yearsOfExperience = dto.yearsOfExperience;
     if (dto.isAvailable !== undefined) updates.isAvailable = dto.isAvailable;
 
     if (Object.keys(updates).length === 0) {
@@ -314,11 +342,14 @@ export class UserService {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
     if (user.role !== role_type.CLINIC_OWNER) {
-      throw new BadRequestException('Only clinic owners can update owner profile fields.');
+      throw new BadRequestException(
+        'Only clinic owners can update owner profile fields.',
+      );
     }
 
     const owner = await this.ownerRepo.findOne({ where: { userId } });
-    if (!owner) throw new BadRequestException('Clinic owner profile not found.');
+    if (!owner)
+      throw new BadRequestException('Clinic owner profile not found.');
 
     if (dto.businessLicense !== undefined) {
       owner.businessLicense = dto.businessLicense;

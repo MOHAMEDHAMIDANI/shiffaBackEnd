@@ -140,7 +140,9 @@ export class ClinicStaffController {
   @Get('staff-roles/:clinicId')
   @Roles(role_type.SUPER_ADMIN, role_type.DOCTOR, ...ALL_CLINIC_ROLES)
   // No strict permission required - read-only endpoint for task routing UI
-  @ApiOperation({ summary: 'Get all system and custom roles with active staff counts' })
+  @ApiOperation({
+    summary: 'Get all system and custom roles with active staff counts',
+  })
   async getStaffRolesWithCounts(
     @Param('clinicId') clinicId: string,
     @Query('branchId') branchId?: string,
@@ -173,7 +175,9 @@ export class ClinicStaffController {
 
   @Get('me/clinic/:clinicId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
-  @ApiOperation({ summary: "Get the current user's staff record for a specific clinic" })
+  @ApiOperation({
+    summary: "Get the current user's staff record for a specific clinic",
+  })
   async getMyStaffRecord(
     @Param('clinicId') clinicId: string,
     @Req() req: Request,

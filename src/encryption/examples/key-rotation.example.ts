@@ -18,7 +18,7 @@
 //     @Get('status')
 //     async checkStatus() {
 //         const status = await this.keyRotationService.checkRotationStatus();
-        
+
 //         return {
 //             totalColumns: status.totalColumns,
 //             columnsNeedingRotation: status.columnsNeedingRotation.length,
@@ -32,13 +32,13 @@
 //     /**
 //      * Perform key rotation
 //      * POST /admin/key-rotation/rotate
-//      * 
+//      *
 //      * WARNING: This should be protected with authentication!
 //      */
 //     @Post('rotate')
 //     async rotateKeys() {
 //         const result = await this.keyRotationService.rotateEncryptionKeys();
-        
+
 //         return {
 //             success: result.success,
 //             summary: {
@@ -61,7 +61,7 @@
 //         const result = await this.keyRotationService.rotateFileEncryption(
 //             body.filePaths,
 //         );
-        
+
 //         return {
 //             success: result.success,
 //             filesRotated: result.rotated,
@@ -76,7 +76,7 @@
 
 // /**
 //  * STEP-BY-STEP PRODUCTION KEY ROTATION
-//  * 
+//  *
 //  * 1. PREPARATION (Before rotation)
 //  * ================================
 //  */
@@ -211,21 +211,21 @@
 //     })
 //     async rotate() {
 //         console.log('Starting key rotation...');
-        
+
 //         const status = await this.keyRotationService.checkRotationStatus();
 //         console.log(`Found ${status.columnsNeedingRotation.length} columns needing rotation`);
-        
+
 //         if (status.columnsNeedingRotation.length === 0) {
 //             console.log('All keys are up to date!');
 //             return;
 //         }
 
 //         const result = await this.keyRotationService.rotateEncryptionKeys();
-        
+
 //         console.log(`Rotation complete:`);
 //         console.log(`  ✓ Rotated: ${result.rotated}`);
 //         console.log(`  ✗ Failed: ${result.failed}`);
-        
+
 //         if (result.errors.length > 0) {
 //             console.error('Errors:');
 //             result.errors.forEach(err => console.error(`  - ${err}`));
@@ -238,10 +238,10 @@
 //     })
 //     async status() {
 //         const status = await this.keyRotationService.checkRotationStatus();
-        
+
 //         console.log(`Total encrypted columns: ${status.totalColumns}`);
 //         console.log(`Columns needing rotation: ${status.columnsNeedingRotation.length}`);
-        
+
 //         if (status.columnsNeedingRotation.length > 0) {
 //             console.log('\nDetails:');
 //             status.columnsNeedingRotation.forEach(col => {
@@ -276,17 +276,17 @@
 //     @Cron(CronExpression.EVERY_DAY_AT_2AM)
 //     async dailyCheck() {
 //         const status = await this.keyRotationService.checkRotationStatus();
-        
+
 //         if (status.columnsNeedingRotation.length > 0) {
 //             const totalRecords = status.columnsNeedingRotation.reduce(
 //                 (sum, col) => sum + col.recordsNeedingRotation,
 //                 0,
 //             );
-            
+
 //             this.logger.warn(
 //                 ` Key rotation required: ${totalRecords} records across ${status.columnsNeedingRotation.length} columns`,
 //             );
-            
+
 //             // Send alert to admin (email, Slack, etc.)
 //             // await this.notificationService.sendAlert({
 //             //     type: 'KEY_ROTATION_REQUIRED',
@@ -312,7 +312,7 @@
 //             this.logger.warn(
 //                 ` Encryption key is ${daysSinceCreation} days old. Rotation recommended.`,
 //             );
-            
+
 //             // Send alert
 //             // await this.notificationService.sendAlert({
 //             //     type: 'KEY_AGE_WARNING',

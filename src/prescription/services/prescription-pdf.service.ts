@@ -118,7 +118,10 @@ export class PrescriptionPdfService {
     doctorInfo: DoctorInfo,
     isPsychotropic = false,
   ): Promise<Buffer> {
-    if (prescription.status !== 'FINALIZED' && prescription.status !== 'DRAFT') {
+    if (
+      prescription.status !== 'FINALIZED' &&
+      prescription.status !== 'DRAFT'
+    ) {
       throw new BadRequestException(
         'Seules les ordonnances finalisées ou en brouillon peuvent être imprimées.',
       );
@@ -192,14 +195,14 @@ export class PrescriptionPdfService {
         }
 
         // Use prescription.adresseBranche for address, and branch/clinic phone for phone number
-        let branchAddress = prescription.adresseBranche || '';
+        const branchAddress = prescription.adresseBranche || '';
         let branchPhone = '';
         if (clinicInfo.phone) {
           branchPhone = clinicInfo.phone;
         }
 
         // Use prescription.faitA for signature block if present
-        let faitA = prescription.faitA || '';
+        const faitA = prescription.faitA || '';
 
         // FIX 5: stable sort — when sequenceNumbers tie, fall back to createdAt
         let sortedItems = [...(prescription.items ?? [])].sort((a, b) => {

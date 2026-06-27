@@ -19,7 +19,7 @@ export class BedEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => RoomEntity, room => room.beds, { onDelete: 'CASCADE' })
+  @ManyToOne(() => RoomEntity, (room) => room.beds, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'room_id' })
   room: RoomEntity;
 
@@ -66,6 +66,6 @@ export class BedEntity {
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 
-  @OneToMany(() => BedAssignmentEntity, assignment => assignment.bed)
+  @OneToMany(() => BedAssignmentEntity, (assignment) => assignment.bed)
   assignments: BedAssignmentEntity[];
 }

@@ -20,7 +20,9 @@ export class PharmacyBranchEntity {
   @Column({ type: 'boolean', default: false })
   isMainBranch: boolean;
 
-  @ManyToOne(() => PharmacyEntity, (pharmacy) => pharmacy.branches, { onDelete: 'CASCADE' })
+  @ManyToOne(() => PharmacyEntity, (pharmacy) => pharmacy.branches, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'pharmacy_id' })
   pharmacy: PharmacyEntity;
 

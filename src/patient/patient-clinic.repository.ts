@@ -19,6 +19,8 @@ export class PatientClinicRepository {
       where: { patientId, isActive: true },
       select: ['branchId'],
     });
-    return this.clinicBranchRepository.findByIds(associations.map((a) => a.branchId))
+    return this.clinicBranchRepository.findByIds(
+      associations.map((a) => a.branchId),
+    );
   }
 }

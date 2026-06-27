@@ -23,7 +23,10 @@ export class BillingReportsService {
       },
     });
 
-    const totalRevenue = invoices.reduce((acc, inv) => acc + Number(inv.totalAmount), 0);
+    const totalRevenue = invoices.reduce(
+      (acc, inv) => acc + Number(inv.totalAmount),
+      0,
+    );
     const count = invoices.length;
 
     return {
@@ -50,13 +53,15 @@ export class BillingReportsService {
       '90+ days': 0,
     };
 
-    overdueInvoices.forEach(inv => {
+    overdueInvoices.forEach((inv) => {
       if (!inv.dueDate || inv.dueDate > now) {
         buckets.current += Number(inv.totalAmount) - Number(inv.paidAmount);
         return;
       }
 
-      const diffDays = Math.floor((now.getTime() - inv.dueDate.getTime()) / (1000 * 3600 * 24));
+      const diffDays = Math.floor(
+        (now.getTime() - inv.dueDate.getTime()) / (1000 * 3600 * 24),
+      );
       const balance = Number(inv.totalAmount) - Number(inv.paidAmount);
 
       if (diffDays <= 30) buckets['1-30 days'] += balance;
@@ -68,12 +73,20 @@ export class BillingReportsService {
     return buckets;
   }
 
-  async getCollectionsSummary(clinicId: string, startDate: Date, endDate: Date) {
-    const payments = await this.paymentRepo.createQueryBuilder('p')
-        .innerJoin('billing_invoice', 'i', 'i.id = p.invoice_id')
-        .where('i.clinic_id = :clinicId', { clinicId })
-        .andWhere('p.paid_at BETWEEN :start AND :end', { start: startDate, end: endDate })
-        .getMany();
+  async getCollectionsSummary(
+    clinicId: string,
+    startDate: Date,
+    endDate: Date,
+  ) {
+    const payments = await this.paymentRepo
+      .createQueryBuilder('p')
+      .innerJoin('billing_invoice', 'i', 'i.id = p.invoice_id')
+      .where('i.clinic_id = :clinicId', { clinicId })
+      .andWhere('p.paid_at BETWEEN :start AND :end', {
+        start: startDate,
+        end: endDate,
+      })
+      .getMany();
 
     const byMethod = payments.reduce((acc, p) => {
       acc[p.method] = (acc[p.method] || 0) + Number(p.amount);

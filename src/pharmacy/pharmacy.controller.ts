@@ -74,7 +74,10 @@ export class PharmacyController {
   // Branch Endpoints
   @Post(':pharmacyId/branches')
   @Roles(role_type.PHARMACY_OWNER)
-  async createBranch(@Param('pharmacyId') pharmacyId: string, @Body() body: any) {
+  async createBranch(
+    @Param('pharmacyId') pharmacyId: string,
+    @Body() body: any,
+  ) {
     return this.pharmacyService.createBranch(pharmacyId, body);
   }
 

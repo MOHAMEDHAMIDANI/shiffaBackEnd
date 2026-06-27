@@ -34,7 +34,11 @@ export class ClinicEvent {
   @Column({ type: 'text', nullable: true })
   description: string;
 
-  @Column({ type: 'enum', enum: ClinicEventType, default: ClinicEventType.OTHER })
+  @Column({
+    type: 'enum',
+    enum: ClinicEventType,
+    default: ClinicEventType.OTHER,
+  })
   type: ClinicEventType;
 
   @Column({ type: 'timestamptz', name: 'start_at' })
@@ -63,7 +67,10 @@ export class ClinicEvent {
   @JoinColumn({ name: 'created_by' })
   createdBy: ClinicStaffEntity;
 
-  @OneToMany(() => ClinicEventReminder, (reminder) => reminder.event, { cascade: true, eager: true })
+  @OneToMany(() => ClinicEventReminder, (reminder) => reminder.event, {
+    cascade: true,
+    eager: true,
+  })
   reminders: ClinicEventReminder[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })

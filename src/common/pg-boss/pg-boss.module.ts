@@ -1,4 +1,11 @@
-import { Global, Module, OnModuleDestroy, OnModuleInit, Provider, Inject } from '@nestjs/common';
+import {
+  Global,
+  Module,
+  OnModuleDestroy,
+  OnModuleInit,
+  Provider,
+  Inject,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import { CentralCronScheduler } from './central-cron.scheduler';

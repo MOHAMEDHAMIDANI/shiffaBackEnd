@@ -35,8 +35,9 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 @Roles(role_type.CLINIC_OWNER)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 export class ClinicController {
-  constructor(private readonly clinicService: ClinicService , 
-    private readonly supabaseService: SupabaseService
+  constructor(
+    private readonly clinicService: ClinicService,
+    private readonly supabaseService: SupabaseService,
   ) {}
 
   @Post('createClinicWithFirstBranch')
@@ -132,34 +133,46 @@ export class ClinicController {
   }
 
   @Post('upload-logo/:type/:id')
-@UseInterceptors(FileInterceptor('file'))
-@Roles(role_type.CLINIC_OWNER)
-async uploadLogo(
-  @Param('type') type: string,
-  @Param('id', ParseUUIDPipe) id: string,
-  @UploadedFile() file: Express.Multer.File,
-  @Req() req: Request,
-) : Promise<{ publicUrl: string }> {
-  const {publicUrl} = await this.supabaseService.uploadFile(file, {
-    bucket: 'profile',
-    folder: 'profile',
-  });
-  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'logo');
-}
+  @UseInterceptors(FileInterceptor('file'))
+  @Roles(role_type.CLINIC_OWNER)
+  async uploadLogo(
+    @Param('type') type: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: Request,
+  ): Promise<{ publicUrl: string }> {
+    const { publicUrl } = await this.supabaseService.uploadFile(file, {
+      bucket: 'profile',
+      folder: 'profile',
+    });
+    return this.clinicService.uploadImage(
+      type,
+      id,
+      publicUrl,
+      req.user.sub,
+      'logo',
+    );
+  }
 
-@Post('upload-banner/:type/:id')
-@UseInterceptors(FileInterceptor('file'))
-@Roles(role_type.CLINIC_OWNER)
-async uploadBanner(
-  @Param('type') type: string,
-  @Param('id', ParseUUIDPipe) id: string,
-  @UploadedFile() file: Express.Multer.File,
-  @Req() req: Request,
-) : Promise<{ publicUrl: string }> {
-  const {publicUrl} = await this.supabaseService.uploadFile(file, {
-    bucket: 'profile',
-    folder: 'profile',
-  });
-  return this.clinicService.uploadImage(type, id, publicUrl, req.user.sub, 'banner');
-}
+  @Post('upload-banner/:type/:id')
+  @UseInterceptors(FileInterceptor('file'))
+  @Roles(role_type.CLINIC_OWNER)
+  async uploadBanner(
+    @Param('type') type: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: Request,
+  ): Promise<{ publicUrl: string }> {
+    const { publicUrl } = await this.supabaseService.uploadFile(file, {
+      bucket: 'profile',
+      folder: 'profile',
+    });
+    return this.clinicService.uploadImage(
+      type,
+      id,
+      publicUrl,
+      req.user.sub,
+      'banner',
+    );
+  }
 }

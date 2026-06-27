@@ -180,13 +180,19 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
 
-  @Column({ type: 'enum', enum: dispensing_status, default: dispensing_status.NOT_DISPENSED })
+  @Column({
+    type: 'enum',
+    enum: dispensing_status,
+    default: dispensing_status.NOT_DISPENSED,
+  })
   dispensingStatus: dispensing_status;
 
   @Column({ type: 'uuid', nullable: true, name: 'template_id' })
   templateId: string;
 
-  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription, { cascade: true })
+  @OneToMany(() => PrescriptionItemEntity, (item) => item.prescription, {
+    cascade: true,
+  })
   items: PrescriptionItemEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

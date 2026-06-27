@@ -5,7 +5,9 @@ import { PatientConsentEntity } from './entity/patient_consent.entity';
 
 @Injectable()
 export class ConsentManagementService {
-  constructor(private readonly patientConsentRepository: PatientConsentRepository) {}
+  constructor(
+    private readonly patientConsentRepository: PatientConsentRepository,
+  ) {}
 
   async recordConsent(params: RecordConsentDto): Promise<PatientConsentEntity> {
     return this.patientConsentRepository.createConsent({
@@ -22,7 +24,8 @@ export class ConsentManagementService {
   }
 
   async verifyConsent(patientId: string, purpose: string): Promise<boolean> {
-    const consents = await this.patientConsentRepository.findActiveConsents(patientId);
+    const consents =
+      await this.patientConsentRepository.findActiveConsents(patientId);
     return consents.some((consent) =>
       consent.scope?.allowedPurposes
         ? consent.scope.allowedPurposes.includes(purpose)

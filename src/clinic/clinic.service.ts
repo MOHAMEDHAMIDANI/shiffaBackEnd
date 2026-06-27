@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { SubscriptionStatus } from 'src/common/enum/all.enum';
@@ -43,7 +50,7 @@ export class ClinicService {
     private readonly dataSource: DataSource,
     private readonly searchIndexer: SearchIndexerService,
     private readonly subscriptionService: SubscriptionLifecycleService,
-  ) { }
+  ) {}
 
   private readonly logger = new Logger(ClinicService.name);
 
@@ -54,13 +61,20 @@ export class ClinicService {
 
   private hasScheduleChanged(
     branch: ClinicBranchEntity,
-    updates: Partial<Pick<ClinicBranchEntity, 'openingTime' | 'closingTime' | 'openDays' | 'appointmentDuration'>>,
+    updates: Partial<
+      Pick<
+        ClinicBranchEntity,
+        'openingTime' | 'closingTime' | 'openDays' | 'appointmentDuration'
+      >
+    >,
   ): boolean {
     return (
       (updates.openingTime !== undefined &&
-        this.normalizeTime(updates.openingTime) !== this.normalizeTime(branch.openingTime)) ||
+        this.normalizeTime(updates.openingTime) !==
+          this.normalizeTime(branch.openingTime)) ||
       (updates.closingTime !== undefined &&
-        this.normalizeTime(updates.closingTime) !== this.normalizeTime(branch.closingTime)) ||
+        this.normalizeTime(updates.closingTime) !==
+          this.normalizeTime(branch.closingTime)) ||
       (updates.openDays !== undefined &&
         JSON.stringify(updates.openDays) !== JSON.stringify(branch.openDays)) ||
       (updates.appointmentDuration !== undefined &&
@@ -165,7 +179,9 @@ export class ClinicService {
         this.searchIndexer.reindexBranchById(savedBranch.id, savedClinic.id),
       ]);
     } catch (err) {
-      this.logger.error(`Failed to reindex clinic/branch after creation: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex clinic/branch after creation: ${err.message}`,
+      );
     }
 
     return savedClinic;
@@ -192,7 +208,9 @@ export class ClinicService {
         throw new ClinicNotFoundException();
       }
 
-      const branch = await manager.findOne(ClinicBranchEntity, { where: { id: branchId } });
+      const branch = await manager.findOne(ClinicBranchEntity, {
+        where: { id: branchId },
+      });
       if (!branch) {
         throw new Error('Branch not found');
       }
@@ -226,7 +244,9 @@ export class ClinicService {
     try {
       await this.searchIndexer.reindexBranchById(branchId, clinicId);
     } catch (err) {
-      this.logger.error(`Failed to reindex branch after update: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex branch after update: ${err.message}`,
+      );
     }
 
     return updatedBranch;
@@ -254,11 +274,19 @@ export class ClinicService {
 
       // Strict subscription check
       const sub = await this.subscriptionService.getSubscription(clinicId);
-      if (!sub || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status)) {
-        throw new ForbiddenException('A valid active subscription is required to add more branches');
+      if (
+        !sub ||
+        ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
+          sub.status,
+        )
+      ) {
+        throw new ForbiddenException(
+          'A valid active subscription is required to add more branches',
+        );
       }
 
-      const currentBranches = clinic_owner.clinics.find((c) => c.id === clinicId)?.branches || [];
+      const currentBranches =
+        clinic_owner.clinics.find((c) => c.id === clinicId)?.branches || [];
       const branchLimit = sub.plan?.maxBranches ?? 1; // Default to 1 if plan somehow missing limit
 
       if (currentBranches.length >= branchLimit) {
@@ -305,7 +333,9 @@ export class ClinicService {
     try {
       await this.searchIndexer.reindexBranchById(branch.id, clinicId);
     } catch (err) {
-      this.logger.error(`Failed to reindex branch after creation: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex branch after creation: ${err.message}`,
+      );
     }
 
     return branch;
@@ -331,7 +361,9 @@ export class ClinicService {
         throw new Error('Clinic not found');
       }
 
-      const branch = await manager.findOne(ClinicBranchEntity, { where: { id: branchId } });
+      const branch = await manager.findOne(ClinicBranchEntity, {
+        where: { id: branchId },
+      });
       if (!branch) {
         throw new Error('Branch not found');
       }
@@ -377,8 +409,7 @@ export class ClinicService {
     for (const staff of staffRecords) {
       const associations =
         await this.staffBranchAssociationRepository.findByStaffId(staff.id);
-      const isClinicWide =
-        !staff.branchId && associations.length === 0;
+      const isClinicWide = !staff.branchId && associations.length === 0;
 
       if (isClinicWide) {
         const clinic = await this.clinicRepository.findByIdWithBranches(
@@ -510,8 +541,7 @@ export class ClinicService {
       associations.forEach((a) => branchIdSet.add(a.branchId));
     }
 
-    const clinic =
-      await this.clinicRepository.findByIdWithBranches(clinic_id);
+    const clinic = await this.clinicRepository.findByIdWithBranches(clinic_id);
     if (!clinic) throw new NotFoundException('Clinic not found');
 
     if (hasClinicWide) {
@@ -554,7 +584,10 @@ export class ClinicService {
         const mainBranch =
           clinic.branches?.find((b) => b.isMainBranch) || clinic.branches?.[0];
         if (mainBranch) {
-          const scheduleChanged = this.hasScheduleChanged(mainBranch, dto.firstBranch);
+          const scheduleChanged = this.hasScheduleChanged(
+            mainBranch,
+            dto.firstBranch,
+          );
           Object.assign(mainBranch, dto.firstBranch);
           await manager.save(ClinicBranchEntity, mainBranch);
 
@@ -578,7 +611,9 @@ export class ClinicService {
     try {
       await this.searchIndexer.reindexClinicById(updated.id);
     } catch (err) {
-      this.logger.error(`Failed to reindex clinic after update: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex clinic after update: ${err.message}`,
+      );
     }
 
     return updated;
@@ -620,7 +655,9 @@ export class ClinicService {
     try {
       await this.searchIndexer.reindexClinicById(updated.id);
     } catch (err) {
-      this.logger.error(`Failed to reindex clinic after upgrade: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex clinic after upgrade: ${err.message}`,
+      );
     }
 
     return updated;
@@ -635,7 +672,10 @@ export class ClinicService {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(
         request.user.sub,
       );
-      const clinic = await manager.findOne(ClinicEntity, { where: { id, ownerId: clinic_owner.id }, relations: ['branches'] });
+      const clinic = await manager.findOne(ClinicEntity, {
+        where: { id, ownerId: clinic_owner.id },
+        relations: ['branches'],
+      });
       if (!clinic) {
         throw new Error('You do not own this clinic or it does not exist');
       }
@@ -694,12 +734,14 @@ export class ClinicService {
         clinic.bannerImageUrl = file;
       }
       await this.clinicRepository.save(clinic);
-      
+
       // Explicit reindexing
       try {
         await this.searchIndexer.reindexClinicById(clinic.id);
       } catch (err) {
-        this.logger.error(`Failed to reindex clinic after image upload: ${err.message}`);
+        this.logger.error(
+          `Failed to reindex clinic after image upload: ${err.message}`,
+        );
       }
     } else if (type === 'branch') {
       const branch = await this.clinicBranchRepository.findById(id);
@@ -707,7 +749,9 @@ export class ClinicService {
         throw new NotFoundException('Branch not found');
       }
       if (branch.clinic.ownerId !== owner.id) {
-        throw new ForbiddenException('You do not own the clinic of this branch');
+        throw new ForbiddenException(
+          'You do not own the clinic of this branch',
+        );
       }
       if (imageType === 'logo') {
         branch.logoImageUrl = file;
@@ -720,13 +764,16 @@ export class ClinicService {
       try {
         await this.searchIndexer.reindexBranchById(branch.id, branch.clinicId);
       } catch (err) {
-        this.logger.error(`Failed to reindex branch after image upload: ${err.message}`);
+        this.logger.error(
+          `Failed to reindex branch after image upload: ${err.message}`,
+        );
       }
     } else {
-      throw new BadRequestException('Invalid type. Must be "clinic" or "branch"');
+      throw new BadRequestException(
+        'Invalid type. Must be "clinic" or "branch"',
+      );
     }
 
     return { publicUrl: file };
   }
-
 }

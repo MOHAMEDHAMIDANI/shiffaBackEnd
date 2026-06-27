@@ -21,7 +21,12 @@ export class VisitEntity extends BaseClinicScopedEntity {
   branchId: string | null;
 
   @Index()
-  @Column({ type: 'enum', enum: visit_type, default: visit_type.WALK_IN, name: 'visit_type' })
+  @Column({
+    type: 'enum',
+    enum: visit_type,
+    default: visit_type.WALK_IN,
+    name: 'visit_type',
+  })
   visitType: visit_type;
 
   @Column({ type: 'text', name: 'chief_complaint', nullable: true })
@@ -51,7 +56,12 @@ export class VisitEntity extends BaseClinicScopedEntity {
   referrals: any[];
 
   /** jsonb array of R2 attachment URLs */
-  @Column({ type: 'jsonb', name: 'attachment_urls', nullable: true, default: [] })
+  @Column({
+    type: 'jsonb',
+    name: 'attachment_urls',
+    nullable: true,
+    default: [],
+  })
   attachmentUrls: string[];
 
   @Column({ type: 'timestamptz', name: 'follow_up_date', nullable: true })

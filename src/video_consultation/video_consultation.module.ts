@@ -4,6 +4,6 @@ import { VideoConsultationService } from './video_consultation.service';
 
 @Module({
   controllers: [VideoConsultationController],
-  providers: [VideoConsultationService]
+  providers: [VideoConsultationService],
 })
 export class VideoConsultationModule {}

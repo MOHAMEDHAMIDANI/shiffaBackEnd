@@ -38,7 +38,12 @@ export class InpatientAdmissionEntity extends BaseClinicScopedEntity {
   treatmentPlan: string | null;
 
   /** jsonb: [{ drugId, name, dosage, frequency, route, startDate, endDate }] */
-  @Column({ type: 'jsonb', name: 'medication_schedule', nullable: true, default: [] })
+  @Column({
+    type: 'jsonb',
+    name: 'medication_schedule',
+    nullable: true,
+    default: [],
+  })
   medicationSchedule: any[];
 
   /** jsonb: [{ date, authorId, authorName, note, vitals: {...} }] */
@@ -46,7 +51,11 @@ export class InpatientAdmissionEntity extends BaseClinicScopedEntity {
   dailyNotes: any[];
 
   @Index()
-  @Column({ type: 'enum', enum: inpatient_status, default: inpatient_status.ADMITTED })
+  @Column({
+    type: 'enum',
+    enum: inpatient_status,
+    default: inpatient_status.ADMITTED,
+  })
   status: inpatient_status;
 
   @Column({ type: 'uuid', name: 'discharged_by_id', nullable: true })

@@ -86,7 +86,10 @@ export class ComplianceService {
       },
       violations: [],
       recommendations: params.includeRecommendations
-        ? ['Review access policies quarterly', 'Enable MFA for sensitive documents']
+        ? [
+            'Review access policies quarterly',
+            'Enable MFA for sensitive documents',
+          ]
         : [],
       complianceStatus: 'COMPLIANT',
     });
@@ -96,7 +99,9 @@ export class ComplianceService {
     return this.complianceReportRepository.listReports();
   }
 
-  async getReportById(reportId: string): Promise<ComplianceReportEntity | null> {
+  async getReportById(
+    reportId: string,
+  ): Promise<ComplianceReportEntity | null> {
     return this.complianceReportRepository.findById(reportId);
   }
 }

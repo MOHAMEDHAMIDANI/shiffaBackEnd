@@ -43,7 +43,16 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
 @Module({
   imports: [
     ConfigModule,
-    TypeOrmModule.forFeature([AppointmentEntity, AppointmentSlotEntity, AppointmentDayEntity, UserEntity, DoctorEntity, RecurringAppointmentEntity, RecurringPatternEntity, DoctorAvailabilityEntity,]),
+    TypeOrmModule.forFeature([
+      AppointmentEntity,
+      AppointmentSlotEntity,
+      AppointmentDayEntity,
+      UserEntity,
+      DoctorEntity,
+      RecurringAppointmentEntity,
+      RecurringPatternEntity,
+      DoctorAvailabilityEntity,
+    ]),
 
     forwardRef(() => RealtimeModule),
     forwardRef(() => DoctorAvailabilityModule),

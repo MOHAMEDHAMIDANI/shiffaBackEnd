@@ -1,15 +1,27 @@
-import { Injectable, NestMiddleware, Controller, Get, Req, Res, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NestMiddleware,
+  Controller,
+  Get,
+  Req,
+  Res,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response, NextFunction } from 'express';
 import { doubleCsrf, type DoubleCsrfConfigOptions } from 'csrf-csrf';
 import { Public } from 'src/common/decorators/public.decorator';
 
 /** Shared factory so middleware + controller use the same config */
-function createCsrfConfig(configService: ConfigService): DoubleCsrfConfigOptions {
+function createCsrfConfig(
+  configService: ConfigService,
+): DoubleCsrfConfigOptions {
   const isProduction = configService.get<string>('NODE_ENV') === 'production';
   return {
-    getSecret: () => configService.get<string>('ACCESS_TOKEN_SECRET', 'csrf-secret-fallback'),
-    getSessionIdentifier: (req) => (req as any).cookies?.['access_token'] ?? (req as any).ip ?? '',
+    getSecret: () =>
+      configService.get<string>('ACCESS_TOKEN_SECRET', 'csrf-secret-fallback'),
+    getSessionIdentifier: (req) =>
+      (req as any).cookies?.['access_token'] ?? (req as any).ip ?? '',
     cookieName: '__csrf',
     cookieOptions: {
       httpOnly: true,
@@ -17,7 +29,8 @@ function createCsrfConfig(configService: ConfigService): DoubleCsrfConfigOptions
       secure: isProduction,
       path: '/',
     },
-    getCsrfTokenFromRequest: (req) => (req as Request).headers['x-csrf-token'] as string,
+    getCsrfTokenFromRequest: (req) =>
+      (req as Request).headers['x-csrf-token'] as string,
   };
 }
 

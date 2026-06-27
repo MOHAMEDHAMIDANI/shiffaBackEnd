@@ -1,7 +1,10 @@
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { LaboratoryEntity } from './laboratory.entity';
-import { lab_request_status, lab_request_urgency } from 'src/common/enum/all.enum';
+import {
+  lab_request_status,
+  lab_request_urgency,
+} from 'src/common/enum/all.enum';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -47,11 +50,19 @@ export class LabRequestEntity {
   @Column({ type: 'jsonb', default: [] })
   requestedTests: any[];
 
-  @Column({ type: 'enum', enum: lab_request_urgency, default: lab_request_urgency.ROUTINE })
+  @Column({
+    type: 'enum',
+    enum: lab_request_urgency,
+    default: lab_request_urgency.ROUTINE,
+  })
   urgency: lab_request_urgency;
 
   @Index()
-  @Column({ type: 'enum', enum: lab_request_status, default: lab_request_status.PENDING })
+  @Column({
+    type: 'enum',
+    enum: lab_request_status,
+    default: lab_request_status.PENDING,
+  })
   status: lab_request_status;
 
   @Column({ type: 'text', nullable: true })

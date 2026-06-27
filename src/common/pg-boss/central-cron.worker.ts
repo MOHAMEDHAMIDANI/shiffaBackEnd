@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap, Inject } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  Inject,
+} from '@nestjs/common';
 import { PgBoss } from 'pg-boss';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 
@@ -23,30 +28,51 @@ export class CentralCronWorker implements OnApplicationBootstrap {
   async onApplicationBootstrap() {
     const cronJobs: Array<{ queue: string; event: string }> = [
       // Midnight
-      { queue: 'cron-subscription-expiry',       event: 'cron.subscription.expiry' },
-      { queue: 'cron-prescription-expiry',       event: 'cron.prescription.expiry' },
-      { queue: 'cron-prescription-notify-expiry', event: 'cron.prescription.notify-expiry' },
-      { queue: 'cron-queue-midnight-reset',      event: 'cron.queue.midnight-reset' },
+      { queue: 'cron-subscription-expiry', event: 'cron.subscription.expiry' },
+      { queue: 'cron-prescription-expiry', event: 'cron.prescription.expiry' },
+      {
+        queue: 'cron-prescription-notify-expiry',
+        event: 'cron.prescription.notify-expiry',
+      },
+      {
+        queue: 'cron-queue-midnight-reset',
+        event: 'cron.queue.midnight-reset',
+      },
 
       // Early Morning
-      { queue: 'cron-staff-leave-reset',         event: 'cron.staff.leave-reset' },
-      { queue: 'cron-queue-morning-auto-open',   event: 'cron.queue.morning-auto-open' },
+      { queue: 'cron-staff-leave-reset', event: 'cron.staff.leave-reset' },
+      {
+        queue: 'cron-queue-morning-auto-open',
+        event: 'cron.queue.morning-auto-open',
+      },
 
       // Periodic
-      { queue: 'cron-prescription-abandoned-drafts', event: 'cron.prescription.abandoned-drafts' },
-      { queue: 'cron-permission-cleanup',        event: 'cron.permission.cleanup' },
-      { queue: 'cron-queue-noshow-expiry',       event: 'cron.queue.noshow-expiry' },
-      { queue: 'cron-queue-wait-time-recalc',    event: 'cron.queue.wait-time-recalc' },
-      { queue: 'cron-queue-schedule-auto-open',  event: 'cron.queue.schedule-auto-open' },
+      {
+        queue: 'cron-prescription-abandoned-drafts',
+        event: 'cron.prescription.abandoned-drafts',
+      },
+      { queue: 'cron-permission-cleanup', event: 'cron.permission.cleanup' },
+      { queue: 'cron-queue-noshow-expiry', event: 'cron.queue.noshow-expiry' },
+      {
+        queue: 'cron-queue-wait-time-recalc',
+        event: 'cron.queue.wait-time-recalc',
+      },
+      {
+        queue: 'cron-queue-schedule-auto-open',
+        event: 'cron.queue.schedule-auto-open',
+      },
 
       // Less Frequent
-      { queue: 'cron-recurring-appointment-maintenance', event: 'cron.appointment.recurring-maintenance' },
+      {
+        queue: 'cron-recurring-appointment-maintenance',
+        event: 'cron.appointment.recurring-maintenance',
+      },
     ];
 
     for (const { queue, event } of cronJobs) {
       // Explicitly create main queue to avoid strict-mode errors
       await this.boss.createQueue(queue);
-      
+
       await this.boss.work(queue, async (jobs: any) => {
         const jobArray = Array.isArray(jobs) ? jobs : [jobs];
         for (const job of jobArray) {
@@ -54,7 +80,10 @@ export class CentralCronWorker implements OnApplicationBootstrap {
           try {
             await this.eventEmitter.emitAsync(event, { jobId: job.id });
           } catch (err) {
-            this.logger.error(`[CRON] ${queue} failed: ${err.message}`, err.stack);
+            this.logger.error(
+              `[CRON] ${queue} failed: ${err.message}`,
+              err.stack,
+            );
             throw err; // let pg-boss handle retry
           }
         }

@@ -11,5 +11,3 @@ export class UpdateClinicBranchDto extends PartialType(CreateBranchDto) {
   @IsNumber()
   ratingCount?: number;
 }
-
-

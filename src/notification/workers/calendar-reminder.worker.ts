@@ -35,7 +35,9 @@ export class CalendarReminderWorker implements OnModuleInit {
   async onModuleInit() {
     await this.boss.work<CalendarReminderJobData>(
       'calendar-reminder',
-      async (jobs: Job<CalendarReminderJobData> | Job<CalendarReminderJobData>[]) => {
+      async (
+        jobs: Job<CalendarReminderJobData> | Job<CalendarReminderJobData>[],
+      ) => {
         const jobArray = Array.isArray(jobs) ? jobs : [jobs];
         for (const job of jobArray) {
           await this.handleJob(job);
@@ -62,11 +64,13 @@ export class CalendarReminderWorker implements OnModuleInit {
         );
         return;
       }
-      
+
       // Staleness check: if job is > 10 mins late, discard it to avoid sending stale alerts (e.g., after server downtime)
       const ageMs = Date.now() - scheduledFireTime;
       if (ageMs > 10 * 60 * 1000) {
-        this.logger.warn(`Stale calendar reminder job ${job.id} (late by ${Math.round(ageMs / 60000)} mins), skipping.`);
+        this.logger.warn(
+          `Stale calendar reminder job ${job.id} (late by ${Math.round(ageMs / 60000)} mins), skipping.`,
+        );
         return;
       }
 
@@ -98,7 +102,9 @@ export class CalendarReminderWorker implements OnModuleInit {
       const user = event?.user;
 
       if (!user?.id) {
-        this.logger.warn(`Reminder ${reminder.id}: event ${event?.id} has no user, skipping.`);
+        this.logger.warn(
+          `Reminder ${reminder.id}: event ${event?.id} has no user, skipping.`,
+        );
         return;
       }
 
@@ -115,10 +121,12 @@ export class CalendarReminderWorker implements OnModuleInit {
 
       const diffMs = eventStartAt.getTime() - Date.now();
       if (diffMs < 0) {
-        this.logger.debug(`Event ${event.id} already started, skipping reminder.`);
+        this.logger.debug(
+          `Event ${event.id} already started, skipping reminder.`,
+        );
         return;
       }
-      
+
       const timeLeft = this.formatTimeLeft(diffMs);
 
       // Resolve language
@@ -128,7 +136,9 @@ export class CalendarReminderWorker implements OnModuleInit {
       });
 
       const lang =
-        fullUser?.role === 'DOCTOR' ? 'fr' : fullUser?.preferredLanguage || 'fr';
+        fullUser?.role === 'DOCTOR'
+          ? 'fr'
+          : fullUser?.preferredLanguage || 'fr';
 
       const { title, body } = this.templateService.render(
         'calendar.event.reminder',
@@ -166,9 +176,14 @@ export class CalendarReminderWorker implements OnModuleInit {
       reminder.reminderSent = true;
       await this.reminderRepo.save(reminder);
 
-      this.logger.log(`Sent calendar reminder for event "${event.title}" to user ${user.id}`);
+      this.logger.log(
+        `Sent calendar reminder for event "${event.title}" to user ${user.id}`,
+      );
     } catch (error) {
-      this.logger.error(`Failed to process calendar reminder job ${job.id}: ${error.message}`, error.stack);
+      this.logger.error(
+        `Failed to process calendar reminder job ${job.id}: ${error.message}`,
+        error.stack,
+      );
       throw error; // Let pg-boss retry or fail it
     }
   }

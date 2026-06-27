@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
 import { CalendarService } from './calendar.service';
 import { CreateClinicEventDto } from './dto/create-clinic-event.dto';
 import { UpdateClinicEventDto } from './dto/update-clinic-event.dto';
@@ -14,11 +25,11 @@ export class CalendarController {
   async findAll(
     @Query('from') from: string,
     @Query('to') to: string,
-    @Req() req: any
+    @Req() req: any,
   ) {
     const fromDate = new Date(from);
     const toDate = new Date(to);
-    
+
     // Safety check
     if (isNaN(fromDate.getTime()) || isNaN(toDate.getTime())) {
       return { data: [] };
@@ -38,7 +49,10 @@ export class CalendarController {
   }
 
   @Patch('events/:id')
-  async update(@Param('id') id: string, @Body() updateDto: UpdateClinicEventDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() updateDto: UpdateClinicEventDto,
+  ) {
     return this.calendarService.update(id, updateDto);
   }
 

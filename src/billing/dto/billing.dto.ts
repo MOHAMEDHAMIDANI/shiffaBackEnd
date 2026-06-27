@@ -1,5 +1,13 @@
 import {
-  IsUUID, IsOptional, IsString, IsNumber, IsEnum, IsPositive, Min, Max, IsBoolean,
+  IsUUID,
+  IsOptional,
+  IsString,
+  IsNumber,
+  IsEnum,
+  IsPositive,
+  Min,
+  Max,
+  IsBoolean,
 } from 'class-validator';
 import { payment_method, TaxType } from 'src/common/enum/all.enum';
 

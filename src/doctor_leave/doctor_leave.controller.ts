@@ -29,7 +29,7 @@ import {
 @Controller('doctor-leave')
 @UseGuards(AuthGuard, RolesGuard)
 export class DoctorLeaveController {
-  constructor(private readonly service: DoctorLeaveService) { }
+  constructor(private readonly service: DoctorLeaveService) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
   // LEAVE CRUD
@@ -50,7 +50,10 @@ export class DoctorLeaveController {
   @Get()
   findForDoctor(
     @Req() req: Request,
-    @Query('status', new ParseEnumPipe(leave_request_status, { optional: true }))
+    @Query(
+      'status',
+      new ParseEnumPipe(leave_request_status, { optional: true }),
+    )
     status?: leave_request_status,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -72,7 +75,10 @@ export class DoctorLeaveController {
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   findForOwner(
     @Req() req: Request,
-    @Query('status', new ParseEnumPipe(leave_request_status, { optional: true }))
+    @Query(
+      'status',
+      new ParseEnumPipe(leave_request_status, { optional: true }),
+    )
     status?: leave_request_status,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -160,7 +166,9 @@ export class DoctorLeaveController {
    * Re-detects conflicts if appointments were modified externally
    */
   @Post(':id/conflicts/refresh')
-  refreshConflicts(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  refreshConflicts(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.refreshConflicts(id);
   }
 
@@ -171,7 +179,8 @@ export class DoctorLeaveController {
   @Patch(':id/conflicts/:conflictId')
   resolveConflict(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Param('conflictId', new ParseUUIDPipe({ version: '4' })) conflictId: string,
+    @Param('conflictId', new ParseUUIDPipe({ version: '4' }))
+    conflictId: string,
     @Body() dto: ResolveConflictDto,
     @Req() req: Request,
   ) {
@@ -251,6 +260,12 @@ export class DoctorLeaveController {
     @Body() body: { amount: number; reason: string },
     @Req() req: Request,
   ) {
-    return this.service.addCredits(doctorId, branchId, body.amount, body.reason, req.user?.sub);
+    return this.service.addCredits(
+      doctorId,
+      branchId,
+      body.amount,
+      body.reason,
+      req.user?.sub,
+    );
   }
 }

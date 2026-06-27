@@ -38,13 +38,21 @@ export class SearchService {
 
   async search(params: SearchDto) {
     const limit = params.limit ? Number(params.limit) : 20;
-    const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
-    const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
+    const latitude =
+      params.latitude !== undefined ? Number(params.latitude) : undefined;
+    const longitude =
+      params.longitude !== undefined ? Number(params.longitude) : undefined;
     const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
 
     // 1. Search Branches (with Geo if provided)
-    const branchResults = await this.searchBranches(params, latitude, longitude, radiusKm, limit);
-    const nearbyBranchIds = branchResults.map(b => b.branchId);
+    const branchResults = await this.searchBranches(
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+      limit,
+    );
+    const nearbyBranchIds = branchResults.map((b) => b.branchId);
 
     // 2. Search Doctors
     const doctors = await this.searchDoctors(params, nearbyBranchIds, limit);
@@ -53,10 +61,22 @@ export class SearchService {
     const clinics = await this.searchClinics(params, nearbyBranchIds, limit);
 
     // 4. Search Pharmacies
-    const pharmacies = await this.searchPharmacies(params, latitude, longitude, radiusKm, limit);
+    const pharmacies = await this.searchPharmacies(
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+      limit,
+    );
 
     // 5. Search Laboratories
-    const laboratories = await this.searchLaboratories(params, latitude, longitude, radiusKm, limit);
+    const laboratories = await this.searchLaboratories(
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+      limit,
+    );
 
     return {
       doctors,
@@ -70,11 +90,14 @@ export class SearchService {
 
   async searchDoctorsOnly(params: SearchDoctorsDto) {
     const limit = params.limit ? Number(params.limit) : 20;
-    const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
-    const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
+    const latitude =
+      params.latitude !== undefined ? Number(params.latitude) : undefined;
+    const longitude =
+      params.longitude !== undefined ? Number(params.longitude) : undefined;
     const radiusKm = params.radiusKm ? Number(params.radiusKm) : undefined;
 
-    const query = this.doctorRepo.createQueryBuilder('doctor')
+    const query = this.doctorRepo
+      .createQueryBuilder('doctor')
       .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
       .leftJoinAndSelect('primaryBranch.clinic', 'clinic')
@@ -84,21 +107,29 @@ export class SearchService {
     // Free-text search across name, specialization, clinic name
     const searchText = params.doctorName || params.q;
     if (searchText) {
-      query.andWhere(new Brackets(qb => {
-        qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('doctor.specialization ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('doctor.specialization ILIKE :text', {
+              text: `%${searchText}%`,
+            })
+            .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
+        }),
+      );
     }
 
     // Exact specialization filter
     if (params.specialization) {
-      query.andWhere('doctor.specialization ILIKE :spec', { spec: `%${params.specialization}%` });
+      query.andWhere('doctor.specialization ILIKE :spec', {
+        spec: `%${params.specialization}%`,
+      });
     }
 
     if (params.clinicName) {
-      query.andWhere('clinic.name ILIKE :clinicName', { clinicName: `%${params.clinicName}%` });
+      query.andWhere('clinic.name ILIKE :clinicName', {
+        clinicName: `%${params.clinicName}%`,
+      });
     }
 
     if (params.clinicType) {
@@ -106,11 +137,17 @@ export class SearchService {
     }
 
     if (params.wilaya) {
-      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', {
+        wilaya: `%${params.wilaya}%`,
+      });
     }
 
     // Geo-proximity filter using Haversine on the doctor's primary branch
-    if (latitude !== undefined && longitude !== undefined && radiusKm !== undefined) {
+    if (
+      latitude !== undefined &&
+      longitude !== undefined &&
+      radiusKm !== undefined
+    ) {
       const distanceSql = `(6371 * acos(cos(radians(:docLat)) * cos(radians("primaryBranch".latitude)) * cos(radians("primaryBranch".longitude) - radians(:docLng)) + sin(radians(:docLat)) * sin(radians("primaryBranch".latitude))))`;
       query.setParameter('docLat', latitude).setParameter('docLng', longitude);
       query.andWhere(`${distanceSql} <= :docRadius`, { docRadius: radiusKm });
@@ -120,7 +157,7 @@ export class SearchService {
 
     const results = await query.take(limit).getMany();
 
-    return results.map(d => ({
+    return results.map((d) => ({
       id: d.id,
       doctorId: d.id,
       doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
@@ -135,12 +172,19 @@ export class SearchService {
       latitude: d.primaryBranch?.latitude,
       longitude: d.primaryBranch?.longitude,
       primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
-      logoImageUrl: (d.primaryBranch as any)?.clinic?.logoImageUrl || d.user?.profileImageUrl,
+      logoImageUrl:
+        (d.primaryBranch as any)?.clinic?.logoImageUrl ||
+        d.user?.profileImageUrl,
     }));
   }
 
-  private async searchDoctors(params: SearchDto, branchIds: string[], limit: number) {
-    const query = this.doctorRepo.createQueryBuilder('doctor')
+  private async searchDoctors(
+    params: SearchDto,
+    branchIds: string[],
+    limit: number,
+  ) {
+    const query = this.doctorRepo
+      .createQueryBuilder('doctor')
       .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
       .leftJoinAndSelect('primaryBranch.clinic', 'clinic')
@@ -149,12 +193,16 @@ export class SearchService {
 
     const searchText = params.doctorName || params.q;
     if (searchText) {
-      query.andWhere(new Brackets(qb => {
-        qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('doctor.specialization ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('doctor.specialization ILIKE :text', {
+              text: `%${searchText}%`,
+            })
+            .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
+        }),
+      );
     }
 
     if (params.clinicType) {
@@ -163,17 +211,19 @@ export class SearchService {
 
     if (params.wilaya) {
       // Join with branches to check wilaya if needed, or check primary branch
-      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', {
+        wilaya: `%${params.wilaya}%`,
+      });
     }
 
     if (branchIds.length > 0) {
-      // If we have nearby branches, we could filter by them. 
+      // If we have nearby branches, we could filter by them.
       // For now, let's keep it simple or join with associations.
     }
 
     const results = await query.take(limit).getMany();
 
-    return results.map(d => ({
+    return results.map((d) => ({
       id: d.id,
       score: 1, // SQL doesn't give ES-style score easily without complex FTS
       doctorId: d.id,
@@ -189,20 +239,32 @@ export class SearchService {
       latitude: d.primaryBranch?.latitude,
       longitude: d.primaryBranch?.longitude,
       primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
-      logoImageUrl: (d.primaryBranch as any)?.clinic?.logoImageUrl || d.user?.profileImageUrl,
+      logoImageUrl:
+        (d.primaryBranch as any)?.clinic?.logoImageUrl ||
+        d.user?.profileImageUrl,
     }));
   }
 
-  private async searchClinics(params: SearchDto, branchIds: string[], limit: number) {
-    const query = this.clinicRepo.createQueryBuilder('clinic')
+  private async searchClinics(
+    params: SearchDto,
+    branchIds: string[],
+    limit: number,
+  ) {
+    const query = this.clinicRepo
+      .createQueryBuilder('clinic')
       .where('clinic.isActive = :isActive', { isActive: true });
 
     const searchText = params.clinicName || params.q;
     if (searchText) {
-      query.andWhere(new Brackets(qb => {
-        qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('clinic.description ILIKE :text', { text: `%${searchText}%` });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('clinic.name ILIKE :text', {
+            text: `%${searchText}%`,
+          }).orWhere('clinic.description ILIKE :text', {
+            text: `%${searchText}%`,
+          });
+        }),
+      );
     }
 
     if (params.clinicType) {
@@ -211,7 +273,7 @@ export class SearchService {
 
     const results = await query.take(limit).getMany();
 
-    return results.map(c => ({
+    return results.map((c) => ({
       id: c.id,
       score: 1,
       clinicId: c.id,
@@ -231,25 +293,30 @@ export class SearchService {
     latitude?: number,
     longitude?: number,
     radiusKm: number = 5,
-    limit: number = 20
+    limit: number = 20,
   ) {
-    const query = this.branchRepo.createQueryBuilder('branch')
+    const query = this.branchRepo
+      .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.clinic', 'clinic')
       .addSelect(['branch.latitude', 'branch.longitude'])
       .where('branch.isActive = :isActive', { isActive: true });
 
     const searchText = params.q || params.clinicName;
     if (searchText) {
-      query.andWhere(new Brackets(qb => {
-        qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
-          .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
-      }));
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
+        }),
+      );
     }
 
     if (params.wilaya) {
-      query.andWhere('branch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+      query.andWhere('branch.wilaya ILIKE :wilaya', {
+        wilaya: `%${params.wilaya}%`,
+      });
     }
 
     if (params.clinicType) {
@@ -259,7 +326,9 @@ export class SearchService {
     // Haversine formula for distance (parameterized)
     if (latitude !== undefined && longitude !== undefined) {
       const distanceSql = `(6371 * acos(cos(radians(:branchLat)) * cos(radians(branch.latitude)) * cos(radians(branch.longitude) - radians(:branchLng)) + sin(radians(:branchLat)) * sin(radians(branch.latitude))))`;
-      query.setParameter('branchLat', latitude).setParameter('branchLng', longitude);
+      query
+        .setParameter('branchLat', latitude)
+        .setParameter('branchLng', longitude);
       query.andWhere(`${distanceSql} <= :radius`, { radius: radiusKm });
       query.addSelect(distanceSql, 'distance');
       query.orderBy('distance', 'ASC');
@@ -267,7 +336,7 @@ export class SearchService {
 
     const results = await query.take(limit).getMany();
 
-    return results.map(b => ({
+    return results.map((b) => ({
       id: b.id,
       score: 1,
       branchId: b.id,
@@ -289,34 +358,47 @@ export class SearchService {
       closingTime: b.closingTime,
       openState: b.openState,
       openStatus: b.openStatus,
-      onlineBookingEnabled: b.appointmentPreferences?.onlineBookingEnabled ?? false,
+      onlineBookingEnabled:
+        b.appointmentPreferences?.onlineBookingEnabled ?? false,
       latitude: b.latitude,
       longitude: b.longitude,
       logoImageUrl: b.logoImageUrl || b.clinic?.logoImageUrl,
     }));
   }
 
-  private async searchPharmacies(params: SearchDto, latitude?: number, longitude?: number, radiusKm = 10, limit = 20) {
-    const query = this.pharmacyBranchRepo.createQueryBuilder('branch')
+  private async searchPharmacies(
+    params: SearchDto,
+    latitude?: number,
+    longitude?: number,
+    radiusKm = 10,
+    limit = 20,
+  ) {
+    const query = this.pharmacyBranchRepo
+      .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.pharmacy', 'pharmacy')
       .where('branch.isActive = :active', { active: true })
       .andWhere('pharmacy.isActive = :pActive', { pActive: true });
 
     const searchText = params.q;
     if (searchText) {
-      query.andWhere('(pharmacy.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)', { text: `%${searchText}%` });
+      query.andWhere(
+        '(pharmacy.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        { text: `%${searchText}%` },
+      );
     }
 
     if (latitude !== undefined && longitude !== undefined) {
       const distanceSql = `(6371 * acos(cos(radians(:pharmLat)) * cos(radians(branch.latitude)) * cos(radians(branch.longitude) - radians(:pharmLng)) + sin(radians(:pharmLat)) * sin(radians(branch.latitude))))`;
-      query.setParameter('pharmLat', latitude).setParameter('pharmLng', longitude);
+      query
+        .setParameter('pharmLat', latitude)
+        .setParameter('pharmLng', longitude);
       query.andWhere(`${distanceSql} <= :radius`, { radius: radiusKm });
       query.addSelect(distanceSql, 'distance');
       query.orderBy('distance', 'ASC');
     }
 
     const results = await query.take(limit).getMany();
-    return results.map(b => ({
+    return results.map((b) => ({
       id: b.id,
       pharmacyId: b.pharmacyId,
       branchId: b.id,
@@ -336,15 +418,25 @@ export class SearchService {
     }));
   }
 
-  private async searchLaboratories(params: SearchDto, latitude?: number, longitude?: number, radiusKm = 10, limit = 20) {
-    const query = this.labBranchRepo.createQueryBuilder('branch')
+  private async searchLaboratories(
+    params: SearchDto,
+    latitude?: number,
+    longitude?: number,
+    radiusKm = 10,
+    limit = 20,
+  ) {
+    const query = this.labBranchRepo
+      .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.laboratory', 'lab')
       .where('branch.isActive = :active', { active: true })
       .andWhere('lab.isActive = :lActive', { lActive: true });
 
     const searchText = params.q;
     if (searchText) {
-      query.andWhere('(lab.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)', { text: `%${searchText}%` });
+      query.andWhere(
+        '(lab.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        { text: `%${searchText}%` },
+      );
     }
 
     if (latitude !== undefined && longitude !== undefined) {
@@ -356,7 +448,7 @@ export class SearchService {
     }
 
     const results = await query.take(limit).getMany();
-    return results.map(b => ({
+    return results.map((b) => ({
       id: b.id,
       labId: b.laboratoryId,
       branchId: b.id,
@@ -389,13 +481,14 @@ export class SearchService {
   ) {
     // Sanitize input
     const sanitized = medicationNames
-      .map(n => n.trim().substring(0, 100))
-      .filter(n => n.length >= 2)
+      .map((n) => n.trim().substring(0, 100))
+      .filter((n) => n.length >= 2)
       .slice(0, 20);
 
     if (sanitized.length === 0) return [];
 
-    const query = this.stockRepo.createQueryBuilder('stock')
+    const query = this.stockRepo
+      .createQueryBuilder('stock')
       .leftJoinAndSelect('stock.pharmacy', 'pharmacy')
       .leftJoinAndSelect('stock.branch', 'branch')
       .leftJoinAndSelect('stock.medication', 'medication')
@@ -416,8 +509,12 @@ export class SearchService {
     // Geo filter (parameterized)
     if (latitude !== undefined && longitude !== undefined) {
       const distanceSql = `(6371 * acos(cos(radians(:stockLat)) * cos(radians(branch.latitude)) * cos(radians(branch.longitude) - radians(:stockLng)) + sin(radians(:stockLat)) * sin(radians(branch.latitude))))`;
-      query.setParameter('stockLat', latitude).setParameter('stockLng', longitude);
-      query.andWhere(`${distanceSql} <= :stockRadius`, { stockRadius: radiusKm });
+      query
+        .setParameter('stockLat', latitude)
+        .setParameter('stockLng', longitude);
+      query.andWhere(`${distanceSql} <= :stockRadius`, {
+        stockRadius: radiusKm,
+      });
       query.addSelect(distanceSql, 'distance');
       query.orderBy('distance', 'ASC');
     }
@@ -440,7 +537,8 @@ export class SearchService {
           phoneNumber: stock.branch.phoneNumber,
           latitude: stock.branch.latitude,
           longitude: stock.branch.longitude,
-          logoImageUrl: stock.branch.logoImageUrl || stock.pharmacy.logoImageUrl,
+          logoImageUrl:
+            stock.branch.logoImageUrl || stock.pharmacy.logoImageUrl,
           isVerified: stock.pharmacy.isVerified,
           openingTime: stock.branch.openingTime,
           closingTime: stock.branch.closingTime,
@@ -449,7 +547,10 @@ export class SearchService {
         });
       }
       pharmacyMap.get(pid).matchedMedications.push({
-        name: stock.customMedicationName || stock.medication?.nom_de_marque || 'Unknown',
+        name:
+          stock.customMedicationName ||
+          stock.medication?.nom_de_marque ||
+          'Unknown',
         dci: stock.medication?.dci || null,
         dosage: stock.dosage,
         quantity: stock.quantity,

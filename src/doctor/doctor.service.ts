@@ -44,7 +44,7 @@ export class DoctorService {
     private readonly ratingRepository: RatingRepository,
     private readonly searchIndexer: SearchIndexerService,
     private readonly subscriptionService: SubscriptionLifecycleService,
-  ) { }
+  ) {}
   logger = new Logger(DoctorService.name);
   async create(
     CreateDoctorDto: CreateDoctorDto,
@@ -65,13 +65,22 @@ export class DoctorService {
     const clinicId = ownerContext.branchToClinic.get(primaryBranchId);
     if (clinicId) {
       const sub = await this.subscriptionService.getSubscription(clinicId);
-      if (!sub || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status)) {
-        throw new ForbiddenException('An active subscription is required to add doctors.');
+      if (
+        !sub ||
+        ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
+          sub.status,
+        )
+      ) {
+        throw new ForbiddenException(
+          'An active subscription is required to add doctors.',
+        );
       }
       const existingDoctors = await this.findByClinic(clinicId);
       const doctorLimit = sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
-        throw new ForbiddenException(`Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`);
+        throw new ForbiddenException(
+          `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,
+        );
       }
     }
     // --------------------------------
@@ -100,7 +109,8 @@ export class DoctorService {
 
     // Send invitation email (non-blocking)
     if (email) {
-      const doctorName = `${firstName ?? ''} ${lastName ?? ''}`.trim() || 'Docteur';
+      const doctorName =
+        `${firstName ?? ''} ${lastName ?? ''}`.trim() || 'Docteur';
       this.otpService
         .sendInvitationEmail(email, doctorName, invitationToken)
         .catch((err) =>
@@ -135,7 +145,9 @@ export class DoctorService {
     try {
       await this.searchIndexer.reindexDoctorById(doctor.id);
     } catch (err) {
-      this.logger.error(`Failed to reindex doctor ${doctor.id} after creation: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex doctor ${doctor.id} after creation: ${err.message}`,
+      );
     }
 
     return doctor;
@@ -225,7 +237,9 @@ export class DoctorService {
     try {
       await this.searchIndexer.reindexDoctorById(doctor.id);
     } catch (err) {
-      this.logger.error(`Failed to reindex doctor ${doctor.id} after update: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex doctor ${doctor.id} after update: ${err.message}`,
+      );
     }
 
     return doctor;
@@ -239,7 +253,9 @@ export class DoctorService {
     try {
       await this.searchIndexer.removeDoctorById(id);
     } catch (err) {
-      this.logger.error(`Failed to remove doctor ${id} from index: ${err.message}`);
+      this.logger.error(
+        `Failed to remove doctor ${id} from index: ${err.message}`,
+      );
     }
   }
 
@@ -247,13 +263,18 @@ export class DoctorService {
     id: string,
     payload: Record<string, any>,
   ): Promise<DoctorEntity> {
-    const updated = await this.DoctorRepository.update(id, payload as UpdateDoctorDto);
+    const updated = await this.DoctorRepository.update(
+      id,
+      payload as UpdateDoctorDto,
+    );
 
     // Auto-reindex
     try {
       await this.searchIndexer.reindexDoctorById(id);
     } catch (err) {
-      this.logger.error(`Failed to reindex doctor ${id} after raw update: ${err.message}`);
+      this.logger.error(
+        `Failed to reindex doctor ${id} after raw update: ${err.message}`,
+      );
     }
 
     return updated;
@@ -298,8 +319,11 @@ export class DoctorService {
       profileImageUrl: doctor.user.profileImageUrl ?? null,
       primaryBranchCity: primaryCity,
       branches,
-      availability: await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id),
-      reviews: reviews.map(r => ({
+      availability:
+        await this.doctorAvailabilityRepository.findSchedulesForDoctor(
+          doctor.id,
+        ),
+      reviews: reviews.map((r) => ({
         rating: r.rating,
         comment: r.comment,
         createdAt: r.createdAt,
@@ -655,7 +679,9 @@ export class DoctorService {
     if (!user) throw new NotFoundException('User not found');
 
     // Check if user already rated this doctor
-    const existingRating = await this.ratingRepository.findOne({ where: { doctor: { id: doctorId }, user: { id: userId } } });
+    const existingRating = await this.ratingRepository.findOne({
+      where: { doctor: { id: doctorId }, user: { id: userId } },
+    });
     if (existingRating) {
       existingRating.rating = rating;
       await this.ratingRepository.save(existingRating);
@@ -666,9 +692,10 @@ export class DoctorService {
 
     // Recalculate average rating
     const allRatings = await this.ratingRepository.findByDoctor(doctorId);
-    doctor.rating = allRatings.length > 0
-      ? allRatings.reduce((sum, r) => sum + r.rating, 0) / allRatings.length
-      : 0;
+    doctor.rating =
+      allRatings.length > 0
+        ? allRatings.reduce((sum, r) => sum + r.rating, 0) / allRatings.length
+        : 0;
     await this.DoctorRepository.save(doctor);
     return doctor;
   }

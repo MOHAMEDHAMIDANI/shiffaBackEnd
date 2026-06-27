@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { nanoid } from 'nanoid';
 import { permission_type, uploader_type } from 'src/common/enum/all.enum';
 import { EmergencyAccessDto } from './dto/emergency-access.dto';
@@ -18,9 +22,7 @@ export class EmergencyAccessService {
     private readonly documentPermissionRepository: DocumentPermissionRepository,
   ) {}
 
-  async initiateEmergencyAccess(
-    params: EmergencyAccessDto,
-  ): Promise<{
+  async initiateEmergencyAccess(params: EmergencyAccessDto): Promise<{
     access: EmergencyAccessEntity;
     accessToken: string;
     expiresAt: Date;
@@ -38,24 +40,27 @@ export class EmergencyAccessService {
     }
 
     // 2. Cooldown per doctor-patient pair
-    const recent = await this.emergencyAccessRepository.findRecentByDoctorAndPatient(
-      params.accessedBy,
-      params.patientId,
-      COOLDOWN_SAME_PATIENT_MINUTES,
-    );
+    const recent =
+      await this.emergencyAccessRepository.findRecentByDoctorAndPatient(
+        params.accessedBy,
+        params.patientId,
+        COOLDOWN_SAME_PATIENT_MINUTES,
+      );
     if (recent) {
       const cooldownEnds = new Date(
         recent.accessedAt.getTime() + COOLDOWN_SAME_PATIENT_MINUTES * 60 * 1000,
       );
       throw new ForbiddenException(
         `Emergency access for this patient is on cooldown until ${cooldownEnds.toISOString()}. ` +
-        `If the previous access is still active, use the existing permissions.`,
+          `If the previous access is still active, use the existing permissions.`,
       );
     }
     // ── End rate limiting ──────────────────────────────────────────────
 
     const accessToken = nanoid(32);
-    const expiresAt = new Date(Date.now() + EMERGENCY_DURATION_MINUTES * 60 * 1000);
+    const expiresAt = new Date(
+      Date.now() + EMERGENCY_DURATION_MINUTES * 60 * 1000,
+    );
 
     const access = await this.emergencyAccessRepository.createAccess({
       documentId: params.documentIds[0],
@@ -74,10 +79,11 @@ export class EmergencyAccessService {
     const permissions: DocumentPermissionEntity[] = [];
     for (const docId of params.documentIds) {
       // Deactivate any existing revoked permission so the new one takes effect
-      const existing = await this.documentPermissionRepository.findActivePermission(
-        params.accessedBy,
-        docId,
-      );
+      const existing =
+        await this.documentPermissionRepository.findActivePermission(
+          params.accessedBy,
+          docId,
+        );
       if (existing) {
         // Already has active permission, skip
         permissions.push(existing);
