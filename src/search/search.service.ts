@@ -11,6 +11,7 @@ import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.
 import { PharmacyMedicationStockEntity } from 'src/pharmacy/entity/pharmacy_medication_stock.entity';
 import { stock_status } from 'src/common/enum/all.enum';
 import { SearchDto } from './dto/search.dto';
+import { SearchDoctorsDto } from './dto/search-doctors.dto';
 
 @Injectable()
 export class SearchService {
@@ -65,6 +66,77 @@ export class SearchService {
       laboratories,
       nearbyBranchIds,
     };
+  }
+
+  async searchDoctorsOnly(params: SearchDoctorsDto) {
+    const limit = params.limit ? Number(params.limit) : 20;
+    const latitude = params.latitude !== undefined ? Number(params.latitude) : undefined;
+    const longitude = params.longitude !== undefined ? Number(params.longitude) : undefined;
+    const radiusKm = params.radiusKm ? Number(params.radiusKm) : undefined;
+
+    const query = this.doctorRepo.createQueryBuilder('doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
+      .leftJoinAndSelect('primaryBranch.clinic', 'clinic')
+      .addSelect(['primaryBranch.latitude', 'primaryBranch.longitude'])
+      .where('doctor.isAvailable = :isAvailable', { isAvailable: true });
+
+    // Free-text search across name, specialization, clinic name
+    const searchText = params.doctorName || params.q;
+    if (searchText) {
+      query.andWhere(new Brackets(qb => {
+        qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('doctor.specialization ILIKE :text', { text: `%${searchText}%` })
+          .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
+      }));
+    }
+
+    // Exact specialization filter
+    if (params.specialization) {
+      query.andWhere('doctor.specialization ILIKE :spec', { spec: `%${params.specialization}%` });
+    }
+
+    if (params.clinicName) {
+      query.andWhere('clinic.name ILIKE :clinicName', { clinicName: `%${params.clinicName}%` });
+    }
+
+    if (params.clinicType) {
+      query.andWhere('clinic.type = :type', { type: params.clinicType });
+    }
+
+    if (params.wilaya) {
+      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', { wilaya: `%${params.wilaya}%` });
+    }
+
+    // Geo-proximity filter using Haversine on the doctor's primary branch
+    if (latitude !== undefined && longitude !== undefined && radiusKm !== undefined) {
+      const distanceSql = `(6371 * acos(cos(radians(:docLat)) * cos(radians("primaryBranch".latitude)) * cos(radians("primaryBranch".longitude) - radians(:docLng)) + sin(radians(:docLat)) * sin(radians("primaryBranch".latitude))))`;
+      query.setParameter('docLat', latitude).setParameter('docLng', longitude);
+      query.andWhere(`${distanceSql} <= :docRadius`, { docRadius: radiusKm });
+      query.addSelect(distanceSql, 'distance');
+      query.orderBy('distance', 'ASC');
+    }
+
+    const results = await query.take(limit).getMany();
+
+    return results.map(d => ({
+      id: d.id,
+      doctorId: d.id,
+      doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+      name: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+      specialization: d.specialization,
+      clinicName: (d.primaryBranch as any)?.clinic?.name || 'Independent',
+      clinicType: (d.primaryBranch as any)?.clinic?.type,
+      branchWilayas: d.primaryBranch?.wilaya ? [d.primaryBranch.wilaya] : [],
+      primaryBranchId: d.primaryBranchId,
+      isVerified: d.isVerified,
+      isAvailable: d.isAvailable,
+      latitude: d.primaryBranch?.latitude,
+      longitude: d.primaryBranch?.longitude,
+      primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
+      logoImageUrl: (d.primaryBranch as any)?.clinic?.logoImageUrl || d.user?.profileImageUrl,
+    }));
   }
 
   private async searchDoctors(params: SearchDto, branchIds: string[], limit: number) {

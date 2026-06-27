@@ -43,7 +43,7 @@
 						"header": [],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"email\": \"admin@shiffa.dz\",\n    \"otp\": \"123456\"\n}",
+							"raw": "{\n    \"email\": \"admin@shiffa.online\",\n    \"otp\": \"123456\"\n}",
 							"options": {
 								"raw": {
 									"language": "json"

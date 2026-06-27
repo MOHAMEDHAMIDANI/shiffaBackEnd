@@ -330,7 +330,7 @@ export class AuthService {
     req: Request,
     res: Response,
   ): Promise<Response> {
-    const { email, phoneNumber, firstName, lastName } = createUserDto;
+    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth } = createUserDto;
     this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
       email,
@@ -356,6 +356,8 @@ export class AuthService {
       lastName,
       email: email.toLowerCase(),
       phoneNumber,
+      bloodType,
+      dateOfBirth,
       role: role_type.PATIENT,
       otpHash: hashedOtp,
       expiresAt: expirationTime.getTime(),
@@ -724,7 +726,13 @@ export class AuthService {
 
     if (user.role === role_type.PATIENT) {
       try {
-        await this.patientRepository.createPatient({ userId: user.id, firstName: user.firstName, lastName: user.lastName } as any);
+        await this.patientRepository.createPatient({
+          userId: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          bloodType: pending.bloodType,
+          dateOfBirth: pending.dateOfBirth,
+        } as any);
       } catch {}
     }
 

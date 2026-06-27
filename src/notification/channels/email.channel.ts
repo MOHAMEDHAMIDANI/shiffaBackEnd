@@ -73,7 +73,7 @@ export class EmailChannel implements INotificationChannel {
 
       const fromAddress = this.configService.get<string>(
         'EMAIL_NOTIFICATION_FROM',
-        '"Shiffa" <notifications@shiffa.dz>',
+        '"Shiffa" <notifications@shiffa.online>',
       );
 
       const resendApiKey = this.configService.get<string>('RESEND_API_KEY');

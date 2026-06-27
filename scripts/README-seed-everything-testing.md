@@ -78,7 +78,7 @@ The frontend verifies via `POST /auth/verifyOtp` with:
 
 ```json
 {
-  "email": "dr.sarah@shiffa.dz",
+  "email": "dr.sarah@shiffa.online",
   "otp": "123456"
 }
 ```
@@ -118,28 +118,28 @@ Useful auth endpoints:
 
 | Full name       | Role         | Email             | Phone         | Preferred language | Suggested dashboard |
 | --------------- | ------------ | ----------------- | ------------- | ------------------ | ------------------- |
-| Chems Benmoussa | CLINIC_OWNER | chems@shiffa.dz   | +213550000001 | fr                 | /Clinic/            |
-| Mohamed Larbi   | CLINIC_OWNER | mohamed@shiffa.dz | +213550000002 | ar                 | /Clinic/            |
+| Chems Benmoussa | CLINIC_OWNER | chems@shiffa.online   | +213550000001 | fr                 | /Clinic/            |
+| Mohamed Larbi   | CLINIC_OWNER | mohamed@shiffa.online | +213550000002 | ar                 | /Clinic/            |
 
 ## 3.2 Doctors
 
 | Full name      | Role   | Email              | Phone         | Suggested dashboard |
 | -------------- | ------ | ------------------ | ------------- | ------------------- |
-| Sarah Khelifi  | DOCTOR | dr.sarah@shiffa.dz | +213551111001 | /Doctor/            |
-| Karim Benali   | DOCTOR | dr.karim@shiffa.dz | +213551111002 | /Doctor/            |
-| Amina Zerrouki | DOCTOR | dr.amina@shiffa.dz | +213551111003 | /Doctor/            |
-| Reda Hamidi    | DOCTOR | dr.reda@shiffa.dz  | +213551111004 | /Doctor/            |
+| Sarah Khelifi  | DOCTOR | dr.sarah@shiffa.online | +213551111001 | /Doctor/            |
+| Karim Benali   | DOCTOR | dr.karim@shiffa.online | +213551111002 | /Doctor/            |
+| Amina Zerrouki | DOCTOR | dr.amina@shiffa.online | +213551111003 | /Doctor/            |
+| Reda Hamidi    | DOCTOR | dr.reda@shiffa.online  | +213551111004 | /Doctor/            |
 
 ## 3.3 Clinic Staff
 
 | Full name       | Role           | Email            | Phone         | Suggested dashboard |
 | --------------- | -------------- | ---------------- | ------------- | ------------------- |
-| Nadia Saidi     | RECEPTIONIST   | nadia@shiffa.dz  | +213552222001 | /Clinic/            |
-| Omar Bouaziz    | NURSE          | omar@shiffa.dz   | +213552222002 | /Clinic/            |
-| Fatima Djellali | PHARMACIST     | fatima@shiffa.dz | +213552222003 | /Clinic/            |
-| Yacine Merad    | LAB_TECHNICIAN | yacine@shiffa.dz | +213552222004 | /Clinic/            |
-| Lina Bouzidi    | CLINIC_ADMIN   | lina@shiffa.dz   | +213552222005 | /Clinic/            |
-| Amine Cherif    | RECEPTIONIST   | amine@shiffa.dz  | +213552222006 | /Clinic/            |
+| Nadia Saidi     | RECEPTIONIST   | nadia@shiffa.online  | +213552222001 | /Clinic/            |
+| Omar Bouaziz    | NURSE          | omar@shiffa.online   | +213552222002 | /Clinic/            |
+| Fatima Djellali | PHARMACIST     | fatima@shiffa.online | +213552222003 | /Clinic/            |
+| Yacine Merad    | LAB_TECHNICIAN | yacine@shiffa.online | +213552222004 | /Clinic/            |
+| Lina Bouzidi    | CLINIC_ADMIN   | lina@shiffa.online   | +213552222005 | /Clinic/            |
+| Amine Cherif    | RECEPTIONIST   | amine@shiffa.online  | +213552222006 | /Clinic/            |
 
 ## 3.4 Patients
 
@@ -156,19 +156,19 @@ Useful auth endpoints:
 
 | Full name   | Role        | Email           | Phone         |
 | ----------- | ----------- | --------------- | ------------- |
-| Super Admin | SUPER_ADMIN | admin@shiffa.dz | +213550000099 |
+| Super Admin | SUPER_ADMIN | admin@shiffa.online | +213550000099 |
 
 ## 4. Frontend Smoke-Test Checklist
 
 1. Owner flow
 
-- Login as `chems@shiffa.dz`
+- Login as `chems@shiffa.online`
 - Confirm redirect to `/Clinic/`
 - Verify clinic, branches, doctors, staff, queue, stock data are visible
 
 2. Doctor flow
 
-- Login as `dr.sarah@shiffa.dz`
+- Login as `dr.sarah@shiffa.online`
 - Confirm redirect to `/Doctor/`
 - Check today appointments
 - Check queue session and tickets
@@ -182,13 +182,13 @@ Useful auth endpoints:
 
 4. Staff flow
 
-- Login as `nadia@shiffa.dz`
+- Login as `nadia@shiffa.online`
 - Confirm redirect to `/Clinic/`
 - Validate queue operations and appointment handling access
 
 5. Admin flow
 
-- Login as `admin@shiffa.dz`
+- Login as `admin@shiffa.online`
 - Confirm redirect to `/Clinic/`
 - Verify admin-only routes and user management visibility
 
@@ -205,7 +205,7 @@ curl -i -X POST http://localhost:3000/auth/login \
 curl -i -X POST http://localhost:3000/auth/verifyOtp \
   -H "Content-Type: application/json" \
   -b cookies.txt -c cookies.txt \
-  -d '{"email":"dr.sarah@shiffa.dz","otp":"123456"}'
+  -d '{"email":"dr.sarah@shiffa.online","otp":"123456"}'
 
 # 3) read profile with authenticated cookies
 curl -i http://localhost:3000/auth/myProfile -b cookies.txt

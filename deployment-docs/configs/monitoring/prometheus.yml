@@ -1,0 +1,49 @@
+# ============================================
+# Prometheus Configuration
+# /opt/shiffa/monitoring/prometheus.yml
+# ============================================
+
+global:
+  scrape_interval: 15s      # How frequently to scrape targets by default
+  evaluation_interval: 15s  # How frequently to evaluate rules
+  scrape_timeout: 10s       # Timeout per scrape
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            # Uncomment when Alertmanager is added to docker-compose
+            # - alertmanager:9093
+
+# Load rules once and periodically evaluate them
+rule_files:
+  - "alert-rules.yml"
+
+# A scrape configuration containing exactly one endpoint to scrape
+scrape_configs:
+  # ── Shiffa Backend ────────────────────────────
+  - job_name: 'shiffa-backend'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['backend:3000']
+    
+  # ── VPS Host Metrics ──────────────────────────
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  # ── Docker Container Metrics ──────────────────
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+
+  # ── PostgreSQL Metrics ────────────────────────
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+
+  # ── Prometheus Self-Monitoring ────────────────
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

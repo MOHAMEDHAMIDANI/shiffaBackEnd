@@ -1,4 +1,5 @@
 import {
+  IsDateString,
   IsEmail,
   IsEnum,
   isEnum,
@@ -8,7 +9,7 @@ import {
   IsString,
   isString,
 } from 'class-validator';
-import { role_type } from 'src/common/enum/all.enum';
+import { blood_type, role_type } from 'src/common/enum/all.enum';
 import { normalizeAlgerianPhone } from 'src/common/utils/phone.util';
 import {
   IsAlgerianPhoneNumber,
@@ -27,6 +28,14 @@ export class signUpDto {
   @IsNotEmpty()
   @IsEmail()
   email: string;
+
+  @IsOptional()
+  @IsEnum(blood_type)
+  bloodType?: blood_type;
+
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
 }
 export class LoginUserDto {
   @IsNotEmpty()

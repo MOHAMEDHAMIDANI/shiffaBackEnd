@@ -1,0 +1,79 @@
+# ============================================
+# Alertmanager Configuration
+# /opt/shiffa/monitoring/alertmanager.yml
+# ============================================
+
+global:
+  resolve_timeout: 5m
+  # SMTP configuration for email alerts
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'alerts@shiffa.online'
+  smtp_auth_username: 'your-email@gmail.com'
+  # Note: Use an App Password for Gmail, not your main password
+  smtp_auth_password: 'your-app-password'
+  smtp_require_tls: true
+
+# The root route on which each incoming alert enters.
+route:
+  # The labels by which incoming alerts are grouped together.
+  group_by: ['alertname', 'cluster', 'service']
+
+  # When a new group of alerts is created by an incoming alert, wait at
+  # least 'group_wait' to send the initial notification.
+  group_wait: 30s
+
+  # When the first notification was sent, wait 'group_interval' to send a batch
+  # of new alerts that started firing for that group.
+  group_interval: 5m
+
+  # If an alert has successfully been sent, wait 'repeat_interval' to
+  # resend them.
+  repeat_interval: 4h
+
+  # A default receiver
+  receiver: 'team-emails'
+
+  # All the above attributes are inherited by all child routes and can 
+  # overwritten on each.
+  routes:
+  - match:
+      severity: critical
+    receiver: 'critical-alerts'
+    repeat_interval: 1h
+
+# Inhibition rules allow to mute a set of alerts given that another alert is
+# firing. We use this to mute any warning-level notifications if the same alert
+# is already critical.
+inhibit_rules:
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    # Apply inhibition if the alertname is the same.
+    equal: ['alertname', 'instance']
+
+receivers:
+- name: 'team-emails'
+  email_configs:
+  - to: 'admin@shiffa.online'
+    send_resolved: true
+
+- name: 'critical-alerts'
+  email_configs:
+  - to: 'admin@shiffa.online'
+    send_resolved: true
+  
+  # Optional: Slack integration for critical alerts
+  # slack_configs:
+  # - api_url: 'https://hooks.slack.com/services/YOUR/WEBHOOK/URL_HERE'
+  #   channel: '#production-alerts'
+  #   send_resolved: true
+  #   title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
+  #   text: >-
+  #     {{ range .Alerts }}
+  #       *Alert:* {{ .Annotations.summary }} - `{{ .Labels.severity }}`
+  #       *Description:* {{ .Annotations.description }}
+  #       *Details:*
+  #       {{ range .Labels.SortedPairs }} • *{{ .Name }}:* `{{ .Value }}`
+  #       {{ end }}
+  #     {{ end }}
