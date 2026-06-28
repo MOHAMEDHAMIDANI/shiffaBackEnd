@@ -39,35 +39,31 @@ jobs:
 
   deploy:
     name: Deploy to VPS
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: [test]
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_SSH_PORT }}
-          script: |
-            echo "Pulling latest backend code..."
-            cd /opt/shiffa/backend
-            git pull
-            
-            echo "Rebuilding and restarting backend container..."
-            cd /opt/shiffa
-            docker compose up -d --no-deps --build backend
-            
-            echo "Waiting for health check..."
-            for i in $(seq 1 30); do
-              if docker compose exec -T backend wget --spider -q http://localhost:3000/health/liveness; then
-                echo "✅ Backend deployed and healthy!"
-                exit 0
-              fi
-              echo "Attempt $i/30 — waiting..."
-              sleep 5
-            done
-            
-            echo "❌ Backend health check failed! Please check logs manually."
-            exit 1
+      - uses: actions/checkout@v4
+
+      - name: Pull latest code and rebuild
+        run: |
+          echo "Pulling latest backend code..."
+          cd /opt/shiffa/backend
+          git pull
+          
+          echo "Rebuilding and restarting backend container..."
+          cd /opt/shiffa
+          docker compose up -d --no-deps --build backend
+          
+          echo "Waiting for health check..."
+          for i in $(seq 1 30); do
+            if docker compose exec -T backend wget --spider -q http://localhost:3000/health/liveness; then
+              echo "✅ Backend deployed and healthy!"
+              exit 0
+            fi
+            echo "Attempt $i/30 — waiting..."
+            sleep 5
+          done
+          
+          echo "❌ Backend health check failed! Please check logs manually."
+          exit 1
