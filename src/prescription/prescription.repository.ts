@@ -163,6 +163,16 @@ export class PrescriptionRepository {
         clinicId: filters.clinicId,
       });
     }
+    if (filters?.branchId) {
+      qb.andWhere('prescription.branchId = :branchId', {
+        branchId: filters.branchId,
+      });
+    }
+    if (filters?.doctorId) {
+      qb.andWhere('prescription.doctorId = :doctorId', {
+        doctorId: filters.doctorId,
+      });
+    }
     if (filters?.startDate) {
       qb.andWhere('prescription.prescriptionDate >= :startDate', {
         startDate: filters.startDate,

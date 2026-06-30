@@ -18,6 +18,14 @@ export class FilterPrescriptionDto {
   @IsOptional()
   clinicId?: string;
 
+  @IsUUID('4')
+  @IsOptional()
+  branchId?: string;
+
+  @IsUUID('4')
+  @IsOptional()
+  doctorId?: string;
+
   @IsDateString()
   @IsOptional()
   startDate?: string;
