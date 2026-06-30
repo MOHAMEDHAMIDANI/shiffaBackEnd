@@ -13,6 +13,7 @@ import { MessageReadReceiptEntity } from './entity/message_read_receipt.entity';
 import { ConversationEntity } from './entity/conversation.entity';
 import { FileAttachmentEntity } from './entity/file_attachment.entity';
 import { MessageType, ParticipantType } from 'src/common/enum/all.enum';
+import { UserEntity } from 'src/user/entity/user.entity';
 
 @Injectable()
 export class MessageService {
@@ -27,6 +28,8 @@ export class MessageService {
     private readonly conversationRepo: Repository<ConversationEntity>,
     @InjectRepository(FileAttachmentEntity)
     private readonly fileAttachmentRepo: Repository<FileAttachmentEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -89,27 +92,42 @@ export class MessageService {
     });
 
     if (mentions && mentions.length > 0) {
+      // Resolve sender's real name for notifications
+      let senderName = senderId;
+      try {
+        const senderUser = await this.userRepo.findOne({
+          where: { id: senderId },
+          select: ['id', 'firstName', 'lastName'],
+        });
+        if (senderUser) {
+          senderName = `${senderUser.firstName} ${senderUser.lastName}`.trim();
+        }
+      } catch (e) {
+        // Fallback to senderId if user lookup fails
+      }
+
       for (const mention of mentions) {
         this.eventEmitter.emit('chat.user.mentioned', {
           eventName: 'chat.user.mentioned',
           conversationId,
           senderId,
           recipientIds: [mention.userId],
-          channels: ['IN_APP'], // NotificationChannel.IN_APP
+          channels: ['IN_APP'],
           context: {
-            senderName: senderId, // This should probably be the real name, but user will be fetched in listener
+            senderName,
             messagePreview: content.substring(0, 100),
           },
           data: { messageId: saved.id },
         });
 
-        // Also emit directly to the user's socket room
+        // Emit directly to the user's socket room for real-time mention notification
         this.eventEmitter.emit('user.mentioned', {
           userId: mention.userId,
           conversationId,
           messageId: saved.id,
           mentionedBy: senderId,
-          messagePreview: content,
+          senderName,
+          messagePreview: content.substring(0, 150),
         });
       }
     }
