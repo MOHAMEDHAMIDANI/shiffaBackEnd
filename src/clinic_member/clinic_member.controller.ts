@@ -23,8 +23,9 @@ export class ClinicMemberController {
   @Get('clinic/:clinicId/doctors')
   async getClinicDoctors(
     @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.service.getClinicDoctors(clinicId);
+    return this.service.getClinicDoctors(clinicId, branchId);
   }
 
   /**
