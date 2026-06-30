@@ -548,6 +548,7 @@ export class PatientService {
   async linkExistingUserToClinic(
     userId: string,
     clinicId?: string,
+    branchId?: string,
     doctorId?: string,
   ): Promise<PatientEntity> {
     const user = await this.userRepository.findOneById(userId);
@@ -566,15 +567,15 @@ export class PatientService {
       });
     }
 
-    if (clinicId) {
-      const branchId = await this.resolveToBranchId(clinicId);
-      if (branchId) {
-        await this.patientRepository.addClinicAssociation(patient.id, branchId);
+    if (clinicId || branchId) {
+      const resolvedBranchId = branchId || (clinicId ? await this.resolveToBranchId(clinicId) : null);
+      if (resolvedBranchId) {
+        await this.patientRepository.addClinicAssociation(patient.id, resolvedBranchId);
         if (doctorId) {
           await this.patientRepository.addDoctorAssociation(
             patient.id,
             doctorId,
-            branchId,
+            resolvedBranchId,
           );
         }
       }

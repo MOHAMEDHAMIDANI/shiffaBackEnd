@@ -71,7 +71,7 @@ export class PatientController {
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('clinic/link-existing-user')
   async linkExistingUserToClinic(
-    @Body() body: { userId: string; clinicId?: string; doctorId?: string },
+    @Body() body: { userId: string; clinicId?: string; branchId?: string; doctorId?: string },
   ): Promise<PatientEntity> {
     if (!body.userId) {
       throw new BadRequestException('userId is required');
@@ -79,6 +79,7 @@ export class PatientController {
     return this.patientService.linkExistingUserToClinic(
       body.userId,
       body.clinicId,
+      body.branchId,
       body.doctorId,
     );
   }

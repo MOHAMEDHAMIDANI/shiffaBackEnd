@@ -329,7 +329,7 @@ export class NotificationListener {
 
   // ==================== Chat ====================
 
-  @OnEvent('chat.*')
+  @OnEvent('chat.**')
   async handleChatEvent(event: ChatNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);

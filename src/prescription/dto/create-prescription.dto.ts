@@ -38,6 +38,10 @@ export class CreatePrescriptionDto {
 
   @IsUUID()
   @IsOptional()
+  branchId?: string;
+
+  @IsUUID()
+  @IsOptional()
   appointmentId?: string;
 
   @IsString()

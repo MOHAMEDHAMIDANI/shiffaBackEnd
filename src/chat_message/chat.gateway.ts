@@ -229,10 +229,17 @@ export class ChatGateway {
     conversationId: string;
     messageId: string;
     mentionedBy: string;
+    senderName?: string;
     messagePreview: string;
   }) {
     if (!this.server) return;
-    this.server.to(`user:${data.userId}`).emit('mentioned', data);
+    this.server.to(`user:${data.userId}`).emit('mentioned', {
+      conversationId: data.conversationId,
+      messageId: data.messageId,
+      mentionedBy: data.mentionedBy,
+      senderName: data.senderName || data.mentionedBy,
+      messagePreview: data.messagePreview,
+    });
   }
 
   private extractTokenFromCookies(client: Socket): string | null {

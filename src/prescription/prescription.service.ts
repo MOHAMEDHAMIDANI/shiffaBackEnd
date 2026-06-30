@@ -225,6 +225,7 @@ export class PrescriptionService {
     userId: string,
     doctorId: string,
     clinicId: string,
+    branchId?: string,
     appointmentId?: string,
     audit?: AuditContext,
   ) {
@@ -234,6 +235,7 @@ export class PrescriptionService {
       userId,
       doctorId,
       clinicId,
+      branchId,
       appointmentId,
       prescriptionDate: new Date().toISOString().split('T')[0],
       prescriptionType: template.prescriptionType,
@@ -277,6 +279,7 @@ export class PrescriptionService {
       userId: source.userId,
       doctorId: source.doctorId,
       clinicId: source.clinicId,
+      branchId: source.branchId,
       prescriptionDate: new Date().toISOString().split('T')[0],
       prescriptionType: source.prescriptionType,
       diagnosis: source.diagnosis,
@@ -352,6 +355,7 @@ export class PrescriptionService {
       userId: patientUserId,
       doctorId: session.doctorId,
       clinicId: session.clinicId,
+      branchId: session.branchId, // Set branchId
       queueTicketId: ticketId,
       prescriptionNumber: this.generatePrescriptionNumber(),
       prescriptionDate: new Date(),
@@ -412,6 +416,7 @@ export class PrescriptionService {
       userId: appointment.userId,
       doctorId: appointment.doctorId,
       clinicId: appointment.clinicId,
+      branchId: branch?.id ?? null, // Set branchId
       appointmentId,
       prescriptionNumber: this.generatePrescriptionNumber(),
       prescriptionDate: new Date(),

@@ -1,5 +1,6 @@
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { QueueTicketEntity } from 'src/clinic_queue/entity/queue_ticket.entity';
 import {
   prescription_status,
@@ -55,6 +56,13 @@ export class PrescriptionEntity {
 
   @Column({ name: 'clinic_id' })
   clinicId: string;
+
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch: ClinicBranchEntity;
+
+  @Column({ name: 'branch_id', type: 'uuid', nullable: true })
+  branchId: string;
 
   @ManyToOne(() => AppointmentEntity, { nullable: true })
   @JoinColumn({ name: 'appointment_id' })

@@ -291,6 +291,7 @@ export class PrescriptionController {
       userId: string;
       doctorId: string;
       clinicId: string;
+      branchId?: string;
       appointmentId?: string;
     },
   ) {
@@ -299,6 +300,7 @@ export class PrescriptionController {
       body.userId,
       body.doctorId,
       body.clinicId,
+      body.branchId,
       body.appointmentId,
       {
         performedBy: req.user.sub,
