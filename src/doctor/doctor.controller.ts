@@ -135,6 +135,7 @@ export class DoctorController {
 }
 
 /** Public doctor profile — no auth, separate controller to avoid route conflicts. */
+@Public()
 @Controller('public')
 export class PublicDoctorController {
   constructor(private readonly service: DoctorService) {}
