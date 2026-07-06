@@ -462,12 +462,35 @@ export class AppointmentController {
     @Req() req?: Request,
     @Res() res?: Response,
   ) {
+    if (!clinicId || !branchId || !doctorId || !startDate || !endDate) {
+      return res?.status(HttpStatus.BAD_REQUEST).send({
+        message: 'clinicId, branchId, doctorId, startDate, and endDate are required',
+      });
+    }
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return res?.status(HttpStatus.BAD_REQUEST).send({
+        message: 'Invalid startDate or endDate format',
+      });
+    }
+
+    const diffTime = Math.abs(end.getTime() - start.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    if (diffDays > 180) {
+      return res?.status(HttpStatus.BAD_REQUEST).send({
+        message: 'Date range cannot exceed 180 days',
+      });
+    }
+
     return this.appointmentService.getAvailabilitySummary(
       clinicId,
       branchId,
       doctorId,
-      new Date(startDate),
-      new Date(endDate),
+      start,
+      end,
       res,
     );
   }
