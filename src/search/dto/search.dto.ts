@@ -59,6 +59,12 @@ export class SearchDto {
   @IsNumber()
   @IsOptional()
   @Min(1)
-  @Max(50)
+  @Max(500)
   limit?: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @IsOptional()
+  @Min(1)
+  page?: number;
 }

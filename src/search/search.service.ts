@@ -4,6 +4,7 @@ import { Repository, Brackets } from 'typeorm';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
 import { PharmacyBranchEntity } from 'src/pharmacy/entity/pharmacy_branch.entity';
 import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
@@ -24,6 +25,8 @@ export class SearchService {
     private readonly clinicRepo: Repository<ClinicEntity>,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    @InjectRepository(DoctorBranchAssociationEntity)
+    private readonly associationRepo: Repository<DoctorBranchAssociationEntity>,
     @InjectRepository(PharmacyEntity)
     private readonly pharmacyRepo: Repository<PharmacyEntity>,
     @InjectRepository(PharmacyBranchEntity)
@@ -38,6 +41,8 @@ export class SearchService {
 
   async search(params: SearchDto) {
     const limit = params.limit ? Number(params.limit) : 20;
+    const page = params.page ? Number(params.page) : 1;
+    const skip = (page - 1) * limit;
     const latitude =
       params.latitude !== undefined ? Number(params.latitude) : undefined;
     const longitude =
@@ -45,37 +50,40 @@ export class SearchService {
     const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
 
     // 1. Search Branches (with Geo if provided)
-    const branchResults = await this.searchBranches(
+    const { data: branchResults, total: totalBranches } = await this.searchBranches(
       params,
       latitude,
       longitude,
       radiusKm,
       limit,
+      skip,
     );
     const nearbyBranchIds = branchResults.map((b) => b.branchId);
 
     // 2. Search Doctors
-    const doctors = await this.searchDoctors(params, nearbyBranchIds, limit);
+    const { data: doctors, total: totalDoctors } = await this.searchDoctors(params, nearbyBranchIds, limit, skip);
 
     // 3. Search Clinics
-    const clinics = await this.searchClinics(params, nearbyBranchIds, limit);
+    const { data: clinics, total: totalClinics } = await this.searchClinics(params, nearbyBranchIds, limit, skip);
 
     // 4. Search Pharmacies
-    const pharmacies = await this.searchPharmacies(
+    const { data: pharmacies, total: totalPharmacies } = await this.searchPharmacies(
       params,
       latitude,
       longitude,
       radiusKm,
       limit,
+      skip,
     );
 
     // 5. Search Laboratories
-    const laboratories = await this.searchLaboratories(
+    const { data: laboratories, total: totalLaboratories } = await this.searchLaboratories(
       params,
       latitude,
       longitude,
       radiusKm,
       limit,
+      skip,
     );
 
     return {
@@ -85,23 +93,27 @@ export class SearchService {
       pharmacies,
       laboratories,
       nearbyBranchIds,
+      totals: {
+        doctors: totalDoctors,
+        clinics: totalClinics,
+        branches: totalBranches,
+        pharmacies: totalPharmacies,
+        laboratories: totalLaboratories,
+      }
     };
   }
 
   async searchDoctorsOnly(params: SearchDoctorsDto) {
     const limit = params.limit ? Number(params.limit) : 20;
-    const latitude =
-      params.latitude !== undefined ? Number(params.latitude) : undefined;
-    const longitude =
-      params.longitude !== undefined ? Number(params.longitude) : undefined;
-    const radiusKm = params.radiusKm ? Number(params.radiusKm) : undefined;
+    const page = params.page ? Number(params.page) : 1;
+    const skip = (page - 1) * limit;
 
+    // Step 1: Find matching doctors
     const query = this.doctorRepo
       .createQueryBuilder('doctor')
       .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
-      .leftJoinAndSelect('primaryBranch.clinic', 'clinic')
-      .addSelect(['primaryBranch.latitude', 'primaryBranch.longitude'])
+      .leftJoinAndSelect('primaryBranch.clinic', 'primaryClinic')
       .where('doctor.isAvailable = :isAvailable', { isAvailable: true });
 
     // Free-text search across name, specialization, clinic name
@@ -114,7 +126,7 @@ export class SearchService {
             .orWhere('doctor.specialization ILIKE :text', {
               text: `%${searchText}%`,
             })
-            .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
+            .orWhere('primaryClinic.name ILIKE :text', { text: `%${searchText}%` });
         }),
       );
     }
@@ -127,13 +139,13 @@ export class SearchService {
     }
 
     if (params.clinicName) {
-      query.andWhere('clinic.name ILIKE :clinicName', {
+      query.andWhere('primaryClinic.name ILIKE :clinicName', {
         clinicName: `%${params.clinicName}%`,
       });
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.type = :type', { type: params.clinicType });
+      query.andWhere('primaryClinic.type = :type', { type: params.clinicType });
     }
 
     if (params.wilaya) {
@@ -142,46 +154,81 @@ export class SearchService {
       });
     }
 
-    // Geo-proximity filter using Haversine on the doctor's primary branch
-    if (
-      latitude !== undefined &&
-      longitude !== undefined &&
-      radiusKm !== undefined
-    ) {
-      const distanceSql = `(6371 * acos(cos(radians(:docLat)) * cos(radians("primaryBranch".latitude)) * cos(radians("primaryBranch".longitude) - radians(:docLng)) + sin(radians(:docLat)) * sin(radians("primaryBranch".latitude))))`;
-      query.setParameter('docLat', latitude).setParameter('docLng', longitude);
-      query.andWhere(`${distanceSql} <= :docRadius`, { docRadius: radiusKm });
-      query.addSelect(distanceSql, 'distance');
-      query.orderBy('distance', 'ASC');
+    const [doctors, total] = await query.take(limit).skip(skip).getManyAndCount();
+
+    if (doctors.length === 0) return { data: [], total: 0 };
+
+    // Step 2: Fetch ALL active branch associations for these doctors
+    const doctorIds = doctors.map((d) => d.id);
+    const associations = await this.associationRepo
+      .createQueryBuilder('assoc')
+      .leftJoinAndSelect('assoc.branch', 'branch')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
+      .where('assoc.doctorId IN (:...doctorIds)', { doctorIds })
+      .andWhere('assoc.isActive = :isActive', { isActive: true })
+      .andWhere('branch.isActive = :branchActive', { branchActive: true })
+      .getMany();
+
+    // Group associations by doctorId
+    const assocMap = new Map<string, typeof associations>();
+    for (const assoc of associations) {
+      const arr = assocMap.get(assoc.doctorId) || [];
+      arr.push(assoc);
+      assocMap.set(assoc.doctorId, arr);
     }
 
-    const results = await query.take(limit).getMany();
+    // Step 3: Build response with all branches per doctor
+    const data = doctors.map((d) => {
+      const doctorAssocs = assocMap.get(d.id) || [];
 
-    return results.map((d) => ({
-      id: d.id,
-      doctorId: d.id,
-      doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
-      name: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
-      specialization: d.specialization,
-      clinicName: (d.primaryBranch as any)?.clinic?.name || 'Independent',
-      clinicType: (d.primaryBranch as any)?.clinic?.type,
-      branchWilayas: d.primaryBranch?.wilaya ? [d.primaryBranch.wilaya] : [],
-      primaryBranchId: d.primaryBranchId,
-      isVerified: d.isVerified,
-      isAvailable: d.isAvailable,
-      latitude: d.primaryBranch?.latitude,
-      longitude: d.primaryBranch?.longitude,
-      primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
-      logoImageUrl:
-        (d.primaryBranch as any)?.clinic?.logoImageUrl ||
-        d.user?.profileImageUrl,
-    }));
+      const branches = doctorAssocs.map((assoc) => ({
+        branchId: assoc.branchId,
+        clinicId: assoc.branch?.clinicId,
+        clinicName: assoc.branch?.clinic?.name || 'Unknown',
+        clinicSubdomain: (assoc.branch?.clinic as any)?.subdomain,
+        associationType: assoc.associationType,
+        consultationFee: assoc.consultationFee,
+        appointmentDuration: assoc.appointmentDuration,
+        address: assoc.branch?.address,
+        wilaya: assoc.branch?.wilaya,
+        commune: assoc.branch?.commune,
+        latitude: assoc.branch?.latitude,
+        longitude: assoc.branch?.longitude,
+        phoneNumber: assoc.branch?.phoneNumber,
+        openingTime: assoc.branch?.openingTime,
+        closingTime: assoc.branch?.closingTime,
+        openDays: assoc.branch?.openDays,
+        onlineBookingEnabled:
+          assoc.branch?.appointmentPreferences?.onlineBookingEnabled ?? false,
+        logoImageUrl:
+          assoc.branch?.logoImageUrl ||
+          assoc.branch?.clinic?.logoImageUrl,
+      }));
+
+      return {
+        doctorId: d.id,
+        doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+        specialization: d.specialization,
+        subSpecializations: d.subSpecializations,
+        languages: d.languages,
+        rating: d.rating,
+        ratingCount: d.ratingCount,
+        isVerified: d.isVerified,
+        isAvailable: d.isAvailable,
+        yearsOfExperience: d.yearsOfExperience,
+        profileImageUrl: d.profileImageUrl || d.user?.profileImageUrl,
+        branches,
+      };
+    });
+
+    return { data, total };
   }
 
   private async searchDoctors(
     params: SearchDto,
     branchIds: string[],
     limit: number,
+    skip: number = 0,
   ) {
     const query = this.doctorRepo
       .createQueryBuilder('doctor')
@@ -221,9 +268,9 @@ export class SearchService {
       // For now, let's keep it simple or join with associations.
     }
 
-    const results = await query.take(limit).getMany();
+    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
 
-    return results.map((d) => ({
+    const data = results.map((d) => ({
       id: d.id,
       score: 1, // SQL doesn't give ES-style score easily without complex FTS
       doctorId: d.id,
@@ -231,6 +278,7 @@ export class SearchService {
       name: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
       specialization: d.specialization,
       clinicName: (d.primaryBranch as any)?.clinic?.name || 'Independent',
+      clinicId: (d.primaryBranch as any)?.clinic?.id,
       clinicType: (d.primaryBranch as any)?.clinic?.type,
       branchWilayas: d.primaryBranch?.wilaya ? [d.primaryBranch.wilaya] : [],
       primaryBranchId: d.primaryBranchId,
@@ -243,12 +291,15 @@ export class SearchService {
         (d.primaryBranch as any)?.clinic?.logoImageUrl ||
         d.user?.profileImageUrl,
     }));
+
+    return { data, total };
   }
 
   private async searchClinics(
     params: SearchDto,
     branchIds: string[],
     limit: number,
+    skip: number = 0,
   ) {
     const query = this.clinicRepo
       .createQueryBuilder('clinic')
@@ -271,9 +322,9 @@ export class SearchService {
       query.andWhere('clinic.type = :type', { type: params.clinicType });
     }
 
-    const results = await query.take(limit).getMany();
+    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
 
-    return results.map((c) => ({
+    const data = results.map((c) => ({
       id: c.id,
       score: 1,
       clinicId: c.id,
@@ -286,6 +337,8 @@ export class SearchService {
       branchWilayas: [], // Would need join
       isActive: c.isActive,
     }));
+
+    return { data, total };
   }
 
   private async searchBranches(
@@ -294,6 +347,7 @@ export class SearchService {
     longitude?: number,
     radiusKm: number = 5,
     limit: number = 20,
+    skip: number = 0,
   ) {
     const query = this.branchRepo
       .createQueryBuilder('branch')
@@ -334,9 +388,9 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const results = await query.take(limit).getMany();
+    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
 
-    return results.map((b) => ({
+    const data = results.map((b) => ({
       id: b.id,
       score: 1,
       branchId: b.id,
@@ -364,6 +418,8 @@ export class SearchService {
       longitude: b.longitude,
       logoImageUrl: b.logoImageUrl || b.clinic?.logoImageUrl,
     }));
+
+    return { data, total };
   }
 
   private async searchPharmacies(
@@ -372,6 +428,7 @@ export class SearchService {
     longitude?: number,
     radiusKm = 10,
     limit = 20,
+    skip = 0,
   ) {
     const query = this.pharmacyBranchRepo
       .createQueryBuilder('branch')
@@ -397,8 +454,8 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const results = await query.take(limit).getMany();
-    return results.map((b) => ({
+    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const data = results.map((b) => ({
       id: b.id,
       pharmacyId: b.pharmacyId,
       branchId: b.id,
@@ -416,6 +473,8 @@ export class SearchService {
       closingTime: b.closingTime,
       openDays: b.openDays,
     }));
+
+    return { data, total };
   }
 
   private async searchLaboratories(
@@ -424,6 +483,7 @@ export class SearchService {
     longitude?: number,
     radiusKm = 10,
     limit = 20,
+    skip = 0,
   ) {
     const query = this.labBranchRepo
       .createQueryBuilder('branch')
@@ -447,8 +507,8 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const results = await query.take(limit).getMany();
-    return results.map((b) => ({
+    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const data = results.map((b) => ({
       id: b.id,
       labId: b.laboratoryId,
       branchId: b.id,
@@ -467,6 +527,8 @@ export class SearchService {
       closingTime: b.closingTime,
       openDays: b.openDays,
     }));
+
+    return { data, total };
   }
 
   /**
