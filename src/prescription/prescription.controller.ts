@@ -43,7 +43,7 @@ export class PrescriptionController {
   @Post()
   @RequirePlan([])
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   create(@Req() req: Request, @Body() dto: CreatePrescriptionDto) {
     return this.prescriptionService.createPrescription(dto, {
       performedBy: req.user.sub,
@@ -69,7 +69,7 @@ export class PrescriptionController {
   }
 
   @Post('from-ticket/:ticketId')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromTicket(
     @Req() req: Request,
     @Param('ticketId', new ParseUUIDPipe({ version: '4' })) ticketId: string,
@@ -82,7 +82,7 @@ export class PrescriptionController {
   }
 
   @Post('from-appointment/:appointmentId')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromAppointment(
     @Req() req: Request,
     @Param('appointmentId', new ParseUUIDPipe({ version: '4' }))
@@ -151,7 +151,7 @@ export class PrescriptionController {
   }
 
   @Patch(':id')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   update(
     @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -165,7 +165,7 @@ export class PrescriptionController {
   }
 
   @Patch(':id/cancel')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   cancel(
     @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -219,7 +219,7 @@ export class PrescriptionController {
   }
 
   @Patch(':id/finalize')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   finalize(
     @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -239,7 +239,7 @@ export class PrescriptionController {
   // ─── Prescription Item endpoints ───────────────────────────
 
   @Post(':id/items')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   addItem(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreatePrescriptionItemDto,
@@ -248,7 +248,7 @@ export class PrescriptionController {
   }
 
   @Patch('items/:itemId')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   updateItem(
     @Param('itemId', new ParseUUIDPipe({ version: '4' })) itemId: string,
     @Body() dto: UpdatePrescriptionItemDto,
@@ -257,7 +257,7 @@ export class PrescriptionController {
   }
 
   @Delete('items/:itemId')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   removeItem(
     @Param('itemId', new ParseUUIDPipe({ version: '4' })) itemId: string,
   ) {
@@ -267,7 +267,7 @@ export class PrescriptionController {
   // ─── Quick Clone (renewal) ─────────────────────────────────
 
   @Post(':id/clone')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   clone(
     @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -282,7 +282,7 @@ export class PrescriptionController {
   // ─── Create from Template ──────────────────────────────────
 
   @Post('from-template')
-  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromTemplate(
     @Req() req: Request,
     @Body()

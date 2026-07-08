@@ -9,6 +9,7 @@ import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import { staff_permission, role_type } from '../enum/all.enum';
 import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository';
 import { Request } from 'express';
+import { getEffectiveStaffPermissions } from '../permissions/staff-permission-catalog';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -71,10 +72,9 @@ export class PermissionsGuard implements CanActivate {
     // Check if ANY of the user's staff records have the required permissions
     // Merges custom role permissions + direct permissions into a single set
     const hasPermission = staffRecords.some((staff) => {
-      const allPerms = new Set<staff_permission>([
-        ...(staff.customRole?.permissions ?? []),
-        ...(staff.permissions ?? []),
-      ]);
+      const allPerms = new Set<staff_permission>(
+        getEffectiveStaffPermissions(staff),
+      );
       return requiredPermissions.some((perm) => allPerms.has(perm));
     });
 

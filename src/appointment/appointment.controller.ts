@@ -114,6 +114,16 @@ export class AppointmentController {
       res,
     );
   }
+  @Patch('confirm/:id')
+  @UseGuards(AuthGuard)
+  async confirmAppointment(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return this.appointmentService.confirmAppointment(id, req, res);
+  }
+
 
   @Patch('cancel-appointment/:id')
   @UseGuards(AuthGuard)

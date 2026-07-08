@@ -39,6 +39,8 @@ import {
   STAFF_PERMISSION_CATALOG,
   filterPermissionsByPlan,
   getAssignablePermissionsForPlan,
+  getEffectiveStaffPermissions,
+  PROMOTABLE_STAFF_ROLES,
 } from 'src/common/permissions/staff-permission-catalog';
 import { ClinicStaffEntity } from './entity/clinic_staff.entity';
 
@@ -194,11 +196,17 @@ export class ClinicStaffService {
       ]),
     ];
     const isClinicWide = !staff.branchId && associations.length === 0;
+    const features = await this.getPlanFeatures(staff.clinicId);
+    const effectivePermissions = filterPermissionsByPlan(
+      getEffectiveStaffPermissions(staff),
+      features,
+    );
     return {
       ...staff,
       branchIds,
       associations,
       isClinicWide,
+      effectivePermissions,
     };
   }
 
@@ -334,6 +342,18 @@ export class ClinicStaffService {
         this.logger.warn(
           `Staff ${user.id} created without email — invitation email not sent`,
         );
+      }
+    } else {
+      // Existing generic accounts become clinic staff — align global role for JWT/RBAC.
+      const genericRoles = new Set([role_type.USER, role_type.PATIENT]);
+      if (
+        genericRoles.has(user.role) &&
+        PROMOTABLE_STAFF_ROLES.has(dto.role as string)
+      ) {
+        await this.userRepository.update(user.id, {
+          role: dto.role as unknown as role_type,
+        });
+        user.role = dto.role as unknown as role_type;
       }
     }
 
@@ -632,6 +652,27 @@ export class ClinicStaffService {
       result.data.map((s) => this.enrichStaffRecord(s)),
     );
     return result;
+  }
+
+  /** Minimal staff list for chat — any active clinic member with USE_CHAT. */
+  async findChatParticipants(
+    clinicId: string,
+    requestingUserId: string,
+  ): Promise<any[]> {
+    await this.verifyClinicAccess(requestingUserId, clinicId);
+    const result = await this.staffRepository.findByClinic(clinicId, 1, 500);
+    return result.data
+      .filter((s) => s.status === staff_status.ACTIVE && s.user)
+      .map((s) => ({
+        id: s.id,
+        userId: s.userId,
+        role: s.role,
+        firstName: s.user.firstName,
+        lastName: s.user.lastName,
+        email: s.user.email,
+        phoneNumber: s.user.phoneNumber,
+        profileImageUrl: (s.user as any).profileImageUrl ?? null,
+      }));
   }
 
   async findOne(id: string): Promise<any> {

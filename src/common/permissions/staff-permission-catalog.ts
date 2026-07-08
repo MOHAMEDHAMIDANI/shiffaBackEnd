@@ -1,4 +1,4 @@
-import { staff_permission } from 'src/common/enum/all.enum';
+import { staff_permission, staff_role_type } from 'src/common/enum/all.enum';
 
 export interface StaffPermissionCatalogEntry {
   permission: staff_permission;
@@ -62,6 +62,16 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
     requiredFeature: 'inpatient',
     labelKey: 'manage_inpatient',
   },
+  {
+    permission: staff_permission.USE_CHAT,
+    requiredFeature: null,
+    labelKey: 'use_chat',
+  },
+];
+
+/** Granted to every clinic staff member regardless of role template. */
+export const UNIVERSAL_STAFF_PERMISSIONS: staff_permission[] = [
+  staff_permission.USE_CHAT,
 ];
 
 /** Legacy plan feature keys still stored on older subscriptions. */
@@ -99,4 +109,67 @@ export function filterPermissionsByPlan(
   if (!permissions?.length) return [];
   const allowed = new Set(getAssignablePermissionsForPlan(features));
   return permissions.filter((p) => allowed.has(p));
+}
+
+export const DEFAULT_ROLE_PERMISSIONS: Record<string, staff_permission[]> = {
+  [staff_role_type.CLINIC_ADMIN]: [
+    staff_permission.MANAGE_STAFF,
+    staff_permission.MANAGE_SETTINGS,
+    staff_permission.MANAGE_QUEUE,
+    staff_permission.MANAGE_APPOINTMENTS,
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
+    staff_permission.MANAGE_BILLING,
+    staff_permission.MANAGE_STOCK,
+    staff_permission.MANAGE_SCHEDULES,
+    staff_permission.MANAGE_INPATIENT,
+  ],
+  [staff_role_type.NURSE]: [
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
+    staff_permission.MANAGE_QUEUE,
+    staff_permission.MANAGE_APPOINTMENTS,
+    staff_permission.MANAGE_INPATIENT,
+  ],
+  [staff_role_type.RECEPTIONIST]: [
+    staff_permission.MANAGE_QUEUE,
+    staff_permission.MANAGE_APPOINTMENTS,
+    staff_permission.MANAGE_BILLING,
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
+  ],
+  [staff_role_type.LAB_TECHNICIAN]: [
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
+  ],
+  [staff_role_type.PHARMACIST]: [
+    staff_permission.MANAGE_STOCK,
+    staff_permission.MANAGE_BILLING,
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
+  ],
+  [staff_role_type.OTHER]: [],
+};
+
+/** Roles that may be promoted from generic USER/PATIENT when assigned as clinic staff. */
+export const PROMOTABLE_STAFF_ROLES = new Set<string>(
+  Object.values(staff_role_type),
+);
+
+export interface StaffPermissionSource {
+  role: string;
+  permissions?: staff_permission[];
+  customRole?: { permissions?: staff_permission[] } | null;
+}
+
+/** Merges stored permissions, custom-role permissions, and built-in default role permissions. */
+export function getEffectiveStaffPermissions(
+  staff: StaffPermissionSource,
+): staff_permission[] {
+  const perms = new Set<staff_permission>();
+  for (const p of staff.permissions ?? []) perms.add(p);
+  for (const p of staff.customRole?.permissions ?? []) perms.add(p);
+  for (const p of DEFAULT_ROLE_PERMISSIONS[staff.role] ?? []) perms.add(p);
+  for (const p of UNIVERSAL_STAFF_PERMISSIONS) perms.add(p);
+  return Array.from(perms);
 }

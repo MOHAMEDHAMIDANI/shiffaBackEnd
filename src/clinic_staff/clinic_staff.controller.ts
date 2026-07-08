@@ -301,6 +301,19 @@ export class ClinicStaffController {
 
   // ==================== Top-level Parameterized Routes (at bottom to avoid collisions) ====================
 
+  @Get('clinic/:clinicId/chat-participants')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @ApiOperation({
+    summary: 'Minimal active staff list for chat (no MANAGE_STAFF required)',
+  })
+  async getChatParticipants(
+    @Param('clinicId') clinicId: string,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.findChatParticipants(clinicId, userId);
+  }
+
   @Get('clinic/:clinicId/assignable-permissions')
   @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   @Permissions(staff_permission.MANAGE_STAFF)

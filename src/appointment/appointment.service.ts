@@ -157,7 +157,15 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
-      const user = await this.userRepository.findOneById(req.user.sub);
+      const role = String(req.user?.role || '');
+      const isStaffOrDoctor = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER', 'DOCTOR'].includes(role);
+
+      let targetUserId = req.user.sub;
+      if (isStaffOrDoctor && bookAppointmentDto.patientUserId) {
+        targetUserId = bookAppointmentDto.patientUserId;
+      }
+
+      const user = await this.userRepository.findOneById(targetUserId);
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
       }
@@ -167,17 +175,14 @@ export class AppointmentService {
         bookAppointmentDto.bookForGuestPhone
       );
 
-      if (isStaffBooking) {
-        const role = String(req.user?.role || '');
-        const staffRoles = ['DOCTOR', 'CLINIC_OWNER', 'CLINIC_ADMIN'];
-        if (!staffRoles.includes(role)) {
-          return res.status(403).send({ message: 'Forbidden' });
-        }
+      if (isStaffBooking && !isStaffOrDoctor) {
+        return res.status(403).send({ message: 'Forbidden' });
       }
 
       const patient = isStaffBooking
         ? null
         : await this.patientRepository.findPatientByUserId(user.id);
+        
       if (!isStaffBooking && !patient) {
         throw new BadRequestException('Patient profile not found for user');
       }
@@ -273,7 +278,7 @@ export class AppointmentService {
               appointmentType: bookAppointmentDto.appointmentType || 'ONLINE',
               notes: bookAppointmentDto.reason || null,
               bookingSource: isStaffBooking ? 'STAFF' : 'USER',
-              status: appointment_status.PENDING,
+              status: isStaffOrDoctor ? appointment_status.CONFIRMED : appointment_status.PENDING,
             };
 
             if (isStaffBooking) {
@@ -367,12 +372,13 @@ export class AppointmentService {
         appointmentId: appointment.id,
       };
 
-      this.eventEmitter.emit('appointment:created', {
-        eventName: 'appointment:created',
+      this.eventEmitter.emit('appointment.created', {
+        eventName: 'appointment.created',
         appointmentId: appointment.id,
         patientId: appointment.userId || undefined,
         doctorId: doctorUserId, // Always UserEntity ID
         clinicId: appointment.clinicId,
+        branchId: slot?.branchId,
         channels: [NotificationChannel.IN_APP],
         context,
         data: { appointmentId: appointment.id },
@@ -543,7 +549,8 @@ export class AppointmentService {
       patientId: user.id,
       doctorId: doctor?.userId, // Use User ID for notification recipient
       clinicId: appointment.clinicId,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+        branchId: slot?.branchId || undefined,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
       context,
       data: { appointmentId: id },
     });
@@ -942,6 +949,7 @@ export class AppointmentService {
         patientId: user.id,
         doctorId: doctor?.userId, // Use User ID for notification recipient
         clinicId: updated?.clinicId,
+        branchId: updated?.slot?.branchId || undefined,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context,
         data: { appointmentId: id },
@@ -1583,6 +1591,7 @@ export class AppointmentService {
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
+        branchId: appointmentWithRelations?.slot?.branchId || undefined,
         channels: [NotificationChannel.IN_APP],
         context: {
           doctorName,
@@ -1669,6 +1678,7 @@ export class AppointmentService {
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
+        branchId: appointmentWithRelations?.slot?.branchId || undefined,
         channels: [NotificationChannel.IN_APP],
         context: {
           doctorName,
@@ -1692,6 +1702,100 @@ export class AppointmentService {
   }
 
   // ==========================================
+  // APPOINTMENT CONFIRMATION
+  // ==========================================
+
+  async confirmAppointment(id: string, req: Request, res: Response) {
+    try {
+      const role = String((req.user as any)?.role || '');
+      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
+
+      const doctor = await this.doctorRepository.findByUserId(
+        (req.user as any).sub,
+      );
+
+      const appointment =
+        await this.appointmentRepository.findAppointmentById(id);
+      if (!appointment) {
+        return res.status(404).send({ message: 'Appointment not found' });
+      }
+
+      if (!isPrivileged) {
+        if (!doctor) {
+          return res.status(403).send({ message: 'Doctor profile not found' });
+        }
+        if (appointment.doctorId !== doctor.id) {
+          return res
+            .status(403)
+            .send({ message: 'You are not the doctor for this appointment' });
+        }
+      }
+
+      if (appointment.status !== appointment_status.PENDING) {
+        return res
+          .status(400)
+          .send({ message: 'Only pending appointments can be confirmed' });
+      }
+
+      await this.appointmentRepository.updateAppointment(id, {
+        status: appointment_status.CONFIRMED,
+      });
+
+      const updated = await this.appointmentRepository.findAppointmentById(id);
+
+      // Fetch patient & doctor for context
+      const patient = await this.userRepository.findOneById(updated.userId);
+      const doctorEnt = await this.doctorRepository.findOne(updated.doctorId);
+      const slot = await this.appointmentSlotRepository.findSlotById(
+        updated.slotId,
+      );
+
+      // Notification context
+      const context = {
+        doctorName: doctorEnt?.user
+          ? `${doctorEnt.user.firstName} ${doctorEnt.user.lastName}`
+          : 'Doctor',
+        patientName: patient
+          ? `${patient.firstName} ${patient.lastName}`
+          : 'Patient',
+        date: slot?.appointmentDayId
+          ? (
+              await this.appointmentDayRepository.findDayById(
+                slot.appointmentDayId,
+              )
+            )?.date || ''
+          : '',
+        time: slot?.startTime || '',
+        appointmentId: updated.id,
+      };
+
+      this.eventEmitter.emit('appointment.confirmed', {
+        eventName: 'appointment.confirmed',
+        appointmentId: updated.id,
+        patientId: updated.userId,
+        doctorId: doctorEnt?.user?.id,
+        clinicId: updated.clinicId,
+        branchId: slot?.branchId || undefined,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+        context,
+      });
+
+      // Invalidate calendar cache
+      await this.invalidateCacheForAppointment(updated);
+
+      return res.send({
+        message: 'Appointment confirmed successfully',
+        appointmentId: updated.id,
+      });
+    } catch (err) {
+      console.error('confirmAppointment error:', err);
+      return res
+        .status(500)
+        .send({ message: 'Failed to confirm appointment', error: err?.message });
+    }
+  }
+
+  // ==========================================
   // DOCTOR-INITIATED CANCEL & RESCHEDULE
   // ==========================================
 
@@ -1703,7 +1807,7 @@ export class AppointmentService {
   ) {
     try {
       const role = String((req.user as any)?.role || '');
-      const isPrivileged = role === 'CLINIC_OWNER' || role === 'CLINIC_ADMIN';
+      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
 
       const doctor = await this.doctorRepository.findByUserId(
         (req.user as any).sub,
@@ -1807,6 +1911,7 @@ export class AppointmentService {
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
+        branchId: appointmentWithRelations?.slot?.branchId || undefined,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
           doctorName,
@@ -1838,7 +1943,7 @@ export class AppointmentService {
   ) {
     try {
       const role = String((req.user as any)?.role || '');
-      const isPrivileged = role === 'CLINIC_OWNER' || role === 'CLINIC_ADMIN';
+      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
 
       const doctor = await this.doctorRepository.findByUserId(
         (req.user as any).sub,
@@ -1907,7 +2012,7 @@ export class AppointmentService {
         // 3. Update appointment with new slot
         await manager.update(AppointmentEntity, { id }, {
           slotId: newSlotId,
-          status: appointment_status.PENDING,
+          status: appointment_status.CONFIRMED,
           rescheduledReason: reason || 'Rescheduled by doctor',
           statusChangedAt: new Date(),
         } as any);
@@ -1957,6 +2062,7 @@ export class AppointmentService {
         patientId: appointment.userId,
         doctorId: appointment.doctorId,
         clinicId: appointment.clinicId,
+        branchId: updated?.slot?.branchId || undefined,
         channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
         context: {
           doctorName,

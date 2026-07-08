@@ -33,7 +33,7 @@ export class VisitService {
       clinicId: finalClinicId,
       createdById: userId,
       updatedById: userId,
-      status: visit_status.DRAFT,
+      status: dto.status || visit_status.DRAFT,
     });
     const saved = await this.visitRepo.save(visit);
     this.eventEmitter.emit('visit.created', { visit: saved, clinicId });
@@ -87,6 +87,7 @@ export class VisitService {
       'v.doctorId AS v_doctor_id',
       'v.branchId AS v_branch_id',
       'v.clinicId AS v_clinic_id',
+      'v.visitDate AS v_visit_date',
       'v.visitType AS v_visit_type',
       'v.chiefComplaint AS v_chief_complaint',
       'v.vitals AS v_vitals',
@@ -124,6 +125,7 @@ export class VisitService {
         doctorId: r.v_doctor_id,
         branchId: r.v_branch_id,
         clinicId: r.v_clinic_id,
+        visitDate: r.v_visit_date,
         visitType: r.v_visit_type,
         chiefComplaint: r.v_chief_complaint,
         vitals: r.v_vitals,

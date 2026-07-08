@@ -42,6 +42,16 @@ export class CreateVisitDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsDateString()
+  visitDate?: string;
+
+  @ApiPropertyOptional({ enum: visit_status })
+  @IsOptional()
+  @IsEnum(visit_status)
+  status?: visit_status;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   chiefComplaint?: string;
 
@@ -91,12 +101,7 @@ export class CreateVisitDto {
   durationMinutes?: number;
 }
 
-export class UpdateVisitDto extends PartialType(CreateVisitDto) {
-  @ApiPropertyOptional({ enum: visit_status })
-  @IsOptional()
-  @IsEnum(visit_status)
-  status?: visit_status;
-}
+export class UpdateVisitDto extends PartialType(CreateVisitDto) {}
 
 export class VisitFilterDto {
   @IsOptional()

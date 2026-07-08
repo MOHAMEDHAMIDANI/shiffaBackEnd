@@ -4,12 +4,13 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { NotificationOrchestrator } from '../services/notification-orchestrator.service';
 import { NotificationTemplateService } from '../services/notification-template.service';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, IsNull } from 'typeorm';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
   NotificationChannel,
   notification_category,
   notification_priority,
+  staff_status,
 } from 'src/common/enum/all.enum';
 import {
   AppointmentNotificationPayload,
@@ -119,8 +120,38 @@ export class NotificationListener {
       priority: notification_priority.NORMAL,
     });
     this.logger.log(
-      `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`,
+      `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`
     );
+
+    // 2. Notify Patient if registered
+    const ticket = await this.queueRepo.getTicket(event.ticketId);
+    if (ticket && ticket.userId) {
+      const patientUser = await this.userRepo.findOne({ where: { id: ticket.userId }, select: ['id', 'email', 'phoneNumber', 'preferredLanguage'] });
+      if (patientUser) {
+        const lang = patientUser.preferredLanguage || 'fr';
+        // You can use a generic title/body or a specific template if available
+        // Let's use generic text for now to avoid template missing errors, or use 'queue.turn.approaching'
+        this.logger.log(`[handleQueueTicketAdded] Dispatching notification to patientUser.id=${patientUser.id}`);
+        await this.orchestrator.dispatch({
+          type: 'queue.ticket.added.patient',
+          category: notification_category.QUEUE_CALLED,
+          recipientIds: [patientUser.id],
+          channels: [NotificationChannel.IN_APP],
+          title: lang === 'fr' ? 'Rejoint la file d\'attente' : (lang === 'ar' ? 'انضممت إلى طابور الانتظار' : 'Joined Queue'),
+          message: lang === 'fr' 
+            ? `Votre ticket est le ${event.ticketDisplay}. Position actuelle: ${event.position}` 
+            : (lang === 'ar' ? `تذكرتك هي ${event.ticketDisplay}. المركز الحالي: ${event.position}` : `Your ticket is ${event.ticketDisplay}. Current position: ${event.position}`),
+          data: {
+            ticketId: event.ticketId,
+            sessionId: event.sessionId,
+            branchId: event.branchId,
+          },
+          groupKey: `queue:${event.sessionId}:ticketAddedPatient`,
+          priority: notification_priority.NORMAL,
+        });
+      }
+    }
+
   }
 
   // ==================== Appointments ====================
@@ -132,7 +163,7 @@ export class NotificationListener {
       `[APPT-NOTIF] Handling ${event.eventName} for appointmentId=${event.appointmentId}`,
     );
 
-    const recipientIds = this.resolveAppointmentRecipients(event);
+    const recipientIds = await this.resolveAppointmentRecipients(event);
     this.logger.debug(
       `[APPT-NOTIF] Recipients resolved: ${recipientIds.join(', ')}`,
     );
@@ -186,12 +217,34 @@ export class NotificationListener {
     }
   }
 
-  private resolveAppointmentRecipients(
+  private async resolveAppointmentRecipients(
     event: AppointmentNotificationPayload,
-  ): string[] {
+  ): Promise<string[]> {
     const recipients: string[] = [];
     if (event.patientId) recipients.push(event.patientId);
     if (event.doctorId) recipients.push(event.doctorId);
+    
+    // Do not notify all clinic staff for confirmations (unless they are the doctor)
+    if (event.clinicId && event.eventName !== 'appointment.confirmed') {
+      try {
+        const whereClause: any = [
+          { clinicId: event.clinicId, status: staff_status.ACTIVE, branchId: IsNull() }
+        ];
+        
+        if (event.branchId) {
+          whereClause.push({ clinicId: event.clinicId, status: staff_status.ACTIVE, branchId: event.branchId });
+        }
+        
+        const staffMembers = await this.clinicStaffRepo.find({
+          where: whereClause,
+          select: ['userId']
+        });
+        recipients.push(...staffMembers.map(s => s.userId));
+      } catch (err) {
+        this.logger.warn(`Failed to resolve clinic staff for appointment notification: ${err.message}`);
+      }
+    }
+    
     return [...new Set(recipients)]; // deduplicate
   }
 

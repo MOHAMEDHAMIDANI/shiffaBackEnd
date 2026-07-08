@@ -20,5 +20,9 @@ export class BookAppointmentDto {
 
   @IsOptional()
   @IsString()
+  patientUserId?: string;
+
+  @IsOptional()
+  @IsString()
   appointmentType?: string;
 }
