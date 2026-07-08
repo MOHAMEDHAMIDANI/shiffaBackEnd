@@ -4,21 +4,44 @@ import { visit_status, visit_type } from 'src/common/enum/all.enum';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 
 @Entity('visit')
 @Index(['clinicId', 'patientId'])
 @Index(['clinicId', 'doctorId'])
+@Index(['clinicId', 'status'])
 export class VisitEntity extends BaseClinicScopedEntity {
   @Index()
   @Column({ type: 'uuid', name: 'patient_id' })
   patientId: string;
 
+  @ManyToOne(() => PatientEntity, { onDelete: 'RESTRICT', nullable: false })
+  @JoinColumn({ name: 'patient_id' })
+  patient?: PatientEntity;
+
   @Column({ type: 'uuid', name: 'doctor_id' })
   doctorId: string;
+
+  @ManyToOne(() => DoctorEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'doctor_id' })
+  doctor?: DoctorEntity;
+
+  @ManyToOne(() => ClinicEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'clinic_id' })
+  clinic?: ClinicEntity;
 
   /** Nullable for solo-mode doctors (no branch) */
   @Column({ type: 'uuid', name: 'branch_id', nullable: true })
   branchId: string | null;
+
+  @ManyToOne(() => ClinicBranchEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'branch_id' })
+  branch?: ClinicBranchEntity | null;
+
+  /** Clinical encounter date/time — distinct from createdAt (record-creation timestamp) */
+  @Index()
+  @Column({ type: 'timestamptz', name: 'visit_date', default: () => 'now()' })
+  visitDate: Date;
 
   @Index()
   @Column({
@@ -56,12 +79,7 @@ export class VisitEntity extends BaseClinicScopedEntity {
   referrals: any[];
 
   /** jsonb array of R2 attachment URLs */
-  @Column({
-    type: 'jsonb',
-    name: 'attachment_urls',
-    nullable: true,
-    default: [],
-  })
+  @Column({ type: 'jsonb', name: 'attachment_urls', nullable: true, default: [] })
   attachmentUrls: string[];
 
   @Column({ type: 'timestamptz', name: 'follow_up_date', nullable: true })
@@ -75,6 +93,7 @@ export class VisitEntity extends BaseClinicScopedEntity {
   durationMinutes: number | null;
 
   /** Linked appointment id (optional) */
+  @Index()
   @Column({ type: 'uuid', name: 'appointment_id', nullable: true })
   appointmentId: string | null;
 }

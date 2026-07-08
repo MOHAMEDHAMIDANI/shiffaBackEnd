@@ -11,7 +11,6 @@ import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { UserRepository } from 'src/user/user.repository';
 import { LoginUserDto, signUpDto } from './dto/auth.dto';
-import { role_type } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { OtpService } from 'src/otp/otp.service';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
@@ -39,8 +38,13 @@ import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entit
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
 import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
-import { ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
-import { filterPermissionsByPlan } from 'src/common/permissions/staff-permission-catalog';
+import {
+  ALL_CLINIC_ROLES,
+  role_type,
+  staff_permission,
+  staff_status,
+} from 'src/common/enum/all.enum';
+import { filterPermissionsByPlan, getEffectiveStaffPermissions, PROMOTABLE_STAFF_ROLES } from 'src/common/permissions/staff-permission-catalog';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { TEST_USERS_EMAILS, TEST_USERS } from 'src/common/constants/test-users';
 
@@ -586,22 +590,28 @@ export class AuthService {
 
     const { otp, verificationExpiresAt, ...safeUser } = user as any;
 
-    // 1. Load context-specific permissions
+    // 1. Load active staff records (global user role may not match clinic staff role).
     let permissions: string[] = [];
-    const staffRoles = ALL_CLINIC_ROLES.map((r) => r as string);
+    let effectiveRole = user.role;
+    let activeStaffRecords: ClinicStaffEntity[] = [];
+
     if (user.role === role_type.CLINIC_OWNER) {
       permissions = Object.values(staff_permission);
-    } else if (staffRoles.includes(user.role)) {
+    } else {
       const staffRecords = await this.clinicStaffRepo.find({
         where: { userId: id },
         relations: ['customRole'],
       });
-      const permsSet = new Set<string>();
-      for (const s of staffRecords) {
-        for (const p of s.permissions ?? []) permsSet.add(p);
-        for (const p of s.customRole?.permissions ?? []) permsSet.add(p);
+      activeStaffRecords = staffRecords.filter(
+        (s) => s.status === staff_status.ACTIVE,
+      );
+      if (activeStaffRecords.length > 0) {
+        const permsSet = new Set<string>();
+        for (const s of activeStaffRecords) {
+          for (const p of getEffectiveStaffPermissions(s)) permsSet.add(p);
+        }
+        permissions = Array.from(permsSet);
       }
-      permissions = Array.from(permsSet);
     }
 
     this.logger.debug(
@@ -615,6 +625,30 @@ export class AuthService {
         user,
       );
 
+    if (activeStaffRecords.length > 0) {
+      const primaryStaff =
+        (context.clinicId
+          ? activeStaffRecords.find((s) => s.clinicId === context.clinicId)
+          : null) ?? activeStaffRecords[0];
+      effectiveRole = primaryStaff.role as unknown as role_type;
+
+      const protectedRoles = new Set([
+        role_type.CLINIC_OWNER,
+        role_type.DOCTOR,
+        role_type.SUPER_ADMIN,
+        role_type.ADMIN,
+        role_type.PHARMACY_OWNER,
+        role_type.LAB_OWNER,
+      ]);
+      if (
+        !protectedRoles.has(user.role) &&
+        effectiveRole !== user.role &&
+        PROMOTABLE_STAFF_ROLES.has(effectiveRole as string)
+      ) {
+        await this.userRepository.update(user.id, { role: effectiveRole });
+      }
+    }
+
     let clinicData = null;
     if (context.clinicId) {
       clinicData = await this.getClinicSubscriptionData(context.clinicId);
@@ -625,8 +659,9 @@ export class AuthService {
       this.logger.warn(`[auth] No clinicId resolved for user ${id}`);
     }
 
+    const staffRoleValues = ALL_CLINIC_ROLES.map((r) => r as string);
     if (
-      staffRoles.includes(user.role) &&
+      staffRoleValues.includes(effectiveRole as string) &&
       clinicData?.subscription?.plan?.features
     ) {
       permissions = filterPermissionsByPlan(
@@ -661,6 +696,7 @@ export class AuthService {
 
     return {
       ...safeUser,
+      role: effectiveRole,
       permissions,
       maxClinics,
       doctorId,

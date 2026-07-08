@@ -58,6 +58,7 @@ export class NoteController {
     @Param('patientId') patientId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
   ): Promise<{ data: NoteEntity[]; total?: number }> {
     const pageNum = page ? parseInt(page, 10) : undefined;
     const limitNum = limit ? parseInt(limit, 10) : undefined;
@@ -66,7 +67,7 @@ export class NoteController {
       throw new BadRequestException('page and limit must be valid numbers');
     }
 
-    return this.noteService.getNotesByPatientId(patientId, pageNum, limitNum);
+    return this.noteService.getNotesByPatientId(patientId, pageNum, limitNum, undefined, branchId);
   }
 
   /**

@@ -488,6 +488,7 @@ export enum staff_permission {
   MANAGE_STOCK = 'MANAGE_STOCK',
   MANAGE_SCHEDULES = 'MANAGE_SCHEDULES',
   MANAGE_INPATIENT = 'MANAGE_INPATIENT',
+  USE_CHAT = 'USE_CHAT',
 }
 
 export enum staff_status {

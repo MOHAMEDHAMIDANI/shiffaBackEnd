@@ -20,6 +20,7 @@ import {
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 
 import { EventPublisher } from 'src/events/event.publisher';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -43,6 +44,8 @@ export class ClinicQueueService {
     private readonly branchRepo: Repository<ClinicBranchEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    @InjectRepository(PatientEntity)
+    private readonly patientRepo: Repository<PatientEntity>,
     @Inject(forwardRef(() => PrescriptionService))
     private readonly prescriptionService: PrescriptionService,
   ) {}
@@ -303,6 +306,14 @@ export class ClinicQueueService {
         priorityScore = defaultCat.priorityScore;
         priorityCode = defaultCat.code;
         dto.priorityCategoryId = defaultCat.id;
+      }
+    }
+
+    
+    if (!userId && dto.patientId) {
+      const patient = await this.patientRepo.findOne({ where: { id: dto.patientId }, select: ['id', 'userId'] });
+      if (patient?.userId) {
+        userId = patient.userId;
       }
     }
 

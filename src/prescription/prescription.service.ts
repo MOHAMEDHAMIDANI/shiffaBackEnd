@@ -660,8 +660,13 @@ export class PrescriptionService {
   ): Promise<PrescriptionEntity> {
     const prescription = await this.prescriptionRepository.findOne(id);
 
-    if (prescription.status !== prescription_status.ACTIVE) {
-      throw new BadRequestException('Can only cancel active prescriptions');
+    if (
+      prescription.status !== prescription_status.ACTIVE &&
+      prescription.status !== prescription_status.FINALIZED
+    ) {
+      throw new BadRequestException(
+        'Can only cancel active or finalized prescriptions',
+      );
     }
 
     prescription.status = prescription_status.CANCELLED;

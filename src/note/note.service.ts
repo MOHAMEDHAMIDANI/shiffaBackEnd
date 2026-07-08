@@ -41,7 +41,7 @@ export class NoteService {
       );
       if (patient?.userId) {
         await this.clinicMemberService.ensureMember({
-          clinicId: createNoteDto.branchId, // Note: clinicMemberService might still use clinicId or we should update it too
+          clinicId: createNoteDto.clinicId || createNoteDto.branchId,
           userId: patient.userId,
           sourceType: clinic_member_source.NOTE,
           sourceId: note.id,
@@ -79,13 +79,14 @@ export class NoteService {
 
   /**
    * Get all notes for a patient
-   * Only clinic staff and the patient (if note is visible) can access
+   * When branchId is provided, only notes from that branch are returned
    */
   async getNotesByPatientId(
     patientId: string,
     page?: number,
     limit?: number,
     userId?: string,
+    branchId?: string,
   ): Promise<{ data: NoteEntity[]; total?: number }> {
     if (page && limit) {
       const result = await this.noteRepository.findNotesByPatientIdPaginated(
@@ -101,6 +102,11 @@ export class NoteService {
         );
       }
 
+      // Filter by branch if branchId provided
+      if (branchId) {
+        result.data = result.data.filter((note) => note.branchId === branchId);
+      }
+
       return result;
     }
 
@@ -109,6 +115,11 @@ export class NoteService {
     // Filter based on user access if userId provided
     if (userId) {
       notes = notes.filter((note) => this.canUserAccessNote(note, userId));
+    }
+
+    // Filter by branch if branchId provided
+    if (branchId) {
+      notes = notes.filter((note) => note.branchId === branchId);
     }
 
     return { data: notes };

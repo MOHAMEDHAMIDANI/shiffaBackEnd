@@ -27,6 +27,7 @@ export interface AppointmentNotificationPayload {
   patientId: string;
   doctorId: string;
   clinicId?: string;
+  branchId?: string;
   channels: NotificationChannel[];
   context: {
     doctorName?: string;
