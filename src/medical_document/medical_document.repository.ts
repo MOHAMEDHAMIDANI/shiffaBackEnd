@@ -172,11 +172,14 @@ export class MedicalDocumentRepository {
       .leftJoinAndSelect('doc.user', 'user')
       .leftJoinAndSelect('doc.appointment', 'appointment')
       .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
-      .where('doc.user_id = :userId', { userId })
-      .andWhere(
+      .where('doc.user_id = :userId', { userId });
+
+    if (searchTerm && searchTerm.trim().length > 0) {
+      query = query.andWhere(
         '(LOWER(doc.title) LIKE LOWER(:searchTerm) OR LOWER(doc.description) LIKE LOWER(:searchTerm) OR LOWER(doc.documentType) LIKE LOWER(:searchTerm))',
         { searchTerm: `%${searchTerm}%` },
       );
+    }
 
     if (documentType) {
       query = query.andWhere('LOWER(doc.documentType) = LOWER(:documentType)', {
