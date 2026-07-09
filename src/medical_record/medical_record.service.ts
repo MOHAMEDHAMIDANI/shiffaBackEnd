@@ -241,8 +241,8 @@ export class MedicalRecordService {
       throw new BadRequestException('User ID is required');
     }
 
-    if (!searchTerm || searchTerm.trim().length === 0) {
-      throw new BadRequestException('Search term is required');
+    if ((!searchTerm || searchTerm.trim().length === 0) && !recordType) {
+      throw new BadRequestException('Search term or record type is required');
     }
 
     return this.recordRepository.searchRecords(

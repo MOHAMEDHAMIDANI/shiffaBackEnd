@@ -408,8 +408,8 @@ export class MedicalDocumentService {
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
-    if (!searchTerm || searchTerm.trim().length === 0) {
-      throw new BadRequestException('Search term is required');
+    if ((!searchTerm || searchTerm.trim().length === 0) && !documentType && !securityLevel) {
+      throw new BadRequestException('Search term, document type, or security level is required');
     }
 
     return this.documentRepository.searchDocuments(

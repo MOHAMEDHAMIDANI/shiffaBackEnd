@@ -218,11 +218,14 @@ export class MedicalRecordRepository {
     let query = this.medicalRecordRepository
       .createQueryBuilder('record')
       .leftJoinAndSelect('record.user', 'user')
-      .where('record.user_id = :userId', { userId })
-      .andWhere(
+      .where('record.user_id = :userId', { userId });
+
+    if (searchTerm && searchTerm.trim().length > 0) {
+      query = query.andWhere(
         '(record.data::text ILIKE :searchTerm OR record.recordType ILIKE :searchTerm)',
         { searchTerm: `%${searchTerm}%` },
       );
+    }
 
     if (recordType) {
       query = query.andWhere('LOWER(record.recordType) = LOWER(:recordType)', {
