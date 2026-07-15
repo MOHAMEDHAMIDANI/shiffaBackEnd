@@ -3,8 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as fs from 'fs/promises';
 import { createReadStream, createWriteStream } from 'fs';
+import { Transform, TransformCallback } from 'stream';
 import { pipeline } from 'stream/promises';
 import { KeyManagementService } from './key-management.service';
+import { ChunkManifest, ChunkMeta } from './chunk-manifest.interface';
 
 interface EncryptedFileMetadata {
   versionTag: string; // Changed from version: number to versionTag: string
@@ -23,8 +25,248 @@ export class FileEncryptionService {
   private readonly logger = new Logger(FileEncryptionService.name);
   private readonly algorithm = 'aes-256-gcm';
   private readonly ivLength = 16;
+  /** 1 MB per chunk — tune if typical medical docs are much larger/smaller. */
+  private readonly CHUNK_SIZE = 1_048_576;
 
   constructor(private readonly keyManagementService: KeyManagementService) {}
+
+  /** Returns the currently active encryption key version tag (e.g. 'v1', 'v2'). */
+  getActiveKeyVersion(): string {
+    return this.keyManagementService.getActiveVersionTag();
+  }
+
+  /** Returns the raw key buffer for a given version tag. */
+  getKeyByVersionTag(versionTag: string): Buffer {
+    return this.keyManagementService.getKeyByVersionTag(versionTag);
+  }
+
+  // ─── Chunked encryption (v2 format) ────────────────────────────────────────
+
+  /**
+   * Derives a deterministic, unique IV for each chunk by XOR-ing the last 4 bytes
+   * of the base IV with the chunk index (big-endian). Safe for up to 2^32 chunks
+   * per file. The base IV must be 12 bytes (standard GCM nonce length).
+   */
+  private deriveChunkIv(baseIv: Buffer, chunkIndex: number): Buffer {
+    const iv = Buffer.from(baseIv); // copy — do not mutate the original
+    const idxBuf = Buffer.alloc(4);
+    idxBuf.writeUInt32BE(chunkIndex, 0);
+    for (let i = 0; i < 4; i++) {
+      iv[8 + i] ^= idxBuf[i];
+    }
+    return iv;
+  }
+
+  /**
+   * Encrypts a full plaintext buffer as independent 1 MB chunks using AES-256-GCM.
+   * Returns the concatenated ciphertext (ready to upload as .enc) and the manifest
+   * (to be encrypted separately and uploaded as .manifest.enc).
+   *
+   * Each chunk's ciphertext has the 16-byte GCM auth tag appended at the end so it
+   * can be decrypted independently by `decryptChunkAt()`.
+   */
+  encryptBufferChunked(
+    plaintext: Buffer,
+    keyVersionTag: string,
+  ): { ciphertext: Buffer; manifest: ChunkManifest } {
+    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const baseIv = crypto.randomBytes(12); // 12-byte GCM nonce
+    const chunkCount = Math.ceil(plaintext.length / this.CHUNK_SIZE);
+    const chunkMetas: ChunkMeta[] = [];
+    const parts: Buffer[] = [];
+    let offset = 0;
+
+    for (let i = 0; i < chunkCount; i++) {
+      const start = i * this.CHUNK_SIZE;
+      const end = Math.min(start + this.CHUNK_SIZE, plaintext.length);
+      const plainChunk = plaintext.subarray(start, end);
+
+      const iv = this.deriveChunkIv(baseIv, i);
+      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const encrypted = Buffer.concat([cipher.update(plainChunk), cipher.final()]);
+      const authTag = cipher.getAuthTag(); // only available after final()
+
+      // Append auth tag inline so the chunk is self-contained for ranged decryption.
+      const combined = Buffer.concat([encrypted, authTag]);
+      parts.push(combined);
+
+      chunkMetas.push({
+        index: i,
+        ciphertextOffset: offset,
+        ciphertextLength: combined.length,
+        authTag: authTag.toString('base64'),
+      });
+      offset += combined.length;
+    }
+
+    const manifest: ChunkManifest = {
+      version: 2,
+      chunkSize: this.CHUNK_SIZE,
+      originalSize: plaintext.length,
+      chunkCount,
+      keyVersionTag,
+      baseIv: baseIv.toString('base64'),
+      chunks: chunkMetas,
+    };
+
+    return { ciphertext: Buffer.concat(parts), manifest };
+  }
+
+  /**
+   * Creates a Transform stream that chunks incoming bytes into 1MB blocks,
+   * encrypts them, appends the auth tag, and emits the ciphertext downstream.
+   * On finish (`_flush`), it emits a 'manifest-ready' event containing the ChunkManifest.
+   */
+  createChunkEncryptionStream(keyVersionTag: string): Transform {
+    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const baseIv = crypto.randomBytes(12);
+    const chunkSize = this.CHUNK_SIZE;
+    const chunkMetas: ChunkMeta[] = [];
+    
+    let buffer = Buffer.alloc(0);
+    let chunkIndex = 0;
+    let offset = 0; // cumulative ciphertext offset
+    let originalSize = 0;
+
+    const deriveIv = this.deriveChunkIv.bind(this);
+
+    return new Transform({
+      transform(chunk: Buffer, encoding: string, callback: TransformCallback) {
+        buffer = Buffer.concat([buffer, chunk]);
+        originalSize += chunk.length;
+
+        try {
+          while (buffer.length >= chunkSize) {
+            const plainChunk = buffer.subarray(0, chunkSize);
+            buffer = buffer.subarray(chunkSize);
+
+            const iv = deriveIv(baseIv, chunkIndex);
+            const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+            const encrypted = Buffer.concat([cipher.update(plainChunk), cipher.final()]);
+            const authTag = cipher.getAuthTag();
+            const combined = Buffer.concat([encrypted, authTag]);
+
+            chunkMetas.push({
+              index: chunkIndex,
+              ciphertextOffset: offset,
+              ciphertextLength: combined.length,
+              authTag: authTag.toString('base64'),
+            });
+
+            offset += combined.length;
+            chunkIndex++;
+            this.push(combined);
+          }
+          callback();
+        } catch (err) {
+          callback(err as Error);
+        }
+      },
+      flush(callback: TransformCallback) {
+        try {
+          // Process any remaining bytes
+          if (buffer.length > 0) {
+            const iv = deriveIv(baseIv, chunkIndex);
+            const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+            const encrypted = Buffer.concat([cipher.update(buffer), cipher.final()]);
+            const authTag = cipher.getAuthTag();
+            const combined = Buffer.concat([encrypted, authTag]);
+
+            chunkMetas.push({
+              index: chunkIndex,
+              ciphertextOffset: offset,
+              ciphertextLength: combined.length,
+              authTag: authTag.toString('base64'),
+            });
+            
+            chunkIndex++;
+            this.push(combined);
+          }
+
+          const manifest: ChunkManifest = {
+            version: 2,
+            chunkSize,
+            originalSize,
+            chunkCount: chunkIndex,
+            keyVersionTag,
+            baseIv: baseIv.toString('base64'),
+            chunks: chunkMetas,
+          };
+
+          this.emit('manifest-ready', manifest);
+          callback();
+        } catch (err) {
+          callback(err as Error);
+        }
+      }
+    });
+  }
+
+  /**
+   * Decrypts a single chunk given:
+   *  - chunkCiphertext: the raw bytes for that chunk fetched from Supabase (ciphertext + 16-byte tag appended)
+   *  - chunkMeta: the ChunkMeta entry from the manifest
+   *  - baseIv: the base IV from the manifest (12 bytes)
+   *  - key: the AES key buffer
+   * Returns the plaintext for that chunk.
+   */
+  decryptChunkAt(
+    chunkCiphertext: Buffer,
+    chunkMeta: ChunkMeta,
+    baseIv: Buffer,
+    key: Buffer,
+  ): Buffer {
+    const tag = chunkCiphertext.subarray(chunkCiphertext.length - 16);
+    const encrypted = chunkCiphertext.subarray(0, chunkCiphertext.length - 16);
+    const iv = this.deriveChunkIv(baseIv, chunkMeta.index);
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    try {
+      return Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    } catch (error: any) {
+      this.logger.error(`Chunk ${chunkMeta.index} decryption failed: ${error.message}`);
+      throw new Error(`Chunk ${chunkMeta.index} decryption failed — data may be corrupted`);
+    }
+  }
+
+  /**
+   * Encrypts the manifest JSON using a single-shot AES-256-GCM call (same as encryptBuffer).
+   * Returns the encrypted buffer plus the IV and auth tag needed to decrypt it,
+   * which are stored in the DB row (manifestIv / manifestTag columns).
+   */
+  encryptManifest(
+    manifest: ChunkManifest,
+    keyVersionTag: string,
+  ): { encrypted: Buffer; iv: string; tag: string } {
+    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const iv = crypto.randomBytes(this.ivLength);
+    const cipher = crypto.createCipheriv(this.algorithm, key, iv);
+    const plaintext = Buffer.from(JSON.stringify(manifest));
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      encrypted,
+      iv: iv.toString('base64'),
+      tag: tag.toString('base64'),
+    };
+  }
+
+  /**
+   * Decrypts an encrypted manifest. `iv` and `tag` come from the DB row.
+   */
+  decryptManifest(
+    encrypted: Buffer,
+    iv: string,
+    tag: string,
+    keyVersionTag: string,
+  ): ChunkManifest {
+    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64'));
+    const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    return JSON.parse(plaintext.toString('utf8')) as ChunkManifest;
+  }
 
   /**
    * CLIENT-SIDE ENCRYPTION: Encrypt file in chunks (streaming)
