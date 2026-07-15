@@ -17,8 +17,10 @@ import { PatientEntity } from './entity/patient.entity';
 import { UserRepository } from 'src/user/user.repository';
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
-import { role_type } from 'src/common/enum/all.enum';
+import { role_type, notification_category } from 'src/common/enum/all.enum';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+
+import { EmailChannel } from 'src/notification/channels/email.channel';
 
 @Injectable()
 export class PatientService {
@@ -31,6 +33,7 @@ export class PatientService {
     private readonly documentRepository: MedicalDocumentRepository,
     private readonly recordRepository: MedicalRecordRepository,
     private readonly clinicBranchRepository: ClinicBranchRepository,
+    private readonly emailChannel: EmailChannel,
   ) {}
 
   /**
@@ -525,8 +528,14 @@ export class PatientService {
     const branchId = await this.resolveToBranchId(dto.clinicId);
 
     // Add junction table entry for multi-clinic support
+    let clinicName = 'Shiffa Clinic';
     if (branchId) {
       await this.patientRepository.addClinicAssociation(patient.id, branchId);
+      
+      const branch = await this.clinicBranchRepository.findById(branchId);
+      if (branch && branch.clinic) {
+        clinicName = branch.clinic.name;
+      }
     }
 
     // Add doctor association if provided
@@ -536,6 +545,25 @@ export class PatientService {
         dto.doctorId,
         branchId,
       );
+    }
+
+    // Send a welcome email to the newly created patient
+    if (newUser.email) {
+      const loginUrl = 'https://app.shiffa.online/login'; // Adjust to your actual frontend URL if needed
+      this.emailChannel.send({
+        userId: newUser.id,
+        notificationId: `welcome-${newUser.id}`,
+        email: newUser.email,
+        title: 'Bienvenue sur Shiffa !',
+        message: `La clinique ${clinicName} a créé un compte patient pour vous sur Shiffa.`,
+        category: notification_category.REGISTRATION_COMPLETE,
+        data: {
+          firstName: newUser.firstName,
+          clinicName: clinicName,
+          loginUrl,
+          year: new Date().getFullYear(),
+        },
+      }).catch(err => this.logger.error(`Welcome email fire-and-forget failed: ${err.message}`));
     }
 
     return { user: newUser, patient };

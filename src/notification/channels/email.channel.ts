@@ -191,6 +191,7 @@ export class EmailChannel implements INotificationChannel {
       LOGIN_ALERT: 'security-alert',
       PASSWORD_CHANGED: 'security-alert',
       SECURITY_ALERT: 'security-alert',
+      REGISTRATION_COMPLETE: 'registration-complete',
     };
     return categoryTemplateMap[category] || 'base-layout';
   }

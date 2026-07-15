@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html dir="ltr" lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{title}}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI', Tahoma, Arial, sans-serif; background-color: #f3f4f6; -webkit-font-smoothing: antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f3f4f6; padding: 40px 0;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.06); border: 1px solid #e5e7eb;">
+          
+          <!-- Header -->
+          <tr>
+            <td align="center" style="background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%); padding: 40px 40px 30px 40px;">
+              <img src="https://lh3.googleusercontent.com/a/ACg8ocJtPj3SRA4Ar1nNaQaYlT4HVK0a0F_MBy9S4lC6FywWRRi1fBw=s200-c" alt="Shiffa" width="80" style="display: block; border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,0.15); border: 3px solid rgba(255,255,255,0.2);">
+              <h1 style="color: #ffffff; margin: 24px 0 0 0; font-size: 26px; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                {{title}}
+              </h1>
+            </td>
+          </tr>
+
+          <!-- Content -->
+          <tr>
+            <td align="center" style="padding: 40px 50px;">
+              
+              <div style="color: #334155; margin: 0 0 24px 0; font-size: 16px; line-height: 1.7; text-align: left;">
+                <p style="margin: 0 0 16px 0; font-size: 18px;">Bonjour <strong>{{firstName}}</strong>,</p>
+                
+                <div style="background-color: #f0fdf4; border-left: 4px solid #22c55e; padding: 16px 20px; border-radius: 4px; margin-bottom: 24px;">
+                  <p style="margin: 0; color: #166534;">La clinique <b>{{clinicName}}</b> vient de créer votre profil patient sécurisé sur Shiffa.</p>
+                </div>
+
+                <p style="margin: 0 0 16px 0;">Vous pouvez dès maintenant accéder à l'ensemble de votre dossier médical, vos documents partagés et vos futurs rendez-vous en ligne.</p>
+                <p style="margin: 0; color: #64748b; font-size: 15px;">Pour vous connecter, utilisez votre <strong>numéro de téléphone</strong> ou votre <strong>adresse e-mail</strong>. Aucun mot de passe n'est requis ; un code de sécurité (OTP) unique vous sera envoyé à chaque connexion pour garantir la stricte confidentialité de vos données.</p>
+              </div>
+              
+              {{#if loginUrl}}
+              <div style="margin: 36px 0 16px 0; text-align: center;">
+                <a href="{{loginUrl}}" style="display: inline-block; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; text-decoration: none; padding: 16px 36px; border-radius: 12px; font-weight: 600; font-size: 16px; box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25); text-transform: uppercase; letter-spacing: 0.5px;">
+                  Accéder à mon espace
+                </a>
+              </div>
+              {{/if}}
+              
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 30px; text-align: center; border-top: 1px solid #f1f5f9;">
+              <p style="color: #94a3b8; margin: 0; font-size: 13px; font-weight: 500;">
+                Shiffa Healthcare Platform &copy; {{year}}
+              </p>
+              <p style="color: #cbd5e1; margin: 10px 0 0 0; font-size: 12px; max-width: 400px; margin-left: auto; margin-right: auto;">
+                Vous avez reçu cet e-mail car un professionnel de santé a créé un dossier à votre nom sur Shiffa.
+              </p>
+            </td>
+          </tr>
+          
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
