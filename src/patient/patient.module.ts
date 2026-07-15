@@ -11,6 +11,7 @@ import { PatientClinicRepository } from './patient-clinic.repository';
 import { PatientClinicController } from './patient-clinic.controller';
 import { UserModule } from 'src/user/user.module';
 import { ClinicModule } from 'src/clinic/clinic.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
@@ -34,6 +35,7 @@ import { PatientDoctorEntity } from './entity/patient-doctor.entity';
     forwardRef(() => UserModule),
     forwardRef(() => ClinicModule),
     ClinicBranchModule,
+    NotificationModule,
   ],
   controllers: [PatientController, PatientClinicController],
   providers: [
