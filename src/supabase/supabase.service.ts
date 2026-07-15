@@ -106,6 +106,38 @@ export class SupabaseService {
     };
   }
 
+  /**
+   * Upload a raw Buffer to Supabase at an exact object key (no timestamp mangling).
+   * This is required for medical documents where the DB stores the exact path.
+   */
+  async uploadExactBuffer(
+    bucketName: string,
+    objectKey: string,
+    buffer: Buffer,
+    contentType: string = 'application/octet-stream',
+  ): Promise<{ message: string; path: string }> {
+    // Use Uint8Array.from() to guarantee a clean, independent copy of
+    // the bytes — Buffer.buffer.slice() can reference a shared backing
+    // ArrayBuffer and corrupt the data when passed to fetch.
+    const uint8 = new Uint8Array(buffer);
+
+    const { data, error } = await this.supabase.storage
+      .from(bucketName)
+      .upload(objectKey, uint8, {
+        contentType,
+        upsert: true,
+      });
+
+    if (error) {
+      throw new Error(`Upload exact buffer failed: ${error.message}`);
+    }
+
+    return {
+      message: 'Buffer uploaded successfully',
+      path: data.path,
+    };
+  }
+
   async downloadFile(bucketName: string, objectKey: string): Promise<Buffer> {
     const { data, error } = await this.supabase.storage
       .from(bucketName)
@@ -147,4 +179,51 @@ export class SupabaseService {
       throw new Error(`Failed to download from URL: ${error.message}`);
     }
   }
+
+  /**
+   * Downloads a specific byte range from a Supabase Storage object.
+   *
+   * Implementation: creates a short-lived signed URL (60 s) server-side only,
+   * then issues an HTTP Range request against it. The signed URL is never
+   * forwarded to the browser — access control stays in your backend.
+   *
+   * @param bucket  Supabase bucket name (e.g. 'medoc')
+   * @param path    Object key within the bucket (e.g. 'medoc/abc.enc')
+   * @param start   First byte to fetch (inclusive, 0-based)
+   * @param end     Last byte to fetch (inclusive)
+   */
+  async downloadFileRange(
+    bucket: string,
+    path: string,
+    start: number,
+    end: number,
+  ): Promise<Buffer> {
+    // Generate a short-lived signed URL for server-side use only.
+    const { data: signedData, error: signError } = await this.supabase.storage
+      .from(bucket)
+      .createSignedUrl(path, 60); // 60-second TTL — never reaches the browser
+
+    if (signError || !signedData?.signedUrl) {
+      throw new Error(
+        `Failed to create signed URL for range download: ${signError?.message ?? 'unknown'}`,
+      );
+    }
+
+    const response = await fetch(signedData.signedUrl, {
+      headers: { Range: `bytes=${start}-${end}` },
+    });
+
+    // 206 = partial content (normal for Range requests).
+    // 200 = some proxies strip the Range header and return the full object;
+    //       still usable — we just got more data than needed but the caller
+    //       will slice to the right window.
+    if (!response.ok && response.status !== 206) {
+      throw new Error(
+        `Range download failed with status ${response.status} for ${bucket}/${path}`,
+      );
+    }
+
+    return Buffer.from(await response.arrayBuffer());
+  }
 }
+

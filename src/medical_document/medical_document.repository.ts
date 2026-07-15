@@ -141,6 +141,31 @@ export class MedicalDocumentRepository {
     return this.findDocumentById(documentId);
   }
 
+  /**
+   * Atomically promotes a v1 document to v2 format.
+   * Only updates when formatVersion is still 1 (optimistic lock) to prevent
+   * duplicate migrations if two processes race on the same document.
+   * Returns the number of affected rows (0 = aborted, 1 = success).
+   */
+  async updateFormatVersion(
+    documentId: string,
+    expectedCurrentVersion: number,
+    updateData: {
+      formatVersion: number;
+      storagePath: string;
+      manifestIv: string;
+      manifestTag: string;
+      manifestKeyVersion: string;
+      v1MigratedAt: Date;
+    },
+  ): Promise<number> {
+    const result = await this.medicalDocumentRepository.update(
+      { id: documentId, formatVersion: expectedCurrentVersion },
+      updateData,
+    );
+    return result.affected ?? 0;
+  }
+
   async archiveDocument(documentId: string): Promise<MedicalDocumentEntity> {
     const document = await this.medicalDocumentRepository.update(documentId, {
       expiresAt: new Date(),

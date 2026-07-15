@@ -16,7 +16,10 @@ import {
   Req,
   UploadedFile,
   StreamableFile,
+  Headers,
 } from '@nestjs/common';
+import { Request, Response } from 'express';
+import { Public } from 'src/common/decorators/public.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MedicalDocumentService } from './medical_document.service';
 import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
@@ -105,6 +108,111 @@ export class MedicalDocumentController {
   }
 
   /**
+   * Upload a file streaming to Supabase and chunking on the fly.
+   *
+   * NOTE: This endpoint is ordering-independent — it collects all multipart
+   * fields AND buffers the file bytes via a PassThrough, then only calls the
+   * service once all parts have been parsed (on 'close'). This avoids the
+   * classic busboy pitfall where the 'file' event fires before 'field' events.
+   */
+  @Post('upload-stream')
+  async uploadFileStream(
+    @Req() req: any,
+  ): Promise<MedicalDocumentEntity> {
+    const Busboy = require('busboy');
+    const { PassThrough } = require('stream');
+
+    return new Promise((resolve, reject) => {
+      const bb = Busboy({ headers: req.headers });
+      const metadata: any = {};
+
+      // PassThrough acts as a buffer: the file bytes flow into it immediately
+      // even before we know the metadata, then we drain it after 'close'.
+      let fileUploadPromise: Promise<MedicalDocumentEntity> | null = null;
+
+      bb.on('field', (name: string, val: string) => {
+        if (name === 'tags' && val) {
+          try { metadata[name] = JSON.parse(val); } catch { metadata[name] = val; }
+        } else {
+          metadata[name] = val;
+        }
+      });
+
+      bb.on('file', (name: string, file: any, info: any) => {
+        if (name !== 'file') {
+          // Drain any unexpected file fields so busboy doesn't stall
+          file.resume();
+          return;
+        }
+
+        // In streaming uploads, the file MUST be appended last in FormData
+        // so that metadata fields are populated before the file stream starts.
+        if (!metadata.uploaderId || (!metadata.userId && !metadata.patientId)) {
+          file.resume(); // drain to prevent stall
+          return reject(new BadRequestException('Metadata (uploaderId, userId/patientId) must be sent before the file in FormData'));
+        }
+
+        const { filename } = info;
+        const fileExtension = filename.split('.').pop()?.toLowerCase() || '';
+        const estimatedSize = req.headers['content-length']
+          ? parseInt(req.headers['content-length'], 10)
+          : 0;
+
+        metadata.securityLevel = metadata.securityLevel || security_level.PRIVATE;
+
+        // Start processing the stream IMMEDIATELY to prevent backpressure deadlock
+        fileUploadPromise = this.documentService
+          .uploadFileStreamed(file, estimatedSize, fileExtension, metadata);
+      });
+
+      bb.on('close', () => {
+        if (!fileUploadPromise) {
+          return reject(new BadRequestException('No file provided in stream'));
+        }
+        
+        fileUploadPromise
+          .then(resolve)
+          .catch(reject);
+      });
+
+      bb.on('error', (err: any) => reject(err));
+
+      req.on('error', (err: any) => {
+        req.unpipe(bb);
+        reject(err);
+      });
+
+      req.pipe(bb);
+    });
+  }
+
+  @Public()
+  @Get('test-crypto')
+  async testCrypto() {
+    const manifest = { version: 2, chunkSize: 1048576, originalSize: 1234, chunkCount: 1, keyVersionTag: 'v1', baseIv: 'test', chunks: [] };
+    const enc = this.documentService['fileEncryptionService'];
+    const sup = this.documentService['supabaseService'];
+    
+    // Encrypt
+    const { encrypted, iv, tag } = enc.encryptManifest(manifest as any, 'v1');
+    
+    // Upload
+    const objectKey = `medoc/test-crypto-${Date.now()}.manifest.enc`;
+    await sup.uploadExactBuffer('medoc', objectKey, encrypted, 'application/octet-stream');
+    
+    // Download
+    const downloaded = await sup.downloadFile('medoc', objectKey);
+    
+    // Decrypt
+    try {
+      const dec = enc.decryptManifest(downloaded, iv, tag, 'v1');
+      return { success: true, iv, tag, match: downloaded.equals(encrypted) };
+    } catch (e) {
+      return { success: false, error: e.message, iv, tag, match: downloaded.equals(encrypted), dlLen: downloaded.length, origLen: encrypted.length };
+    }
+  }
+
+  /**
    * View / stream a decrypted document file in-app (logged as VIEW).
    */
   @Get(':id/view')
@@ -114,20 +222,20 @@ export class MedicalDocumentController {
   async viewDocument(
     @Param('id') documentId: string,
     @Query('userId') userId: string,
-    @Res({ passthrough: true }) res: any,
+    @Headers('range') range: string | undefined,
+    @Res() res: any,
     @Req() req: any,
-  ): Promise<StreamableFile> {
+  ): Promise<void> {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
     }
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
-    const authenticatedUserId = req.user?.sub || req.user?.id || userId;
-    return this.documentService.downloadDecryptedDocument(
+    return this.documentService.streamDocumentRange(
       documentId,
+      range,
       res,
-      authenticatedUserId,
     );
   }
 

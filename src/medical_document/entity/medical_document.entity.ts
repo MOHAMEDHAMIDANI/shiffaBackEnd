@@ -144,4 +144,59 @@ export class MedicalDocumentEntity {
 
   @Column({ type: 'boolean', default: false })
   isArchived: boolean;
+
+  // ─── v2 chunked encryption columns ─────────────────────────────────────────
+  // Default 1 = legacy single-blob format. 2 = chunked + range-streamable format.
+  @Column({ type: 'int', default: 1 })
+  formatVersion: number;
+
+  /**
+   * Base Supabase object path (without extension) for v2 files.
+   * The .enc and .manifest.enc objects are stored at:
+   *   {storagePath}.enc
+   *   {storagePath}.manifest.enc
+   * For v1 files this is null; use fileUrl instead.
+   */
+  @Column({
+    name: 'storage_path',
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  storagePath: string | null;
+
+  /** IV for the encrypted manifest (base64). Stored in DB; never in the manifest itself. */
+  @Column({
+    name: 'manifest_iv',
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  manifestIv: string | null;
+
+  /** GCM auth tag for the encrypted manifest (base64). */
+  @Column({
+    name: 'manifest_tag',
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+  })
+  manifestTag: string | null;
+
+  /** Key version tag used to encrypt the manifest (e.g. 'v1', 'v2'). Needed to decrypt. */
+  @Column({
+    name: 'manifest_key_version',
+    type: 'text',
+    nullable: true,
+  })
+  manifestKeyVersion: string | null;
+
+  /**
+   * Timestamp when a v1 file was successfully migrated to v2 chunked format.
+   * The original v1 .enc blob is kept for 30 days after this date as a rollback window,
+   * then deleted by the weekly cleanup job.
+   */
+  @Column({ name: 'v1_migrated_at', type: 'timestamptz', nullable: true })
+  v1MigratedAt: Date | null;
 }
+
