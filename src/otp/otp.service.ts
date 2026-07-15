@@ -89,10 +89,10 @@ export class OtpService {
     toName: string,
     expirationTime: Date,
   ): Promise<void> {
-    const formattedTime = expirationTime.toLocaleTimeString('en-US', {
+    const formattedTime = expirationTime.toLocaleTimeString('fr-FR', {
+      timeZone: 'Africa/Algiers',
       hour: '2-digit',
       minute: '2-digit',
-      hour12: true,
     });
 
     await this.emailChannel.send({
