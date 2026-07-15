@@ -296,82 +296,97 @@ export class MedicalDocumentService {
       throw new ConflictException(`Document with this hash already exists (ID: ${existingDoc.id})`);
     }
 
-    // ── Step 3: upload ciphertext ───────────────────────────────────────────
-    await this.supabaseService.uploadExactBuffer(
-      'medoc',
-      `${storagePath}.enc`,
-      ciphertext,
-      'application/octet-stream'
-    );
+    let uploadedEnc = false;
+    let uploadedManifest = false;
 
-    // ── Step 4: encrypt + upload manifest ──────────────────────────────────
-    const { encrypted: encManifest, iv: manifestIv, tag: manifestTag } =
-      this.fileEncryptionService.encryptManifest(manifestReceived, activeKeyVersion);
-
-    await this.supabaseService.uploadExactBuffer(
-      'medoc',
-      `${storagePath}.manifest.enc`,
-      encManifest,
-      'application/octet-stream'
-    );
-
-    // ── Step 5: DB row — only written after BOTH uploads succeed ───────────
-    const document = await this.documentRepository.createDocument({
-      userId: metadata.userId || null,
-      patientId: metadata.patientId || null,
-      branchId: metadata.branchId || null,
-      uploaderId: metadata.uploaderId,
-      uploaderType: metadata.uploaderType as uploader_type,
-      documentType: metadata.documentType,
-      title: metadata.title,
-      fileUrl: '',
-      storagePath,
-      formatVersion: 2,
-      manifestIv,
-      manifestTag,
-      manifestKeyVersion: activeKeyVersion,
-      fileHash,
-      fileSize,
-      fileExtension: ext,
-      description: metadata.description || null,
-      securityLevel: metadata.securityLevel || security_level.PRIVATE,
-      documentDate: new Date(metadata.documentDate),
-      tags: metadata.tags || [],
-    });
-
-    // ── Step 6: auto-grant permissions ─────────────────────────────────────
     try {
-      const permissionExpiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
-      await this.documentPermissionService.grantPermission({
-        documentId: document.id,
-        granteeId: metadata.uploaderId,
-        granteeType: metadata.uploaderType as uploader_type,
-        permission: permission_type.VIEW,
-        expiresAt: permissionExpiry.toISOString(),
-        grantedById: metadata.uploaderId,
-        patientId: metadata.userId || metadata.patientId,
-        purpose: 'Auto-granted on document upload',
-        allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
+      // ── Step 3: upload ciphertext ───────────────────────────────────────────
+      await this.supabaseService.uploadExactBuffer(
+        'medoc',
+        `${storagePath}.enc`,
+        ciphertext,
+        'application/octet-stream'
+      );
+      uploadedEnc = true;
+
+      // ── Step 4: encrypt + upload manifest ──────────────────────────────────
+      const { encrypted: encManifest, iv: manifestIv, tag: manifestTag } =
+        this.fileEncryptionService.encryptManifest(manifestReceived, activeKeyVersion);
+
+      await this.supabaseService.uploadExactBuffer(
+        'medoc',
+        `${storagePath}.manifest.enc`,
+        encManifest,
+        'application/octet-stream'
+      );
+      uploadedManifest = true;
+
+      // ── Step 5: DB row — only written after BOTH uploads succeed ───────────
+      const document = await this.documentRepository.createDocument({
+        userId: metadata.userId || null,
+        patientId: metadata.patientId || null,
+        branchId: metadata.branchId || null,
+        uploaderId: metadata.uploaderId,
+        uploaderType: metadata.uploaderType as uploader_type,
+        documentType: metadata.documentType,
+        title: metadata.title,
+        fileUrl: '',
+        storagePath,
+        formatVersion: 2,
+        manifestIv,
+        manifestTag,
+        manifestKeyVersion: activeKeyVersion,
+        fileHash,
+        fileSize,
+        fileExtension: ext,
+        description: metadata.description || null,
+        securityLevel: metadata.securityLevel || security_level.PRIVATE,
+        documentDate: new Date(metadata.documentDate),
+        tags: metadata.tags || [],
       });
 
-      if (metadata.userId && metadata.userId !== metadata.uploaderId) {
+      // ── Step 6: auto-grant permissions ─────────────────────────────────────
+      try {
+        const permissionExpiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
         await this.documentPermissionService.grantPermission({
           documentId: document.id,
-          granteeId: metadata.userId,
-          granteeType: uploader_type.USER,
+          granteeId: metadata.uploaderId,
+          granteeType: metadata.uploaderType as uploader_type,
           permission: permission_type.VIEW,
           expiresAt: permissionExpiry.toISOString(),
           grantedById: metadata.uploaderId,
-          patientId: metadata.userId,
-          purpose: 'Auto-granted to patient on document upload',
-          allowedActions: ['VIEW', 'DOWNLOAD'],
+          patientId: metadata.userId || metadata.patientId,
+          purpose: 'Auto-granted on document upload',
+          allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
         });
-      }
-    } catch (error: any) {
-      this.logger.error(`Failed to auto-grant permissions for document ${document.id}: ${error.message}`);
-    }
 
-    return document;
+        if (metadata.userId && metadata.userId !== metadata.uploaderId) {
+          await this.documentPermissionService.grantPermission({
+            documentId: document.id,
+            granteeId: metadata.userId,
+            granteeType: uploader_type.USER,
+            permission: permission_type.VIEW,
+            expiresAt: permissionExpiry.toISOString(),
+            grantedById: metadata.uploaderId,
+            patientId: metadata.userId,
+            purpose: 'Auto-granted to patient on document upload',
+            allowedActions: ['VIEW', 'DOWNLOAD'],
+          });
+        }
+      } catch (error: any) {
+        this.logger.error(`Failed to auto-grant permissions for document ${document.id}: ${error.message}`);
+      }
+
+      return document;
+    } catch (e) {
+      if (uploadedEnc) {
+        try { await this.supabaseService.deleteExactFile('medoc', `${storagePath}.enc`); } catch (err) { this.logger.error('Failed to cleanup orphaned .enc file: ' + err.message); }
+      }
+      if (uploadedManifest) {
+        try { await this.supabaseService.deleteExactFile('medoc', `${storagePath}.manifest.enc`); } catch (err) { this.logger.error('Failed to cleanup orphaned manifest file: ' + err.message); }
+      }
+      throw e;
+    }
   }
 
   /**

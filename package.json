@@ -26,6 +26,7 @@
     "seed:staff": "node dist/scripts/seed-clinic-staff-test.js",
     "seed:medications": "node dist/scripts/import-algerian-nomenclature.js",
     "db:cleanup": "node dist/scripts/cleanup-orphaned-patients.js",
+    "db:cleanup-v1": "node dist/scripts/cleanup-v1-blobs.js",
     "import:nomenclature": "node dist/scripts/import-algerian-nomenclature.js"
   },
   "dependencies": {
