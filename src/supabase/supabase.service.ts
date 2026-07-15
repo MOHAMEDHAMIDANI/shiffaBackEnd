@@ -107,6 +107,16 @@ export class SupabaseService {
   }
 
   /**
+   * Delete an exact file path from a bucket.
+   */
+  async deleteExactFile(bucketName: string, objectKey: string): Promise<void> {
+    const { error } = await this.supabase.storage.from(bucketName).remove([objectKey]);
+    if (error) {
+      throw new Error(`Failed to remove file ${objectKey}: ${error.message}`);
+    }
+  }
+
+  /**
    * Upload a raw Buffer to Supabase at an exact object key (no timestamp mangling).
    * This is required for medical documents where the DB stores the exact path.
    */
