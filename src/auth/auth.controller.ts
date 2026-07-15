@@ -29,7 +29,7 @@ export class AuthController {
 
   // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
   @Post('/signup')
   async signup(
     @Body() signUpDto: signUpDto,
@@ -41,7 +41,7 @@ export class AuthController {
 
   // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
   @Post('/login')
   async login(
     @Body() LoginUserDto: LoginUserDto,
@@ -53,7 +53,7 @@ export class AuthController {
 
   // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
   @Post('/verifyOtp')
   async verifyOtp(
     @Body() verifyOtpDto: VerifyOtpDto,
@@ -63,7 +63,7 @@ export class AuthController {
     return await this.authService.verifyOtp(verifyOtpDto, request, response);
   }
 
-  @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
+  // @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
   @Public()
   @Post('/regenerateOtp')
   async regenerateOtp(
