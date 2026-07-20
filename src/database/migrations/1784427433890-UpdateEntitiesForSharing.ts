@@ -12,6 +12,15 @@ export class UpdateEntitiesForSharing1784427433890 implements MigrationInterface
         await queryRunner.query(`ALTER TABLE "medical_document" ADD CONSTRAINT "UQ_public_token" UNIQUE ("public_token")`);
         await queryRunner.query(`ALTER TABLE "medical_document" ADD "public_token_created_at" TIMESTAMP WITH TIME ZONE`);
 
+        // Ensure security_level enum exists
+        await queryRunner.query(`
+            DO $$ BEGIN
+                CREATE TYPE "public"."security_level" AS ENUM('PUBLIC', 'PRIVATE', 'CONFIDENTIAL', 'RESTRICTED');
+            EXCEPTION
+                WHEN duplicate_object THEN null;
+            END $$;
+        `);
+
         // Medical Record
         await queryRunner.query(`ALTER TABLE "medical_record" ADD "securityLevel" "public"."security_level" DEFAULT 'PRIVATE'`);
     }
