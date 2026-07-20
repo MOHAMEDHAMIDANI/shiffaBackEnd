@@ -59,8 +59,8 @@ export class DocumentPermissionEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ type: 'uuid' })
-  patientId: string;
+  @Column({ type: 'uuid', nullable: true })
+  patientId: string | null;
 
   @Column({ type: 'boolean', default: false })
   patientConsentObtained: boolean;

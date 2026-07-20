@@ -30,6 +30,20 @@ import axios from 'axios';
 export class MedicalDocumentService {
   private readonly logger = new Logger(MedicalDocumentService.name);
 
+  private readonly ALLOWED_EXTENSIONS = [
+    'pdf',
+    'jpg',
+    'jpeg',
+    'png',
+    'dicom',
+    'dcm',
+    'tiff',
+    'tif',
+    'doc',
+    'docx',
+    'zip',
+  ];
+
   constructor(
     private readonly documentRepository: MedicalDocumentRepository,
     private readonly fileEncryptionService: FileEncryptionService,
@@ -62,22 +76,10 @@ export class MedicalDocumentService {
       );
     }
     // Validate file extension
-    const allowedExtensions = [
-      'pdf',
-      'jpg',
-      'jpeg',
-      'png',
-      'dicom',
-      'tiff',
-      'tif',
-      'doc',
-      'docx',
-    ];
-    const fileExtension =
-      file.originalname.split('.').pop()?.toLowerCase() || '';
-    if (!allowedExtensions.includes(fileExtension)) {
+    const fileExtension = file.originalname.split('.').pop()?.toLowerCase() || '';
+    if (!this.ALLOWED_EXTENSIONS.includes(fileExtension)) {
       throw new BadRequestException(
-        `File type ${fileExtension} is not allowed. Allowed types: ${allowedExtensions.join(', ')}`,
+        `File type ${fileExtension} is not allowed. Allowed types: ${this.ALLOWED_EXTENSIONS.join(', ')}`,
       );
     }
 
@@ -91,12 +93,19 @@ export class MedicalDocumentService {
       }
     }
 
-    // Validate file size (50MB max)
-    const maxFileSize = 50 * 1024 * 1024;
+    // Validate file size and ZIP magic bytes
+    const isZip = fileExtension === 'zip';
+    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
     if (file.size > maxFileSize) {
       throw new BadRequestException(
-        `File size exceeds maximum limit of 50MB. Received: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
+        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}. Received: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
       );
+    }
+    
+    if (isZip) {
+      if (file.buffer.length < 4 || file.buffer.readUInt32BE(0) !== 0x504B0304) {
+        throw new BadRequestException('Invalid ZIP file format.');
+      }
     }
 
     // Generate file hash from buffer
@@ -144,6 +153,11 @@ export class MedicalDocumentService {
       'application/octet-stream'
     );
 
+    // Generate a public token if the document is PUBLIC
+    const isPublic = (metadata.securityLevel || security_level.PRIVATE) === security_level.PUBLIC;
+    const publicToken = isPublic ? crypto.randomUUID() : null;
+    const publicTokenCreatedAt = isPublic ? new Date() : null;
+
     // Create document record in database
     const document = await this.documentRepository.createDocument({
       userId: metadata.userId || null,
@@ -167,6 +181,8 @@ export class MedicalDocumentService {
       securityLevel: metadata.securityLevel || security_level.PRIVATE,
       documentDate: new Date(metadata.documentDate),
       tags: metadata.tags || [],
+      publicToken,
+      publicTokenCreatedAt,
     });
 
     // Auto-grant VIEW + DOWNLOAD permissions to the uploader so they can
@@ -239,15 +255,15 @@ export class MedicalDocumentService {
       throw new BadRequestException('Either userId or patientId is required.');
     }
 
-    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'dicom', 'dcm', 'tiff', 'tif', 'doc', 'docx'];
     const ext = fileExtension.toLowerCase();
-    if (!allowedExtensions.includes(ext)) {
+    if (!this.ALLOWED_EXTENSIONS.includes(ext)) {
       throw new BadRequestException(`File type ${ext} is not allowed.`);
     }
 
-    const maxFileSize = 50 * 1024 * 1024;
+    const isZip = ext === 'zip';
+    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
     if (fileSize > maxFileSize) {
-      throw new BadRequestException(`File size exceeds maximum limit of 50MB.`);
+      throw new BadRequestException(`File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`);
     }
 
     if (metadata.userId) {
@@ -264,9 +280,15 @@ export class MedicalDocumentService {
     const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
     const chunkStream = this.fileEncryptionService.createChunkEncryptionStream(activeKeyVersion);
     const hashCtx = crypto.createHash('sha256');
+    let firstBytes: Buffer = Buffer.alloc(0);
 
     // Tee: hash the plaintext bytes as they flow into the encrypt transform
-    fileStream.on('data', (chunk: Buffer) => hashCtx.update(chunk));
+    fileStream.on('data', (chunk: Buffer) => {
+      if (firstBytes.length < 4) {
+        firstBytes = Buffer.concat([firstBytes, chunk.subarray(0, 4 - firstBytes.length)]);
+      }
+      hashCtx.update(chunk);
+    });
 
     // Collect all encrypted output chunks
     const ciphertextParts: Buffer[] = [];
@@ -285,6 +307,12 @@ export class MedicalDocumentService {
 
     const ciphertext = Buffer.concat(ciphertextParts);
     const fileHash = hashCtx.digest('hex');
+
+    if (isZip) {
+      if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504B0304) {
+        throw new BadRequestException('Invalid ZIP file format.');
+      }
+    }
 
     if (!manifestReceived) {
       throw new Error('ChunkEncryptionStream did not emit manifest-ready — possible empty file');
@@ -322,6 +350,11 @@ export class MedicalDocumentService {
       uploadedManifest = true;
 
       // ── Step 5: DB row — only written after BOTH uploads succeed ───────────
+      // Generate a public token if the document is PUBLIC
+      const isPublicDoc = (metadata.securityLevel || security_level.PRIVATE) === security_level.PUBLIC;
+      const publicToken = isPublicDoc ? crypto.randomUUID() : null;
+      const publicTokenCreatedAt = isPublicDoc ? new Date() : null;
+
       const document = await this.documentRepository.createDocument({
         userId: metadata.userId || null,
         patientId: metadata.patientId || null,
@@ -343,6 +376,8 @@ export class MedicalDocumentService {
         securityLevel: metadata.securityLevel || security_level.PRIVATE,
         documentDate: new Date(metadata.documentDate),
         tags: metadata.tags || [],
+        publicToken,
+        publicTokenCreatedAt,
       });
 
       // ── Step 6: auto-grant permissions ─────────────────────────────────────
@@ -640,6 +675,11 @@ export class MedicalDocumentService {
       'application/octet-stream'
     );
 
+    // TODO(DICOM): Address migration crash gap
+    // If the process crashes after the above uploads but before updateFormatVersion completes,
+    // we leak a stray .enc and .manifest.enc in Supabase with no DB row pointing to it.
+    // This requires a transaction-like cleanup or a sync job to find orphaned storage objects.
+    
     // Optimistic lock on formatVersion = 1
     const affected = await this.documentRepository.updateFormatVersion(
       doc.id,
@@ -665,26 +705,19 @@ export class MedicalDocumentService {
     createDto: CreateMedicalDocumentDto,
   ): Promise<MedicalDocumentEntity> {
     // Validate file extension
-    const allowedExtensions = [
-      'pdf',
-      'jpg',
-      'jpeg',
-      'png',
-      'dicom',
-      'tiff',
-      'tif',
-    ];
-    if (!allowedExtensions.includes(createDto.fileExtension.toLowerCase())) {
+    const ext = createDto.fileExtension.toLowerCase();
+    if (!this.ALLOWED_EXTENSIONS.includes(ext)) {
       throw new BadRequestException(
-        `File type ${createDto.fileExtension} is not allowed. Allowed types: ${allowedExtensions.join(', ')}`,
+        `File type ${ext} is not allowed. Allowed types: ${this.ALLOWED_EXTENSIONS.join(', ')}`,
       );
     }
 
-    // Validate file size (50MB max)
-    const maxFileSize = 50 * 1024 * 1024; // 50MB
+    // Validate file size and ZIP limits
+    const isZip = ext === 'zip';
+    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
     if (createDto.fileSize > maxFileSize) {
       throw new BadRequestException(
-        `File size exceeds maximum limit of 50MB. Received: ${(createDto.fileSize / 1024 / 1024).toFixed(2)}MB`,
+        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}. Received: ${(createDto.fileSize / 1024 / 1024).toFixed(2)}MB`,
       );
     }
 
@@ -1079,4 +1112,58 @@ export class MedicalDocumentService {
       return pdfBuffer;
     }
   }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // PUBLIC DOCUMENT ACCESS (no authentication required)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Returns safe, non-sensitive metadata for a PUBLIC document identified by its
+   * public token. This is called by the unauthenticated shareable page.
+   */
+  async findByPublicToken(token: string): Promise<{
+    id: string;
+    title: string;
+    documentType: string;
+    description: string | null;
+    documentDate: Date;
+    fileExtension: string;
+    fileSize: number;
+    uploaderType: string;
+    createdAt: Date;
+  }> {
+    const doc = await this.documentRepository.findDocumentByPublicToken(token);
+
+    if (!doc) {
+      throw new NotFoundException('Document not found or no longer publicly available.');
+    }
+
+    return {
+      id: doc.id,
+      title: doc.title,
+      documentType: doc.documentType,
+      description: doc.description,
+      documentDate: doc.documentDate,
+      fileExtension: doc.fileExtension,
+      fileSize: doc.fileSize,
+      uploaderType: doc.uploaderType,
+      createdAt: doc.createdAt,
+    };
+  }
+
+  /**
+   * Decrypts and streams a PUBLIC document identified by its public token.
+   * No authentication is required — the token is the access control.
+   */
+  async streamPublicDocument(token: string, rangeHeader: string | undefined, res: any): Promise<void> {
+    const doc = await this.documentRepository.findDocumentByPublicToken(token);
+
+    if (!doc) {
+      throw new NotFoundException('Document not found or no longer publicly available.');
+    }
+
+    // Re-use the existing authenticated streaming path (no watermark for public docs)
+    return this.streamDocumentRange(doc.id, rangeHeader, res);
+  }
 }
+

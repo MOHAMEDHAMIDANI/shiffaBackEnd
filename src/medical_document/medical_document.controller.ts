@@ -152,17 +152,31 @@ export class MedicalDocumentController {
           return reject(new BadRequestException('Metadata (uploaderId, userId/patientId) must be sent before the file in FormData'));
         }
 
-        const { filename } = info;
-        const fileExtension = filename.split('.').pop()?.toLowerCase() || '';
-        const estimatedSize = req.headers['content-length']
-          ? parseInt(req.headers['content-length'], 10)
-          : 0;
+        try {
+          const { filename } = info;
+          // Safely extract the extension — filename may be a raw blob name or empty
+          const parts = (filename || '').split('.');
+          const fileExtension = parts.length > 1 ? parts.pop()!.toLowerCase() : '';
 
-        metadata.securityLevel = metadata.securityLevel || security_level.PRIVATE;
+          const ALLOWED = ['pdf','jpg','jpeg','png','dicom','dcm','tiff','tif','doc','docx','zip'];
+          if (!ALLOWED.includes(fileExtension)) {
+            file.resume(); // drain stream to prevent backpressure/stall
+            return reject(new BadRequestException(`File type "${fileExtension || 'unknown'}" is not allowed. Accepted: ${ALLOWED.join(', ')}`));
+          }
 
-        // Start processing the stream IMMEDIATELY to prevent backpressure deadlock
-        fileUploadPromise = this.documentService
-          .uploadFileStreamed(file, estimatedSize, fileExtension, metadata);
+          const estimatedSize = req.headers['content-length']
+            ? parseInt(req.headers['content-length'], 10)
+            : 0;
+
+          metadata.securityLevel = metadata.securityLevel || security_level.PRIVATE;
+
+          // Start processing the stream IMMEDIATELY to prevent backpressure deadlock
+          fileUploadPromise = this.documentService
+            .uploadFileStreamed(file, estimatedSize, fileExtension, metadata);
+        } catch (err) {
+          file.resume();
+          reject(err);
+        }
       });
 
       bb.on('close', () => {
@@ -184,6 +198,36 @@ export class MedicalDocumentController {
 
       req.pipe(bb);
     });
+  }
+
+  // ─── Unauthenticated public-document endpoints ────────────────────────────
+  // These must be declared BEFORE any `:id`-prefixed routes so NestJS routes
+  // the literal path segment 'public' correctly instead of treating it as a UUID.
+
+  /**
+   * Returns safe metadata for a PUBLIC document identified by its share token.
+   * No authentication required — the token is the access-control mechanism.
+   */
+  @Public()
+  @Get('public/:token/meta')
+  async getPublicDocumentMeta(
+    @Param('token') token: string,
+  ) {
+    return this.documentService.findByPublicToken(token);
+  }
+
+  /**
+   * Streams (decrypts on the fly) a PUBLIC document identified by its share token.
+   * No authentication required.
+   */
+  @Public()
+  @Get('public/:token/file')
+  async streamPublicDocument(
+    @Param('token') token: string,
+    @Headers('range') range: string | undefined,
+    @Res() res: any,
+  ): Promise<void> {
+    return this.documentService.streamPublicDocument(token, range, res);
   }
 
   @Public()
@@ -229,9 +273,8 @@ export class MedicalDocumentController {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
     }
-    if (!userId) {
-      throw new BadRequestException('User ID is required');
-    }
+    // userId is optional in query — guard already validated JWT authentication.
+    // We keep the param for backward-compat but no longer throw if absent.
     return this.documentService.streamDocumentRange(
       documentId,
       range,
@@ -256,9 +299,6 @@ export class MedicalDocumentController {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
     }
-    if (!userId) {
-      throw new BadRequestException('User ID is required');
-    }
     // Use authenticated user's ID for watermark (the doctor who is viewing/downloading)
     // JWT payload stores the user ID in 'sub' field
     const authenticatedUserId = req.user?.sub || req.user?.id || userId;
@@ -279,9 +319,6 @@ export class MedicalDocumentController {
   ): Promise<MedicalDocumentEntity> {
     if (!documentId) {
       throw new BadRequestException('Document ID is required');
-    }
-    if (!userId) {
-      throw new BadRequestException('User ID is required');
     }
     return this.documentService.getDocumentById(documentId);
   }
