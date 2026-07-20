@@ -291,7 +291,9 @@ export class DoctorService {
     if (!doctor) throw new NotFoundException('Doctor not found');
 
     const u = doctor.user;
-    const fullName = u ? `${u.firstName} ${u.lastName}` : '';
+    // TODO: Decide if we want to hide inactive doctors from public profiles
+    if (!u || !u.isActive) throw new NotFoundException('Doctor not found or inactive');
+    const fullName = `${u.firstName} ${u.lastName}`;
 
     const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
       .filter((a) => a.isActive && a.branch)

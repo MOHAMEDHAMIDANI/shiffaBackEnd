@@ -3,8 +3,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsEnum,
   MaxLength,
 } from 'class-validator';
+import { security_level } from 'src/common/enum/all.enum';
 
 export class CreateMedicalRecordDto {
   @IsUUID()
@@ -35,4 +37,8 @@ export class CreateMedicalRecordDto {
   @IsNotEmpty()
   @MaxLength(50)
   createdByType: string;
+
+  @IsEnum(security_level)
+  @IsOptional()
+  securityLevel?: security_level;
 }

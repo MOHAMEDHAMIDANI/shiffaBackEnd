@@ -185,13 +185,13 @@ export class SubscriptionLifecycleService {
 
   private addOneMonth(from: Date): Date {
     const d = new Date(from);
-    d.setMonth(d.getMonth() + 1);
+    d.setUTCMonth(d.getUTCMonth() + 1);
     return d;
   }
 
   private addOneYear(from: Date): Date {
     const d = new Date(from);
-    d.setFullYear(d.getFullYear() + 1);
+    d.setUTCFullYear(d.getUTCFullYear() + 1);
     return d;
   }
 

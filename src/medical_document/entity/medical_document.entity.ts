@@ -198,5 +198,16 @@ export class MedicalDocumentEntity {
    */
   @Column({ name: 'v1_migrated_at', type: 'timestamptz', nullable: true })
   v1MigratedAt: Date | null;
+
+  /**
+   * A random UUID token generated only when securityLevel === PUBLIC.
+   * Used to build a shareable unauthenticated URL: /doc/<publicToken>
+   */
+  @Column({ name: 'public_token', type: 'text', nullable: true, unique: true })
+  publicToken: string | null;
+
+  /** Timestamp when the public token was generated. */
+  @Column({ name: 'public_token_created_at', type: 'timestamptz', nullable: true })
+  publicTokenCreatedAt: Date | null;
 }
 

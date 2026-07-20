@@ -197,7 +197,16 @@ export class ClinicBranchRepository {
     branchId: string,
   ): Promise<DoctorBranchAssociationEntity[]> {
     return this.assocRepository.find({
-      where: { branchId, isActive: true },
+      where: { 
+        branchId, 
+        isActive: true,
+        doctor: {
+          isAvailable: true,
+          user: {
+            isActive: true
+          }
+        }
+      },
       relations: [
         'doctor',
         'doctor.user',

@@ -1,5 +1,6 @@
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
+import { security_level } from 'src/common/enum/all.enum';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import {
@@ -54,6 +55,14 @@ export class MedicalRecordEntity {
 
   @Column({ type: 'varchar', length: 50 })
   createdByType: string;
+
+  @Column({
+    type: 'enum',
+    enum: security_level,
+    default: security_level.PRIVATE,
+    nullable: true,
+  })
+  securityLevel: security_level;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

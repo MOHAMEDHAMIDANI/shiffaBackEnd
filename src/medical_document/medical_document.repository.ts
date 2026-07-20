@@ -309,4 +309,11 @@ export class MedicalDocumentRepository {
   async deleteDocument(documentId: string): Promise<void> {
     await this.medicalDocumentRepository.delete(documentId);
   }
+
+  async findDocumentByPublicToken(token: string): Promise<MedicalDocumentEntity | null> {
+    return this.medicalDocumentRepository.findOne({
+      where: { publicToken: token, securityLevel: security_level.PUBLIC, isArchived: false },
+    });
+  }
 }
+
