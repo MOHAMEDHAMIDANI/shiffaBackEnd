@@ -63,27 +63,7 @@ export class DocumentAccessGuard implements CanActivate {
       context: accessContext,
     });
 
-    // ── Delegated access fallback ──────────────────────────────────────
-    // If the JWT user is a clinic owner/admin, they may be acting on behalf
-    // of a doctor whose permission was granted.  Re-check with that userId.
-    if (
-      !accessDecision.allowed &&
-      user?.role &&
-      DELEGATED_ACCESS_ROLES.includes(user.role) &&
-      query?.userId &&
-      query.userId !== userId
-    ) {
-      this.logger.log(
-        `Delegated access: ${user.role} ${userId} acting as ${query.userId} for document ${documentId}`,
-      );
-      accessDecision = await this.accessControlService.verifyAccess({
-        userId: query.userId,
-        documentId,
-        action: requiredAction as any,
-        context: accessContext,
-      });
-    }
-    // ── End delegated access fallback ──────────────────────────────────
+
 
     if (!accessDecision.allowed) {
       await this.accessControlService.logAccess({

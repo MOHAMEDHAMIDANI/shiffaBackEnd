@@ -88,6 +88,19 @@ export class AccessControlService {
                 );
               if (isDoctor.length > 0) {
                 hasFallbackAccess = true;
+              } else {
+                // Check if user is the clinic owner of the branch's clinic
+                const isOwner =
+                  await this.medicalDocumentRepository.manager.query(
+                    `SELECT 1 FROM clinic_owner co
+                     JOIN clinic c ON c.owner_id = co.id
+                     JOIN clinic_branch cb ON cb.clinic_id = c.id
+                     WHERE co.user_id = $1 AND cb.id = $2 LIMIT 1`,
+                    [params.userId, doc.branchId],
+                  );
+                if (isOwner.length > 0) {
+                  hasFallbackAccess = true;
+                }
               }
             }
           }
