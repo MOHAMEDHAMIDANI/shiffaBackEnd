@@ -10,6 +10,7 @@ import {
 import { AccessPolicyEntity } from './entity/access_policy.entity';
 import { AccessVerificationDto } from './dto/access-verification.dto';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
+import { security_level } from 'src/common/enum/all.enum';
 
 interface PolicyCheckResult {
   passed: boolean;
@@ -51,13 +52,15 @@ export class AccessControlService {
       try {
         const doc = await this.medicalDocumentRepository.findOne({
           where: { id: params.documentId },
-          select: ['id', 'userId', 'uploaderId', 'branchId'],
+          select: ['id', 'userId', 'uploaderId', 'branchId', 'securityLevel'],
         });
 
         if (doc) {
           let hasFallbackAccess = false;
 
-          if (
+          if (doc.securityLevel === security_level.PUBLIC) {
+            hasFallbackAccess = true;
+          } else if (
             doc.userId === params.userId ||
             doc.uploaderId === params.userId
           ) {
