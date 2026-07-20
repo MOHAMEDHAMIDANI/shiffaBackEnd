@@ -197,7 +197,7 @@ export class MedicalDocumentService {
         permission: permission_type.VIEW,
         expiresAt: permissionExpiry.toISOString(),
         grantedById: metadata.uploaderId,
-        patientId: metadata.userId || metadata.patientId,
+        patientId: metadata.patientId || null,
         purpose: 'Auto-granted on document upload',
         allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
       });
@@ -211,7 +211,7 @@ export class MedicalDocumentService {
           permission: permission_type.VIEW,
           expiresAt: permissionExpiry.toISOString(),
           grantedById: metadata.uploaderId,
-          patientId: metadata.userId,
+          patientId: metadata.patientId || null,
           purpose: 'Auto-granted to patient on document upload',
           allowedActions: ['VIEW', 'DOWNLOAD'],
         });
@@ -390,7 +390,7 @@ export class MedicalDocumentService {
           permission: permission_type.VIEW,
           expiresAt: permissionExpiry.toISOString(),
           grantedById: metadata.uploaderId,
-          patientId: metadata.userId || metadata.patientId,
+          patientId: metadata.patientId || null,
           purpose: 'Auto-granted on document upload',
           allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
         });
@@ -403,7 +403,7 @@ export class MedicalDocumentService {
             permission: permission_type.VIEW,
             expiresAt: permissionExpiry.toISOString(),
             grantedById: metadata.uploaderId,
-            patientId: metadata.userId,
+            patientId: metadata.patientId || null,
             purpose: 'Auto-granted to patient on document upload',
             allowedActions: ['VIEW', 'DOWNLOAD'],
           });
