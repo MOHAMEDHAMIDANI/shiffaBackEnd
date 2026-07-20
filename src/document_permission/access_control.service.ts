@@ -58,25 +58,40 @@ export class AccessControlService {
         if (doc) {
           let hasFallbackAccess = false;
 
+          this.logger.debug(
+            `[fallback] doc=${params.documentId} userId=${params.userId} branchId=${doc.branchId} secLevel=${doc.securityLevel} docOwner=${doc.userId} uploader=${doc.uploaderId}`,
+          );
+
           if (doc.securityLevel === security_level.PUBLIC) {
             hasFallbackAccess = true;
+            this.logger.debug(`[fallback] GRANTED via PUBLIC security level`);
           } else if (
             doc.userId === params.userId ||
             doc.uploaderId === params.userId
           ) {
             hasFallbackAccess = true;
+            this.logger.debug(`[fallback] GRANTED via owner/uploader match`);
           } else if (doc.branchId) {
-            // Check if user is active staff or doctor in the document's branch
+            // Check if user is active staff or doctor in the document's branch.
+            // Three cases are handled:
+            //   1. Staff directly assigned to this branch (s.branch_id = doc.branchId)
+            //   2. Staff with a branch-association record for this branch
+            //   3. Clinic-wide staff (branch_id IS NULL) whose clinic owns this branch
             const isStaff = await this.medicalDocumentRepository.manager.query(
-              `SELECT 1 FROM clinic_staff s 
-               LEFT JOIN staff_branch_associations sba ON s.id = sba.staff_id 
-               WHERE s.user_id = $1 AND s.status = 'ACTIVE' 
-               AND (s.branch_id = $2 OR sba.branch_id = $2) LIMIT 1`,
+              `SELECT s.id, s.status, s.branch_id FROM clinic_staff s
+               LEFT JOIN staff_branch_associations sba ON s.id = sba.staff_id
+               LEFT JOIN clinic_branch cb ON cb.clinic_id = s.clinic_id
+               WHERE s.user_id = $1 AND s.status = 'ACTIVE'
+               AND (s.branch_id = $2 OR sba.branch_id = $2 OR (s.branch_id IS NULL AND cb.id = $2)) LIMIT 1`,
               [params.userId, doc.branchId],
+            );
+            this.logger.debug(
+              `[fallback] isStaff rows=${isStaff.length} for user=${params.userId} branch=${doc.branchId}`,
             );
 
             if (isStaff.length > 0) {
               hasFallbackAccess = true;
+              this.logger.debug(`[fallback] GRANTED via staff branch membership`);
             } else {
               const isDoctor =
                 await this.medicalDocumentRepository.manager.query(
@@ -86,8 +101,12 @@ export class AccessControlService {
                  AND dba.branch_id = $2 LIMIT 1`,
                   [params.userId, doc.branchId],
                 );
+              this.logger.debug(
+                `[fallback] isDoctor rows=${isDoctor.length} for user=${params.userId} branch=${doc.branchId}`,
+              );
               if (isDoctor.length > 0) {
                 hasFallbackAccess = true;
+                this.logger.debug(`[fallback] GRANTED via doctor branch membership`);
               } else {
                 // Check if user is the clinic owner of the branch's clinic
                 const isOwner =
@@ -98,11 +117,23 @@ export class AccessControlService {
                      WHERE co.user_id = $1 AND cb.id = $2 LIMIT 1`,
                     [params.userId, doc.branchId],
                   );
+                this.logger.debug(
+                  `[fallback] isOwner rows=${isOwner.length} for user=${params.userId} branch=${doc.branchId}`,
+                );
                 if (isOwner.length > 0) {
                   hasFallbackAccess = true;
+                  this.logger.debug(`[fallback] GRANTED via clinic owner`);
+                } else {
+                  this.logger.warn(
+                    `[fallback] DENIED - user ${params.userId} is not staff/doctor/owner of branch ${doc.branchId}`,
+                  );
                 }
               }
             }
+          } else {
+            this.logger.warn(
+              `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader`,
+            );
           }
 
           if (hasFallbackAccess) {
