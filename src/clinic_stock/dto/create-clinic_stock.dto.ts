@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { stock_status } from 'src/common/enum/all.enum';
 
 export class CreateClinicStockDto {
@@ -47,7 +48,8 @@ export class CreateClinicStockDto {
   @IsOptional()
   status?: stock_status;
 
-  @IsNumber()
+  @Transform(({ value }) => (value === '' || value === null) ? null : Number(value))
+  @IsNumber({}, { message: 'unitCost must be a number' })
   @IsOptional()
   unitCost?: number;
 }

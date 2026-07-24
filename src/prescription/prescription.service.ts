@@ -30,6 +30,7 @@ import {
 import { isPrescriptionDispensable } from './prescription-status.util';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
+import { PrescriptionPrintConfigService } from 'src/prescription_print_config/prescription_print_config.service';
 
 export interface AuditContext {
   performedBy: string;
@@ -66,6 +67,7 @@ export class PrescriptionService {
     private readonly patientRepo: patientRepository,
     private readonly clinicMemberService: ClinicMemberService,
     private readonly queueRepository: QueueRepository,
+    private readonly printConfigService: PrescriptionPrintConfigService,
   ) {}
 
   // ─── Legal & Safety Guards (Decree 19-379) ────────────────
@@ -945,11 +947,17 @@ export class PrescriptionService {
         '',
     };
 
+    // Load doctor's print config (falls back to system defaults if not set)
+    const printConfig = await this.printConfigService.findEffectiveConfig(
+      prescription.doctorId,
+    );
+
     return this.pdfService.generatePdf(
       prescription,
       clinic,
       doctor,
       hasPsychotropic,
+      printConfig,
     );
   }
 }
