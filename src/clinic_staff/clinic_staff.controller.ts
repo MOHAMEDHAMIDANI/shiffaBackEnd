@@ -96,7 +96,7 @@ export class ClinicStaffController {
   // ==================== Audit Logs Endpoints ====================
 
   @Get('audit/clinic/:clinicId')
-  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Get audit logs for a clinic' })
   async getClinicAuditLogs(
@@ -108,7 +108,7 @@ export class ClinicStaffController {
   }
 
   @Get('audit/staff/:staffId')
-  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Get audit logs for a specific staff member' })
   async getStaffAuditLogs(@Param('staffId') staffId: string) {
@@ -190,7 +190,7 @@ export class ClinicStaffController {
 
   @Patch(':id/activate')
   @ApiOperation({ summary: 'Manually activate a staff member account' })
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   async activateStaff(@Param('id') id: string, @Req() req: Request) {
     const adminId = (req as any).user.sub;
@@ -199,7 +199,7 @@ export class ClinicStaffController {
 
   @Post(':id/resend-invitation')
   @ApiOperation({ summary: 'Resend invitation for a pending staff member' })
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   async resendInvitation(@Param('id') id: string, @Req() req: Request) {
     const adminId = (req as any).user.sub;
@@ -315,7 +315,12 @@ export class ClinicStaffController {
   }
 
   @Get('clinic/:clinicId/assignable-permissions')
-  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.SUPER_ADMIN,
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({
     summary:

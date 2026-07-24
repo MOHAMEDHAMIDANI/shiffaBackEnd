@@ -138,7 +138,7 @@ export class AppointmentController {
   // Public endpoint — no AuthGuard. Rate-limit via @Throttle once ThrottlerModule is added.
   @Post('guest-book')
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  // @Throttle({ default: { limit: 5, ttl: 60000 } })
   async guestBookAppointment(
     @Body() dto: GuestBookAppointmentDto,
     @Res() res: Response,

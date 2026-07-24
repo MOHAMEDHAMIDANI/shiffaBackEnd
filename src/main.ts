@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
@@ -10,7 +11,8 @@ import * as compression from 'compression';
 import * as Sentry from '@sentry/node';
 import { ConfiguredIoAdapter } from './common/adapters/configured-io.adapter';
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.set('trust proxy', 1); // Trust the reverse proxy to get real IPs
   app.enableShutdownHooks();
   app.useWebSocketAdapter(new ConfiguredIoAdapter(app));
   app.useGlobalPipes(

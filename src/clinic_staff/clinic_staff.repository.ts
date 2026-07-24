@@ -47,7 +47,23 @@ export class ClinicStaffRepository {
     clinicId: string,
     userId: string,
   ): Promise<ClinicStaffEntity> {
-    return this.repo.findOne({ where: { clinicId, userId } });
+    return this.repo
+      .createQueryBuilder('s')
+      .leftJoinAndSelect('s.user', 'user')
+      .leftJoinAndSelect('s.branch', 'branch')
+      .where('s.userId = :userId', { userId })
+      .andWhere(
+        `(
+          s.clinicId = :clinicId
+          OR EXISTS (
+            SELECT 1 FROM staff_branch_associations sba
+            INNER JOIN clinic_branch cb ON cb.id = sba.branch_id
+            WHERE sba.staff_id = s.id AND cb.clinic_id = :clinicId
+          )
+        )`,
+        { clinicId },
+      )
+      .getOne();
   }
 
   async findByClinic(
@@ -109,8 +125,7 @@ export class ClinicStaffRepository {
   async findByUser(userId: string): Promise<ClinicStaffEntity[]> {
     return this.repo.find({
       where: { userId },
-      relations: ['clinic', 'branch'],
-      // user relation is eager, customRole is eager
+      relations: ['clinic', 'branch', 'branchAssociations', 'branchAssociations.branch'],
     });
   }
 
