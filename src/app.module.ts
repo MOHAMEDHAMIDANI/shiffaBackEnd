@@ -48,6 +48,7 @@ import { DatabaseInitializerService } from './common/database-initializer.servic
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
 import { PrescriptionTemplateModule } from './prescription_template/prescription_template.module';
+import { PrescriptionPrintConfigModule } from './prescription_print_config/prescription_print_config.module';
 import { ClinicMemberModule } from './clinic_member/clinic_member.module';
 import { ClinicStaffModule } from './clinic_staff/clinic_staff.module';
 import { NotificationModule } from './notification/notification.module';
@@ -98,6 +99,7 @@ import { SpecialtyModule } from './specialty/specialty.module';
     ClinicApplicationModule,
     EncryptionModule,
     PrescriptionTemplateModule,
+    PrescriptionPrintConfigModule,
     ClinicMemberModule,
     ClinicStaffModule,
     NotificationModule,

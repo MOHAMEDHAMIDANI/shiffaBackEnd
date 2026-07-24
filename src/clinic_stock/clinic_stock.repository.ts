@@ -53,4 +53,13 @@ export class ClinicStockRepository {
     if (!res.affected)
       throw new NotFoundException('Clinic stock item not found');
   }
+
+  async findClinicWithOwner(clinicId: string) {
+    return this.clinicStockRepository.manager
+      .getRepository('ClinicEntity')
+      .findOne({
+        where: { id: clinicId },
+        relations: ['owner'],
+      });
+  }
 }

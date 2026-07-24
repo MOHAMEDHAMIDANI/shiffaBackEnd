@@ -63,12 +63,12 @@ export class ClinicMedicationStockService {
             recipientIds: [ownerUserId],
             channels: [NotificationChannel.IN_APP],
             context: {
-              itemName:
+              medicationName:
                 updated.customMedicationName ||
                 updated.medication?.nom_de_marque ||
                 updated.medication?.dci ||
                 'Medication',
-              currentQuantity: updated.quantity,
+              currentStock: updated.quantity,
               threshold: updated.threshold,
               unit: updated.unit,
             },

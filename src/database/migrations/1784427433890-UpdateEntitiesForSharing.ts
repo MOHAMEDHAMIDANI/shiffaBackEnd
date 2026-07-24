@@ -8,9 +8,17 @@ export class UpdateEntitiesForSharing1784427433890 implements MigrationInterface
         await queryRunner.query(`ALTER TABLE "document_permission" ALTER COLUMN "patientId" DROP NOT NULL`);
 
         // Medical Document
-        await queryRunner.query(`ALTER TABLE "medical_document" ADD "public_token" text`);
-        await queryRunner.query(`ALTER TABLE "medical_document" ADD CONSTRAINT "UQ_public_token" UNIQUE ("public_token")`);
-        await queryRunner.query(`ALTER TABLE "medical_document" ADD "public_token_created_at" TIMESTAMP WITH TIME ZONE`);
+        await queryRunner.query(`ALTER TABLE "medical_document" ADD COLUMN IF NOT EXISTS "public_token" text`);
+        await queryRunner.query(`
+            DO $$ BEGIN
+                ALTER TABLE "medical_document" ADD CONSTRAINT "UQ_public_token" UNIQUE ("public_token");
+            EXCEPTION
+                WHEN duplicate_object THEN null;
+                WHEN duplicate_table THEN null;
+                WHEN duplicate_alias THEN null;
+            END $$;
+        `);
+        await queryRunner.query(`ALTER TABLE "medical_document" ADD COLUMN IF NOT EXISTS "public_token_created_at" TIMESTAMP WITH TIME ZONE`);
 
         // Ensure security_level enum exists
         await queryRunner.query(`
@@ -22,7 +30,7 @@ export class UpdateEntitiesForSharing1784427433890 implements MigrationInterface
         `);
 
         // Medical Record
-        await queryRunner.query(`ALTER TABLE "medical_record" ADD "securityLevel" "public"."security_level" DEFAULT 'PRIVATE'`);
+        await queryRunner.query(`ALTER TABLE "medical_record" ADD COLUMN IF NOT EXISTS "securityLevel" "public"."security_level" DEFAULT 'PRIVATE'`);
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {

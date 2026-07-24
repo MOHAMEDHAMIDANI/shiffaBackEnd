@@ -22,6 +22,7 @@ import { PatientModule } from 'src/patient/patient.module';
 import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 import { forwardRef } from '@nestjs/common';
 import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
+import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
     forwardRef(() => PatientModule),
     ClinicMemberModule,
     forwardRef(() => ClinicQueueModule),
+    PrescriptionPrintConfigModule,
   ],
   controllers: [PrescriptionController],
   providers: [
