@@ -17,7 +17,14 @@ import { CreateDoctorLeaveRequestDto } from './dto/create-doctor_leave.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type, leave_request_status } from 'src/common/enum/all.enum';
+import { PermissionsGuard } from 'src/common/guards/permissions.guard';
+import { Permissions } from 'src/common/decorators/permissions.decorator';
+import {
+  role_type,
+  leave_request_status,
+  staff_permission,
+  ALL_CLINIC_ROLES,
+} from 'src/common/enum/all.enum';
 import { Request } from 'express';
 import { ReviewDoctorLeaveRequestDto } from './dto/review-doctor_leave.dto';
 import {
@@ -27,7 +34,7 @@ import {
 } from './dto/resolve-conflict.dto';
 
 @Controller('doctor-leave')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, PermissionsGuard)
 export class DoctorLeaveController {
   constructor(private readonly service: DoctorLeaveService) {}
 
@@ -72,7 +79,12 @@ export class DoctorLeaveController {
    * Get leave requests for clinics owned by the current owner
    */
   @Get('owner')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   findForOwner(
     @Req() req: Request,
     @Query(
@@ -114,7 +126,12 @@ export class DoctorLeaveController {
    * 💰 Credits will be deducted upon approval
    */
   @Patch(':id/approve')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   approve(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -127,7 +144,12 @@ export class DoctorLeaveController {
    *  Only PENDING requests can be rejected
    */
   @Patch(':id/reject')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   reject(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -204,7 +226,12 @@ export class DoctorLeaveController {
    * Convenient bulk operation for "cancel all and approve"
    */
   @Post(':id/conflicts/cancel-all')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   cancelAllConflicts(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CancelAllConflictsDto,
@@ -221,7 +248,12 @@ export class DoctorLeaveController {
    * Get credit balance for a doctor at a specific branch
    */
   @Get('credits/:doctorId/:branchId')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   getCreditBalance(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
@@ -233,7 +265,12 @@ export class DoctorLeaveController {
    * Get credit transaction history
    */
   @Get('credits/:doctorId/:branchId/history')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   getCreditHistory(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
@@ -253,7 +290,12 @@ export class DoctorLeaveController {
    * Add credits to a doctor (accrual, adjustment)
    */
   @Post('credits/:doctorId/:branchId/add')
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
+  @Permissions(staff_permission.MANAGE_STAFF)
   addCredits(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,

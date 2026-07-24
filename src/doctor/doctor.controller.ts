@@ -18,8 +18,10 @@ import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
+import { role_type, ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
 import { Request } from 'express';
+import { PermissionsGuard } from 'src/common/guards/permissions.guard';
+import { Permissions } from 'src/common/decorators/permissions.decorator';
 import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
@@ -35,6 +37,9 @@ export class DoctorController {
   ) {}
 
   @Post()
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
     return this.service.create(CreateDoctorDto, userId);
@@ -76,6 +81,9 @@ export class DoctorController {
   }
 
   @Patch(':id/activate')
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   activate(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -85,6 +93,9 @@ export class DoctorController {
   }
 
   @Post(':id/resend-invitation')
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   resendInvitation(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -100,6 +111,9 @@ export class DoctorController {
   }
 
   @Patch(':id')
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -110,6 +124,9 @@ export class DoctorController {
   }
 
   @Patch('raw/:id')
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   updateRaw(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() payload: Record<string, any>,
@@ -118,6 +135,9 @@ export class DoctorController {
   }
 
   @Delete(':id')
+  @UseGuards(PermissionsGuard)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
   remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.remove(id);
   }

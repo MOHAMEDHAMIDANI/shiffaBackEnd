@@ -13,6 +13,8 @@ import { AppointmentModule } from 'src/appointment/appointment.module';
 import { DoctorLeaveBranchRepository } from './doctor_leave_branch.repository';
 import { DoctorLeaveBranchEntity } from './entity/doctor_leave_branch.entity';
 import { DoctorBranchAssociationModule } from '../doctor-branch-association/doctor-branch-association.module';
+import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 // 🆕 NEW entities and repositories
 import { LeaveCreditTransactionEntity } from './entity/leave_credit_transaction.entity';
 import { LeaveAppointmentConflictEntity } from './entity/leave_appointment_conflict.entity';
@@ -33,6 +35,8 @@ import { LeaveConflictRepository } from './repositories/leave_conflict.repositor
     ClinicOwnerModule,
     AppointmentModule,
     DoctorBranchAssociationModule,
+    ClinicStaffModule,
+    ClinicBranchModule,
   ],
   controllers: [DoctorLeaveController],
   providers: [

@@ -39,6 +39,8 @@ import {
   CancelAllConflictsDto,
 } from './dto/resolve-conflict.dto';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository';
+import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // INTERFACES
@@ -50,7 +52,7 @@ interface RequestUser {
 }
 
 interface OwnerContext {
-  owner: ClinicOwnerEntity;
+  owner: any;
   clinicIds: Set<string>;
   branchToClinic: Map<string, string>;
 }
@@ -152,6 +154,8 @@ export class DoctorLeaveService {
     private readonly eventEmitter: EventEmitter2,
     @InjectEntityManager()
     private readonly entityManager: EntityManager,
+    private readonly clinicStaffRepository: ClinicStaffRepository,
+    private readonly clinicBranchRepository: ClinicBranchRepository,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1007,28 +1011,62 @@ export class DoctorLeaveService {
     return { startDate, endDate };
   }
 
-  private async resolveOwnerContext(ownerId?: string): Promise<OwnerContext> {
-    if (!ownerId) {
-      throw new ForbiddenException('Clinic owner context is required');
+  private async resolveOwnerContext(adminId?: string): Promise<{
+    owner: any;
+    clinicIds: Set<string>;
+    branchToClinic: Map<string, string>;
+  }> {
+    if (!adminId) {
+      throw new ForbiddenException('Clinic admin context is required');
     }
 
-    const owner = await this.clinicOwnerRepository.findOneById(ownerId);
-    if (!owner) throw new NotFoundException('Clinic owner not found');
-
-    if (!owner.clinics?.length) {
-      throw new BadRequestException('Clinic owner does not own any clinics');
-    }
-
-    const clinicIds = new Set(owner.clinics.map((clinic) => clinic.id));
-    const branchToClinic = new Map<string, string>();
-
-    owner.clinics.forEach((clinic) => {
-      clinic.branches?.forEach((branch) => {
-        branchToClinic.set(branch.id, clinic.id);
+    const owner = await this.clinicOwnerRepository.findOneById(adminId);
+    if (owner?.clinics?.length) {
+      const clinicIds = new Set<string>();
+      const branchToClinic = new Map<string, string>();
+      owner.clinics.forEach((clinic) => {
+        clinicIds.add(clinic.id);
+        clinic.branches?.forEach((branch) => {
+          branchToClinic.set(branch.id, clinic.id);
+        });
       });
-    });
+      return { owner, clinicIds, branchToClinic };
+    }
 
-    return { owner, clinicIds, branchToClinic };
+    // Try resolving as clinic staff
+    const staffRecords = await this.clinicStaffRepository.findByUser(adminId);
+
+    if (staffRecords && staffRecords.length > 0) {
+      const clinicIds = new Set<string>();
+      const branchToClinic = new Map<string, string>();
+
+      for (const record of staffRecords) {
+        if ((record.status as string) !== 'ACTIVE') continue;
+        clinicIds.add(record.clinicId);
+
+        // Add branches from the direct clinicId
+        const directBranches = await this.clinicBranchRepository.findAllByClinicId(record.clinicId);
+        for (const branch of directBranches) {
+          branchToClinic.set(branch.id, record.clinicId);
+        }
+
+        // Also add branches from staff_branch_associations (multi-branch staff)
+        if (record.branchAssociations?.length) {
+          for (const assoc of record.branchAssociations) {
+            if (assoc.branch?.id && assoc.branch?.clinicId) {
+              clinicIds.add(assoc.branch.clinicId);
+              branchToClinic.set(assoc.branch.id, assoc.branch.clinicId);
+            }
+          }
+        }
+      }
+
+      if (clinicIds.size > 0) {
+        return { owner: { userId: adminId }, clinicIds, branchToClinic };
+      }
+    }
+
+    throw new NotFoundException('Clinic owner or staff not found');
   }
 
   private async assertDoctorOwnership(

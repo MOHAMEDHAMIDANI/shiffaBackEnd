@@ -164,6 +164,13 @@ export class ClinicBranchRepository {
     });
   }
 
+  async findAllByClinicId(clinicId: string): Promise<ClinicBranchEntity[]> {
+    return this.clinicBranchRepository.find({
+      where: { clinicId },
+      order: { isMainBranch: 'DESC', createdAt: 'ASC' },
+    });
+  }
+
   async findAllWithClinic(): Promise<ClinicBranchEntity[]> {
     return this.clinicBranchRepository.find({
       order: { createdAt: 'DESC' },

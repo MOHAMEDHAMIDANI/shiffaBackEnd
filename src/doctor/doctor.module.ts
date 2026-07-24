@@ -19,6 +19,8 @@ import { OtpModule } from 'src/otp/otp.module';
 import { RatingModule } from '../rating/rating.module';
 import { SearchModule } from 'src/search/search.module';
 import { SubscriptionModule } from 'src/subscription/subscription.module';
+import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
+import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 
 @Module({
   imports: [
@@ -32,6 +34,8 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
     forwardRef(() => RatingModule),
     forwardRef(() => SearchModule),
     forwardRef(() => SubscriptionModule),
+    ClinicStaffModule,
+    forwardRef(() => ClinicBranchModule),
   ],
   controllers: [DoctorController, PublicDoctorController],
   providers: [
