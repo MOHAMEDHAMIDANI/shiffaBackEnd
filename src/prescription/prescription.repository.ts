@@ -173,6 +173,11 @@ export class PrescriptionRepository {
         doctorId: filters.doctorId,
       });
     }
+    if (filters?.visitId) {
+      qb.andWhere('prescription.visitId = :visitId', {
+        visitId: filters.visitId,
+      });
+    }
     if (filters?.startDate) {
       qb.andWhere('prescription.prescriptionDate >= :startDate', {
         startDate: filters.startDate,

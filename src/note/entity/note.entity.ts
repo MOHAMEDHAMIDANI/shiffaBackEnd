@@ -8,6 +8,7 @@ import {
 } from 'src/encryption/encryption-transformer.factory';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -72,6 +73,14 @@ export class NoteEntity {
 
   @Column({ type: 'boolean', default: false })
   isAfterVisitNote: boolean;
+
+  @Column({ type: 'uuid', name: 'visit_id', nullable: true })
+  @Index()
+  visitId: string;
+
+  @ManyToOne(() => VisitEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'visit_id' })
+  visit?: VisitEntity;
 
   @Column({
     type: 'text',

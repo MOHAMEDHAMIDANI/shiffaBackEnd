@@ -87,6 +87,7 @@ export class NoteService {
     limit?: number,
     userId?: string,
     branchId?: string,
+    visitId?: string,
   ): Promise<{ data: NoteEntity[]; total?: number }> {
     if (page && limit) {
       const result = await this.noteRepository.findNotesByPatientIdPaginated(
@@ -107,22 +108,29 @@ export class NoteService {
         result.data = result.data.filter((note) => note.branchId === branchId);
       }
 
+      // Filter by visit if visitId provided
+      if (visitId) {
+        result.data = result.data.filter((note) => note.visitId === visitId);
+      }
+
       return result;
     }
 
-    let notes = await this.noteRepository.findNotesByPatientId(patientId);
+    let data = await this.noteRepository.findNotesByPatientId(patientId);
 
-    // Filter based on user access if userId provided
     if (userId) {
-      notes = notes.filter((note) => this.canUserAccessNote(note, userId));
+      data = data.filter((note) => this.canUserAccessNote(note, userId));
     }
 
-    // Filter by branch if branchId provided
     if (branchId) {
-      notes = notes.filter((note) => note.branchId === branchId);
+      data = data.filter((note) => note.branchId === branchId);
     }
 
-    return { data: notes };
+    if (visitId) {
+      data = data.filter((note) => note.visitId === visitId);
+    }
+
+    return { data, total: data.length };
   }
 
   /**

@@ -135,11 +135,12 @@ export class BillingController {
     @GetUserClinicId() clinicId: string,
     @Query('patientId') patientId?: string,
     @Query('doctorId') doctorId?: string,
+    @Query('visitId') visitId?: string,
     @Query('clinicId') queryClinicId?: string,
   ) {
     const cid = clinicId || queryClinicId;
     if (!cid) throw new BadRequestException('clinicId is required');
-    return this.billingService.findInvoices(cid, patientId, doctorId);
+    return this.billingService.findInvoices(cid, patientId, doctorId, visitId);
   }
 
   @Get('invoices/:id')

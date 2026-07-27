@@ -58,6 +58,10 @@ export class CreateNoteDto {
   @IsOptional()
   isAfterVisitNote?: boolean;
 
+  @IsUUID()
+  @IsOptional()
+  visitId?: string;
+
   @IsString()
   @IsOptional()
   summary?: string;

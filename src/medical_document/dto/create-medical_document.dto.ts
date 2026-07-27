@@ -22,6 +22,10 @@ export class CreateMedicalDocumentDto {
   branchId?: string;
 
   @IsUUID()
+  @IsOptional()
+  visitId?: string;
+
+  @IsUUID()
   @IsNotEmpty()
   uploaderId: string;
 

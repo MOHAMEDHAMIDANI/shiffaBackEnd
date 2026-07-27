@@ -12,6 +12,7 @@ import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.
 import { PrescriptionItemEntity } from 'src/prescription_item/entity/prescription_item.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -156,6 +157,14 @@ export class PrescriptionEntity {
 
   @Column({ type: 'int', default: 0 })
   numberOfRenewals: number;
+
+  @Column({ type: 'uuid', name: 'visit_id', nullable: true })
+  @Index()
+  visitId: string;
+
+  @ManyToOne(() => VisitEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'visit_id' })
+  visit?: VisitEntity;
 
   @Column({ type: 'int', default: 90 })
   validityPeriodDays: number;
