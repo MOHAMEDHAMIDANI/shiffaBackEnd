@@ -62,6 +62,7 @@ export class MedicalDocumentController {
     @Body('userId') userId: string,
     @Body('patientId') patientId: string,
     @Body('branchId') branchId: string,
+    @Body('visitId') visitId: string,
     @Body('uploaderId') uploaderId: string,
     @Body('uploaderType') uploaderType: string,
     @Body('documentType') documentType: string,
@@ -102,8 +103,9 @@ export class MedicalDocumentController {
       description,
       securityLevel:
         (securityLevel as security_level) || security_level.PRIVATE,
-      documentDate,
+      documentDate: documentDate || new Date().toISOString(),
       tags: parsedTags,
+      visitId,
     });
   }
 
@@ -339,6 +341,7 @@ export class MedicalDocumentController {
   async getPatientDocuments(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId?: string,
+    @Query('visitId') visitId?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
@@ -350,6 +353,7 @@ export class MedicalDocumentController {
       page,
       limit,
       branchId,
+      visitId,
     );
   }
 

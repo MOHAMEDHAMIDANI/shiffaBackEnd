@@ -14,6 +14,7 @@ import {
   OneToMany,
 } from 'typeorm';
 import { DocumentRecordLinkEntity } from 'src/document_record_link/entity/document_record_link.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 
 @Entity('medical_record')
 export class MedicalRecordEntity {
@@ -43,6 +44,15 @@ export class MedicalRecordEntity {
   @Column({ name: 'branch_id', nullable: true })
   @Index()
   branchId: string;
+
+  /** Optional visit this record was created during */
+  @ManyToOne(() => VisitEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'visit_id' })
+  visit: VisitEntity;
+
+  @Column({ name: 'visit_id', nullable: true })
+  @Index()
+  visitId: string;
 
   @Column({ type: 'varchar', length: 100 })
   recordType: string;

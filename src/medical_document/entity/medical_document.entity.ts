@@ -7,6 +7,7 @@ import {
 } from 'src/encryption/encryption-transformer.factory';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -144,6 +145,14 @@ export class MedicalDocumentEntity {
 
   @Column({ type: 'boolean', default: false })
   isArchived: boolean;
+
+  @Column({ type: 'uuid', name: 'visit_id', nullable: true })
+  @Index()
+  visitId: string;
+
+  @ManyToOne(() => VisitEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'visit_id' })
+  visit?: VisitEntity;
 
   // ─── v2 chunked encryption columns ─────────────────────────────────────────
   // Default 1 = legacy single-blob format. 2 = chunked + range-streamable format.

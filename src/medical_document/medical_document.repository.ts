@@ -62,8 +62,9 @@ export class MedicalDocumentRepository {
     page: number = 1,
     limit: number = 10,
     branchId?: string,
+    visitId?: string,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
-    const whereConditions: any[] = [{ patientId }];
+    let whereConditions: any[] = [{ patientId }];
     if (userId) whereConditions.push({ userId });
 
     // If branchId is provided, add branch filter to each condition
@@ -72,14 +73,15 @@ export class MedicalDocumentRepository {
         ...c,
         branchId,
       }));
-      const [data, total] = await this.medicalDocumentRepository.findAndCount({
-        where: branchFiltered,
-        relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
-        order: { createdAt: 'DESC' },
-        skip: (page - 1) * limit,
-        take: limit,
-      });
-      return { data, total };
+      whereConditions = branchFiltered;
+    }
+
+    if (visitId) {
+      const visitFiltered: any[] = whereConditions.map((c) => ({
+        ...c,
+        visitId,
+      }));
+      whereConditions = visitFiltered;
     }
 
     const [data, total] = await this.medicalDocumentRepository.findAndCount({

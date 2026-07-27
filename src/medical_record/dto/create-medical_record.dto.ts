@@ -21,6 +21,10 @@ export class CreateMedicalRecordDto {
   @IsOptional()
   branchId?: string;
 
+  @IsUUID()
+  @IsOptional()
+  visitId?: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)

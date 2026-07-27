@@ -44,6 +44,10 @@ export class CreatePrescriptionDto {
   @IsOptional()
   appointmentId?: string;
 
+  @IsUUID()
+  @IsOptional()
+  visitId?: string;
+
   @IsString()
   @IsOptional()
   @MaxLength(100)

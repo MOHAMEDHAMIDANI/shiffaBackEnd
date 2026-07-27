@@ -67,6 +67,7 @@ export class MedicalDocumentService {
       securityLevel?: security_level;
       documentDate: string;
       tags?: string[];
+      visitId?: string;
     },
   ): Promise<MedicalDocumentEntity> {
     // Must have at least one: userId or patientId
@@ -180,6 +181,7 @@ export class MedicalDocumentService {
       description: metadata.description || null,
       securityLevel: metadata.securityLevel || security_level.PRIVATE,
       documentDate: new Date(metadata.documentDate),
+      visitId: metadata.visitId || null,
       tags: metadata.tags || [],
       publicToken,
       publicTokenCreatedAt,
@@ -249,6 +251,7 @@ export class MedicalDocumentService {
       securityLevel?: security_level;
       documentDate: string;
       tags?: string[];
+      visitId?: string;
     },
   ): Promise<MedicalDocumentEntity> {
     if (!metadata.userId && !metadata.patientId) {
@@ -378,6 +381,7 @@ export class MedicalDocumentService {
         tags: metadata.tags || [],
         publicToken,
         publicTokenCreatedAt,
+        visitId: metadata.visitId || null,
       });
 
       // ── Step 6: auto-grant permissions ─────────────────────────────────────
@@ -794,6 +798,7 @@ export class MedicalDocumentService {
     page: number = 1,
     limit: number = 10,
     branchId?: string,
+    visitId?: string,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
     if (!patientId) {
       throw new BadRequestException('Patient ID is required');
@@ -804,6 +809,7 @@ export class MedicalDocumentService {
       page,
       limit,
       branchId,
+      visitId,
     );
   }
 

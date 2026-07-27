@@ -26,6 +26,10 @@ export class FilterPrescriptionDto {
   @IsOptional()
   doctorId?: string;
 
+  @IsUUID('4')
+  @IsOptional()
+  visitId?: string;
+
   @IsDateString()
   @IsOptional()
   startDate?: string;
