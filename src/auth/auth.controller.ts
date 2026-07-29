@@ -155,6 +155,42 @@ export class AuthController {
     );
   }
 
+  /**
+   * Creates a Hospital Owner account.
+   * Hospital owners use the CLINIC_OWNER role — the hospital is a Clinic entity
+   * with facilityType = HOSPITAL, created afterwards via /clinic/createClinicWithFirstBranch.
+   */
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createHospitalOwnerUser')
+  async createHospitalOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.CLINIC_OWNER,
+      response,
+    );
+  }
+
+  /**
+   * Creates a Radiology Center Owner account.
+   */
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createRadiologyOwnerUser')
+  async createRadiologyOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.RADIOLOGY_OWNER,
+      response,
+    );
+  }
+
   @Get('/myProfile')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)

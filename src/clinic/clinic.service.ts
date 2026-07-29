@@ -31,7 +31,7 @@ import { StaffBranchAssociationRepository } from 'src/clinic_staff/staff_branch_
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { role_type, ClinicMode } from 'src/common/enum/all.enum';
+import { role_type, ClinicMode, FacilityType, ROLE_TO_FACILITY_TYPE } from 'src/common/enum/all.enum';
 import { DataSource } from 'typeorm';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
@@ -121,10 +121,15 @@ export class ClinicService {
       // We use the repositories but we should ideally use manager for transaction
       // However, if the repositories use the default connection, it might not be transactional
       // Let's assume for now we use manager to save entities directly if repositories aren't transaction-aware
+      // Auto-infer facilityType from the owner's role — never trust the DTO for this
+      const inferredFacilityType =
+        ROLE_TO_FACILITY_TYPE[request.user.role as role_type] ?? FacilityType.CLINIC;
+
       const clinic = manager.create(ClinicEntity, {
         id: uuidv4(),
         owner: clinic_owner,
         ownerId: clinic_owner.id,
+        facilityType: inferredFacilityType,
         ...createClinicDto,
       });
       const savedClinic = await manager.save(ClinicEntity, clinic);
@@ -164,6 +169,7 @@ export class ClinicService {
     this.eventEmitter.emit('clinic.created', {
       clinicId: savedClinic.id,
       clinicOwnerId: request.user.sub,
+      facilityType: savedClinic.facilityType,
     });
 
     this.eventEmitter.emit('branch.created', {
@@ -464,7 +470,7 @@ export class ClinicService {
     const userRole = request.user.role;
 
     // Clinic owner path
-    if (userRole === role_type.CLINIC_OWNER) {
+    if (['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER'].includes(userRole)) {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
       return clinic_owner.clinics;
@@ -500,8 +506,8 @@ export class ClinicService {
     const userId = request.user.sub;
     const userRole = request.user.role;
 
-    // Clinic owner — return all branches
-    if (userRole === role_type.CLINIC_OWNER) {
+    // Clinic owner - return all branches
+    if (['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER'].includes(userRole)) {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
       const clinic = await this.clinicRepository.findOneById(

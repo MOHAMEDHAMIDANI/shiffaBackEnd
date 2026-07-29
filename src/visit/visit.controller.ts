@@ -21,18 +21,12 @@ import {
 } from './dto/visit.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserClinicId, GetUserId } from 'src/common/decorators';
-import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
-import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 
 @ApiTags('Visits')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
-@RequirePlan([
-  SubscriptionPlanTier.SOLO,
-  SubscriptionPlanTier.CLINIC,
-  SubscriptionPlanTier.PREMIUM,
-  SubscriptionPlanTier.ENTERPRISE,
-])
+@RequireFeature('medical_records')
 @Controller('visits')
 export class VisitController {
   constructor(private readonly visitService: VisitService) {}

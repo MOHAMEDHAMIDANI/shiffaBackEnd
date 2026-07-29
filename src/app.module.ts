@@ -79,8 +79,9 @@ import { MemoryCacheModule } from './cache/memory-cache.module';
 import { PgBossModule } from './common/pg-boss/pg-boss.module';
 
 // Healthcare Ecosystem Modules
-import { PharmacyModule } from './pharmacy/pharmacy.module';
-import { LaboratoryModule } from './laboratory/laboratory.module';
+// PharmacyModule, LaboratoryModule deprecated — unified into ClinicEntity with facilityType
+// import { PharmacyModule } from './pharmacy/pharmacy.module';
+// import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
@@ -88,6 +89,8 @@ import { CommunityRequestModule } from './community_request/community-request.mo
 
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
+import { OrdersModule } from './orders/orders.module';
+import { ServiceUnitModule } from './service-unit/service-unit.module';
 
 @Module({
   imports: [
@@ -131,9 +134,9 @@ import { SpecialtyModule } from './specialty/specialty.module';
           : false,
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: configService.get<string>('NODE_ENV') !== 'production',
+        synchronize: false,
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
-        migrationsRun: configService.get<string>('NODE_ENV') === 'production',
+        migrationsRun: false,
         logging: false,
         retryAttempts: 10,
         retryDelay: 3000,
@@ -176,8 +179,9 @@ import { SpecialtyModule } from './specialty/specialty.module';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
-    PharmacyModule,
-    LaboratoryModule,
+    // PharmacyModule, LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
+    // PharmacyModule,
+    // LaboratoryModule,
     HospitalModule,
     ServiceRequestModule,
     VitalsModule,
@@ -192,6 +196,9 @@ import { SpecialtyModule } from './specialty/specialty.module';
         },
       ],
     }),
+
+    OrdersModule,
+    ServiceUnitModule,
   ],
   controllers: [CsrfController],
   providers: [

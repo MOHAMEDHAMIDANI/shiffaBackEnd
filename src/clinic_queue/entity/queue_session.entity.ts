@@ -21,18 +21,25 @@ import {
 import { QueueTicketEntity } from './queue_ticket.entity';
 
 @Entity('queue_session')
-@Unique(['doctorId', 'branchId', 'date'])
 export class QueueSessionEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => DoctorEntity)
+  @ManyToOne(() => DoctorEntity, { nullable: true, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
   @Index()
-  @Column({ name: 'doctor_id' })
+  @Column({ name: 'doctor_id', nullable: true })
   doctorId: string;
+
+  @ManyToOne('ServiceUnitEntity', { nullable: true, onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'service_unit_id' })
+  serviceUnit: any;
+
+  @Index()
+  @Column({ name: 'service_unit_id', nullable: true })
+  serviceUnitId: string;
 
   @ManyToOne(() => ClinicBranchEntity)
   @JoinColumn({ name: 'branch_id' })

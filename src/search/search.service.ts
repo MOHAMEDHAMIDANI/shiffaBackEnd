@@ -430,16 +430,17 @@ export class SearchService {
     limit = 20,
     skip = 0,
   ) {
-    const query = this.pharmacyBranchRepo
+    const query = this.branchRepo
       .createQueryBuilder('branch')
-      .leftJoinAndSelect('branch.pharmacy', 'pharmacy')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
       .where('branch.isActive = :active', { active: true })
-      .andWhere('pharmacy.isActive = :pActive', { pActive: true });
+      .andWhere('clinic.isActive = :cActive', { cActive: true })
+      .andWhere('clinic.facilityType = :fType', { fType: 'PHARMACY' });
 
     const searchText = params.q;
     if (searchText) {
       query.andWhere(
-        '(pharmacy.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
         { text: `%${searchText}%` },
       );
     }
@@ -457,18 +458,18 @@ export class SearchService {
     const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
-      pharmacyId: b.pharmacyId,
+      pharmacyId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
       type: 'pharmacy',
-      name: b.pharmacy.name,
+      name: b.clinic.name,
       address: b.address,
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
-      isVerified: b.pharmacy.isVerified,
+      isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,
-      logoImageUrl: b.logoImageUrl || b.pharmacy.logoImageUrl,
+      logoImageUrl: b.logoImageUrl || b.clinic.logoImageUrl,
       openingTime: b.openingTime,
       closingTime: b.closingTime,
       openDays: b.openDays,
@@ -485,16 +486,17 @@ export class SearchService {
     limit = 20,
     skip = 0,
   ) {
-    const query = this.labBranchRepo
+    const query = this.branchRepo
       .createQueryBuilder('branch')
-      .leftJoinAndSelect('branch.laboratory', 'lab')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
       .where('branch.isActive = :active', { active: true })
-      .andWhere('lab.isActive = :lActive', { lActive: true });
+      .andWhere('clinic.isActive = :cActive', { cActive: true })
+      .andWhere('clinic.facilityType = :fType', { fType: 'LABORATORY' });
 
     const searchText = params.q;
     if (searchText) {
       query.andWhere(
-        '(lab.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
         { text: `%${searchText}%` },
       );
     }
@@ -510,19 +512,19 @@ export class SearchService {
     const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
-      labId: b.laboratoryId,
+      labId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
       type: 'laboratory',
-      name: b.laboratory.name,
-      accreditation: b.laboratory.accreditation,
+      name: b.clinic.name,
+      accreditation: b.clinic.facilityConfig?.accreditation || null,
       address: b.address,
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
-      isVerified: b.laboratory.isVerified,
+      isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,
-      logoImageUrl: b.laboratory.logoImageUrl,
+      logoImageUrl: b.clinic.logoImageUrl,
       openingTime: b.openingTime,
       closingTime: b.closingTime,
       openDays: b.openDays,

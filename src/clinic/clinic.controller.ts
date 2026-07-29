@@ -32,7 +32,12 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(role_type.CLINIC_OWNER)
+@Roles(
+  role_type.CLINIC_OWNER,
+  role_type.PHARMACY_OWNER,
+  role_type.LAB_OWNER,
+  role_type.RADIOLOGY_OWNER,
+)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 export class ClinicController {
   constructor(

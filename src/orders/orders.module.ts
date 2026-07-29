@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { OrdersService } from './orders.service';
+import { OrdersController } from './orders.controller';
+import { AncillaryOrderEntity } from './entity/ancillary_order.entity';
+import { RadiologyOrderDetailEntity } from './entity/radiology_order_detail.entity';
+import { RadiologyResultEntity } from './entity/radiology_result.entity';
+import { LabOrderDetailEntity } from './entity/lab_order_detail.entity';
+import { LabResultEntity } from './entity/lab_result.entity';
+import { PharmacyOrderDetailEntity } from './entity/pharmacy_order_detail.entity';
+import { PatientDocumentRequestEntity } from './entity/patient_document_request.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
+
+import { DicomWorklistService } from './dicom-worklist.service';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      AncillaryOrderEntity,
+      RadiologyOrderDetailEntity,
+      RadiologyResultEntity,
+      LabOrderDetailEntity,
+      LabResultEntity,
+      PharmacyOrderDetailEntity,
+      PatientDocumentRequestEntity,
+      PatientEntity,
+      UserEntity,
+    ]),
+  ],
+  providers: [OrdersService, DicomWorklistService],
+  controllers: [OrdersController],
+  exports: [OrdersService, DicomWorklistService],
+})
+export class OrdersModule {}

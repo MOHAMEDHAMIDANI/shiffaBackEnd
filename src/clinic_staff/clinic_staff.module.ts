@@ -17,6 +17,7 @@ import { ClinicStaffService } from './clinic_staff.service';
 import { ClinicStaffController } from './clinic_staff.controller';
 import { UserModule } from 'src/user/user.module';
 import { ClinicModule } from 'src/clinic/clinic.module';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
@@ -33,6 +34,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
       ClinicRoleEntity,
       ClinicStaffAuditLogEntity,
       StaffBranchAssociationEntity,
+      ClinicEntity,
     ]),
     forwardRef(() => SubscriptionModule),
     forwardRef(() => UserModule),

@@ -434,16 +434,14 @@ export class AuthService {
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
       if (doctor) payload.doctorId = doctor.id;
-    } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource
-        .getRepository(PharmacyEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (pharmacy) payload.pharmacyId = pharmacy.id;
-    } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource
-        .getRepository(LaboratoryEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (lab) payload.labId = lab.id;
+    } else if (
+      user.role === role_type.CLINIC_OWNER ||
+      user.role === role_type.PHARMACY_OWNER ||
+      user.role === role_type.LAB_OWNER ||
+      user.role === role_type.RADIOLOGY_OWNER
+    ) {
+      const owner = await this.clinicOwnerRepository.findOneById(user.id);
+      if (owner) payload.ownerId = owner.id;
     }
 
     const accessToken = this.jwtService.sign(payload, {
@@ -521,16 +519,14 @@ export class AuthService {
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
       if (doctor) userPayload.doctorId = doctor.id;
-    } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource
-        .getRepository(PharmacyEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (pharmacy) userPayload.pharmacyId = pharmacy.id;
-    } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource
-        .getRepository(LaboratoryEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (lab) userPayload.labId = lab.id;
+    } else if (
+      user.role === role_type.CLINIC_OWNER ||
+      user.role === role_type.PHARMACY_OWNER ||
+      user.role === role_type.LAB_OWNER ||
+      user.role === role_type.RADIOLOGY_OWNER
+    ) {
+      const owner = await this.clinicOwnerRepository.findOneById(user.id);
+      if (owner) userPayload.ownerId = owner.id;
     }
 
     const accessToken = this.jwtService.sign(userPayload, {
@@ -942,6 +938,13 @@ export class AuthService {
     });
 
     await this.userRepository.save(user);
+
+    const owner = await this.clinicOwnerRepository.createCLinicOwner(
+      'AUTO_GENERATED_LICENSE',
+      user,
+    );
+    await this.clinicOwnerRepository.save(owner);
+
     return res.send({ message: `${role} user created successfully` });
   }
 
@@ -969,7 +972,12 @@ export class AuthService {
               lastName: user.lastName,
             } as any);
           } catch {}
-        } else if (testUser.role === role_type.CLINIC_OWNER) {
+        } else if (
+          testUser.role === role_type.CLINIC_OWNER ||
+          testUser.role === role_type.PHARMACY_OWNER ||
+          testUser.role === role_type.LAB_OWNER ||
+          testUser.role === role_type.RADIOLOGY_OWNER
+        ) {
           try {
             const owner = await this.clinicOwnerRepository.createCLinicOwner(
               'TEST_LICENSE',
@@ -986,20 +994,6 @@ export class AuthService {
                 specialization: 'GENERAL_MEDICINE' as any,
               });
             await this.dataSource.getRepository(DoctorEntity).save(doctor);
-          } catch {}
-        } else if (testUser.role === role_type.PHARMACY_OWNER) {
-          try {
-            const pharm = await this.dataSource
-              .getRepository(PharmacyEntity)
-              .create({ ownerId: user.id });
-            await this.dataSource.getRepository(PharmacyEntity).save(pharm);
-          } catch {}
-        } else if (testUser.role === role_type.LAB_OWNER) {
-          try {
-            const lab = await this.dataSource
-              .getRepository(LaboratoryEntity)
-              .create({ ownerId: user.id });
-            await this.dataSource.getRepository(LaboratoryEntity).save(lab);
           } catch {}
         }
 
