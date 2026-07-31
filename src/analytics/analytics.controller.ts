@@ -12,9 +12,9 @@ import { Request, Response } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type, SubscriptionPlanTier } from 'src/common/enum/all.enum';
+import { role_type } from 'src/common/enum/all.enum';
 import { AnalyticsService } from './analytics.service';
-import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @Controller('analytics')
@@ -25,7 +25,6 @@ export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get('patient')
-  @RequirePlan([])
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @UseGuards(RolesGuard)
   @Roles(role_type.PATIENT, role_type.USER)
@@ -46,11 +45,7 @@ export class AnalyticsController {
   @Get('doctor')
   @UseGuards(RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
-  @RequirePlan([
-    SubscriptionPlanTier.CLINIC,
-    SubscriptionPlanTier.PREMIUM,
-    SubscriptionPlanTier.ENTERPRISE,
-  ])
+  @RequireFeature('analytics')
   async getDoctorAnalytics(
     @Req() req: Request,
     @Res() res: Response,
@@ -74,12 +69,15 @@ export class AnalyticsController {
 
   @Get('clinic-owner')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RECEPTIONIST, role_type.NURSE)
-  @RequirePlan([
-    SubscriptionPlanTier.CLINIC,
-    SubscriptionPlanTier.PREMIUM,
-    SubscriptionPlanTier.ENTERPRISE,
-  ])
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.PHARMACY_OWNER,
+    role_type.LAB_OWNER,
+    role_type.RADIOLOGY_OWNER,
+    role_type.RECEPTIONIST,
+    role_type.NURSE,
+  )
+  @RequireFeature('analytics')
   async getClinicOwnerAnalytics(@Req() req: Request, @Res() res: Response) {
     try {
       const userId = req.user.sub;

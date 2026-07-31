@@ -1,20 +1,13 @@
 import { Controller, Get, Post, Put, Param, Body, Query } from '@nestjs/common';
 import { HospitalService } from './hospital.service';
 
+import { ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import {
-  ALL_CLINIC_ROLES,
-  SubscriptionPlanTier,
-} from 'src/common/enum/all.enum';
-import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
 
 @Controller('hospital')
 @Roles(...ALL_CLINIC_ROLES)
-@RequirePlan([
-  SubscriptionPlanTier.CLINIC,
-  SubscriptionPlanTier.PREMIUM,
-  SubscriptionPlanTier.ENTERPRISE,
-])
+@RequireFeature('inpatient')
 export class HospitalController {
   constructor(private readonly hospitalService: HospitalService) {}
 

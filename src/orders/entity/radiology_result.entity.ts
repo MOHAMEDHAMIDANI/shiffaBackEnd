@@ -1,0 +1,90 @@
+import { AncillaryOrderEntity } from './ancillary_order.entity';
+import { UserEntity } from 'src/user/entity/user.entity';
+import { radiology_report_status } from 'src/common/enum/all.enum';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  OneToOne,
+  ManyToOne,
+  JoinColumn,
+  Index,
+} from 'typeorm';
+
+@Entity('radiology_result')
+export class RadiologyResultEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @OneToOne(() => AncillaryOrderEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'order_id' })
+  order: AncillaryOrderEntity;
+
+  @Index()
+  @Column({ type: 'uuid', name: 'order_id', unique: true })
+  orderId: string;
+
+  @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'radiologist_id' })
+  radiologist: UserEntity;
+
+  @Column({ type: 'uuid', name: 'radiologist_id', nullable: true })
+  radiologistId: string | null;
+
+  @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'technician_id' })
+  technician: UserEntity;
+
+  @Column({ type: 'uuid', name: 'technician_id', nullable: true })
+  technicianId: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'study_date' })
+  studyDate: Date | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true, name: 'dicom_study_instance_uid' })
+  dicomStudyInstanceUid: string | null;
+
+  @Column({ type: 'int', default: 0, name: 'dicom_series_count' })
+  dicomSeriesCount: number;
+
+  @Column({ type: 'int', default: 0, name: 'dicom_image_count' })
+  dicomImageCount: number;
+
+  @Column({ type: 'text', nullable: true })
+  findings: string;
+
+  @Column({ type: 'text', nullable: true })
+  impression: string;
+
+  @Column({ type: 'text', nullable: true })
+  recommendations: string;
+
+  @Column({ type: 'enum', enum: radiology_report_status, default: radiology_report_status.DRAFT, name: 'report_status' })
+  reportStatus: radiology_report_status;
+
+  @Column({ type: 'text', nullable: true, name: 'report_pdf_url' })
+  reportPdfUrl: string | null;
+
+  @Column({ type: 'boolean', default: false, name: 'is_critical' })
+  isCritical: boolean;
+
+  @Column({ type: 'text', nullable: true, name: 'critical_finding_note' })
+  criticalFindingNote: string;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'finalized_at' })
+  finalizedAt: Date | null;
+
+  @Column({ type: 'text', nullable: true, name: 'addendum_text' })
+  addendumText: string;
+
+  @Column({ type: 'timestamptz', nullable: true, name: 'addendum_at' })
+  addendumAt: Date | null;
+
+  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
+  updatedAt: Date;
+}

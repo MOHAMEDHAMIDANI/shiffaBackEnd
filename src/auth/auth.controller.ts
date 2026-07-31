@@ -93,6 +93,23 @@ export class AuthController {
   async verifyToken() {
     return true;
   }
+
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/select-context')
+  async selectContext(
+    @Body() body: { facilityId: string; role: string },
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.selectContext(
+      body.facilityId,
+      body.role,
+      request,
+      response,
+    );
+  }
+
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('/getUserFromToken')
@@ -151,6 +168,42 @@ export class AuthController {
     return await this.authService.createOwnerUser(
       signUpDto,
       role_type.LAB_OWNER,
+      response,
+    );
+  }
+
+  /**
+   * Creates a Hospital Owner account.
+   * Hospital owners use the CLINIC_OWNER role — the hospital is a Clinic entity
+   * with facilityType = HOSPITAL, created afterwards via /clinic/createClinicWithFirstBranch.
+   */
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createHospitalOwnerUser')
+  async createHospitalOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.CLINIC_OWNER,
+      response,
+    );
+  }
+
+  /**
+   * Creates a Radiology Center Owner account.
+   */
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN)
+  @Post('/createRadiologyOwnerUser')
+  async createRadiologyOwnerUser(
+    @Body() signUpDto: signUpDto,
+    @Res() response: Response,
+  ) {
+    return await this.authService.createOwnerUser(
+      signUpDto,
+      role_type.RADIOLOGY_OWNER,
       response,
     );
   }

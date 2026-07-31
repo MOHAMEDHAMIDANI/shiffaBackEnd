@@ -28,8 +28,6 @@ import { DispensePrescriptionDto } from './dto/dispense-prescription.dto';
 import { CancelPrescriptionDto } from './dto/cancel-prescription.dto';
 import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-prescription_item.dto';
 import { UpdatePrescriptionItemDto } from 'src/prescription_item/dto/update-prescription_item.dto';
-import { RequirePlan } from 'src/common/decorators/require-plan.decorator';
-import { set } from 'date-fns/set';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
 @Controller('prescription')
@@ -41,7 +39,6 @@ export class PrescriptionController {
   ) {}
 
   @Post()
-  @RequirePlan([])
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   create(@Req() req: Request, @Body() dto: CreatePrescriptionDto) {
@@ -55,7 +52,6 @@ export class PrescriptionController {
   // ─── Static routes MUST come before :id routes ─────────────
 
   @Get('my-prescriptions')
-  @RequirePlan([])
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.USER, role_type.PATIENT)
   getMyPrescriptions(

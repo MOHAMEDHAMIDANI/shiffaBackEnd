@@ -59,4 +59,11 @@ export class CreateDoctorLeaveRequestDto {
   @IsString()
   @IsOptional()
   rejectionReason?: string;
+
+  @IsOptional()
+  isGlobal?: boolean;
+
+  @IsUUID()
+  @IsOptional()
+  staffAssignmentId?: string;
 }

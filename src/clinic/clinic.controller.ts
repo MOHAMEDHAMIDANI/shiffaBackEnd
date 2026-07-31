@@ -22,6 +22,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { CreateChildFacilityDto } from './dto/create-child-facility.dto';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { UpdateClinicBranchDto } from 'src/clinic_branch/dto/update-clinic_branch.dto';
 import { Request, Response } from 'express';
@@ -32,7 +33,12 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(role_type.CLINIC_OWNER)
+@Roles(
+  role_type.CLINIC_OWNER,
+  role_type.PHARMACY_OWNER,
+  role_type.LAB_OWNER,
+  role_type.RADIOLOGY_OWNER,
+)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 export class ClinicController {
   constructor(
@@ -55,6 +61,21 @@ export class ClinicController {
     @Req() req: Request,
   ): Promise<ClinicBranchEntity> {
     return this.clinicService.createBranch(clinicId, createBranchDto, req);
+  }
+
+  @Post('createChildFacility/:parentClinicId')
+  createChildFacility(
+    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' })) parentClinicId: string,
+    @Body() dto: CreateChildFacilityDto,
+    @Req() req: Request,
+  ): Promise<ClinicEntity> {
+    return this.clinicService.createChildFacility(parentClinicId, req.user?.sub, dto);
+  }
+
+  @Get('my-contexts')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  getMyContexts(@Req() req: Request) {
+    return this.clinicService.getMyContexts(req.user?.sub);
   }
 
   @Patch('updateBranch/:clinicId/:branchId')
