@@ -72,7 +72,7 @@ export class UpdateServiceUnitAndAbstractions1785348402169 implements MigrationI
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_9d28f15d3234903423553f8356" ON "queue_session" ("service_unit_id") `);
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_d216d70bf0723a5a90e005a5ce" ON "ancillary_order" ("service_unit_id") `);
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_0577e4fc7a15627d4daab1c849" ON "lab_result" ("order_id") `);
-        await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_08619a427d9cc70a0721e74790" ON "lab_result" ("lab_request_id") `);
+        // NOTE: lab_request_id index removed — column was dropped in AddAncillaryOrders migration
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_68d898e4f336c0211333033102" ON "clinic_staff" ("service_unit_id") `);
         await queryRunner.query(`ALTER TABLE "appointment" DROP CONSTRAINT IF EXISTS "FK_972bbcf0440749733ac1de99d93"`);
         await queryRunner.query(`ALTER TABLE "service_unit" DROP CONSTRAINT IF EXISTS "FK_2fcdf80cb4e300897d05ecac0f0"`);
@@ -101,8 +101,7 @@ export class UpdateServiceUnitAndAbstractions1785348402169 implements MigrationI
         await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_0577e4fc7a15627d4daab1c849d" FOREIGN KEY ("order_id") REFERENCES "ancillary_order"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_bbb4958ecc27419131004a5c875"`);
         await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_bbb4958ecc27419131004a5c875" FOREIGN KEY ("performed_by_id") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
-        await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_08619a427d9cc70a0721e747906"`);
-        await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_08619a427d9cc70a0721e747906" FOREIGN KEY ("lab_request_id") REFERENCES "lab_request"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
+        // NOTE: lab_result→lab_request FK removed — lab_request table no longer exists (laboratory module deleted)
         await queryRunner.query(`ALTER TABLE "clinic_staff" DROP CONSTRAINT IF EXISTS "FK_68d898e4f336c0211333033102d"`);
         await queryRunner.query(`ALTER TABLE "clinic_staff" ADD CONSTRAINT "FK_68d898e4f336c0211333033102d" FOREIGN KEY ("service_unit_id") REFERENCES "service_unit"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
     }
@@ -151,16 +150,14 @@ export class UpdateServiceUnitAndAbstractions1785348402169 implements MigrationI
         await queryRunner.query(`DROP TYPE "public"."service_unit_type_enum"`);
         await queryRunner.query(`ALTER TABLE "queue_session" DROP CONSTRAINT IF EXISTS "UQ_b802a076a63a9f803cb8ef6ad21"`);
         await queryRunner.query(`ALTER TABLE "queue_session" ADD CONSTRAINT "UQ_b802a076a63a9f803cb8ef6ad21" UNIQUE ("doctor_id", "branch_id", "date")`);
-        await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_0577e4fc7a15627d4daab1c849" ON "lab_result" ("order_id") `);
-        await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_08619a427d9cc70a0721e74790" ON "lab_result" ("lab_request_id") `);
+        // NOTE: lab_request_id index removed — column was dropped in earlier migration (lab module deleted)
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_618c48d11910a5c5dffc596265" ON "ancillary_order" ("facility_service_id") `);
         await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_facility_type" ON "clinic" ("facility_type") `);
         await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_bbb4958ecc27419131004a5c875"`);
         await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_bbb4958ecc27419131004a5c875" FOREIGN KEY ("performed_by_id") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_0577e4fc7a15627d4daab1c849d"`);
         await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_0577e4fc7a15627d4daab1c849d" FOREIGN KEY ("order_id") REFERENCES "ancillary_order"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
-        await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_08619a427d9cc70a0721e747906"`);
-        await queryRunner.query(`ALTER TABLE "lab_result" ADD CONSTRAINT "FK_08619a427d9cc70a0721e747906" FOREIGN KEY ("lab_request_id") REFERENCES "lab_request"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
+        // NOTE: lab_result→lab_request FK removed — lab_request table no longer exists
         await queryRunner.query(`ALTER TABLE "ancillary_order" DROP CONSTRAINT IF EXISTS "FK_618c48d11910a5c5dffc596265b"`);
         await queryRunner.query(`ALTER TABLE "ancillary_order" ADD CONSTRAINT "FK_618c48d11910a5c5dffc596265b" FOREIGN KEY ("facility_service_id") REFERENCES "facility_service"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "queue_session" DROP CONSTRAINT IF EXISTS "FK_422e44188957291a39b3f5f4d2e"`);
