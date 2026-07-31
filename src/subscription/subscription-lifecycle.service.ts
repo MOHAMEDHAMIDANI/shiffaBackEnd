@@ -9,6 +9,8 @@ import {
   SubscriptionStatus,
   SubscriptionPlanTier,
   job_execution_status,
+  FacilityType,
+  FACILITY_TO_DEFAULT_PLAN_TIER,
 } from 'src/common/enum/all.enum';
 import { PlanService } from './plan.service';
 import { ClinicContextService } from './clinic-context.service';
@@ -459,10 +461,18 @@ export class SubscriptionLifecycleService {
   // ─── Event Listeners ────────────────────────────────────────────────────
 
   @OnEvent('clinic.created')
-  async handleClinicCreated(payload: { clinicId: string }) {
-    await this.createForSoloDoctor(payload.clinicId);
+  async handleClinicCreated(payload: { clinicId: string; facilityType?: FacilityType }) {
+    const facilityType = payload.facilityType ?? FacilityType.CLINIC;
+    const planTier = FACILITY_TO_DEFAULT_PLAN_TIER[facilityType] ?? SubscriptionPlanTier.SOLO;
+
+    if (planTier === SubscriptionPlanTier.SOLO) {
+      await this.createForSoloDoctor(payload.clinicId);
+    } else {
+      await this.createForClinic(payload.clinicId, planTier);
+    }
+
     this.logger.log(
-      `Created default SOLO subscription for new clinic ${payload.clinicId}`,
+      `Created default ${planTier} subscription for new ${facilityType} facility ${payload.clinicId}`,
     );
   }
 

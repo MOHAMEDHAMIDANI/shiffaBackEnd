@@ -283,7 +283,7 @@ export class DoctorLeaveService {
       startDate,
       endDate,
     );
-    await this.ensureNoLeaveConflicts(dto.doctorId, startDate, endDate);
+    await this.ensureNoLeaveConflicts(dto.doctorId, startDate, endDate, undefined, undefined, dto.isGlobal ? null : dto.staffAssignmentId);
 
     // Create the leave request
     const created = await this.repository.create({
@@ -298,6 +298,7 @@ export class DoctorLeaveService {
       approvedById: null,
       approvedAt: null,
       rejectionReason: null,
+      staffAssignmentId: dto.isGlobal ? null : (dto.staffAssignmentId ?? null),
     });
 
     await this.leaveBranchRepository.replaceLeaveBranches(
@@ -547,6 +548,7 @@ export class DoctorLeaveService {
       leave.endDate,
       leave.id,
       [leave_request_status.APPROVED],
+      leave.staffAssignmentId
     );
 
     // 💰 DEDUCT CREDITS in a transaction
@@ -1159,6 +1161,7 @@ export class DoctorLeaveService {
       leave_request_status.APPROVED,
       leave_request_status.PENDING,
     ],
+    staffAssignmentId?: string | null,
   ): Promise<void> {
     const conflicts = await this.repository.findOverlappingLeaves(
       doctorId,
@@ -1166,6 +1169,7 @@ export class DoctorLeaveService {
       endDate,
       statuses,
       excludeLeaveId,
+      staffAssignmentId,
     );
 
     if (conflicts.length) {

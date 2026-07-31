@@ -22,14 +22,14 @@ export class ConversationEntity {
   @Column({ type: 'enum', enum: ConversationType })
   type: ConversationType;
 
-  @ManyToOne(() => ClinicEntity, { nullable: true })
+  @ManyToOne(() => ClinicEntity, { nullable: true, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'clinic_id' })
   clinic: ClinicEntity;
 
   @Column({ name: 'clinic_id', nullable: true })
   clinicId: string;
 
-  @ManyToOne(() => ClinicBranchEntity, { nullable: true })
+  @ManyToOne(() => ClinicBranchEntity, { nullable: true, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'branch_id' })
   branch: ClinicBranchEntity;
 

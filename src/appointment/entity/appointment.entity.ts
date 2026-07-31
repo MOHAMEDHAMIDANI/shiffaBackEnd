@@ -73,13 +73,21 @@ export class AppointmentEntity {
   @Column({ name: 'clinic_id', type: 'uuid', nullable: true })
   clinicId: string;
 
-  @ManyToOne(() => DoctorEntity)
+  @ManyToOne(() => DoctorEntity, { nullable: true })
   @JoinColumn({ name: 'doctor_id' })
   doctor: DoctorEntity;
 
   @Index()
   @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
+
+  @ManyToOne('ServiceUnitEntity', { nullable: true })
+  @JoinColumn({ name: 'service_unit_id' })
+  serviceUnit: any;
+
+  @Index()
+  @Column({ name: 'service_unit_id', type: 'uuid', nullable: true })
+  serviceUnitId: string;
 
   @Column({
     type: 'enum',
