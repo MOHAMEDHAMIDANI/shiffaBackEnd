@@ -4,8 +4,8 @@ export class AddAncillaryOrders1785287280842 implements MigrationInterface {
     name = 'AddAncillaryOrders1785287280842'
 
     public async up(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT "FK_08619a427d9cc70a0721e747906"`);
-        await queryRunner.query(`DROP INDEX "public"."IDX_08619a427d9cc70a0721e74790"`);
+        await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_08619a427d9cc70a0721e747906"`);
+        await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_08619a427d9cc70a0721e74790"`);
         await queryRunner.query(`ALTER TYPE "public"."facility_service_type_enum" ADD VALUE IF NOT EXISTS 'PATIENT_DOCUMENT_REQUEST'`).catch(() => {});
         // Note: CREATE TYPE might have failed if it exists, so we just add the value.
         await queryRunner.query(`CREATE TABLE "facility_service" ("id" uuid NOT NULL DEFAULT uuid_generate_v4(), "type" "public"."facility_service_type_enum" NOT NULL, "name" character varying(200) NOT NULL, "parent_clinic_id" uuid, "owner_id" uuid, "branch_id" uuid, "is_internal" boolean NOT NULL DEFAULT false, "config" jsonb, "dicom_config" jsonb, "is_active" boolean NOT NULL DEFAULT true, "is_verified" boolean NOT NULL DEFAULT false, "address" character varying(300), "latitude" numeric(10,6), "longitude" numeric(10,6), "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "deleted_at" TIMESTAMP WITH TIME ZONE, CONSTRAINT "PK_2eb2e043a834b9c43f06013552a" PRIMARY KEY ("id"))`);
