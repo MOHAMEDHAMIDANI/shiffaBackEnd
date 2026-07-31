@@ -72,10 +72,22 @@ export class FinalProductionCheck1785455265165 implements MigrationInterface {
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`);
-    await queryRunner.query(`CREATE TYPE "public"."staff_assignment_role_role_enum" AS ENUM('CLINIC_ADMIN', 'NURSE', 'RECEPTIONIST', 'LAB_TECHNICIAN', 'PHARMACIST', 'OTHER')`);
+    await queryRunner.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'staff_assignment_role_role_enum') THEN
+          CREATE TYPE "public"."staff_assignment_role_role_enum" AS ENUM('CLINIC_ADMIN', 'NURSE', 'RECEPTIONIST', 'LAB_TECHNICIAN', 'PHARMACIST', 'OTHER');
+        END IF;
+      END $$;
+    `);
     await queryRunner.query(`ALTER TABLE "staff_assignment_role" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`);
     await queryRunner.query(`ALTER TABLE "clinic_staff" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`);
     await queryRunner.query(`DROP TYPE IF EXISTS "public"."staff_role_type_enum"`);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" ADD CONSTRAINT "UQ_e5c3e7a261df1063ee5bf66cd37" UNIQUE ("staff_id", "role")`);
+    await queryRunner.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UQ_e5c3e7a261df1063ee5bf66cd37') THEN
+          ALTER TABLE "staff_assignment_role" ADD CONSTRAINT "UQ_e5c3e7a261df1063ee5bf66cd37" UNIQUE ("staff_id", "role");
+        END IF;
+      END $$;
+    `);
   }
 }

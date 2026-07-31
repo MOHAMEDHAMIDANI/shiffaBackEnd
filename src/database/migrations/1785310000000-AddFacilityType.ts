@@ -43,9 +43,9 @@ export class AddFacilityType1785310000000 implements MigrationInterface {
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`DROP INDEX "public"."IDX_clinic_facility_type"`);
-        await queryRunner.query(`ALTER TABLE "clinic" DROP COLUMN "facility_config"`);
-        await queryRunner.query(`ALTER TABLE "clinic" DROP COLUMN "facility_type"`);
-        await queryRunner.query(`DROP TYPE "public"."facility_type_enum"`);
+        await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_clinic_facility_type"`);
+        await queryRunner.query(`ALTER TABLE "clinic" DROP COLUMN IF EXISTS "facility_config"`);
+        await queryRunner.query(`ALTER TABLE "clinic" DROP COLUMN IF EXISTS "facility_type"`);
+        await queryRunner.query(`DROP TYPE IF EXISTS "public"."facility_type_enum"`);
     }
 }
