@@ -4,13 +4,10 @@ import { Repository, Brackets } from 'typeorm';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
-import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
-import { PharmacyBranchEntity } from 'src/pharmacy/entity/pharmacy_branch.entity';
-import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
-import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.entity';
-import { PharmacyMedicationStockEntity } from 'src/pharmacy/entity/pharmacy_medication_stock.entity';
+import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/clinic_medication_stock.entity';
 import { stock_status } from 'src/common/enum/all.enum';
+import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
+
 import { SearchDto } from './dto/search.dto';
 import { SearchDoctorsDto } from './dto/search-doctors.dto';
 
@@ -25,18 +22,10 @@ export class SearchService {
     private readonly clinicRepo: Repository<ClinicEntity>,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    @InjectRepository(ClinicMedicationStockEntity)
+    private readonly stockRepo: Repository<ClinicMedicationStockEntity>,
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly associationRepo: Repository<DoctorBranchAssociationEntity>,
-    @InjectRepository(PharmacyEntity)
-    private readonly pharmacyRepo: Repository<PharmacyEntity>,
-    @InjectRepository(PharmacyBranchEntity)
-    private readonly pharmacyBranchRepo: Repository<PharmacyBranchEntity>,
-    @InjectRepository(LaboratoryEntity)
-    private readonly labRepo: Repository<LaboratoryEntity>,
-    @InjectRepository(LaboratoryBranchEntity)
-    private readonly labBranchRepo: Repository<LaboratoryBranchEntity>,
-    @InjectRepository(PharmacyMedicationStockEntity)
-    private readonly stockRepo: Repository<PharmacyMedicationStockEntity>,
   ) {}
 
   async search(params: SearchDto) {
@@ -430,16 +419,17 @@ export class SearchService {
     limit = 20,
     skip = 0,
   ) {
-    const query = this.pharmacyBranchRepo
+    const query = this.branchRepo
       .createQueryBuilder('branch')
-      .leftJoinAndSelect('branch.pharmacy', 'pharmacy')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
       .where('branch.isActive = :active', { active: true })
-      .andWhere('pharmacy.isActive = :pActive', { pActive: true });
+      .andWhere('clinic.isActive = :cActive', { cActive: true })
+      .andWhere('clinic.facilityType = :fType', { fType: 'PHARMACY' });
 
     const searchText = params.q;
     if (searchText) {
       query.andWhere(
-        '(pharmacy.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
         { text: `%${searchText}%` },
       );
     }
@@ -457,18 +447,18 @@ export class SearchService {
     const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
-      pharmacyId: b.pharmacyId,
+      pharmacyId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
       type: 'pharmacy',
-      name: b.pharmacy.name,
+      name: b.clinic.name,
       address: b.address,
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
-      isVerified: b.pharmacy.isVerified,
+      isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,
-      logoImageUrl: b.logoImageUrl || b.pharmacy.logoImageUrl,
+      logoImageUrl: b.logoImageUrl || b.clinic.logoImageUrl,
       openingTime: b.openingTime,
       closingTime: b.closingTime,
       openDays: b.openDays,
@@ -485,16 +475,17 @@ export class SearchService {
     limit = 20,
     skip = 0,
   ) {
-    const query = this.labBranchRepo
+    const query = this.branchRepo
       .createQueryBuilder('branch')
-      .leftJoinAndSelect('branch.laboratory', 'lab')
+      .leftJoinAndSelect('branch.clinic', 'clinic')
       .where('branch.isActive = :active', { active: true })
-      .andWhere('lab.isActive = :lActive', { lActive: true });
+      .andWhere('clinic.isActive = :cActive', { cActive: true })
+      .andWhere('clinic.facilityType = :fType', { fType: 'LABORATORY' });
 
     const searchText = params.q;
     if (searchText) {
       query.andWhere(
-        '(lab.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
+        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
         { text: `%${searchText}%` },
       );
     }
@@ -510,19 +501,19 @@ export class SearchService {
     const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
-      labId: b.laboratoryId,
+      labId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
       type: 'laboratory',
-      name: b.laboratory.name,
-      accreditation: b.laboratory.accreditation,
+      name: b.clinic.name,
+      accreditation: b.clinic.facilityConfig?.accreditation || null,
       address: b.address,
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
-      isVerified: b.laboratory.isVerified,
+      isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,
-      logoImageUrl: b.laboratory.logoImageUrl,
+      logoImageUrl: b.clinic.logoImageUrl,
       openingTime: b.openingTime,
       closingTime: b.closingTime,
       openDays: b.openDays,
@@ -551,12 +542,12 @@ export class SearchService {
 
     const query = this.stockRepo
       .createQueryBuilder('stock')
-      .leftJoinAndSelect('stock.pharmacy', 'pharmacy')
+      .leftJoinAndSelect('stock.clinic', 'clinic')
       .leftJoinAndSelect('stock.branch', 'branch')
       .leftJoinAndSelect('stock.medication', 'medication')
       .where('stock.status = :status', { status: stock_status.IN_STOCK })
-      .andWhere('pharmacy.isActive = :active', { active: true })
-      .andWhere('branch.isActive = :bActive', { bActive: true });
+      .andWhere('clinic.isActive = :active', { active: true })
+      .andWhere('clinic.facilityType = :fType', { fType: 'PHARMACY' });
 
     // Build medication name matching (OR across all names)
     const nameConditions = sanitized.map((_, i) => {
@@ -585,26 +576,26 @@ export class SearchService {
 
     const results = await query.getMany();
 
-    // Group by pharmacy
+    // Group by clinic (pharmacy facility)
     const pharmacyMap = new Map<string, any>();
     for (const stock of results) {
-      const pid = stock.pharmacyId;
+      const pid = stock.clinicId;
       if (!pharmacyMap.has(pid)) {
         pharmacyMap.set(pid, {
-          id: stock.pharmacy.id,
-          name: stock.pharmacy.name,
-          address: stock.branch.address,
-          wilaya: stock.branch.wilaya,
-          commune: stock.branch.commune,
-          phoneNumber: stock.branch.phoneNumber,
-          latitude: stock.branch.latitude,
-          longitude: stock.branch.longitude,
+          id: stock.clinic.id,
+          name: stock.clinic.name,
+          address: stock.branch?.address,
+          wilaya: stock.branch?.wilaya,
+          commune: stock.branch?.commune,
+          phoneNumber: stock.branch?.phoneNumber,
+          latitude: stock.branch?.latitude,
+          longitude: stock.branch?.longitude,
           logoImageUrl:
-            stock.branch.logoImageUrl || stock.pharmacy.logoImageUrl,
-          isVerified: stock.pharmacy.isVerified,
-          openingTime: stock.branch.openingTime,
-          closingTime: stock.branch.closingTime,
-          openDays: stock.branch.openDays,
+            stock.branch?.logoImageUrl || stock.clinic.logoImageUrl,
+          isVerified: stock.clinic.isVerified,
+          openingTime: stock.branch?.openingTime,
+          closingTime: stock.branch?.closingTime,
+          openDays: stock.branch?.openDays,
           matchedMedications: [],
         });
       }
@@ -621,5 +612,6 @@ export class SearchService {
     }
 
     return Array.from(pharmacyMap.values());
+
   }
 }

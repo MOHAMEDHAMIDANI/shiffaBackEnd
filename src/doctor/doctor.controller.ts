@@ -26,6 +26,7 @@ import { PublicDoctorProfileDto } from './dto/public-doctor.dto';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
 import { RatingRepository } from 'src/rating/rating.repository';
+import { RegisterSelfAsDoctorDto } from './dto/register-self.dto';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
@@ -43,6 +44,13 @@ export class DoctorController {
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
     return this.service.create(CreateDoctorDto, userId);
+  }
+
+  @Post('register-self')
+  @Roles(role_type.CLINIC_OWNER) // Available only to clinic owners
+  registerSelf(@Req() req: Request, @Body() dto: RegisterSelfAsDoctorDto) {
+    const userId = req.user?.sub;
+    return this.service.registerSelf(userId, dto);
   }
 
   @Get()

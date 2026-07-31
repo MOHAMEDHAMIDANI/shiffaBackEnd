@@ -26,11 +26,18 @@ export enum role_type {
   SUPER_ADMIN = 'SUPER_ADMIN',
   PHARMACY_OWNER = 'PHARMACY_OWNER',
   LAB_OWNER = 'LAB_OWNER',
+  // ── Radiology ───────────────────────────────────────────────────────
+  RADIOLOGY_OWNER = 'RADIOLOGY_OWNER',       // Manages a standalone imaging center
+  RADIOLOGIST = 'RADIOLOGIST',               // Reads scans and writes reports
+  RADIOLOGY_TECHNICIAN = 'RADIOLOGY_TECHNICIAN', // Operates the MRI/CT machine
   OTHER = 'OTHER',
 }
 
 export const ALL_CLINIC_ROLES = [
   role_type.CLINIC_OWNER,
+  role_type.PHARMACY_OWNER,
+  role_type.LAB_OWNER,
+  role_type.RADIOLOGY_OWNER,
   role_type.CLINIC_ADMIN,
   role_type.NURSE,
   role_type.RECEPTIONIST,
@@ -38,6 +45,31 @@ export const ALL_CLINIC_ROLES = [
   role_type.LAB_TECHNICIAN,
   role_type.OTHER,
 ];
+
+/**
+ * The type of business/facility. All facilities share the same ClinicEntity,
+ * but this field controls which features, menus, and staff roles are available.
+ */
+export enum FacilityType {
+  CLINIC     = 'CLINIC',
+  PHARMACY   = 'PHARMACY',
+  LABORATORY = 'LABORATORY',
+  RADIOLOGY  = 'RADIOLOGY',
+  HOSPITAL   = 'HOSPITAL',
+}
+
+/**
+ * Maps an owner-level role to the FacilityType they should create.
+ * Used during facility creation to auto-infer the type from the user's role.
+ */
+export const ROLE_TO_FACILITY_TYPE: Partial<Record<role_type, FacilityType>> = {
+  [role_type.CLINIC_OWNER]:    FacilityType.CLINIC,
+  [role_type.PHARMACY_OWNER]:  FacilityType.PHARMACY,
+  [role_type.LAB_OWNER]:       FacilityType.LABORATORY,
+  [role_type.RADIOLOGY_OWNER]: FacilityType.RADIOLOGY,
+};
+
+
 
 export enum gender_type {
   MALE = 'MALE',
@@ -448,6 +480,17 @@ export enum notification_category {
 
   // Calendar Events
   CALENDAR_EVENT_REMINDER = 'CALENDAR_EVENT_REMINDER',
+
+  // Ancillary Orders
+  ORDER_SUBMITTED = 'ORDER_SUBMITTED',                       // New order sent to department/patient
+  ORDER_RECEIVED = 'ORDER_RECEIVED',                         // Department acknowledged the order
+  ORDER_IN_PROGRESS = 'ORDER_IN_PROGRESS',                   // Department started processing
+  ORDER_RESULT_READY = 'ORDER_RESULT_READY',                 // Result uploaded, doctor should review
+  ORDER_CRITICAL_FINDING = 'ORDER_CRITICAL_FINDING',         // URGENT: critical result flagged
+  ORDER_REJECTED = 'ORDER_REJECTED',                         // Department rejected the order
+  ORDER_CANCELLED = 'ORDER_CANCELLED',                       // Order was cancelled
+  PATIENT_UPLOAD_REQUESTED = 'PATIENT_UPLOAD_REQUESTED',     // Doctor asked patient to upload a document
+  PATIENT_UPLOAD_COMPLETED = 'PATIENT_UPLOAD_COMPLETED',     // Patient uploaded the requested document
 }
 
 // ==================== Notification System Enums ====================
@@ -586,6 +629,9 @@ export enum SubscriptionPlanTier {
   FREE = 'FREE',
   SOLO = 'SOLO',
   CLINIC = 'CLINIC',
+  PHARMACY = 'PHARMACY',
+  LABORATORY = 'LABORATORY',
+  RADIOLOGY = 'RADIOLOGY',
   PREMIUM = 'PREMIUM',
   ENTERPRISE = 'ENTERPRISE',
 }
@@ -750,3 +796,80 @@ export enum community_request_status {
   CANCELLED = 'CANCELLED',
   MODERATION = 'MODERATION',
 }
+
+// ==================== Ancillary Orders ====================
+
+export enum ancillary_order_type {
+  LAB                      = 'LAB',
+  RADIOLOGY                = 'RADIOLOGY',
+  PHARMACY                 = 'PHARMACY',
+  PHYSIO                   = 'PHYSIO',
+  NUTRITION                = 'NUTRITION',
+  PATIENT_DOCUMENT_REQUEST = 'PATIENT_DOCUMENT_REQUEST',
+  OTHER                    = 'OTHER',
+}
+
+export enum ancillary_order_status {
+  DRAFT        = 'DRAFT',
+  SCHEDULED    = 'SCHEDULED',
+  SUBMITTED    = 'SUBMITTED',
+  RECEIVED     = 'RECEIVED',
+  IN_PROGRESS  = 'IN_PROGRESS',
+  RESULT_READY = 'RESULT_READY',
+  COMPLETED    = 'COMPLETED',
+  REJECTED     = 'REJECTED',
+  CANCELLED    = 'CANCELLED',
+}
+
+export enum order_priority {
+  ROUTINE   = 'ROUTINE',
+  URGENT    = 'URGENT',
+  STAT      = 'STAT',
+  EMERGENCY = 'EMERGENCY',
+}
+
+export enum radiology_modality {
+  XRAY         = 'XRAY',
+  CT           = 'CT',
+  MRI          = 'MRI',
+  ULTRASOUND   = 'ULTRASOUND',
+  MAMMOGRAPHY  = 'MAMMOGRAPHY',
+  PET          = 'PET',
+  NUCLEAR      = 'NUCLEAR',
+  FLUOROSCOPY  = 'FLUOROSCOPY',
+  DEXA         = 'DEXA',
+  OTHER        = 'OTHER',
+}
+
+export enum radiology_report_status {
+  DRAFT        = 'DRAFT',
+  PRELIMINARY  = 'PRELIMINARY',
+  FINAL        = 'FINAL',
+  ADDENDUM     = 'ADDENDUM',
+}
+
+export enum destination_mode {
+  INTERNAL  = 'INTERNAL',
+  EXTERNAL  = 'EXTERNAL',
+  PATIENT   = 'PATIENT',
+}
+
+export enum ServiceUnitType {
+  PHARMACY = 'PHARMACY',
+  LABORATORY = 'LABORATORY',
+  RADIOLOGY = 'RADIOLOGY',
+  IMAGING = 'IMAGING',
+}
+
+/**
+ * Maps a FacilityType to the default SubscriptionPlanTier that should be
+ * assigned when a new facility of that type is created.
+ * Clinics/Hospitals → SOLO (doctor-centric), others → PHARMACY/LAB/RADIOLOGY tiers.
+ */
+export const FACILITY_TO_DEFAULT_PLAN_TIER: Record<FacilityType, SubscriptionPlanTier> = {
+  [FacilityType.CLINIC]:     SubscriptionPlanTier.SOLO,
+  [FacilityType.HOSPITAL]:   SubscriptionPlanTier.CLINIC,
+  [FacilityType.PHARMACY]:   SubscriptionPlanTier.PHARMACY,
+  [FacilityType.LABORATORY]: SubscriptionPlanTier.LABORATORY,
+  [FacilityType.RADIOLOGY]:  SubscriptionPlanTier.RADIOLOGY,
+};

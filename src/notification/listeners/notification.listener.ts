@@ -974,4 +974,54 @@ export class NotificationListener {
       });
     }
   }
+
+  // ==================== Orders ====================
+
+  @OnEvent('order.*')
+  async handleOrderEvent(event: any) {
+    if (!event?.recipientIds || event.recipientIds.length === 0) {
+      this.logger.warn(`[ORDER-EVENT] No recipientIds for event: ${event?.eventName}`);
+      return;
+    }
+
+    this.logger.log(`[ORDER-EVENT] Handling event: ${event.eventName} for ${event.recipientIds.length} recipient(s)`);
+
+    const category =
+      EVENT_CATEGORY_MAP[event.eventName] ||
+      notification_category.GENERAL_ALERT;
+
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+
+      if (!user) {
+        this.logger.warn(`[ORDER-EVENT] User ${recipientId} not found, skipping`);
+        continue;
+      }
+
+      let title = 'New Document Request';
+      let message = event.context?.orderDescription || 'You have a new request from your doctor.';
+
+      if (this.templateService.hasTemplate(event.eventName)) {
+        const lang = user.preferredLanguage || 'fr';
+        const rendered = this.templateService.render(event.eventName, lang, event.context || event.data || {});
+        title = rendered.title;
+        message = rendered.body;
+      }
+
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category,
+        recipientIds: [recipientId],
+        channels: event.channels || [NotificationChannel.IN_APP],
+        title,
+        message,
+        data: event.data || {},
+        groupKey: `order:${event.orderId}:${recipientId}`,
+        priority: notification_priority.HIGH,
+      });
+    }
+  }
 }

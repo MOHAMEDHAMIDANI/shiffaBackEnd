@@ -17,11 +17,8 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { DoctorModule } from 'src/doctor/doctor.module';
 
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
-import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
-import { PharmacyBranchEntity } from 'src/pharmacy/entity/pharmacy_branch.entity';
-import { PharmacyMedicationStockEntity } from 'src/pharmacy/entity/pharmacy_medication_stock.entity';
-import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
-import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.entity';
+import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/clinic_medication_stock.entity';
+
 
 @Module({
   imports: [
@@ -32,11 +29,8 @@ import { LaboratoryBranchEntity } from 'src/laboratory/entity/laboratory_branch.
       ClinicBranchEntity,
       DoctorEntity,
       DoctorBranchAssociationEntity,
-      PharmacyEntity,
-      PharmacyBranchEntity,
-      PharmacyMedicationStockEntity,
-      LaboratoryEntity,
-      LaboratoryBranchEntity,
+      ClinicMedicationStockEntity,
+
     ]),
     DoctorBranchAssociationModule,
     forwardRef(() => ClinicModule),

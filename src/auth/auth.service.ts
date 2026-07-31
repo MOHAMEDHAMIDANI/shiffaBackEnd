@@ -36,8 +36,8 @@ import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscri
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { PharmacyEntity } from 'src/pharmacy/entity/pharmacy.entity';
-import { LaboratoryEntity } from 'src/laboratory/entity/laboratory.entity';
+
+import { FacilityOwnershipEntity } from 'src/clinic_owner/entity/facility_ownership.entity';
 import {
   ALL_CLINIC_ROLES,
   role_type,
@@ -420,7 +420,7 @@ export class AuthService {
     res.send({ message: 'Logged out' });
   }
 
-  private async issueTokens(user: UserEntity, res: Response): Promise<void> {
+  private async issueTokens(user: UserEntity, res: Response, providedContext?: { facilityId: string; role: string; facilityType: string }): Promise<void> {
     const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
@@ -428,22 +428,103 @@ export class AuthService {
       sub: user.id,
     };
 
+    // If context is provided (from selectContext), embed it directly
+    if (providedContext) {
+      payload.activeFacilityId = providedContext.facilityId;
+      payload.activeRole = providedContext.role;
+      payload.activeFacilityType = providedContext.facilityType;
+    } else {
+      // Find all contexts
+      const ownerships = await this.dataSource.getRepository(FacilityOwnershipEntity).find({ where: { userId: user.id }, relations: ['clinic'] });
+      const staffAssignments = await this.dataSource.getRepository(ClinicStaffEntity).find({ where: { userId: user.id }, relations: ['roles', 'clinic'] });
+      
+      const contexts: any[] = [];
+      ownerships.forEach(o => {
+        const facilityType = o.clinic?.facilityType;
+        const ownerRole = facilityType === 'PHARMACY' ? 'PHARMACY_OWNER'
+          : facilityType === 'LABORATORY' ? 'LAB_OWNER'
+          : facilityType === 'RADIOLOGY' ? 'RADIOLOGY_OWNER'
+          : 'CLINIC_OWNER';
+        contexts.push({ facilityId: o.clinicId, facilityType, role: ownerRole, clinic: o.clinic });
+      });
+      staffAssignments.forEach(s => {
+        if (s.roles && s.roles.length > 0) {
+          s.roles.forEach(r => contexts.push({ facilityId: s.clinicId, facilityType: s.clinic?.facilityType, role: r.role, clinic: s.clinic }));
+        } else {
+          contexts.push({ facilityId: s.clinicId, facilityType: s.clinic?.facilityType, role: s.role, clinic: s.clinic }); // fallback
+        }
+      });
+
+      // Include Doctor context if user has a DoctorEntity with branch associations
+      const doctorEntity = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId: user.id } });
+      if (doctorEntity) {
+        const doctorBranchAssocs = await this.dataSource.query(
+          `SELECT dba.doctor_id, cb.clinic_id, c.name as clinic_name, c.facility_type
+           FROM doctor_branch_associations dba
+           JOIN clinic_branch cb ON cb.id = dba.branch_id
+           JOIN clinic c ON c.id = cb.clinic_id
+           WHERE dba.doctor_id = $1`,
+          [doctorEntity.id]
+        );
+        const doctorClinicsSeen = new Set<string>();
+        doctorBranchAssocs.forEach((row: any) => {
+          if (!doctorClinicsSeen.has(row.clinic_id)) {
+            doctorClinicsSeen.add(row.clinic_id);
+            contexts.push({
+              facilityId: row.clinic_id,
+              facilityType: row.facility_type ?? 'CLINIC',
+              role: 'DOCTOR',
+              doctorId: doctorEntity.id,
+              clinic: { id: row.clinic_id, name: row.clinic_name, facilityType: row.facility_type },
+            });
+          }
+        });
+      }
+
+      // Deduplicate contexts (in case of overlap)
+      const uniqueContexts = Array.from(new Set(contexts.map(c => JSON.stringify(c)))).map(s => JSON.parse(s));
+      const uniqueRoles = Array.from(new Set(uniqueContexts.map((c: any) => c.role)));
+
+      if (uniqueRoles.length > 1) {
+        // Issue base token without context, frontend must call /select-context
+        const accessToken = this.jwtService.sign(payload, {
+          secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
+          expiresIn: '15m',
+        });
+        const refreshToken = this.jwtService.sign(payload, {
+          secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
+          expiresIn: '7d',
+        });
+        await this.storeRefreshTokenForUser(user.id, refreshToken);
+        res.cookie('access_token', accessToken, this.getCookieOptions(15 * 60 * 1000));
+        res.cookie('refresh_token', refreshToken, this.getCookieOptions(7 * 24 * 60 * 60 * 1000));
+        
+        const { otp, verificationExpiresAt, ...safeUser } = user as any;
+        res.json({ user: safeUser, requiresContextSelection: true, contexts: uniqueContexts });
+        return;
+      } else if (uniqueContexts.length === 1) {
+        payload.activeFacilityId = uniqueContexts[0].facilityId;
+        payload.activeRole = uniqueContexts[0].role;
+        payload.activeFacilityType = uniqueContexts[0].facilityType;
+      }
+    }
+
     // Include entity-specific IDs in the payload for easier controller access
-    if (user.role === role_type.DOCTOR) {
+    if (user.role === role_type.DOCTOR || payload.activeRole === 'DOCTOR') {
       const doctor = await this.dataSource
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
       if (doctor) payload.doctorId = doctor.id;
-    } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource
-        .getRepository(PharmacyEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (pharmacy) payload.pharmacyId = pharmacy.id;
-    } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource
-        .getRepository(LaboratoryEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (lab) payload.labId = lab.id;
+    } 
+    if (
+      user.role === role_type.CLINIC_OWNER ||
+      user.role === role_type.PHARMACY_OWNER ||
+      user.role === role_type.LAB_OWNER ||
+      user.role === role_type.RADIOLOGY_OWNER ||
+      payload.activeRole === 'OWNER'
+    ) {
+      const owner = await this.clinicOwnerRepository.findOneById(user.id);
+      if (owner) payload.ownerId = owner.id;
     }
 
     const accessToken = this.jwtService.sign(payload, {
@@ -474,8 +555,73 @@ export class AuthService {
     const { otp, verificationExpiresAt, ...safeUser } = user as any;
 
     // Enrich with clinic/subscription for frontend UX
-    const enrichedUser = await this.getUserFromToken(user.id);
-    res.json({ user: enrichedUser });
+    const enrichedUser = await this.getUserFromToken(user.id, payload.activeFacilityId);
+    res.json({ 
+      user: {
+        ...enrichedUser,
+        activeRole: payload.activeRole,
+        activeFacilityId: payload.activeFacilityId,
+        activeFacilityType: payload.activeFacilityType,
+      },
+      requiresContextSelection: false 
+    });
+  }
+
+  async selectContext(facilityId: string, role: string, req: Request, res: Response) {
+    const userId = req.user?.sub;
+    if (!userId) throw new UnauthorizedException('User not authenticated');
+
+    const user = await this.userRepository.findOneById(userId);
+    if (!user) throw new BadRequestException('User not found');
+
+    // Verify user has this context
+    const ownership = await this.dataSource.getRepository(FacilityOwnershipEntity).findOne({ where: { userId, clinicId: facilityId }, relations: ['clinic'] });
+    const staffAssignment = await this.dataSource.getRepository(ClinicStaffEntity).findOne({ where: { userId, clinicId: facilityId }, relations: ['roles', 'clinic'] });
+    const doctorAssignment = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId } });
+    
+    let hasContext = false;
+    let facilityType = '';
+
+    const ownerRoles = ['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER', 'OWNER'];
+    if (ownerRoles.includes(role) && ownership) {
+      hasContext = true;
+      facilityType = ownership.clinic?.facilityType;
+    } else if (role === 'DOCTOR' && doctorAssignment) {
+      // Verify this doctor is associated with this facility via branch associations
+      const branchAssoc = await this.dataSource.query(
+        `SELECT dba.id FROM doctor_branch_associations dba
+         JOIN clinic_branch cb ON cb.id = dba.branch_id
+         WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 LIMIT 1`,
+        [doctorAssignment.id, facilityId]
+      );
+      if (branchAssoc.length > 0) {
+        hasContext = true;
+        const clinicEntity = await this.dataSource.query(`SELECT "facility_type" FROM clinic WHERE id = $1 LIMIT 1`, [facilityId]);
+        facilityType = clinicEntity[0]?.facility_type ?? 'CLINIC';
+      }
+    } else if (staffAssignment) {
+      if (staffAssignment.roles && staffAssignment.roles.some(r => r.role === role)) {
+        hasContext = true;
+        facilityType = staffAssignment.clinic?.facilityType;
+      } else if (staffAssignment.role === role) {
+        hasContext = true; // Fallback
+        facilityType = staffAssignment.clinic?.facilityType;
+      }
+    }
+
+    if (!hasContext) {
+      throw new UnauthorizedException('User does not have the specified role at this facility');
+    }
+
+    // Blacklist current refresh token so it's not usable anymore (we will issue a new one with context)
+    const currentRefreshToken = req.cookies['refresh_token'];
+    if (currentRefreshToken) {
+      await this.blacklistRefreshToken(currentRefreshToken);
+      const userTokenKey = this.getRefreshTokenUserKey(userId);
+      await this.redisCache.srem(userTokenKey, currentRefreshToken);
+    }
+
+    return this.issueTokens(user, res, { facilityId, role, facilityType });
   }
 
   async refreshToken(req: Request, res: Response) {
@@ -521,16 +667,14 @@ export class AuthService {
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
       if (doctor) userPayload.doctorId = doctor.id;
-    } else if (user.role === role_type.PHARMACY_OWNER) {
-      const pharmacy = await this.dataSource
-        .getRepository(PharmacyEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (pharmacy) userPayload.pharmacyId = pharmacy.id;
-    } else if (user.role === role_type.LAB_OWNER) {
-      const lab = await this.dataSource
-        .getRepository(LaboratoryEntity)
-        .findOne({ where: { ownerId: user.id } });
-      if (lab) userPayload.labId = lab.id;
+    } else if (
+      user.role === role_type.CLINIC_OWNER ||
+      user.role === role_type.PHARMACY_OWNER ||
+      user.role === role_type.LAB_OWNER ||
+      user.role === role_type.RADIOLOGY_OWNER
+    ) {
+      const owner = await this.clinicOwnerRepository.findOneById(user.id);
+      if (owner) userPayload.ownerId = owner.id;
     }
 
     const accessToken = this.jwtService.sign(userPayload, {
@@ -681,10 +825,12 @@ export class AuthService {
       if (owner) maxClinics = owner.maxClinics;
     }
 
-    // 3. Resolve Doctor ID if applicable
     let doctorId = null;
     let specialization = null;
-    if (user.role === role_type.DOCTOR) {
+    if (
+      user.role === role_type.DOCTOR || 
+      user.role === role_type.CLINIC_OWNER
+    ) {
       const doctor = await this.dataSource
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
@@ -942,6 +1088,13 @@ export class AuthService {
     });
 
     await this.userRepository.save(user);
+
+    const owner = await this.clinicOwnerRepository.createCLinicOwner(
+      'AUTO_GENERATED_LICENSE',
+      user,
+    );
+    await this.clinicOwnerRepository.save(owner);
+
     return res.send({ message: `${role} user created successfully` });
   }
 
@@ -969,7 +1122,12 @@ export class AuthService {
               lastName: user.lastName,
             } as any);
           } catch {}
-        } else if (testUser.role === role_type.CLINIC_OWNER) {
+        } else if (
+          testUser.role === role_type.CLINIC_OWNER ||
+          testUser.role === role_type.PHARMACY_OWNER ||
+          testUser.role === role_type.LAB_OWNER ||
+          testUser.role === role_type.RADIOLOGY_OWNER
+        ) {
           try {
             const owner = await this.clinicOwnerRepository.createCLinicOwner(
               'TEST_LICENSE',
@@ -986,20 +1144,6 @@ export class AuthService {
                 specialization: 'GENERAL_MEDICINE' as any,
               });
             await this.dataSource.getRepository(DoctorEntity).save(doctor);
-          } catch {}
-        } else if (testUser.role === role_type.PHARMACY_OWNER) {
-          try {
-            const pharm = await this.dataSource
-              .getRepository(PharmacyEntity)
-              .create({ ownerId: user.id });
-            await this.dataSource.getRepository(PharmacyEntity).save(pharm);
-          } catch {}
-        } else if (testUser.role === role_type.LAB_OWNER) {
-          try {
-            const lab = await this.dataSource
-              .getRepository(LaboratoryEntity)
-              .create({ ownerId: user.id });
-            await this.dataSource.getRepository(LaboratoryEntity).save(lab);
           } catch {}
         }
 
