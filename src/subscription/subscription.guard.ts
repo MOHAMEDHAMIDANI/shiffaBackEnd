@@ -69,8 +69,15 @@ export class SubscriptionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const userRole = request?.user?.role;
 
-    // All roles (including PHARMACY_OWNER, LAB_OWNER, RADIOLOGY_OWNER) now go through
-    // the subscription resolution. Each facility type has its own plan with feature flags.
+    // Pharmacy and Lab roles operate outside the Clinic subscription model
+    const isBypassedRole = [
+      role_type.PHARMACY_OWNER,
+      role_type.PHARMACIST,
+      role_type.LAB_OWNER,
+      role_type.LAB_TECHNICIAN,
+    ].includes(userRole);
+
+    if (isBypassedRole) return true;
 
     const {
       clinicId: providedClinicId,

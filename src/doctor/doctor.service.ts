@@ -9,7 +9,6 @@ import { DoctorEntity } from './entity/doctor.entity';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
-import { RegisterSelfAsDoctorDto } from './dto/register-self.dto';
 import { DoctorRepository } from './doctor.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository';
@@ -153,89 +152,6 @@ export class DoctorService {
       this.logger.error(
         `Failed to reindex doctor ${doctor.id} after creation: ${err.message}`,
       );
-    }
-
-    return doctor;
-  }
-
-  async registerSelf(
-    userId: string,
-    dto: RegisterSelfAsDoctorDto,
-  ): Promise<DoctorEntity> {
-    const ownerContext = await this.resolveOwnerContext(userId);
-
-    const { branchIds = [], ...rest } = dto;
-    const primaryBranchId = this.resolvePrimaryBranchId(
-      rest.primaryBranchId,
-      ownerContext,
-    );
-
-    // --- Subscription Limit Check ---
-    const clinicId = ownerContext.branchToClinic.get(primaryBranchId);
-    if (clinicId) {
-      const sub = await this.subscriptionService.getSubscription(clinicId);
-      if (
-        !sub ||
-        ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
-          sub.status,
-        )
-      ) {
-        throw new ForbiddenException(
-          'An active subscription is required to add doctors.',
-        );
-      }
-      const existingDoctors = await this.findByClinic(clinicId);
-      const doctorLimit = sub.plan?.maxDoctors ?? 1;
-      if (existingDoctors.length >= doctorLimit) {
-        throw new ForbiddenException(
-          `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,
-        );
-      }
-    }
-    // --------------------------------
-
-    // Get existing user
-    const existingUser = await this.userRepository.findOneById(userId);
-    if (!existingUser) {
-      throw new NotFoundException('User not found');
-    }
-
-    // Ensure user is not already a doctor
-    try {
-      const existingDoctor = await this.DoctorRepository.findOneByUserId(userId);
-      if (existingDoctor) {
-        throw new BadRequestException('You are already registered as a doctor.');
-      }
-    } catch (e) {
-      // DoctorRepository throws NotFoundException if not found, which is expected here.
-    }
-
-    const doctorPayload = {
-      ...rest,
-      primaryBranchId,
-    } as CreateDoctorDto;
-
-    const doctor = await this.DoctorRepository.create(
-      existingUser,
-      doctorPayload,
-    );
-
-    await this.syncDoctorBranchAssociations(
-      doctor.id,
-      primaryBranchId,
-      branchIds,
-      ownerContext,
-    );
-
-    this.eventEmitter.emit('doctor.created', {
-      doctorId: doctor.id,
-      ownerId: userId,
-    });
-
-    try {
-      await this.searchIndexer.reindexDoctorById(doctor.id);
-    } catch (err) {
-      this.logger.error(`Failed to index self-registered doctor ${doctor.id}`, err);
     }
 
     return doctor;

@@ -18,9 +18,6 @@ declare global {
         sub: string;
         phoneNumber: string;
         role: role_type;
-        activeRole?: string;
-        activeFacilityId?: string;
-        activeFacilityType?: string;
       };
     }
   }
@@ -55,12 +52,7 @@ export class AuthGuard implements CanActivate {
         secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
       });
 
-      request.user = {
-        ...payload,
-        activeRole: payload.activeRole,
-        activeFacilityId: payload.activeFacilityId,
-        activeFacilityType: payload.activeFacilityType,
-      };
+      request.user = payload;
     } catch (err) {
       throw new UnauthorizedException('Invalid token');
     }

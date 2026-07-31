@@ -5,60 +5,47 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { REQUIRE_FEATURE_KEY } from '../decorators/require-feature.decorator';
-import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
+import { SubscriptionPlanTier } from '../enum/all.enum';
+import { REQUIRE_PLAN_KEY } from '../decorators/require-plan.decorator';
 
-/**
- * SubscriptionPlanGuard — Feature-Flag Based Gate
- *
- * Enforces access control based on the plan's `features` map rather than
- * the plan tier name. This means any plan that has `features.X = true` can
- * access the endpoint decorated with `@RequireFeature('X')`, regardless of
- * what tier the plan is called.
- *
- * Run ORDER: this guard must run AFTER SubscriptionGuard (which resolves and
- * attaches `request.subscription`).
- *
- * If no `@RequireFeature` is set on the handler/class, access is allowed.
- * If `@SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)` is set, this guard is skipped.
- */
 @Injectable()
 export class SubscriptionPlanGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    // If SKIP_SUBSCRIPTION_CHECK is set, skip entirely
-    const skip = this.reflector.getAllAndOverride<boolean>(
-      SKIP_SUBSCRIPTION_CHECK,
-      [context.getHandler(), context.getClass()],
-    );
-    if (skip) return true;
+    const requiredPlans = this.reflector.getAllAndOverride<
+      SubscriptionPlanTier[]
+    >(REQUIRE_PLAN_KEY, [context.getHandler(), context.getClass()]);
 
-    const requiredFeature = this.reflector.getAllAndOverride<string>(
-      REQUIRE_FEATURE_KEY,
-      [context.getHandler(), context.getClass()],
-    );
-
-    // No feature requirement set → allow through
-    if (!requiredFeature) return true;
+    // If no plan is required, allow access
+    if (!requiredPlans || requiredPlans.length === 0) {
+      return true;
+    }
 
     const request = context.switchToHttp().getRequest();
+    const userRole = request?.user?.role;
+
+    // Bypass for Pharmacy and Lab roles
+    if (
+      ['PHARMACY_OWNER', 'PHARMACIST', 'LAB_OWNER', 'LAB_TECHNICIAN'].includes(
+        userRole,
+      )
+    ) {
+      return true;
+    }
+
     const subscription = request.subscription;
 
-    // Block if no subscription is resolved at all
+    // Subscription should have been resolved by SubscriptionGuard
     if (!subscription || !subscription.plan) {
       throw new ForbiddenException(
-        `This feature requires an active subscription. Please subscribe to a plan that includes "${requiredFeature}".`,
+        'A valid subscription plan is required to access this feature.',
       );
     }
 
-    const features: Record<string, boolean> =
-      // Check effective plan first (with overrides), fall back to base plan
-      subscription.effectivePlan?.features ?? subscription.plan?.features ?? {};
-
-    if (features[requiredFeature] !== true) {
+    if (!requiredPlans.includes(subscription.plan.tier)) {
       throw new ForbiddenException(
-        `Your current plan does not include the "${requiredFeature}" feature. Please upgrade to access this.`,
+        `This feature requires one of the following plans: ${requiredPlans.join(', ')}. Your current plan is ${subscription.plan.tier}.`,
       );
     }
 

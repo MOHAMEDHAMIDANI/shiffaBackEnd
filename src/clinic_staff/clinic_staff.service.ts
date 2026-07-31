@@ -2,11 +2,8 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ForbiddenException,
   Logger,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 import { StaffScheduleRepository } from './staff_schedule.repository';
 import { StaffLeaveRepository } from './staff_leave.repository';
@@ -46,11 +43,6 @@ import {
   PROMOTABLE_STAFF_ROLES,
 } from 'src/common/permissions/staff-permission-catalog';
 import { ClinicStaffEntity } from './entity/clinic_staff.entity';
-import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
-import {
-  FACILITY_ROLE_AFFINITY,
-  isRoleAllowedInFacility,
-} from 'src/common/constants/role-affinity.map';
 
 @Injectable()
 export class ClinicStaffService {
@@ -69,8 +61,6 @@ export class ClinicStaffService {
     private readonly clinicOwnerRepository: ClinicOwnerRepository,
     private readonly staffBranchAssociationRepository: StaffBranchAssociationRepository,
     private readonly subscriptionService: SubscriptionLifecycleService,
-    @InjectRepository(ClinicEntity)
-    private readonly clinicRepo: Repository<ClinicEntity>,
   ) {}
 
   private async getPlanFeatures(
@@ -285,24 +275,6 @@ export class ClinicStaffService {
   async createStaff(dto: CreateClinicStaffDto, adminId: string): Promise<any> {
     // 0. Verify the admin belongs to this clinic
     await this.verifyClinicAccess(adminId, dto.clinicId);
-
-    // ── Phase A.2: Role-Affinity Guard ────────────────────────────────────────
-    // Reject staff assignments whose role does not match the facility type.
-    // e.g. a Pharmacist cannot be assigned to a CLINIC facility.
-    const clinic = await this.clinicRepo.findOne({
-      where: { id: dto.clinicId },
-      select: ['id', 'facilityType'],
-    });
-    if (!clinic) throw new NotFoundException('Clinic not found');
-
-    if (!isRoleAllowedInFacility(dto.role as any, clinic.facilityType)) {
-      const allowed = FACILITY_ROLE_AFFINITY[clinic.facilityType] ?? [];
-      throw new ForbiddenException(
-        `Role "${dto.role}" is not permitted for a ${clinic.facilityType} facility. ` +
-          `Allowed roles: ${allowed.join(', ')}`,
-      );
-    }
-    // ─────────────────────────────────────────────────────────────────────────
 
     const branchAssignment = await this.resolveBranchAssignment(adminId, {
       branchId: dto.branchId,

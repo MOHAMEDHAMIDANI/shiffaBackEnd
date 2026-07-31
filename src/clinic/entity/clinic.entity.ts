@@ -1,7 +1,7 @@
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
-import { clinic_type, ClinicMode, FacilityType } from 'src/common/enum/all.enum';
+import { clinic_type, ClinicMode } from 'src/common/enum/all.enum';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -101,50 +101,6 @@ export class ClinicEntity {
 
   @Column({ type: 'int', default: 1 })
   maxBranches: number;
-
-  /**
-   * The type of business this facility represents.
-   * Controls which menus, features, and staff roles are available.
-   * Defaults to CLINIC for all existing facilities.
-   */
-  @Index()
-  @Column({
-    type: 'enum',
-    enum: FacilityType,
-    default: FacilityType.CLINIC,
-    name: 'facility_type',
-  })
-  facilityType: FacilityType;
-
-  /**
-   * Generic JSONB config bag for facility-specific settings.
-   * Examples:
-   *  - RADIOLOGY: { dicomAeTitle, dicomHost, dicomPort }
-   *  - LABORATORY: { accreditationNumber, supportedTests }
-   *  - PHARMACY: { licenseNumber }
-   */
-  @Column({ type: 'jsonb', nullable: true, name: 'facility_config' })
-  facilityConfig: Record<string, any> | null;
-
-  /**
-   * Facility hierarchy — if set, this facility is an internal department
-   * of the parent facility (e.g., hospital → internal radiology wing).
-   * If null, this is a standalone facility.
-   */
-  @Index()
-  @Column({ type: 'uuid', name: 'parent_clinic_id', nullable: true })
-  parentClinicId: string | null;
-
-  @ManyToOne(() => ClinicEntity, (c) => c.childFacilities, {
-    nullable: true,
-    onDelete: 'SET NULL',
-  })
-  @JoinColumn({ name: 'parent_clinic_id' })
-  parentClinic: ClinicEntity | null;
-
-  /** All internal departments/wings that belong to this facility. */
-  @OneToMany(() => ClinicEntity, (c) => c.parentClinic)
-  childFacilities: ClinicEntity[];
 
   @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })
   deletedAt: Date | null;

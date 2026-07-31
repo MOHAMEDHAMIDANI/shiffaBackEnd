@@ -79,9 +79,8 @@ import { MemoryCacheModule } from './cache/memory-cache.module';
 import { PgBossModule } from './common/pg-boss/pg-boss.module';
 
 // Healthcare Ecosystem Modules
-// PharmacyModule, LaboratoryModule deprecated — unified into ClinicEntity with facilityType
-// import { PharmacyModule } from './pharmacy/pharmacy.module';
-// import { LaboratoryModule } from './laboratory/laboratory.module';
+import { PharmacyModule } from './pharmacy/pharmacy.module';
+import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
@@ -89,8 +88,6 @@ import { CommunityRequestModule } from './community_request/community-request.mo
 
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
-import { OrdersModule } from './orders/orders.module';
-import { ServiceUnitModule } from './service-unit/service-unit.module';
 
 @Module({
   imports: [
@@ -134,7 +131,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
           : false,
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: false,
+        synchronize: configService.get<string>('NODE_ENV') !== 'production',
         migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
         migrationsRun: configService.get<string>('NODE_ENV') === 'production',
         logging: false,
@@ -179,9 +176,8 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
-    // PharmacyModule, LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
-    // PharmacyModule,
-    // LaboratoryModule,
+    PharmacyModule,
+    LaboratoryModule,
     HospitalModule,
     ServiceRequestModule,
     VitalsModule,
@@ -196,9 +192,6 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
         },
       ],
     }),
-
-    OrdersModule,
-    ServiceUnitModule,
   ],
   controllers: [CsrfController],
   providers: [

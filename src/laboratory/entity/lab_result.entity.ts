@@ -1,43 +1,37 @@
-import { AncillaryOrderEntity } from './ancillary_order.entity';
-import { UserEntity } from 'src/user/entity/user.entity';
 import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  OneToOne,
+  Index,
   ManyToOne,
   JoinColumn,
-  Index,
 } from 'typeorm';
+import { LabRequestEntity } from './lab_request.entity';
 
 @Entity('lab_result')
 export class LabResultEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => AncillaryOrderEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'order_id' })
-  order: AncillaryOrderEntity;
+  @ManyToOne(() => LabRequestEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'lab_request_id' })
+  labRequest: LabRequestEntity;
 
   @Index()
-  @Column({ type: 'uuid', name: 'order_id', unique: true })
-  orderId: string;
+  @Column({ name: 'lab_request_id', type: 'uuid' })
+  labRequestId: string;
 
   /** Structured results: [{ testName, value, unit, referenceRange, isAbnormal }] */
   @Column({ type: 'jsonb', default: [] })
   resultsData: any[];
 
-  /** URL to full PDF report if uploaded by lab */
-  @Column({ type: 'text', nullable: true, name: 'pdf_url' })
-  pdfUrl: string | null;
+  /** URL to full PDF report */
+  @Column({ type: 'text', nullable: true })
+  pdfUrl: string;
 
   /** Who performed the test */
-  @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'performed_by_id' })
-  performedBy: UserEntity;
-
   @Column({ type: 'uuid', name: 'performed_by_id', nullable: true })
   performedById: string | null;
 
@@ -49,12 +43,12 @@ export class LabResultEntity {
   notes: string;
 
   /** Flag for critical/abnormal values */
-  @Column({ type: 'boolean', default: false, name: 'has_critical_values' })
+  @Column({ type: 'boolean', default: false })
   hasCriticalValues: boolean;
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
-  @UpdateDateColumn({ type: 'timestamptz', name: 'updated_at' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
 }

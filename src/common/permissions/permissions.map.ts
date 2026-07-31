@@ -167,27 +167,4 @@ export const RolePermissions: Record<role_type, Permission[]> = {
     Permission.MANAGE_STAFF,
     Permission.MANAGE_QUEUE,
   ],
-
-  [role_type.RADIOLOGY_OWNER]: [
-    Permission.READ_PATIENTS,
-    Permission.READ_MEDICAL_RECORDS,
-    Permission.WRITE_MEDICAL_RECORDS,
-    Permission.MANAGE_SETTINGS,
-    Permission.MANAGE_STAFF,
-    Permission.MANAGE_QUEUE,
-  ],
-
-  [role_type.RADIOLOGIST]: [
-    Permission.READ_PATIENTS,
-    Permission.READ_MEDICAL_RECORDS,
-    Permission.WRITE_MEDICAL_RECORDS,
-    Permission.MANAGE_QUEUE,
-  ],
-
-  [role_type.RADIOLOGY_TECHNICIAN]: [
-    Permission.READ_PATIENTS,
-    Permission.READ_MEDICAL_RECORDS,
-    Permission.WRITE_MEDICAL_RECORDS,
-    Permission.MANAGE_QUEUE,
-  ],
 };

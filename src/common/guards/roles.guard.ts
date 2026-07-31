@@ -32,7 +32,7 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    if (requiredRoles.includes(user.role) || (user.activeRole && requiredRoles.includes(user.activeRole))) {
+    if (requiredRoles.includes(user.role)) {
       return true;
     }
 

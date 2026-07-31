@@ -15,7 +15,6 @@ import {
 import { DoctorLeaveBranchEntity } from './doctor_leave_branch.entity';
 import { getEncryptionTransformer } from 'src/encryption/encryption-transformer.factory';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
-import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 
 @Entity('doctor_leave_request')
 export class DoctorLeaveRequestEntity {
@@ -42,13 +41,6 @@ export class DoctorLeaveRequestEntity {
 
   @Column({ name: 'branch_id', nullable: true })
   branchId: string;
-
-  @ManyToOne(() => ClinicStaffEntity, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'staff_assignment_id' })
-  staffAssignment: ClinicStaffEntity | null;
-
-  @Column({ name: 'staff_assignment_id', nullable: true })
-  staffAssignmentId: string | null;
 
   @Column({ type: 'date' })
   startDate: Date;
