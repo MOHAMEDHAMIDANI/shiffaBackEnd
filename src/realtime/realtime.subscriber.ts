@@ -143,6 +143,7 @@ export class RealtimeSubscriber implements OnModuleInit {
           const type = event.split(':')[1];
           switch (type) {
             case 'ticketJoined':
+            case 'ticketAdded':
               frontendEvent = 'queue:updated';
               break;
             case 'ticketCalled':

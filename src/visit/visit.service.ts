@@ -202,4 +202,27 @@ export class VisitService {
       order: { createdAt: 'DESC' },
     });
   }
+
+  async getAverageConsultationDuration(clinicId: string, doctorId?: string, branchId?: string): Promise<number> {
+    const query = this.visitRepo
+      .createQueryBuilder('v')
+      .select('AVG(v.durationMinutes)', 'avgDuration')
+      .where('v.clinicId = :clinicId', { clinicId })
+      .andWhere('v.status = :status', { status: visit_status.COMPLETED })
+      .andWhere('v.durationMinutes IS NOT NULL')
+      .andWhere('v.durationMinutes > 0')
+      // Look at the last 30 days for an accurate recent average
+      .andWhere("v.visitDate >= NOW() - INTERVAL '30 days'");
+
+    if (doctorId) {
+      query.andWhere('v.doctorId = :doctorId', { doctorId });
+    }
+    if (branchId) {
+      query.andWhere('v.branchId = :branchId', { branchId });
+    }
+
+    const result = await query.getRawOne();
+    // Default to 15 minutes if there's no data
+    return result && result.avgDuration ? Math.round(Number(result.avgDuration)) : 15;
+  }
 }

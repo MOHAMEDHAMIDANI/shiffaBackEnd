@@ -13,6 +13,7 @@ import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 import { In } from 'typeorm';
 import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
+import { patientRepository } from 'src/patient/patient.repository';
 
 interface CalendarSlot {
   id: string;
@@ -23,7 +24,8 @@ interface CalendarSlot {
   appointment?: {
     id: string;
     patientName: string;
-    patientId: string;
+    patientId: string;       // user account ID (userId)
+    patientProfileId: string; // patient record ID (for Consultation routing)
     appointmentType: string;
     notes?: string;
     status: appointment_status;
@@ -93,6 +95,7 @@ export class CalenderService {
     private readonly appointmentDayRepository: AppointmentDayRepository,
     private readonly appointmentRepository: AppointmentRepository,
     private readonly clinicBranchRepository: ClinicBranchRepository,
+    private readonly patientRepo: patientRepository,
   ) {}
   logger = new Logger(CalenderService.name);
 
@@ -451,6 +454,18 @@ export class CalenderService {
       apResult.raw.filter((r: any) => r.rx_id).map((r: any) => r.apt_id),
     );
 
+    // Batch-resolve patient profile IDs from userIds
+    const userIds = [...new Set(apResult.entities.map((apt) => apt.userId).filter(Boolean))];
+    const patientProfileMap = new Map<string, string>(); // userId -> patient.id
+    if (userIds.length > 0) {
+      await Promise.all(
+        userIds.map(async (uid) => {
+          const p = await this.patientRepo.findPatientByUserId(uid);
+          if (p) patientProfileMap.set(uid, p.id);
+        }),
+      );
+    }
+
     // 4. Group slots by dayId
     const slotsByDayId = new Map<string, AppointmentSlotEntity[]>();
     allSlots.forEach((slot) => {
@@ -513,6 +528,7 @@ export class CalenderService {
                   ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
                   : appointment.guestName || 'Unknown',
                 patientId: appointment.userId,
+                patientProfileId: patientProfileMap.get(appointment.userId) || null,
                 appointmentType: appointment.appointmentType,
                 notes: appointment.notes,
                 status: appointment.status,
@@ -686,6 +702,18 @@ export class CalenderService {
       if (r.rx_id) prescriptionMap.set(r.apt_id, true);
     });
 
+    // Batch-resolve patient profile IDs from userIds
+    const userIds = [...new Set(appointments.map((apt) => apt.userId).filter(Boolean))];
+    const patientProfileMap = new Map<string, string>(); // userId -> patient.id
+    if (userIds.length > 0) {
+      await Promise.all(
+        userIds.map(async (uid) => {
+          const p = await this.patientRepo.findPatientByUserId(uid);
+          if (p) patientProfileMap.set(uid, p.id);
+        }),
+      );
+    }
+
     const appointmentsBySlot = new Map(
       appointments.map((apt) => [apt.slotId, apt]),
     );
@@ -710,6 +738,7 @@ export class CalenderService {
                 ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
                 : appointment.guestName || 'Unknown',
               patientId: appointment.userId,
+              patientProfileId: patientProfileMap.get(appointment.userId) || null,
               appointmentType: appointment.appointmentType,
               notes: appointment.notes,
               status: appointment.status,

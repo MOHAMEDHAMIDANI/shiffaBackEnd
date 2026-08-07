@@ -59,32 +59,27 @@ export class UserService {
       createdAt: user.createdAt,
     };
 
-    // Attach role-specific fields
-    if (user.role === role_type.DOCTOR) {
-      const doctor = await this.doctorRepo.findOne({ where: { userId } });
-      if (doctor) {
-        return {
-          ...base,
-          specialization: doctor.specialization,
-          subSpecializations: doctor.subSpecializations,
-          languages: doctor.languages,
-          bio: doctor.bio,
-          education: doctor.education,
-          certifications: doctor.certifications,
-          yearsOfExperience: doctor.yearsOfExperience,
-          isAvailable: doctor.isAvailable,
-        };
-      }
+    // Attach role-specific fields if they exist, regardless of base role
+    // This allows a Clinic Owner who is also a Doctor to see both sets of fields
+    const doctor = await this.doctorRepo.findOne({ where: { userId } });
+    if (doctor) {
+      Object.assign(base, {
+        specialization: doctor.specialization,
+        subSpecializations: doctor.subSpecializations,
+        languages: doctor.languages,
+        bio: doctor.bio,
+        education: doctor.education,
+        certifications: doctor.certifications,
+        yearsOfExperience: doctor.yearsOfExperience,
+        isAvailable: doctor.isAvailable,
+      });
     }
 
-    if (user.role === role_type.CLINIC_OWNER) {
-      const owner = await this.ownerRepo.findOne({ where: { userId } });
-      if (owner) {
-        return {
-          ...base,
-          businessLicense: owner.businessLicense,
-        };
-      }
+    const owner = await this.ownerRepo.findOne({ where: { userId } });
+    if (owner) {
+      Object.assign(base, {
+        businessLicense: owner.businessLicense,
+      });
     }
 
     return base;
@@ -293,14 +288,10 @@ export class UserService {
   async updateDoctorProfile(userId: string, dto: UpdateDoctorProfileDto) {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
-    if (user.role !== role_type.DOCTOR) {
-      throw new BadRequestException(
-        'Only doctors can update doctor profile fields.',
-      );
-    }
-
     const doctor = await this.doctorRepo.findOne({ where: { userId } });
-    if (!doctor) throw new BadRequestException('Doctor profile not found.');
+    if (!doctor) {
+      throw new BadRequestException('Only doctors can update doctor profile fields. No doctor profile found.');
+    }
 
     const updates: Partial<DoctorEntity> = {};
     if (dto.specialization !== undefined)

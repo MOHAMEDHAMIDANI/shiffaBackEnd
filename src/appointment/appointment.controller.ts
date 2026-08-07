@@ -29,6 +29,7 @@ import { CalenderService } from './calender.service';
 import { AppointmentAvailabilityService } from './services/appointment-availability.service';
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 
 @Controller('appointment')
 export class AppointmentController {
@@ -506,7 +507,8 @@ export class AppointmentController {
   }
   @Patch('slots/:id/toggle-block')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  // @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @RequireFeature('appointments')
   async toggleSlotBlock(
     @Param('id') id: string,
     @Body() body: { isBlocked: boolean; reason?: string },

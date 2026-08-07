@@ -23,12 +23,13 @@ import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 
 import { EventPublisher } from 'src/events/event.publisher';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { forwardRef, Inject } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SmsService } from './sms.service';
 import { PrescriptionService } from 'src/prescription/prescription.service';
+import { VisitService } from 'src/visit/visit.service';
 import { InjectRepository } from '@nestjs/typeorm';
 
 @Injectable()
@@ -48,6 +49,7 @@ export class ClinicQueueService {
     private readonly patientRepo: Repository<PatientEntity>,
     @Inject(forwardRef(() => PrescriptionService))
     private readonly prescriptionService: PrescriptionService,
+    private readonly visitService: VisitService,
   ) {}
 
   // ==================== Session Management ====================
@@ -100,6 +102,19 @@ export class ClinicQueueService {
       date,
       userId,
     );
+
+    // Initial setup for average service time from historical visit duration
+    if (!session.avgServiceTimeMinutes || session.avgServiceTimeMinutes <= 0) {
+      try {
+        const historicalAvg = await this.visitService.getAverageConsultationDuration(branch.clinicId, dto.doctorId, dto.branchId);
+        if (historicalAvg > 0) {
+          await this.queueRepo.updateSession(session.id, { avgServiceTimeMinutes: historicalAvg });
+          session.avgServiceTimeMinutes = historicalAvg;
+        }
+      } catch (err) {
+        this.logger.warn(`Failed to seed historical avg time for session ${session.id}: ${err.message}`);
+      }
+    }
 
     if (session.status === queue_session_status.CLOSED) {
       throw new BadRequestException(
@@ -1188,5 +1203,39 @@ export class ClinicQueueService {
     },
   ) {
     return this.queueRepo.upsertSchedule(doctorId, branchId, data);
+  }
+  @OnEvent('visit.completed')
+  async handleVisitCompleted(payload: { visit: any; clinicId: string }) {
+    try {
+      const { patientId, doctorId, branchId } = payload.visit;
+      if (!patientId || !doctorId || !branchId) return;
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const session = await this.queueRepo.findSessionByDoctorBranchDate(
+        doctorId,
+        branchId,
+        todayStr
+      );
+      if (!session || session.status !== queue_session_status.OPEN) return;
+
+      const activeTickets = await this.queueRepo.getActiveTickets(session.id, [
+        queue_ticket_status.IN_PROGRESS,
+      ]);
+      const matchingTicket = activeTickets.find(
+        (t) => t.patientId === patientId || t.userId === patientId
+      );
+
+      if (matchingTicket) {
+        await this.completeService(matchingTicket.id);
+        this.logger.log(
+          `Auto-completed ticket ${matchingTicket.ticketDisplay} due to visit completion`
+        );
+      }
+    } catch (err) {
+      this.logger.error(
+        `Error auto-completing ticket for visit: ${err.message}`,
+        err.stack
+      );
+    }
   }
 }

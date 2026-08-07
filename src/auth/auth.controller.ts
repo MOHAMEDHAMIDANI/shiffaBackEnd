@@ -212,7 +212,15 @@ export class AuthController {
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
-    return await this.authService.getUserFromToken(req?.user.sub!, branchId);
+    const user = await this.authService.getUserFromToken(req?.user.sub!, branchId);
+    // Re-attach the active context from the JWT payload so the frontend
+    // can restore the role/facility on page refresh without re-selecting context.
+    return {
+      ...user,
+      activeRole: req.user?.activeRole ?? (user as any).activeRole ?? null,
+      activeFacilityId: req.user?.activeFacilityId ?? (user as any).activeFacilityId ?? null,
+      activeFacilityType: req.user?.activeFacilityType ?? (user as any).activeFacilityType ?? null,
+    };
   }
 
   @UseGuards(AuthGuard, RolesGuard)

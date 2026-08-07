@@ -99,6 +99,7 @@ export class DentalService {
         recordedBy,
         visitId: visitId || null,
         notes: notes || null,
+        surfaces: surfaces || {},
       };
       record.history = [...(record.history || []), historyEntry];
       record.status = status;
@@ -126,6 +127,7 @@ export class DentalService {
             recordedBy,
             visitId: visitId || null,
             notes: notes || null,
+            surfaces: surfaces || {},
           },
         ],
       });
