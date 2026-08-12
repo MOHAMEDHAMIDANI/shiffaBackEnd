@@ -447,8 +447,15 @@ export class CalenderService {
             .getRawAndEntities()
         : { entities: [], raw: [] };
 
+    const getStatusPriority = (status: string) => {
+      const activeStatuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'NEEDS_RESCHEDULING'];
+      return activeStatuses.includes(status) ? 2 : 1;
+    };
+    const sortedWeekAppointments = [...apResult.entities].sort((a, b) => {
+      return getStatusPriority(a.status) - getStatusPriority(b.status);
+    });
     const appointmentsBySlot = new Map(
-      apResult.entities.map((apt) => [apt.slotId, apt]),
+      sortedWeekAppointments.map((apt) => [apt.slotId, apt]),
     );
     const prescriptionMap = new Set(
       apResult.raw.filter((r: any) => r.rx_id).map((r: any) => r.apt_id),
@@ -714,8 +721,15 @@ export class CalenderService {
       );
     }
 
+    const getStatusPriority = (status: string) => {
+      const activeStatuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'NEEDS_RESCHEDULING'];
+      return activeStatuses.includes(status) ? 2 : 1;
+    };
+    const sortedDayAppointments = [...appointments].sort((a, b) => {
+      return getStatusPriority(a.status) - getStatusPriority(b.status);
+    });
     const appointmentsBySlot = new Map(
-      appointments.map((apt) => [apt.slotId, apt]),
+      sortedDayAppointments.map((apt) => [apt.slotId, apt]),
     );
 
     const calendarSlots: CalendarSlot[] = slots.map((slot) => {
