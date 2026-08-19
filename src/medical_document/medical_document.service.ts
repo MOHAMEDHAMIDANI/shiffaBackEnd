@@ -264,7 +264,10 @@ export class MedicalDocumentService {
       visitId?: string;
     },
   ): Promise<MedicalDocumentEntity> {
-    if (!metadata.userId && !metadata.patientId) {
+    // CLINIC-uploaded documents (e.g. DICOM archives) are not owned by a single
+    // user or patient — they belong to the clinic itself. Skip the check for them.
+    const isClinicUpload = metadata.uploaderType === uploader_type.CLINIC;
+    if (!isClinicUpload && !metadata.userId && !metadata.patientId) {
       throw new BadRequestException('Either userId or patientId is required.');
     }
 
@@ -418,34 +421,38 @@ export class MedicalDocumentService {
       });
 
       // ── Step 6: auto-grant permissions ─────────────────────────────────────
+      // Skip for CLINIC uploads with no uploaderId (e.g. DICOM archives).
+      // Access is controlled via the branch-staff fallback in DocumentAccessGuard.
       try {
-        const permissionExpiry = new Date(
-          Date.now() + 365 * 24 * 60 * 60 * 1000,
-        );
-        await this.documentPermissionService.grantPermission({
-          documentId: document.id,
-          granteeId: metadata.uploaderId,
-          granteeType: metadata.uploaderType as uploader_type,
-          permission: permission_type.VIEW,
-          expiresAt: permissionExpiry.toISOString(),
-          grantedById: metadata.uploaderId,
-          patientId: metadata.patientId || null,
-          purpose: 'Auto-granted on document upload',
-          allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
-        });
-
-        if (metadata.userId && metadata.userId !== metadata.uploaderId) {
+        if (metadata.uploaderId) {
+          const permissionExpiry = new Date(
+            Date.now() + 365 * 24 * 60 * 60 * 1000,
+          );
           await this.documentPermissionService.grantPermission({
             documentId: document.id,
-            granteeId: metadata.userId,
-            granteeType: uploader_type.USER,
+            granteeId: metadata.uploaderId,
+            granteeType: metadata.uploaderType as uploader_type,
             permission: permission_type.VIEW,
             expiresAt: permissionExpiry.toISOString(),
             grantedById: metadata.uploaderId,
             patientId: metadata.patientId || null,
-            purpose: 'Auto-granted to patient on document upload',
-            allowedActions: ['VIEW', 'DOWNLOAD'],
+            purpose: 'Auto-granted on document upload',
+            allowedActions: ['VIEW', 'DOWNLOAD', 'EDIT'],
           });
+
+          if (metadata.userId && metadata.userId !== metadata.uploaderId) {
+            await this.documentPermissionService.grantPermission({
+              documentId: document.id,
+              granteeId: metadata.userId,
+              granteeType: uploader_type.USER,
+              permission: permission_type.VIEW,
+              expiresAt: permissionExpiry.toISOString(),
+              grantedById: metadata.uploaderId,
+              patientId: metadata.patientId || null,
+              purpose: 'Auto-granted to patient on document upload',
+              allowedActions: ['VIEW', 'DOWNLOAD'],
+            });
+          }
         }
       } catch (error: any) {
         this.logger.error(

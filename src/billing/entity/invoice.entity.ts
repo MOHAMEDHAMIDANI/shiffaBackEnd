@@ -31,6 +31,10 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'uuid', name: 'visit_id', nullable: true })
   visitId: string | null;
 
+  @Index()
+  @Column({ type: 'uuid', name: 'order_id', nullable: true, unique: true })
+  orderId: string | null; // RIS idempotency anchor — one invoice per ancillary order
+
   @Column({ type: 'uuid', name: 'branch_id', nullable: true })
   branchId: string | null;
 

@@ -47,8 +47,8 @@ export class MedicalDocumentEntity {
   @Index()
   branchId: string;
 
-  @Column({ name: 'uploader_id', type: 'uuid' })
-  uploaderId: string;
+  @Column({ name: 'uploader_id', type: 'uuid', nullable: true })
+  uploaderId: string | null;
 
   @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'uploader_id' })

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import {
   Injectable,
   NotFoundException,
@@ -101,6 +102,10 @@ export class OrdersService implements OnModuleInit {
       data.status = ancillary_order_status.SUBMITTED;
     }
 
+    if (data.destinationMode === destination_mode.EXTERNAL) {
+      data.externalQrToken = uuidv4();
+    }
+
     // Save the main order
     const order = this.orderRepo.create(data);
     const savedOrder = await this.orderRepo.save(order);
@@ -167,12 +172,14 @@ export class OrdersService implements OnModuleInit {
       order: { createdAt: 'DESC' },
     });
 
-    // Populate details for PATIENT_DOCUMENT_REQUEST
+    // Populate type-specific detail records
     for (const order of orders) {
       if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
-        order['detail'] = await this.patientDocRepo.findOne({
-          where: { orderId: order.id },
-        });
+        order['detail'] = await this.patientDocRepo.findOne({ where: { orderId: order.id } });
+      } else if (order.type === ancillary_order_type.RADIOLOGY) {
+        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+      } else if (order.type === ancillary_order_type.LAB) {
+        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
       }
     }
     return orders;
@@ -224,11 +231,21 @@ export class OrdersService implements OnModuleInit {
     if (status) where.status = status;
     if (type) where.type = type;
 
-    return this.orderRepo.find({
+    const orders = await this.orderRepo.find({
       where,
       relations: ['patient', 'requester'],
       order: { createdAt: 'DESC' },
     });
+
+    // Hydrate type-specific detail so the worklist can show procedure info
+    for (const order of orders) {
+      if (order.type === ancillary_order_type.RADIOLOGY) {
+        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+      } else if (order.type === ancillary_order_type.LAB) {
+        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+      }
+    }
+    return orders;
   }
 
   async getOrdersForRequester(
@@ -239,6 +256,32 @@ export class OrdersService implements OnModuleInit {
       relations: ['patient', 'serviceUnit'],
       order: { createdAt: 'DESC' },
     });
+  }
+
+  async getOrdersForDestinationClinic(
+    destinationClinicId: string,
+    status?: ancillary_order_status,
+    type?: ancillary_order_type,
+  ): Promise<AncillaryOrderEntity[]> {
+    const where: any = { destinationClinicId };
+    if (status) where.status = status;
+    if (type) where.type = type;
+
+    const orders = await this.orderRepo.find({
+      where,
+      relations: ['patient', 'requester'],
+      order: { createdAt: 'DESC' },
+    });
+
+    // Hydrate type-specific detail records
+    for (const order of orders) {
+      if (order.type === ancillary_order_type.RADIOLOGY) {
+        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+      } else if (order.type === ancillary_order_type.LAB) {
+        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+      }
+    }
+    return orders;
   }
 
   // ─── Update Order Status ───────────────────────────────────
@@ -284,6 +327,10 @@ export class OrdersService implements OnModuleInit {
   ): Promise<AncillaryOrderEntity> {
     const order = await this.findOrderById(orderId);
     const currentStatus = order.status;
+
+    if (currentStatus === newStatus) {
+      return order; // Idempotent success
+    }
 
     // Validate transition
     const allowed = OrdersService.VALID_TRANSITIONS[currentStatus] || [];
@@ -337,8 +384,18 @@ export class OrdersService implements OnModuleInit {
     }
 
     data.orderId = orderId;
-    const result = this.radiologyResultRepo.create(data);
-    const saved = await this.radiologyResultRepo.save(result);
+    
+    let saved;
+    // Check if result already exists (e.g. created by DICOM agent)
+    let existing = await this.radiologyResultRepo.findOne({ where: { orderId } });
+    if (existing) {
+      // Merge new data
+      Object.assign(existing, data);
+      saved = await this.radiologyResultRepo.save(existing);
+    } else {
+      const result = this.radiologyResultRepo.create(data);
+      saved = await this.radiologyResultRepo.save(result);
+    }
 
     // Update order status to RESULT_READY
     await this.updateOrderStatus(
@@ -470,16 +527,38 @@ export class OrdersService implements OnModuleInit {
     result.radiologistId = radiologistId;
     const saved = await this.radiologyResultRepo.save(result);
 
-    // Update parent order status
+    // Mark order as COMPLETED — radiologist has written and locked the final report
     await this.orderRepo.update(result.orderId, {
-      status: ancillary_order_status.RESULT_READY,
+      status: ancillary_order_status.COMPLETED,
     });
 
-    // Trigger cross-clinic delivery if applicable
+    const order = result.order;
+
+    // Always notify the requesting doctor regardless of order mode
+    if (order?.requesterId) {
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_RESULT_READY, {
+        eventName: NOTIFICATION_EVENTS.ORDER_RESULT_READY,
+        orderId: order.id,
+        accessionNumber: order.accessionNumber,
+        orderType: order.type,
+        patientId: order.patientId,
+        requesterId: order.requesterId,
+        recipientIds: [order.requesterId],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        context: {
+          orderDescription: `Radiology report ready for order ${order.accessionNumber}`,
+          resultId: saved.id,
+        },
+        data: { orderId: order.id, resultId: saved.id },
+      });
+    }
+
+    // Cross-clinic share record for SHIFFA_RADIOLOGY orders
     await this.handleResultReadyDelivery(result.orderId, saved);
 
     return saved;
   }
+
 
   async createAddendum(
     originalResultId: string,
@@ -737,9 +816,12 @@ export class OrdersService implements OnModuleInit {
         },
         data: { orderId: order.id },
       });
-    } else if (order.destinationMode === destination_mode.INTERNAL) {
+    } else if (
+      order.destinationMode === destination_mode.INTERNAL ||
+      order.destinationMode === destination_mode.PAPER_REFERRAL
+    ) {
       // Notify the facility service staff
-      // The listener will resolve the staff members from the serviceUnitId
+      // The listener will resolve the staff members from the serviceUnitId or destinationClinicId
       this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
         eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
         orderId: order.id,
@@ -748,13 +830,18 @@ export class OrdersService implements OnModuleInit {
         patientId: order.patientId,
         requesterId: order.requesterId,
         serviceUnitId: order.serviceUnitId,
-        recipientIds: [], // Resolved by listener based on serviceUnitId
+        recipientIds: [], // Resolved by listener based on serviceUnitId or destinationClinicId
         channels: [NotificationChannel.IN_APP],
         context: {
-          orderDescription: `New ${order.type} order: ${order.accessionNumber}`,
+          orderDescription: order.destinationMode === destination_mode.PAPER_REFERRAL
+            ? `Walk-in paper referral from ${order.externalReferringDoctorName ?? 'external doctor'}: ${order.accessionNumber}`
+            : `Walk-in order: ${order.accessionNumber}`,
           priority: order.priority,
+          isPaperReferral: order.destinationMode === destination_mode.PAPER_REFERRAL,
+          externalReferringDoctorName: order.externalReferringDoctorName,
+          externalReferringClinicName: order.externalReferringClinicName,
         },
-        data: { orderId: order.id, serviceUnitId: order.serviceUnitId },
+        data: { orderId: order.id, serviceUnitId: order.serviceUnitId, destinationClinicId: order.destinationClinicId },
       });
     } else if (order.destinationMode === destination_mode.SHIFFA_RADIOLOGY) {
       // Notify radiology center staff (scoped to destinationClinicId)

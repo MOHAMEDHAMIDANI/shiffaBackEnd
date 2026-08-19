@@ -1,5 +1,6 @@
 import { AncillaryOrderEntity } from './ancillary_order.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { radiology_report_status } from 'src/common/enum/all.enum';
 import {
   Entity,
@@ -56,6 +57,13 @@ export class RadiologyResultEntity {
 
   @Column({ type: 'int', default: 0, name: 'dicom_image_count' })
   dicomImageCount: number;
+
+  @ManyToOne(() => MedicalDocumentEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'result_document_id' })
+  resultDocument: MedicalDocumentEntity;
+
+  @Column({ type: 'uuid', name: 'result_document_id', nullable: true })
+  resultDocumentId: string | null;
 
   @Column({ type: 'text', nullable: true })
   findings: string;

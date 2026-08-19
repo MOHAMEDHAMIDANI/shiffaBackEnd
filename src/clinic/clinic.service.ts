@@ -213,6 +213,12 @@ export class ClinicService {
     return savedClinic;
   }
 
+  async getChildFacilities(parentClinicId: string): Promise<ClinicEntity[]> {
+    return this.dataSource.getRepository(ClinicEntity).find({
+      where: { parentClinicId, isActive: true },
+    });
+  }
+
   async createChildFacility(
     parentClinicId: string,
     ownerId: string,

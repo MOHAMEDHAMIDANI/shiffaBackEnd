@@ -48,6 +48,7 @@ export class OrdersController {
     @Query('patientId') patientId?: string,
     @Query('userId') userId?: string,
     @Query('serviceUnitId') serviceUnitId?: string,
+    @Query('destinationClinicId') destinationClinicId?: string,
     @Query('requesterId') requesterId?: string,
     @Query('status') status?: ancillary_order_status,
     @Query('type') type?: ancillary_order_type,
@@ -56,18 +57,16 @@ export class OrdersController {
       return this.ordersService.getOrdersForVisit(visitId);
     }
     if (userId) {
-      // Resolve patient entity ID from user ID
       return this.ordersService.getOrdersForUserPatient(userId, type);
     }
     if (patientId) {
       return this.ordersService.getOrdersForPatient(patientId, type);
     }
+    if (destinationClinicId) {
+      return this.ordersService.getOrdersForDestinationClinic(destinationClinicId, status, type);
+    }
     if (serviceUnitId) {
-      return this.ordersService.getOrdersForserviceUnit(
-        serviceUnitId,
-        status,
-        type,
-      );
+      return this.ordersService.getOrdersForserviceUnit(serviceUnitId, status, type);
     }
     if (requesterId) {
       return this.ordersService.getOrdersForRequester(requesterId);

@@ -37,8 +37,10 @@ import {
   ApproveRefundDto,
 } from './dto/billing.dto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { NotificationChannel } from 'src/common/enum/all.enum';
+import { NotificationChannel, ancillary_order_type } from 'src/common/enum/all.enum';
 import { SupabaseService } from 'src/supabase/supabase.service';
+import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
+import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
 
 @Injectable()
 export class BillingService {
@@ -65,6 +67,8 @@ export class BillingService {
     private readonly sequenceRepo: Repository<InvoiceSequenceEntity>,
     @InjectRepository(RefundEntity)
     private readonly refundRepo: Repository<RefundEntity>,
+    @InjectRepository(AncillaryOrderEntity)
+    private readonly orderRepo: Repository<AncillaryOrderEntity>,
     private readonly eventEmitter: EventEmitter2,
     private readonly supabaseService: SupabaseService,
   ) {}
@@ -117,6 +121,69 @@ export class BillingService {
         'Failed to auto-draft invoice for completed visit',
         err,
       );
+    }
+  }
+
+  // ─── Auto-generate InvoiceItem on Order Completion ────────────────────────
+
+  @OnEvent(NOTIFICATION_EVENTS.ORDER_RESULT_READY, { async: true })
+  async handleRadiologyOrderBilled(payload: { orderId: string; clinicId: string; patientId: string }): Promise<void> {
+    const order = await this.orderRepo.findOne({
+      where: { id: payload.orderId, type: ancillary_order_type.RADIOLOGY },
+    });
+    if (!order) return;
+
+    // Fetch the detail explicitly since the relation isn't on the parent entity
+    const detailRepo = this.orderRepo.manager.getRepository('radiology_order_detail');
+    const radiologyDetail = await detailRepo.findOne({ where: { orderId: order.id } });
+
+    const billingClinicId = order.destinationClinicId || order.clinicId;
+    if (!billingClinicId) {
+      this.logger.warn(`Order ${order.id} has no destinationClinicId or clinicId. Cannot bill.`);
+      return;
+    }
+
+    // Find the price list item for this exam
+    const priceItem = await this.priceListRepo.findOne({
+      where: { clinicId: billingClinicId, isActive: true, serviceCode: radiologyDetail?.['modality'] },
+    });
+
+    // Find or create an invoice for this patient/clinic
+    let invoice = await this.invoiceRepo.findOne({
+      where: {
+        clinicId: billingClinicId,
+        patientId: order.patientId,
+        status: invoice_status.DRAFT,
+      },
+    });
+    
+    if (!invoice) {
+      invoice = await this.createInvoice(billingClinicId, order.requesterId || 'system', {
+        patientId: order.patientId,
+        visitId: order.visitId || undefined,
+      });
+      // Set the orderId as idempotency key
+      invoice.orderId = order.id;
+      await this.invoiceRepo.save(invoice);
+    }
+
+    // Add item idempotently (unique index on invoice_id + source_type + source_id prevents duplicates)
+    try {
+      await this.addItem(billingClinicId, invoice.id, {
+        description: priceItem?.serviceName || `Radiology Exam - ${order.accessionNumber}`,
+        unitPrice: Number(priceItem?.unitPrice ?? 0),
+        quantity: 1,
+        priceListItemId: priceItem?.id ?? undefined,
+        sourceType: 'ORDER',
+        sourceId: order.id,
+      });
+      this.logger.log(`Billed radiology order ${order.id} on invoice ${invoice.id}`);
+    } catch (e: any) {
+      if (e.code === '23505') { // unique violation — already invoiced
+        this.logger.log(`Invoice item already exists for order ${order.id}`);
+        return;
+      }
+      throw e;
     }
   }
 

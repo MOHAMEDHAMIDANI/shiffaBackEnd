@@ -9,10 +9,14 @@ import { LabOrderDetailEntity } from './entity/lab_order_detail.entity';
 import { LabResultEntity } from './entity/lab_result.entity';
 import { PharmacyOrderDetailEntity } from './entity/pharmacy_order_detail.entity';
 import { PatientDocumentRequestEntity } from './entity/patient_document_request.entity';
+import { RadiologyResultShareEntity } from './entity/radiology_result_share.entity';
+import { ReportTemplateEntity } from './entity/report_template.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 
 import { DicomWorklistService } from './dicom-worklist.service';
+import { ReportTemplateService } from './report-template.service';
+import { ReportTemplateController } from './report-template.controller';
 
 @Module({
   imports: [
@@ -20,6 +24,8 @@ import { DicomWorklistService } from './dicom-worklist.service';
       AncillaryOrderEntity,
       RadiologyOrderDetailEntity,
       RadiologyResultEntity,
+      RadiologyResultShareEntity,
+      ReportTemplateEntity,
       LabOrderDetailEntity,
       LabResultEntity,
       PharmacyOrderDetailEntity,
@@ -28,8 +34,8 @@ import { DicomWorklistService } from './dicom-worklist.service';
       UserEntity,
     ]),
   ],
-  providers: [OrdersService, DicomWorklistService],
-  controllers: [OrdersController],
+  providers: [OrdersService, DicomWorklistService, ReportTemplateService],
+  controllers: [OrdersController, ReportTemplateController],
   exports: [OrdersService, DicomWorklistService],
 })
 export class OrdersModule {}

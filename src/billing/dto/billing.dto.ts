@@ -167,6 +167,14 @@ export class AddInvoiceItemDto {
   @Min(0)
   @Max(100)
   discountPct?: number;
+
+  @IsOptional()
+  @IsString()
+  sourceType?: string;
+
+  @IsOptional()
+  @IsString()
+  sourceId?: string;
 }
 
 export class RecordPaymentDto {

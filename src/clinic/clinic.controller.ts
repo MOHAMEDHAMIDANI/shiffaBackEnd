@@ -78,6 +78,15 @@ export class ClinicController {
     );
   }
 
+  @Get('child-facilities/:parentClinicId')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  getChildFacilities(
+    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
+    parentClinicId: string,
+  ) {
+    return this.clinicService.getChildFacilities(parentClinicId);
+  }
+
   @Get('my-contexts')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   getMyContexts(@Req() req: Request) {

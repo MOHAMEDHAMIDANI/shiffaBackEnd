@@ -1,0 +1,17 @@
+{
+  "Name": "Shiffa DICOM Gateway",
+  "StorageDirectory": "/var/lib/orthanc/db",
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {
+    "admin": "orthanc"
+  },
+  "Worklists": {
+    "Enable": true,
+    "Database": "/var/lib/orthanc/db/worklists"
+  },
+  "DicomAet": "SHIFFA_GATEWAY",
+  "DicomPort": 4242,
+  "HttpPort": 8042,
+  "StableAge": 30
+}

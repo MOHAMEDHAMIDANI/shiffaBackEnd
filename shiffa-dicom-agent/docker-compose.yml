@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  orthanc:
+    image: orthancteam/orthanc:latest
+    container_name: shiffa_orthanc
+    restart: unless-stopped
+    ports:
+      - "4242:4242"   # DICOM C-STORE port (MRI machine connects here)
+      - "8042:8042"   # Orthanc REST API
+    volumes:
+      - orthanc_data:/var/lib/orthanc/db
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+    # NOTE: Do NOT set ORTHANC_JSON env var — it expects raw JSON content, not a file path.
+    # The volume mount above is the correct way to pass the config file.
+
+  agent:
+    image: node:20-alpine
+    container_name: shiffa_agent
+    restart: unless-stopped
+    working_dir: /app
+    volumes:
+      - ./:/app
+      - agent_data:/app/data   # persists config.json + queue.db
+    env_file:
+      - .env
+    environment:
+      - ORTHANC_URL=http://orthanc:8042
+      - SHIFFA_API_URL=http://host.docker.internal:3000
+    command: sh -c "npm install --omit=dev && node agent.js"
+    depends_on:
+      - orthanc
+
+volumes:
+  orthanc_data:
+  agent_data:
+
