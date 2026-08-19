@@ -140,9 +140,15 @@ export class AddFacilityHierarchyAndMultiRole1785360000001
     // Reverse in exact opposite order
 
     // 6
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_doctor_leave_staff_assignment_id"`);
-    await queryRunner.query(`ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_doctor_leave_staff_assignment"`);
-    await queryRunner.query(`ALTER TABLE "doctor_leave_request" DROP COLUMN IF EXISTS "staff_assignment_id"`);
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_doctor_leave_staff_assignment_id"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_doctor_leave_staff_assignment"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_leave_request" DROP COLUMN IF EXISTS "staff_assignment_id"`,
+    );
 
     // 4 + 5 (data was seeded, table drop removes it)
     await queryRunner.query(`DROP TABLE IF EXISTS "staff_assignment_role"`);
@@ -151,8 +157,14 @@ export class AddFacilityHierarchyAndMultiRole1785360000001
     await queryRunner.query(`DROP TABLE IF EXISTS "facility_ownership"`);
 
     // 1
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_clinic_parent_clinic_id"`);
-    await queryRunner.query(`ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_clinic_parent_clinic_id"`);
-    await queryRunner.query(`ALTER TABLE "clinic" DROP COLUMN IF EXISTS "parent_clinic_id"`);
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_clinic_parent_clinic_id"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_clinic_parent_clinic_id"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "clinic" DROP COLUMN IF EXISTS "parent_clinic_id"`,
+    );
   }
 }

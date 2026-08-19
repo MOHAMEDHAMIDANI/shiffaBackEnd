@@ -40,6 +40,7 @@ import { ClinicBranchModule } from './clinic_branch/clinic_branch.module';
 import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { DicomAgentModule } from './dicom_agent/dicom-agent.module';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
@@ -199,6 +200,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
 
     OrdersModule,
     ServiceUnitModule,
+    DicomAgentModule,
   ],
   controllers: [CsrfController],
   providers: [

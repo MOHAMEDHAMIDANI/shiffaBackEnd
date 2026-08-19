@@ -18,7 +18,11 @@ import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type, ALL_CLINIC_ROLES, staff_permission } from 'src/common/enum/all.enum';
+import {
+  role_type,
+  ALL_CLINIC_ROLES,
+  staff_permission,
+} from 'src/common/enum/all.enum';
 import { Request } from 'express';
 import { PermissionsGuard } from 'src/common/guards/permissions.guard';
 import { Permissions } from 'src/common/decorators/permissions.decorator';

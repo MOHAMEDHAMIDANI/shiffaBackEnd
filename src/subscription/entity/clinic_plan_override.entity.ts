@@ -39,6 +39,15 @@ export class ClinicPlanOverrideEntity {
   @Column({ type: 'int', name: 'max_branches', nullable: true })
   maxBranches: number | null;
 
+  @Column({ type: 'int', name: 'max_pharmacies', nullable: true })
+  maxPharmacies: number | null;
+
+  @Column({ type: 'int', name: 'max_laboratories', nullable: true })
+  maxLaboratories: number | null;
+
+  @Column({ type: 'int', name: 'max_radiologies', nullable: true })
+  maxRadiologies: number | null;
+
   /** Override: feature flags merged on top of base plan features (null = use base) */
   @Column({ type: 'jsonb', nullable: true })
   features: Record<string, boolean> | null;

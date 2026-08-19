@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
  * Adds branding columns to prescription_print_config:
@@ -13,34 +13,36 @@ import { MigrationInterface, QueryRunner } from "typeorm";
  * All statements are fully idempotent (IF NOT EXISTS / IF EXISTS / DO $$)
  * so the migration is safe to re-run on any environment.
  */
-export class AddBrandingToPrescriptionPrintConfig1784723497153 implements MigrationInterface {
-    name = 'AddBrandingToPrescriptionPrintConfig1784723497153';
+export class AddBrandingToPrescriptionPrintConfig1784723497153
+  implements MigrationInterface
+{
+  name = 'AddBrandingToPrescriptionPrintConfig1784723497153';
 
-    public async up(queryRunner: QueryRunner): Promise<void> {
-        // ── 1. New colour columns ────────────────────────────────────────────
-        await queryRunner.query(`
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    // ── 1. New colour columns ────────────────────────────────────────────
+    await queryRunner.query(`
             ALTER TABLE "prescription_print_config"
                 ADD COLUMN IF NOT EXISTS "primaryColor"   character varying,
                 ADD COLUMN IF NOT EXISTS "secondaryColor" character varying
         `);
 
-        // ── 2. Drop old logoBase64 if someone previously added it ────────────
-        await queryRunner.query(`
+    // ── 2. Drop old logoBase64 if someone previously added it ────────────
+    await queryRunner.query(`
             ALTER TABLE "prescription_print_config"
                 DROP COLUMN IF EXISTS "logoBase64"
         `);
 
-        // ── 3. showLogo toggle (replaces the logoBase64 concept) ─────────────
-        await queryRunner.query(`
+    // ── 3. showLogo toggle (replaces the logoBase64 concept) ─────────────
+    await queryRunner.query(`
             ALTER TABLE "prescription_print_config"
                 ADD COLUMN IF NOT EXISTS "showLogo" boolean NOT NULL DEFAULT true
         `);
 
-        // ── 4. Normalise doctorId unique constraint name ─────────────────────
-        //    Old name (from hand-written migration): UQ_prescription_print_config_doctor
-        //    TypeORM-generated name:                 UQ_1ac7954b2e9bd6317ee95e64bfb
-        //    We keep whichever exists and ensure the TypeORM name is present.
-        await queryRunner.query(`
+    // ── 4. Normalise doctorId unique constraint name ─────────────────────
+    //    Old name (from hand-written migration): UQ_prescription_print_config_doctor
+    //    TypeORM-generated name:                 UQ_1ac7954b2e9bd6317ee95e64bfb
+    //    We keep whichever exists and ensure the TypeORM name is present.
+    await queryRunner.query(`
             DO $$ BEGIN
                 -- Rename old constraint if it still exists with the legacy name
                 IF EXISTS (
@@ -62,10 +64,10 @@ export class AddBrandingToPrescriptionPrintConfig1784723497153 implements Migrat
             END $$;
         `);
 
-        // ── 5. Normalise field unique constraint name ────────────────────────
-        //    Old name: UQ_print_config_field_key
-        //    TypeORM:  UQ_468ec597959fa88cbd01a919062
-        await queryRunner.query(`
+    // ── 5. Normalise field unique constraint name ────────────────────────
+    //    Old name: UQ_print_config_field_key
+    //    TypeORM:  UQ_468ec597959fa88cbd01a919062
+    await queryRunner.query(`
             DO $$ BEGIN
                 IF EXISTS (
                     SELECT 1 FROM pg_constraint
@@ -85,10 +87,10 @@ export class AddBrandingToPrescriptionPrintConfig1784723497153 implements Migrat
             END $$;
         `);
 
-        // ── 6. Normalise FK constraint name ─────────────────────────────────
-        //    Old name: FK_print_config_field_config
-        //    TypeORM:  FK_891c45b2330e58236c9100b63d6
-        await queryRunner.query(`
+    // ── 6. Normalise FK constraint name ─────────────────────────────────
+    //    Old name: FK_print_config_field_config
+    //    TypeORM:  FK_891c45b2330e58236c9100b63d6
+    await queryRunner.query(`
             DO $$ BEGIN
                 IF EXISTS (
                     SELECT 1 FROM pg_constraint
@@ -110,17 +112,17 @@ export class AddBrandingToPrescriptionPrintConfig1784723497153 implements Migrat
                 END IF;
             END $$;
         `);
-    }
+  }
 
-    public async down(queryRunner: QueryRunner): Promise<void> {
-        await queryRunner.query(`
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
             ALTER TABLE "prescription_print_config"
                 DROP COLUMN IF EXISTS "showLogo",
                 DROP COLUMN IF EXISTS "secondaryColor",
                 DROP COLUMN IF EXISTS "primaryColor"
         `);
-        // Restore legacy constraint names
-        await queryRunner.query(`
+    // Restore legacy constraint names
+    await queryRunner.query(`
             DO $$ BEGIN
                 IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UQ_1ac7954b2e9bd6317ee95e64bfb')
                 THEN ALTER TABLE "prescription_print_config"
@@ -136,5 +138,5 @@ export class AddBrandingToPrescriptionPrintConfig1784723497153 implements Migrat
                 END IF;
             END $$;
         `);
-    }
+  }
 }

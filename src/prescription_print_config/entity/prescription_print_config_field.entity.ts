@@ -46,11 +46,9 @@ export class PrescriptionPrintConfigFieldEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(
-    () => PrescriptionPrintConfigEntity,
-    (c) => c.fields,
-    { onDelete: 'CASCADE' },
-  )
+  @ManyToOne(() => PrescriptionPrintConfigEntity, (c) => c.fields, {
+    onDelete: 'CASCADE',
+  })
   @JoinColumn({ name: 'configId' })
   config: PrescriptionPrintConfigEntity;
 

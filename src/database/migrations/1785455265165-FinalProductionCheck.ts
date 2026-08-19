@@ -13,14 +13,26 @@ export class FinalProductionCheck1785455265165 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // Idempotent defaults (no harm re-running)
-    await queryRunner.query(`ALTER TABLE "clinic_branch" ALTER COLUMN "appointmentDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "doctor_availability" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "appointment_day" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "notification_quiet_hours" ALTER COLUMN "startTime" SET DEFAULT '22:00'`);
-    await queryRunner.query(`ALTER TABLE "notification_quiet_hours" ALTER COLUMN "endTime" SET DEFAULT '07:00'`);
+    await queryRunner.query(
+      `ALTER TABLE "clinic_branch" ALTER COLUMN "appointmentDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_availability" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "appointment_day" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_quiet_hours" ALTER COLUMN "startTime" SET DEFAULT '22:00'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_quiet_hours" ALTER COLUMN "endTime" SET DEFAULT '07:00'`,
+    );
 
     // Drop unique constraint temporarily (it references the column being changed)
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`);
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`,
+    );
 
     // Create the canonical shared enum type (both tables will use this)
     await queryRunner.query(`
@@ -58,7 +70,9 @@ export class FinalProductionCheck1785455265165 implements MigrationInterface {
     `);
 
     // Drop the now-unused old type
-    await queryRunner.query(`DROP TYPE IF EXISTS "public"."staff_assignment_role_role_enum"`);
+    await queryRunner.query(
+      `DROP TYPE IF EXISTS "public"."staff_assignment_role_role_enum"`,
+    );
 
     // Re-add unique constraint
     await queryRunner.query(`
@@ -71,7 +85,9 @@ export class FinalProductionCheck1785455265165 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`);
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`,
+    );
     await queryRunner.query(`
       DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'staff_assignment_role_role_enum') THEN
@@ -79,9 +95,15 @@ export class FinalProductionCheck1785455265165 implements MigrationInterface {
         END IF;
       END $$;
     `);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`);
-    await queryRunner.query(`ALTER TABLE "clinic_staff" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`);
-    await queryRunner.query(`DROP TYPE IF EXISTS "public"."staff_role_type_enum"`);
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "clinic_staff" ALTER COLUMN "role" TYPE "public"."staff_assignment_role_role_enum" USING "role"::"text"::"public"."staff_assignment_role_role_enum"`,
+    );
+    await queryRunner.query(
+      `DROP TYPE IF EXISTS "public"."staff_role_type_enum"`,
+    );
     await queryRunner.query(`
       DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UQ_e5c3e7a261df1063ee5bf66cd37') THEN

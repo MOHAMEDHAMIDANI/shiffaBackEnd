@@ -237,7 +237,12 @@ export class BillingService {
     return this.invoiceRepo.save(invoice);
   }
 
-  async findInvoices(clinicId: string, patientId?: string, doctorId?: string, visitId?: string) {
+  async findInvoices(
+    clinicId: string,
+    patientId?: string,
+    doctorId?: string,
+    visitId?: string,
+  ) {
     const where: any = { clinicId };
     if (patientId) where.patientId = patientId;
     if (doctorId) where.doctorId = doctorId;

@@ -14,7 +14,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
-    const [solo, clinic, enterprise, pharmacy, laboratory, radiology] =
+    const [solo, clinic, hospital, pharmacy, laboratory, radiology] =
       await Promise.all([
         this.planRepo.findOne({
           where: { tier: SubscriptionPlanTier.SOLO, isActive: true },
@@ -23,7 +23,7 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
           where: { tier: SubscriptionPlanTier.CLINIC, isActive: true },
         }),
         this.planRepo.findOne({
-          where: { tier: SubscriptionPlanTier.ENTERPRISE, isActive: true },
+          where: { tier: SubscriptionPlanTier.HOSPITAL, isActive: true },
         }),
         this.planRepo.findOne({
           where: { tier: SubscriptionPlanTier.PHARMACY, isActive: true },
@@ -44,9 +44,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       await this.seedClinicPlan();
       this.logger.log('Seeded default CLINIC plan');
     }
-    if (!enterprise) {
-      await this.seedEnterprisePlan();
-      this.logger.log('Seeded default ENTERPRISE plan');
+    if (!hospital) {
+      await this.seedHospitalPlan();
+      this.logger.log('Seeded default HOSPITAL plan');
     }
     if (!pharmacy) {
       await this.seedPharmacyPlan();
@@ -68,6 +68,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       tier: SubscriptionPlanTier.SOLO,
       maxDoctors: 1,
       maxBranches: 1,
+      maxPharmacies: 0,
+      maxLaboratories: 0,
+      maxRadiologies: 0,
       features: {
         billing: true,
         catalog: true,
@@ -95,6 +98,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       tier: SubscriptionPlanTier.CLINIC,
       maxDoctors: 10,
       maxBranches: 2,
+      maxPharmacies: 0,
+      maxLaboratories: 0,
+      maxRadiologies: 0,
       features: {
         billing: true,
         catalog: true,
@@ -116,12 +122,15 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
     return this.planRepo.save(plan);
   }
 
-  private async seedEnterprisePlan(): Promise<SubscriptionPlanEntity> {
+  private async seedHospitalPlan(): Promise<SubscriptionPlanEntity> {
     const plan = this.planRepo.create({
-      name: 'Enterprise',
-      tier: SubscriptionPlanTier.ENTERPRISE,
+      name: 'Hospital',
+      tier: SubscriptionPlanTier.HOSPITAL,
       maxDoctors: 50,
       maxBranches: 5,
+      maxPharmacies: 1,
+      maxLaboratories: 2,
+      maxRadiologies: 1,
       features: {
         billing: true,
         catalog: true,
@@ -153,6 +162,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       tier: SubscriptionPlanTier.PHARMACY,
       maxDoctors: 0,
       maxBranches: 1,
+      maxPharmacies: 0,
+      maxLaboratories: 0,
+      maxRadiologies: 0,
       features: {
         billing: true,
         catalog: true,
@@ -185,6 +197,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       tier: SubscriptionPlanTier.LABORATORY,
       maxDoctors: 0,
       maxBranches: 1,
+      maxPharmacies: 0,
+      maxLaboratories: 0,
+      maxRadiologies: 0,
       features: {
         billing: true,
         catalog: true,
@@ -217,6 +232,9 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
       tier: SubscriptionPlanTier.RADIOLOGY,
       maxDoctors: 0,
       maxBranches: 1,
+      maxPharmacies: 0,
+      maxLaboratories: 0,
+      maxRadiologies: 0,
       features: {
         billing: true,
         catalog: true,

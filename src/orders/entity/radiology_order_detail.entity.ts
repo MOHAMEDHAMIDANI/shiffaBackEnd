@@ -34,16 +34,31 @@ export class RadiologyOrderDetailEntity {
   @Column({ type: 'boolean', default: false, name: 'contrast_required' })
   contrastRequired: boolean;
 
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'contrast_agent' })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    name: 'contrast_agent',
+  })
   contrastAgent: string | null;
 
-  @Column({ type: 'boolean', default: false, name: 'contrast_allergies_checked' })
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'contrast_allergies_checked',
+  })
   contrastAllergiesChecked: boolean;
 
   @Column({ type: 'boolean', default: false, name: 'pregnancy_screened' })
   pregnancyScreened: boolean;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true, name: 'creatinine_level' })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    nullable: true,
+    name: 'creatinine_level',
+  })
   creatinineLevel: number | null;
 
   @Column({ type: 'text', nullable: true, name: 'clinical_history_summary' })
@@ -58,7 +73,12 @@ export class RadiologyOrderDetailEntity {
   @Column({ type: 'boolean', default: false, name: 'transport_required' })
   transportRequired: boolean;
 
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'transport_mode' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'transport_mode',
+  })
   transportMode: string | null; // WALK, WHEELCHAIR, STRETCHER
 
   @Column({ type: 'text', nullable: true, name: 'protocol_override' })

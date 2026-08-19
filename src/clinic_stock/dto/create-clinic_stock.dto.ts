@@ -48,7 +48,9 @@ export class CreateClinicStockDto {
   @IsOptional()
   status?: stock_status;
 
-  @Transform(({ value }) => (value === '' || value === null) ? null : Number(value))
+  @Transform(({ value }) =>
+    value === '' || value === null ? null : Number(value),
+  )
   @IsNumber({}, { message: 'unitCost must be a number' })
   @IsOptional()
   unitCost?: number;

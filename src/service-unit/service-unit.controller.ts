@@ -1,4 +1,12 @@
-import { Controller, Post, Body, Get, Param, Delete, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  Param,
+  Delete,
+  UseGuards,
+} from '@nestjs/common';
 import { ServiceUnitService } from './service-unit.service';
 import { CreateServiceUnitDto } from './dto/create-service-unit.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -14,7 +22,7 @@ export class ServiceUnitController {
 
   @Post()
   @Roles(role_type.CLINIC_OWNER, role_type.ADMIN)
-  // For now we don't have a specific feature flag string like "allowInternalPharmacy", 
+  // For now we don't have a specific feature flag string like "allowInternalPharmacy",
   // but this is where we would attach a @RequiredFeature() decorator later.
   async create(@Body() createDto: CreateServiceUnitDto) {
     return this.serviceUnitService.create(createDto);

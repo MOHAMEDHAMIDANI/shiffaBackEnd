@@ -5,10 +5,15 @@ import {
   JoinColumn,
   PrimaryGeneratedColumn,
   CreateDateColumn,
+  Index,
 } from 'typeorm';
 import { InvoiceEntity } from './invoice.entity';
 
 @Entity('billing_invoice_item')
+@Index('idx_invoice_item_source', ['invoiceId', 'sourceType', 'sourceId'], {
+  unique: true,
+  where: '"source_id" IS NOT NULL',
+})
 export class InvoiceItemEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -49,4 +54,10 @@ export class InvoiceItemEntity {
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;
+
+  @Column({ type: 'varchar', length: 50, name: 'source_type', nullable: true })
+  sourceType: string | null; // e.g. 'ORDER'
+
+  @Column({ type: 'uuid', name: 'source_id', nullable: true })
+  sourceId: string | null; // orderId for radiology orders
 }

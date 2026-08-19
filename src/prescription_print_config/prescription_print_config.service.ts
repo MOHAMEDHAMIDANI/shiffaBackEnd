@@ -30,9 +30,7 @@ export const DEFAULT_PRINT_CONFIG: ResolvedPrintConfig = {
 
 @Injectable()
 export class PrescriptionPrintConfigService {
-  constructor(
-    private readonly repository: PrescriptionPrintConfigRepository,
-  ) {}
+  constructor(private readonly repository: PrescriptionPrintConfigRepository) {}
 
   async create(dto: CreatePrescriptionPrintConfigDto) {
     return this.repository.create(dto);

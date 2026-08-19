@@ -204,15 +204,15 @@ export class ClinicBranchRepository {
     branchId: string,
   ): Promise<DoctorBranchAssociationEntity[]> {
     return this.assocRepository.find({
-      where: { 
-        branchId, 
+      where: {
+        branchId,
         isActive: true,
         doctor: {
           isAvailable: true,
           user: {
-            isActive: true
-          }
-        }
+            isActive: true,
+          },
+        },
       },
       relations: [
         'doctor',

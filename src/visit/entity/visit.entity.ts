@@ -79,7 +79,12 @@ export class VisitEntity extends BaseClinicScopedEntity {
   referrals: any[];
 
   /** jsonb array of R2 attachment URLs */
-  @Column({ type: 'jsonb', name: 'attachment_urls', nullable: true, default: [] })
+  @Column({
+    type: 'jsonb',
+    name: 'attachment_urls',
+    nullable: true,
+    default: [],
+  })
   attachmentUrls: string[];
 
   @Column({ type: 'timestamptz', name: 'follow_up_date', nullable: true })

@@ -216,7 +216,10 @@ export class MedicalDocumentEntity {
   publicToken: string | null;
 
   /** Timestamp when the public token was generated. */
-  @Column({ name: 'public_token_created_at', type: 'timestamptz', nullable: true })
+  @Column({
+    name: 'public_token_created_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
   publicTokenCreatedAt: Date | null;
 }
-

@@ -110,7 +110,9 @@ export class SupabaseService {
    * Delete an exact file path from a bucket.
    */
   async deleteExactFile(bucketName: string, objectKey: string): Promise<void> {
-    const { error } = await this.supabase.storage.from(bucketName).remove([objectKey]);
+    const { error } = await this.supabase.storage
+      .from(bucketName)
+      .remove([objectKey]);
     if (error) {
       throw new Error(`Failed to remove file ${objectKey}: ${error.message}`);
     }
@@ -236,4 +238,3 @@ export class SupabaseService {
     return Buffer.from(await response.arrayBuffer());
   }
 }
-

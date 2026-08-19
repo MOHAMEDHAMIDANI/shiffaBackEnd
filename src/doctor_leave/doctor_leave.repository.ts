@@ -112,7 +112,10 @@ export class DoctorLeaveRepository {
       .andWhere('leave.status IN (:...statuses)', { statuses });
 
     if (staffAssignmentId) {
-      query.andWhere('(leave.staffAssignmentId IS NULL OR leave.staffAssignmentId = :staffAssignmentId)', { staffAssignmentId });
+      query.andWhere(
+        '(leave.staffAssignmentId IS NULL OR leave.staffAssignmentId = :staffAssignmentId)',
+        { staffAssignmentId },
+      );
     } else {
       // If it's a global leave, it overlaps with everything, so we don't need a filter.
       // But if we want a global leave to conflict with ANY existing leave, we don't filter by assignment.

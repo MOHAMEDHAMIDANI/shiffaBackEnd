@@ -302,6 +302,7 @@ export const NOTIFICATION_EVENTS = {
   ORDER_IN_PROGRESS: 'order.in_progress',
   ORDER_RESULT_READY: 'order.result_ready',
   ORDER_CRITICAL_FINDING: 'order.critical_finding',
+  CRITICAL_FINDING_ALERT: 'order.critical_finding_alert',
   ORDER_REJECTED: 'order.rejected',
   ORDER_CANCELLED: 'order.cancelled',
   PATIENT_UPLOAD_REQUESTED: 'order.patient_upload_requested',
@@ -438,23 +439,18 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
     notification_category.COMMUNITY_REQUEST_RESPONSE,
 
   // Ancillary Orders
-  [NOTIFICATION_EVENTS.ORDER_SUBMITTED]:
-    notification_category.ORDER_SUBMITTED,
-  [NOTIFICATION_EVENTS.ORDER_RECEIVED]:
-    notification_category.ORDER_RECEIVED,
+  [NOTIFICATION_EVENTS.ORDER_SUBMITTED]: notification_category.ORDER_SUBMITTED,
+  [NOTIFICATION_EVENTS.ORDER_RECEIVED]: notification_category.ORDER_RECEIVED,
   [NOTIFICATION_EVENTS.ORDER_IN_PROGRESS]:
     notification_category.ORDER_IN_PROGRESS,
   [NOTIFICATION_EVENTS.ORDER_RESULT_READY]:
     notification_category.ORDER_RESULT_READY,
   [NOTIFICATION_EVENTS.ORDER_CRITICAL_FINDING]:
     notification_category.ORDER_CRITICAL_FINDING,
-  [NOTIFICATION_EVENTS.ORDER_REJECTED]:
-    notification_category.ORDER_REJECTED,
-  [NOTIFICATION_EVENTS.ORDER_CANCELLED]:
-    notification_category.ORDER_CANCELLED,
+  [NOTIFICATION_EVENTS.ORDER_REJECTED]: notification_category.ORDER_REJECTED,
+  [NOTIFICATION_EVENTS.ORDER_CANCELLED]: notification_category.ORDER_CANCELLED,
   [NOTIFICATION_EVENTS.PATIENT_UPLOAD_REQUESTED]:
     notification_category.PATIENT_UPLOAD_REQUESTED,
   [NOTIFICATION_EVENTS.PATIENT_UPLOAD_COMPLETED]:
     notification_category.PATIENT_UPLOAD_COMPLETED,
 };
-

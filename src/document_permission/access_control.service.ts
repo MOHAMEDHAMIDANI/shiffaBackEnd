@@ -91,7 +91,9 @@ export class AccessControlService {
 
             if (isStaff.length > 0) {
               hasFallbackAccess = true;
-              this.logger.debug(`[fallback] GRANTED via staff branch membership`);
+              this.logger.debug(
+                `[fallback] GRANTED via staff branch membership`,
+              );
             } else {
               const isDoctor =
                 await this.medicalDocumentRepository.manager.query(
@@ -106,7 +108,9 @@ export class AccessControlService {
               );
               if (isDoctor.length > 0) {
                 hasFallbackAccess = true;
-                this.logger.debug(`[fallback] GRANTED via doctor branch membership`);
+                this.logger.debug(
+                  `[fallback] GRANTED via doctor branch membership`,
+                );
               } else {
                 // Check if user is the clinic owner of the branch's clinic
                 const isOwner =

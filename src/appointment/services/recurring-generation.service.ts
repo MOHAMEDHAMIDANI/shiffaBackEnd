@@ -167,7 +167,9 @@ export class RecurringGenerationService {
           appointmentType: recurring.appointmentType,
           notes: recurring.notes ?? recurring.reason ?? null,
           bookingSource: recurring.userId ? 'USER' : 'STAFF',
-          status: recurring.userId ? appointment_status.PENDING : appointment_status.CONFIRMED,
+          status: recurring.userId
+            ? appointment_status.PENDING
+            : appointment_status.CONFIRMED,
           isRecurring: true,
         }),
       );

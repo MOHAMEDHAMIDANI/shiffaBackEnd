@@ -25,4 +25,20 @@ export class PriceListEntity extends BaseClinicScopedEntity {
 
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
+
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'modality_type',
+    nullable: true,
+  })
+  modalityType: string | null; // e.g. 'MR', 'CT', 'CR' — for radiology price items
+
+  @Column({ type: 'jsonb', nullable: true })
+  consumables: ConsumableRef[] | null; // future: BOMs per exam
+}
+
+export interface ConsumableRef {
+  itemId: string;
+  quantity: number;
 }

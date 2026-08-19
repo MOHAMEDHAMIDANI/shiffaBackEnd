@@ -65,8 +65,10 @@ export class PrescriptionPrintConfigRepository {
     if (!existing) throw new NotFoundException('Print config not found');
 
     // Update branding fields if provided
-    if (dto.primaryColor !== undefined) existing.primaryColor = dto.primaryColor;
-    if (dto.secondaryColor !== undefined) existing.secondaryColor = dto.secondaryColor;
+    if (dto.primaryColor !== undefined)
+      existing.primaryColor = dto.primaryColor;
+    if (dto.secondaryColor !== undefined)
+      existing.secondaryColor = dto.secondaryColor;
     if (dto.showLogo !== undefined) existing.showLogo = dto.showLogo;
     await this.configRepo.save(existing);
 

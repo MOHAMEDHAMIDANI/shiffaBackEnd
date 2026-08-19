@@ -77,7 +77,8 @@ export class MedicalDocumentService {
       );
     }
     // Validate file extension
-    const fileExtension = file.originalname.split('.').pop()?.toLowerCase() || '';
+    const fileExtension =
+      file.originalname.split('.').pop()?.toLowerCase() || '';
     if (!this.ALLOWED_EXTENSIONS.includes(fileExtension)) {
       throw new BadRequestException(
         `File type ${fileExtension} is not allowed. Allowed types: ${this.ALLOWED_EXTENSIONS.join(', ')}`,
@@ -102,9 +103,12 @@ export class MedicalDocumentService {
         `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}. Received: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
       );
     }
-    
+
     if (isZip) {
-      if (file.buffer.length < 4 || file.buffer.readUInt32BE(0) !== 0x504B0304) {
+      if (
+        file.buffer.length < 4 ||
+        file.buffer.readUInt32BE(0) !== 0x504b0304
+      ) {
         throw new BadRequestException('Invalid ZIP file format.');
       }
     }
@@ -130,13 +134,17 @@ export class MedicalDocumentService {
 
     // ─── v2 chunked encryption ───────────────────────────────────────────
     const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
-    const { ciphertext, manifest } = this.fileEncryptionService.encryptBufferChunked(
-      file.buffer,
-      activeKeyVersion,
-    );
+    const { ciphertext, manifest } =
+      this.fileEncryptionService.encryptBufferChunked(
+        file.buffer,
+        activeKeyVersion,
+      );
 
-    const { encrypted: encManifest, iv: manifestIv, tag: manifestTag } =
-      this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
+    const {
+      encrypted: encManifest,
+      iv: manifestIv,
+      tag: manifestTag,
+    } = this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
 
     // Upload BOTH objects to Supabase Storage.
     // If either fails, the DB record is not created.
@@ -144,18 +152,20 @@ export class MedicalDocumentService {
       'medoc',
       `${storagePath}.enc`,
       ciphertext,
-      'application/octet-stream'
+      'application/octet-stream',
     );
 
     await this.supabaseService.uploadExactBuffer(
       'medoc',
       `${storagePath}.manifest.enc`,
       encManifest,
-      'application/octet-stream'
+      'application/octet-stream',
     );
 
     // Generate a public token if the document is PUBLIC
-    const isPublic = (metadata.securityLevel || security_level.PRIVATE) === security_level.PUBLIC;
+    const isPublic =
+      (metadata.securityLevel || security_level.PRIVATE) ===
+      security_level.PUBLIC;
     const publicToken = isPublic ? crypto.randomUUID() : null;
     const publicTokenCreatedAt = isPublic ? new Date() : null;
 
@@ -266,13 +276,17 @@ export class MedicalDocumentService {
     const isZip = ext === 'zip';
     const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
     if (fileSize > maxFileSize) {
-      throw new BadRequestException(`File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`);
+      throw new BadRequestException(
+        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`,
+      );
     }
 
     if (metadata.userId) {
       const userExists = await this.userRepository.findOneById(metadata.userId);
       if (!userExists) {
-        throw new BadRequestException(`User with ID ${metadata.userId} does not exist.`);
+        throw new BadRequestException(
+          `User with ID ${metadata.userId} does not exist.`,
+        );
       }
     }
 
@@ -281,14 +295,18 @@ export class MedicalDocumentService {
 
     // ── Step 1: encrypt the incoming stream, collecting ciphertext + hash ───
     const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
-    const chunkStream = this.fileEncryptionService.createChunkEncryptionStream(activeKeyVersion);
+    const chunkStream =
+      this.fileEncryptionService.createChunkEncryptionStream(activeKeyVersion);
     const hashCtx = crypto.createHash('sha256');
     let firstBytes: Buffer = Buffer.alloc(0);
 
     // Tee: hash the plaintext bytes as they flow into the encrypt transform
     fileStream.on('data', (chunk: Buffer) => {
       if (firstBytes.length < 4) {
-        firstBytes = Buffer.concat([firstBytes, chunk.subarray(0, 4 - firstBytes.length)]);
+        firstBytes = Buffer.concat([
+          firstBytes,
+          chunk.subarray(0, 4 - firstBytes.length),
+        ]);
       }
       hashCtx.update(chunk);
     });
@@ -298,7 +316,9 @@ export class MedicalDocumentService {
     chunkStream.on('data', (chunk: Buffer) => ciphertextParts.push(chunk));
 
     let manifestReceived: any = null;
-    chunkStream.on('manifest-ready', (manifest) => { manifestReceived = manifest; });
+    chunkStream.on('manifest-ready', (manifest) => {
+      manifestReceived = manifest;
+    });
 
     // Pipe and wait for the transform to fully finish
     await new Promise<void>((resolve, reject) => {
@@ -312,19 +332,24 @@ export class MedicalDocumentService {
     const fileHash = hashCtx.digest('hex');
 
     if (isZip) {
-      if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504B0304) {
+      if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504b0304) {
         throw new BadRequestException('Invalid ZIP file format.');
       }
     }
 
     if (!manifestReceived) {
-      throw new Error('ChunkEncryptionStream did not emit manifest-ready — possible empty file');
+      throw new Error(
+        'ChunkEncryptionStream did not emit manifest-ready — possible empty file',
+      );
     }
 
     // ── Step 2: duplicate check ─────────────────────────────────────────────
-    const existingDoc = await this.documentRepository.findDocumentByHash(fileHash);
+    const existingDoc =
+      await this.documentRepository.findDocumentByHash(fileHash);
     if (existingDoc) {
-      throw new ConflictException(`Document with this hash already exists (ID: ${existingDoc.id})`);
+      throw new ConflictException(
+        `Document with this hash already exists (ID: ${existingDoc.id})`,
+      );
     }
 
     let uploadedEnc = false;
@@ -336,25 +361,33 @@ export class MedicalDocumentService {
         'medoc',
         `${storagePath}.enc`,
         ciphertext,
-        'application/octet-stream'
+        'application/octet-stream',
       );
       uploadedEnc = true;
 
       // ── Step 4: encrypt + upload manifest ──────────────────────────────────
-      const { encrypted: encManifest, iv: manifestIv, tag: manifestTag } =
-        this.fileEncryptionService.encryptManifest(manifestReceived, activeKeyVersion);
+      const {
+        encrypted: encManifest,
+        iv: manifestIv,
+        tag: manifestTag,
+      } = this.fileEncryptionService.encryptManifest(
+        manifestReceived,
+        activeKeyVersion,
+      );
 
       await this.supabaseService.uploadExactBuffer(
         'medoc',
         `${storagePath}.manifest.enc`,
         encManifest,
-        'application/octet-stream'
+        'application/octet-stream',
       );
       uploadedManifest = true;
 
       // ── Step 5: DB row — only written after BOTH uploads succeed ───────────
       // Generate a public token if the document is PUBLIC
-      const isPublicDoc = (metadata.securityLevel || security_level.PRIVATE) === security_level.PUBLIC;
+      const isPublicDoc =
+        (metadata.securityLevel || security_level.PRIVATE) ===
+        security_level.PUBLIC;
       const publicToken = isPublicDoc ? crypto.randomUUID() : null;
       const publicTokenCreatedAt = isPublicDoc ? new Date() : null;
 
@@ -386,7 +419,9 @@ export class MedicalDocumentService {
 
       // ── Step 6: auto-grant permissions ─────────────────────────────────────
       try {
-        const permissionExpiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+        const permissionExpiry = new Date(
+          Date.now() + 365 * 24 * 60 * 60 * 1000,
+        );
         await this.documentPermissionService.grantPermission({
           documentId: document.id,
           granteeId: metadata.uploaderId,
@@ -413,16 +448,36 @@ export class MedicalDocumentService {
           });
         }
       } catch (error: any) {
-        this.logger.error(`Failed to auto-grant permissions for document ${document.id}: ${error.message}`);
+        this.logger.error(
+          `Failed to auto-grant permissions for document ${document.id}: ${error.message}`,
+        );
       }
 
       return document;
     } catch (e) {
       if (uploadedEnc) {
-        try { await this.supabaseService.deleteExactFile('medoc', `${storagePath}.enc`); } catch (err) { this.logger.error('Failed to cleanup orphaned .enc file: ' + err.message); }
+        try {
+          await this.supabaseService.deleteExactFile(
+            'medoc',
+            `${storagePath}.enc`,
+          );
+        } catch (err) {
+          this.logger.error(
+            'Failed to cleanup orphaned .enc file: ' + err.message,
+          );
+        }
       }
       if (uploadedManifest) {
-        try { await this.supabaseService.deleteExactFile('medoc', `${storagePath}.manifest.enc`); } catch (err) { this.logger.error('Failed to cleanup orphaned manifest file: ' + err.message); }
+        try {
+          await this.supabaseService.deleteExactFile(
+            'medoc',
+            `${storagePath}.manifest.enc`,
+          );
+        } catch (err) {
+          this.logger.error(
+            'Failed to cleanup orphaned manifest file: ' + err.message,
+          );
+        }
       }
       throw e;
     }
@@ -443,8 +498,14 @@ export class MedicalDocumentService {
     // ── v2 chunked documents ───────────────────────────────────────────────
     // fileUrl is '' for v2; use the chunked streaming path instead.
     if (document.formatVersion === 2 || !document.fileUrl) {
-      if (!document.storagePath || !document.manifestIv || !document.manifestTag) {
-        throw new BadRequestException('Document is missing required v2 storage fields');
+      if (
+        !document.storagePath ||
+        !document.manifestIv ||
+        !document.manifestTag
+      ) {
+        throw new BadRequestException(
+          'Document is missing required v2 storage fields',
+        );
       }
       res.set({
         'Content-Disposition': `attachment; filename="${document.title}.${document.fileExtension}"`,
@@ -568,17 +629,26 @@ export class MedicalDocumentService {
       // Legacy v1 path. We must decrypt the whole thing to serve ANY range.
       let encryptedBuffer: Buffer;
       if (/^https?:\/\//i.test(doc.fileUrl)) {
-        const response = await axios.get(doc.fileUrl, { responseType: 'arraybuffer' });
+        const response = await axios.get(doc.fileUrl, {
+          responseType: 'arraybuffer',
+        });
         encryptedBuffer = Buffer.from(response.data);
       } else {
-        encryptedBuffer = await this.supabaseService.downloadFile('medoc', doc.fileUrl);
+        encryptedBuffer = await this.supabaseService.downloadFile(
+          'medoc',
+          doc.fileUrl,
+        );
       }
 
-      const metadata = typeof doc.encryptionMetadata === 'string'
+      const metadata =
+        typeof doc.encryptionMetadata === 'string'
           ? JSON.parse(doc.encryptionMetadata)
           : doc.encryptionMetadata;
-      const decryptedBuffer = this.fileEncryptionService.decryptBuffer(encryptedBuffer, metadata);
-      
+      const decryptedBuffer = this.fileEncryptionService.decryptBuffer(
+        encryptedBuffer,
+        metadata,
+      );
+
       const mimeType = metadata.mimeType || this.getMimeType(doc.fileExtension);
       const totalSize = decryptedBuffer.length;
       const { start, end } = this.parseRangeHeader(rangeHeader, totalSize);
@@ -594,7 +664,9 @@ export class MedicalDocumentService {
 
       // Trigger background migration
       this.migrateToChunkedAsync(doc, decryptedBuffer).catch((err) =>
-        this.logger.error(`Background migration failed for ${doc.id}: ${err.message}`),
+        this.logger.error(
+          `Background migration failed for ${doc.id}: ${err.message}`,
+        ),
       );
       return;
     }
@@ -602,10 +674,12 @@ export class MedicalDocumentService {
     // v2 chunked path
     const manifest = await this.loadAndDecryptManifest(doc);
     const baseIv = Buffer.from(manifest.baseIv, 'base64');
-    
+
     // We assume the active key matches the keyVersionTag.
     // Ideally inject KeyManagementService to fetch by tag.
-    const key = this.fileEncryptionService.getKeyByVersionTag(manifest.keyVersionTag);
+    const key = this.fileEncryptionService.getKeyByVersionTag(
+      manifest.keyVersionTag,
+    );
 
     const totalSize = manifest.originalSize;
     const { start, end } = this.parseRangeHeader(rangeHeader, totalSize);
@@ -631,7 +705,7 @@ export class MedicalDocumentService {
         meta.ciphertextOffset,
         meta.ciphertextOffset + meta.ciphertextLength - 1,
       );
-      
+
       const plainChunk = this.fileEncryptionService.decryptChunkAt(
         ciphertext,
         meta,
@@ -642,7 +716,8 @@ export class MedicalDocumentService {
       // Trim to the requested byte range on the first/last chunk
       const chunkStart = i * manifest.chunkSize;
       const sliceStart = i === firstChunk ? start - chunkStart : 0;
-      const sliceEnd = i === lastChunk ? end - chunkStart + 1 : plainChunk.length;
+      const sliceEnd =
+        i === lastChunk ? end - chunkStart + 1 : plainChunk.length;
 
       res.write(plainChunk.subarray(sliceStart, sliceEnd));
     }
@@ -652,38 +727,45 @@ export class MedicalDocumentService {
   /**
    * Background migration: Re-encrypts a v1 file into v2 chunks.
    */
-  private async migrateToChunkedAsync(doc: MedicalDocumentEntity, plaintext: Buffer) {
+  private async migrateToChunkedAsync(
+    doc: MedicalDocumentEntity,
+    plaintext: Buffer,
+  ) {
     const uniqueId = crypto.randomUUID();
     const storagePath = `medoc/${uniqueId}`;
     const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
 
-    const { ciphertext, manifest } = this.fileEncryptionService.encryptBufferChunked(
-      plaintext,
-      activeKeyVersion,
-    );
+    const { ciphertext, manifest } =
+      this.fileEncryptionService.encryptBufferChunked(
+        plaintext,
+        activeKeyVersion,
+      );
 
-    const { encrypted: encManifest, iv: manifestIv, tag: manifestTag } =
-      this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
+    const {
+      encrypted: encManifest,
+      iv: manifestIv,
+      tag: manifestTag,
+    } = this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
 
     await this.supabaseService.uploadExactBuffer(
       'medoc',
       `${storagePath}.enc`,
       ciphertext,
-      'application/octet-stream'
+      'application/octet-stream',
     );
 
     await this.supabaseService.uploadExactBuffer(
       'medoc',
       `${storagePath}.manifest.enc`,
       encManifest,
-      'application/octet-stream'
+      'application/octet-stream',
     );
 
     // TODO(DICOM): Address migration crash gap
     // If the process crashes after the above uploads but before updateFormatVersion completes,
     // we leak a stray .enc and .manifest.enc in Supabase with no DB row pointing to it.
     // This requires a transaction-like cleanup or a sync job to find orphaned storage objects.
-    
+
     // Optimistic lock on formatVersion = 1
     const affected = await this.documentRepository.updateFormatVersion(
       doc.id,
@@ -699,7 +781,9 @@ export class MedicalDocumentService {
     );
 
     if (affected === 0) {
-      this.logger.warn(`Migration aborted for ${doc.id} - concurrently migrated`);
+      this.logger.warn(
+        `Migration aborted for ${doc.id} - concurrently migrated`,
+      );
     } else {
       this.logger.log(`Successfully migrated ${doc.id} to chunked v2 format`);
     }
@@ -824,8 +908,14 @@ export class MedicalDocumentService {
     if (!userId) {
       throw new BadRequestException('User ID is required');
     }
-    if ((!searchTerm || searchTerm.trim().length === 0) && !documentType && !securityLevel) {
-      throw new BadRequestException('Search term, document type, or security level is required');
+    if (
+      (!searchTerm || searchTerm.trim().length === 0) &&
+      !documentType &&
+      !securityLevel
+    ) {
+      throw new BadRequestException(
+        'Search term, document type, or security level is required',
+      );
     }
 
     return this.documentRepository.searchDocuments(
@@ -1141,7 +1231,9 @@ export class MedicalDocumentService {
     const doc = await this.documentRepository.findDocumentByPublicToken(token);
 
     if (!doc) {
-      throw new NotFoundException('Document not found or no longer publicly available.');
+      throw new NotFoundException(
+        'Document not found or no longer publicly available.',
+      );
     }
 
     return {
@@ -1161,15 +1253,20 @@ export class MedicalDocumentService {
    * Decrypts and streams a PUBLIC document identified by its public token.
    * No authentication is required — the token is the access control.
    */
-  async streamPublicDocument(token: string, rangeHeader: string | undefined, res: any): Promise<void> {
+  async streamPublicDocument(
+    token: string,
+    rangeHeader: string | undefined,
+    res: any,
+  ): Promise<void> {
     const doc = await this.documentRepository.findDocumentByPublicToken(token);
 
     if (!doc) {
-      throw new NotFoundException('Document not found or no longer publicly available.');
+      throw new NotFoundException(
+        'Document not found or no longer publicly available.',
+      );
     }
 
     // Re-use the existing authenticated streaming path (no watermark for public docs)
     return this.streamDocumentRange(doc.id, rangeHeader, res);
   }
 }
-

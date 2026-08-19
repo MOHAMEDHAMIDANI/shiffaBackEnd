@@ -25,10 +25,20 @@ export class LabOrderDetailEntity {
   @Column({ type: 'jsonb', default: [] })
   requestedTests: any[];
 
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'specimen_type' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'specimen_type',
+  })
   specimenType: string; // BLOOD, URINE, STOOL, CSF, TISSUE, SWAB, OTHER
 
-  @Column({ type: 'varchar', length: 50, nullable: true, name: 'collection_method' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+    name: 'collection_method',
+  })
   collectionMethod: string; // WALK_IN, HOME_VISIT, INPATIENT
 
   @Column({ type: 'boolean', default: false, name: 'fasting_required' })

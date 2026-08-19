@@ -39,41 +39,54 @@ export class SearchService {
     const radiusKm = params.radiusKm ? Number(params.radiusKm) : 5;
 
     // 1. Search Branches (with Geo if provided)
-    const { data: branchResults, total: totalBranches } = await this.searchBranches(
-      params,
-      latitude,
-      longitude,
-      radiusKm,
-      limit,
-      skip,
-    );
+    const { data: branchResults, total: totalBranches } =
+      await this.searchBranches(
+        params,
+        latitude,
+        longitude,
+        radiusKm,
+        limit,
+        skip,
+      );
     const nearbyBranchIds = branchResults.map((b) => b.branchId);
 
     // 2. Search Doctors
-    const { data: doctors, total: totalDoctors } = await this.searchDoctors(params, nearbyBranchIds, limit, skip);
+    const { data: doctors, total: totalDoctors } = await this.searchDoctors(
+      params,
+      nearbyBranchIds,
+      limit,
+      skip,
+    );
 
     // 3. Search Clinics
-    const { data: clinics, total: totalClinics } = await this.searchClinics(params, nearbyBranchIds, limit, skip);
+    const { data: clinics, total: totalClinics } = await this.searchClinics(
+      params,
+      nearbyBranchIds,
+      limit,
+      skip,
+    );
 
     // 4. Search Pharmacies
-    const { data: pharmacies, total: totalPharmacies } = await this.searchPharmacies(
-      params,
-      latitude,
-      longitude,
-      radiusKm,
-      limit,
-      skip,
-    );
+    const { data: pharmacies, total: totalPharmacies } =
+      await this.searchPharmacies(
+        params,
+        latitude,
+        longitude,
+        radiusKm,
+        limit,
+        skip,
+      );
 
     // 5. Search Laboratories
-    const { data: laboratories, total: totalLaboratories } = await this.searchLaboratories(
-      params,
-      latitude,
-      longitude,
-      radiusKm,
-      limit,
-      skip,
-    );
+    const { data: laboratories, total: totalLaboratories } =
+      await this.searchLaboratories(
+        params,
+        latitude,
+        longitude,
+        radiusKm,
+        limit,
+        skip,
+      );
 
     return {
       doctors,
@@ -88,7 +101,7 @@ export class SearchService {
         branches: totalBranches,
         pharmacies: totalPharmacies,
         laboratories: totalLaboratories,
-      }
+      },
     };
   }
 
@@ -115,7 +128,9 @@ export class SearchService {
             .orWhere('doctor.specialization ILIKE :text', {
               text: `%${searchText}%`,
             })
-            .orWhere('primaryClinic.name ILIKE :text', { text: `%${searchText}%` });
+            .orWhere('primaryClinic.name ILIKE :text', {
+              text: `%${searchText}%`,
+            });
         }),
       );
     }
@@ -143,7 +158,10 @@ export class SearchService {
       });
     }
 
-    const [doctors, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [doctors, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
 
     if (doctors.length === 0) return { data: [], total: 0 };
 
@@ -190,13 +208,13 @@ export class SearchService {
         onlineBookingEnabled:
           assoc.branch?.appointmentPreferences?.onlineBookingEnabled ?? false,
         logoImageUrl:
-          assoc.branch?.logoImageUrl ||
-          assoc.branch?.clinic?.logoImageUrl,
+          assoc.branch?.logoImageUrl || assoc.branch?.clinic?.logoImageUrl,
       }));
 
       return {
         doctorId: d.id,
-        doctorName: `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
+        doctorName:
+          `${d.user?.firstName || ''} ${d.user?.lastName || ''}`.trim(),
         specialization: d.specialization,
         subSpecializations: d.subSpecializations,
         languages: d.languages,
@@ -257,7 +275,10 @@ export class SearchService {
       // For now, let's keep it simple or join with associations.
     }
 
-    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [results, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
 
     const data = results.map((d) => ({
       id: d.id,
@@ -311,7 +332,10 @@ export class SearchService {
       query.andWhere('clinic.type = :type', { type: params.clinicType });
     }
 
-    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [results, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
 
     const data = results.map((c) => ({
       id: c.id,
@@ -377,7 +401,10 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [results, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
 
     const data = results.map((b) => ({
       id: b.id,
@@ -444,7 +471,10 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [results, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
       pharmacyId: b.clinicId, // Map for backward compatibility
@@ -498,7 +528,10 @@ export class SearchService {
       query.orderBy('distance', 'ASC');
     }
 
-    const [results, total] = await query.take(limit).skip(skip).getManyAndCount();
+    const [results, total] = await query
+      .take(limit)
+      .skip(skip)
+      .getManyAndCount();
     const data = results.map((b) => ({
       id: b.id,
       labId: b.clinicId, // Map for backward compatibility
@@ -590,8 +623,7 @@ export class SearchService {
           phoneNumber: stock.branch?.phoneNumber,
           latitude: stock.branch?.latitude,
           longitude: stock.branch?.longitude,
-          logoImageUrl:
-            stock.branch?.logoImageUrl || stock.clinic.logoImageUrl,
+          logoImageUrl: stock.branch?.logoImageUrl || stock.clinic.logoImageUrl,
           isVerified: stock.clinic.isVerified,
           openingTime: stock.branch?.openingTime,
           closingTime: stock.branch?.closingTime,
@@ -612,6 +644,5 @@ export class SearchService {
     }
 
     return Array.from(pharmacyMap.values());
-
   }
 }

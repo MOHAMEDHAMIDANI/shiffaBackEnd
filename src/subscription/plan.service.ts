@@ -44,6 +44,9 @@ export class PlanService {
       tier: dto.tier,
       maxDoctors: dto.maxDoctors,
       maxBranches: dto.maxBranches,
+      maxPharmacies: dto.maxPharmacies ?? 0,
+      maxLaboratories: dto.maxLaboratories ?? 0,
+      maxRadiologies: dto.maxRadiologies ?? 0,
       features: dto.features,
       yearlyPriceDZD: dto.yearlyPriceDZD,
       isActive: dto.isActive ?? true,
@@ -161,6 +164,9 @@ export class PlanService {
       planId: dto.planId,
       maxDoctors: dto.maxDoctors ?? null,
       maxBranches: dto.maxBranches ?? null,
+      maxPharmacies: dto.maxPharmacies ?? null,
+      maxLaboratories: dto.maxLaboratories ?? null,
+      maxRadiologies: dto.maxRadiologies ?? null,
       features: dto.features ?? null,
       yearlyPriceDZD: dto.yearlyPriceDZD ?? null,
       notes: dto.notes ?? null,
@@ -179,6 +185,12 @@ export class PlanService {
 
     if (dto.maxDoctors !== undefined) override.maxDoctors = dto.maxDoctors;
     if (dto.maxBranches !== undefined) override.maxBranches = dto.maxBranches;
+    if (dto.maxPharmacies !== undefined)
+      override.maxPharmacies = dto.maxPharmacies;
+    if (dto.maxLaboratories !== undefined)
+      override.maxLaboratories = dto.maxLaboratories;
+    if (dto.maxRadiologies !== undefined)
+      override.maxRadiologies = dto.maxRadiologies;
     if (dto.features !== undefined) override.features = dto.features;
     if (dto.yearlyPriceDZD !== undefined)
       override.yearlyPriceDZD = dto.yearlyPriceDZD;

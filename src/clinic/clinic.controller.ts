@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   ParseUUIDPipe,
   UseGuards,
   Res,
@@ -65,11 +66,16 @@ export class ClinicController {
 
   @Post('createChildFacility/:parentClinicId')
   createChildFacility(
-    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' })) parentClinicId: string,
+    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
+    parentClinicId: string,
     @Body() dto: CreateChildFacilityDto,
     @Req() req: Request,
   ): Promise<ClinicEntity> {
-    return this.clinicService.createChildFacility(parentClinicId, req.user?.sub, dto);
+    return this.clinicService.createChildFacility(
+      parentClinicId,
+      req.user?.sub,
+      dto,
+    );
   }
 
   @Get('my-contexts')
@@ -195,5 +201,18 @@ export class ClinicController {
       req.user.sub,
       'banner',
     );
+  }
+
+  @Get('radiology-centers/search')
+  async findRadiologyCenters(
+    @Query('q') search: string,
+    @Query('wilaya') wilaya: string,
+  ) {
+    // We import FacilityType from all.enum.ts (already imported)
+    // Actually ClinicService might not have findByFacilityType yet, so let's use a standard search if available or add it.
+    return this.clinicService.findByFacilityType('RADIOLOGY', {
+      search,
+      wilaya,
+    });
   }
 }

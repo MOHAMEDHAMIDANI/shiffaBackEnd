@@ -59,6 +59,30 @@ export const RolePermissions: Record<role_type, Permission[]> = {
 
   [role_type.ADMIN]: Object.values(Permission),
 
+  [role_type.HOSPITAL_OWNER]: [
+    Permission.READ_VISITS,
+    Permission.WRITE_VISITS,
+    Permission.DELETE_VISITS,
+    Permission.MANAGE_INPATIENT,
+    Permission.READ_BILLING,
+    Permission.MANAGE_BILLING,
+    Permission.READ_PATIENTS,
+    Permission.MANAGE_PATIENTS,
+    Permission.MANAGE_STAFF,
+    Permission.MANAGE_DOCTORS,
+    Permission.MANAGE_SUBSCRIPTIONS,
+    Permission.VIEW_ANALYTICS,
+    Permission.MANAGE_SETTINGS,
+    Permission.MANAGE_BRANCHES,
+    Permission.MANAGE_QUEUE,
+    Permission.READ_APPOINTMENTS,
+    Permission.MANAGE_APPOINTMENTS,
+    Permission.READ_MEDICAL_RECORDS,
+    Permission.WRITE_MEDICAL_RECORDS,
+    Permission.WRITE_PRESCRIPTIONS,
+    Permission.MANAGE_STOCK,
+  ],
+
   [role_type.CLINIC_OWNER]: [
     Permission.READ_VISITS,
     Permission.WRITE_VISITS,
@@ -135,6 +159,12 @@ export const RolePermissions: Record<role_type, Permission[]> = {
   [role_type.PHARMACIST]: [
     Permission.READ_PATIENTS,
     Permission.READ_BILLING,
+    Permission.MANAGE_STOCK,
+    Permission.WRITE_PRESCRIPTIONS,
+  ],
+
+  [role_type.PHARMACY_TECHNICIAN]: [
+    Permission.READ_PATIENTS,
     Permission.MANAGE_STOCK,
     Permission.WRITE_PRESCRIPTIONS,
   ],

@@ -19,7 +19,6 @@ import { DoctorModule } from 'src/doctor/doctor.module';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/clinic_medication_stock.entity';
 
-
 @Module({
   imports: [
     ConfigModule,
@@ -30,7 +29,6 @@ import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/
       DoctorEntity,
       DoctorBranchAssociationEntity,
       ClinicMedicationStockEntity,
-
     ]),
     DoctorBranchAssociationModule,
     forwardRef(() => ClinicModule),

@@ -8,6 +8,7 @@ import {
   Query,
   Req,
   UseGuards,
+  Headers,
 } from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -74,6 +75,14 @@ export class OrdersController {
     return [];
   }
 
+  @Get('shared-radiology-results')
+  async getSharedResults(
+    @Headers('clinic-id') clinicId: string,
+    @Query('patientId') patientId?: string,
+  ) {
+    return this.ordersService.getSharedResultsForClinic(clinicId, patientId);
+  }
+
   // ─── DICOM Modality Worklist (MWL) ─────────────────────────
 
   @Get('mwl/:serviceUnitId')
@@ -81,7 +90,10 @@ export class OrdersController {
     @Param('serviceUnitId') serviceUnitId: string,
     @Query('date') date?: string,
   ) {
-    return this.dicomWorklistService.getWorklistForFacility(serviceUnitId, date);
+    return this.dicomWorklistService.getWorklistForFacility(
+      serviceUnitId,
+      date,
+    );
   }
 
   // ─── Update Order Status ───────────────────────────────────
@@ -110,16 +122,41 @@ export class OrdersController {
   // ─── Radiology Results ─────────────────────────────────────
 
   @Post(':id/radiology-result')
-  async submitRadiologyResult(
-    @Param('id') id: string,
-    @Body() body: any,
-  ) {
+  async submitRadiologyResult(@Param('id') id: string, @Body() body: any) {
     return this.ordersService.submitRadiologyResult(id, body);
   }
 
+  @Post(':id/radiology-results/notify-critical')
+  async notifyCritical(@Param('id') id: string) {
+    await this.ordersService.notifyCriticalFinding(id);
+    return { message: 'Critical finding notification sent' };
+  }
+
+  @Post(':id/radiology-results/finalize')
+  async finalizeRadiologyResult(
+    @Param('id') resultId: string,
+    @Req() req: any,
+  ) {
+    const radiologistId = req.user?.sub || req.user?.id;
+    return this.ordersService.finalizeResult(resultId, radiologistId);
+  }
+
+  @Post(':id/radiology-results/addendum')
+  async createAddendum(
+    @Param('id') resultId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    const radiologistId = req.user?.sub || req.user?.id;
+    return this.ordersService.createAddendum(resultId, radiologistId, body);
+  }
+
   @Get(':id/radiology-result')
-  async getRadiologyResult(@Param('id') id: string) {
-    return this.ordersService.getRadiologyResult(id);
+  async getRadiologyResult(
+    @Param('id') id: string,
+    @Headers('clinic-id') clinicId: string,
+  ) {
+    return this.ordersService.getRadiologyResult(id, clinicId);
   }
 
   @Get(':id/radiology-detail')
@@ -130,10 +167,7 @@ export class OrdersController {
   // ─── Lab Results ───────────────────────────────────────────
 
   @Post(':id/lab-result')
-  async submitLabResult(
-    @Param('id') id: string,
-    @Body() body: any,
-  ) {
+  async submitLabResult(@Param('id') id: string, @Body() body: any) {
     return this.ordersService.submitLabResult(id, body);
   }
 

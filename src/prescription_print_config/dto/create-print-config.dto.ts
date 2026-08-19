@@ -8,7 +8,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ALL_PRINT_FIELDS, PrintFieldKey } from '../entity/prescription_print_config_field.entity';
+import {
+  ALL_PRINT_FIELDS,
+  PrintFieldKey,
+} from '../entity/prescription_print_config_field.entity';
 
 export class UpsertPrintFieldDto {
   @IsIn(ALL_PRINT_FIELDS)
