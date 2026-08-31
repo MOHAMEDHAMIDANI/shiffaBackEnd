@@ -21,7 +21,11 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
-import { role_type, uploader_type, security_level } from 'src/common/enum/all.enum';
+import {
+  role_type,
+  uploader_type,
+  security_level,
+} from 'src/common/enum/all.enum';
 import { MedicalDocumentService } from 'src/medical_document/medical_document.service';
 
 // ── Agent-facing endpoints (authenticated by per-clinic secret in header) ──
@@ -58,12 +62,14 @@ export class DicomAgentController {
    */
   @Public()
   @Get('assets/:filename')
-  async getAgentAsset(
-    @Param('filename') filename: string,
-    @Res() res: any,
-  ) {
+  async getAgentAsset(@Param('filename') filename: string, @Res() res: any) {
     // Whitelist of allowed files — prevent path traversal
-    const allowed = ['agent.js', 'docker-compose.yml', 'orthanc.json', 'package.json'];
+    const allowed = [
+      'agent.js',
+      'docker-compose.yml',
+      'orthanc.json',
+      'package.json',
+    ];
     if (!allowed.includes(filename)) {
       throw new NotFoundException('Asset not found');
     }
@@ -74,17 +80,19 @@ export class DicomAgentController {
     // process.cwd() = d:\shiffa (repo root)
     // Agent files live at d:\shiffa\shiffa-dicom-agent\
     const candidates = [
-      nodePath.join(process.cwd(), 'shiffa-dicom-agent', filename),   // dev (this repo)
-      nodePath.join('/opt/shiffa-agent', filename),                    // prod Linux
-      nodePath.join(process.cwd(), 'agent-assets', filename),         // prod bundle fallback
+      nodePath.join(process.cwd(), 'shiffa-dicom-agent', filename), // dev (this repo)
+      nodePath.join('/opt/shiffa-agent', filename), // prod Linux
+      nodePath.join(process.cwd(), 'agent-assets', filename), // prod bundle fallback
     ];
 
-    const filePath = candidates.find(p => fs.existsSync(p));
+    const filePath = candidates.find((p) => fs.existsSync(p));
     if (!filePath) {
       this.logger.error(
         `Asset '${filename}' not found. Tried:\n${candidates.join('\n')}`,
       );
-      throw new NotFoundException(`Agent asset '${filename}' not available on this server`);
+      throw new NotFoundException(
+        `Agent asset '${filename}' not available on this server`,
+      );
     }
 
     const contentType = filename.endsWith('.json')
@@ -150,7 +158,12 @@ export class DicomAgentController {
   async studyReady(
     @Headers('x-clinic-id') clinicId: string,
     @Headers('x-agent-secret') secret: string,
-    @Body() body: { studyInstanceUid: string; accessionNumber: string; documentId?: string },
+    @Body()
+    body: {
+      studyInstanceUid: string;
+      accessionNumber: string;
+      documentId?: string;
+    },
   ) {
     await this.agentService.handleStudyReady(
       clinicId,
@@ -164,7 +177,7 @@ export class DicomAgentController {
 
   /**
    * Agent uploads the DICOM ZIP archive to this endpoint before calling study-ready.
-   * Uses busboy to stream the file chunk-by-chunk through MedicalDocumentService 
+   * Uses busboy to stream the file chunk-by-chunk through MedicalDocumentService
    * directly into Supabase without blowing up the server RAM.
    */
   @Public()
@@ -173,7 +186,7 @@ export class DicomAgentController {
   async uploadArchive(
     @Headers('x-clinic-id') clinicId: string,
     @Headers('x-agent-secret') secret: string,
-    @Req() req: any
+    @Req() req: any,
   ) {
     // 1. Verify Agent Auth before starting the stream
     await this.agentService.verifyAgentSecret(clinicId, secret);
@@ -183,7 +196,7 @@ export class DicomAgentController {
     return new Promise((resolve, reject) => {
       const bb = Busboy({ headers: req.headers });
       const metadata: any = {
-        uploaderId: null,          // CLINIC uploads have no user uploader
+        uploaderId: null, // CLINIC uploads have no user uploader
         uploaderType: uploader_type.CLINIC,
         documentType: 'DICOM_ARCHIVE',
         title: `DICOM Archive ${new Date().toISOString()}`,
@@ -220,7 +233,9 @@ export class DicomAgentController {
         if (!fileUploadPromise) {
           return reject(new BadRequestException('No file provided in stream'));
         }
-        fileUploadPromise.then((doc) => resolve({ documentId: doc.id })).catch(reject);
+        fileUploadPromise
+          .then((doc) => resolve({ documentId: doc.id }))
+          .catch(reject);
       });
 
       bb.on('error', (err: any) => reject(err));

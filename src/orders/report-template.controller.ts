@@ -1,6 +1,21 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
 import { ReportTemplateService } from './report-template.service';
-import { CreateReportTemplateDto, UpdateReportTemplateDto, ApplyTemplateDto } from './dto/report_template.dto';
+import {
+  CreateReportTemplateDto,
+  UpdateReportTemplateDto,
+  ApplyTemplateDto,
+} from './dto/report_template.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 
 @Controller('report-templates')
@@ -27,7 +42,11 @@ export class ReportTemplateController {
   }
 
   @Put(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateReportTemplateDto, @Req() req: any) {
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdateReportTemplateDto,
+    @Req() req: any,
+  ) {
     const clinicId = req.user?.clinicId;
     return this.templateService.update(id, clinicId, dto);
   }
@@ -42,7 +61,10 @@ export class ReportTemplateController {
   @Post('apply')
   async apply(@Body() dto: ApplyTemplateDto, @Req() req: any) {
     const clinicId = req.user?.clinicId;
-    const template = await this.templateService.findOne(dto.templateId, clinicId);
+    const template = await this.templateService.findOne(
+      dto.templateId,
+      clinicId,
+    );
     return this.templateService.applyTemplate(template, dto.values);
   }
 }

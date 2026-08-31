@@ -192,7 +192,10 @@ export class DicomAgentService {
       order.destinationClinicId,
       order.orderingClinicId,
     ].filter(Boolean);
-    if (associatedClinicIds.length > 0 && !associatedClinicIds.includes(clinicId)) {
+    if (
+      associatedClinicIds.length > 0 &&
+      !associatedClinicIds.includes(clinicId)
+    ) {
       this.logger.warn(
         `Clinic ${clinicId} is not associated with order ${accessionNumber}`,
       );
@@ -212,7 +215,10 @@ export class DicomAgentService {
 
     // 4. Patch the uploaded document with patientId, branchId, and uploaderId from the order
     // so the DocumentAccessGuard's fallback works for radiologists (either via branch staff or direct owner).
-    if (documentId && (order.patientId || order.branchId || order.requesterId)) {
+    if (
+      documentId &&
+      (order.patientId || order.branchId || order.requesterId)
+    ) {
       await this.docRepo.update(documentId, {
         ...(order.patientId ? { patientId: order.patientId } : {}),
         ...(order.patient?.userId ? { userId: order.patient.userId } : {}),
@@ -234,15 +240,21 @@ export class DicomAgentService {
   /**
    * Helper to verify agent secrets securely.
    */
-  async verifyAgentSecret(clinicId: string, providedSecret: string): Promise<void> {
+  async verifyAgentSecret(
+    clinicId: string,
+    providedSecret: string,
+  ): Promise<void> {
     const clinic = await this.clinicRepo.findOne({ where: { id: clinicId } });
     const storedSecret = clinic?.facilityConfig?.dicomWebhookSecret;
 
     if (!storedSecret) throw new UnauthorizedException('Clinic not configured');
-    
+
     const expected = Buffer.from(storedSecret);
     const provided = Buffer.from(providedSecret || '');
-    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+    if (
+      expected.length !== provided.length ||
+      !crypto.timingSafeEqual(expected, provided)
+    ) {
       throw new UnauthorizedException('Invalid agent secret');
     }
   }

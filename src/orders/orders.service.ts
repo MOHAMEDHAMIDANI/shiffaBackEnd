@@ -175,11 +175,17 @@ export class OrdersService implements OnModuleInit {
     // Populate type-specific detail records
     for (const order of orders) {
       if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
-        order['detail'] = await this.patientDocRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.patientDocRepo.findOne({
+          where: { orderId: order.id },
+        });
       } else if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.radiologyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.labDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       }
     }
     return orders;
@@ -205,9 +211,13 @@ export class OrdersService implements OnModuleInit {
           where: { orderId: order.id },
         });
       } else if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.radiologyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.labDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       }
     }
     return orders;
@@ -244,9 +254,13 @@ export class OrdersService implements OnModuleInit {
     // Hydrate type-specific detail so the worklist can show procedure info
     for (const order of orders) {
       if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.radiologyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.labDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       }
     }
     return orders;
@@ -280,9 +294,13 @@ export class OrdersService implements OnModuleInit {
     // Hydrate type-specific detail records
     for (const order of orders) {
       if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.radiologyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        order['detail'] = await this.labDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       }
     }
     return orders;
@@ -398,10 +416,12 @@ export class OrdersService implements OnModuleInit {
     }
 
     data.orderId = orderId;
-    
+
     let saved;
     // Check if result already exists (e.g. created by DICOM agent)
-    let existing = await this.radiologyResultRepo.findOne({ where: { orderId } });
+    const existing = await this.radiologyResultRepo.findOne({
+      where: { orderId },
+    });
     if (existing) {
       // Merge new data
       Object.assign(existing, data);
@@ -455,7 +475,10 @@ export class OrdersService implements OnModuleInit {
       if (!order) return null;
 
       // Owner access: ordering clinic OR the destination radiology center can read its own results
-      if (order.clinicId !== requestingClinicId && order.destinationClinicId !== requestingClinicId) {
+      if (
+        order.clinicId !== requestingClinicId &&
+        order.destinationClinicId !== requestingClinicId
+      ) {
         // Cross-clinic share access
         const share = await this.resultShareRepo.findOne({
           where: {
@@ -572,7 +595,6 @@ export class OrdersService implements OnModuleInit {
 
     return saved;
   }
-
 
   async createAddendum(
     originalResultId: string,
@@ -847,15 +869,21 @@ export class OrdersService implements OnModuleInit {
         recipientIds: [], // Resolved by listener based on serviceUnitId or destinationClinicId
         channels: [NotificationChannel.IN_APP],
         context: {
-          orderDescription: order.destinationMode === destination_mode.PAPER_REFERRAL
-            ? `Walk-in paper referral from ${order.externalReferringDoctorName ?? 'external doctor'}: ${order.accessionNumber}`
-            : `Walk-in order: ${order.accessionNumber}`,
+          orderDescription:
+            order.destinationMode === destination_mode.PAPER_REFERRAL
+              ? `Walk-in paper referral from ${order.externalReferringDoctorName ?? 'external doctor'}: ${order.accessionNumber}`
+              : `Walk-in order: ${order.accessionNumber}`,
           priority: order.priority,
-          isPaperReferral: order.destinationMode === destination_mode.PAPER_REFERRAL,
+          isPaperReferral:
+            order.destinationMode === destination_mode.PAPER_REFERRAL,
           externalReferringDoctorName: order.externalReferringDoctorName,
           externalReferringClinicName: order.externalReferringClinicName,
         },
-        data: { orderId: order.id, serviceUnitId: order.serviceUnitId, destinationClinicId: order.destinationClinicId },
+        data: {
+          orderId: order.id,
+          serviceUnitId: order.serviceUnitId,
+          destinationClinicId: order.destinationClinicId,
+        },
       });
     } else if (order.destinationMode === destination_mode.SHIFFA_RADIOLOGY) {
       // Notify radiology center staff (scoped to destinationClinicId)

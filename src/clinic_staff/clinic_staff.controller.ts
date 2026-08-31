@@ -46,7 +46,13 @@ export class ClinicStaffController {
   @ApiOperation({ summary: 'Create a new clinic staff member' })
   @ApiBearerAuth()
   @UseGuards(RolesGuard, PermissionsGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.RADIOLOGY_OWNER, role_type.PHARMACY_OWNER, role_type.LAB_OWNER)
+  @Roles(
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    role_type.RADIOLOGY_OWNER,
+    role_type.PHARMACY_OWNER,
+    role_type.LAB_OWNER,
+  )
   @Permissions(staff_permission.MANAGE_STAFF)
   async createStaff(
     @Body() createClinicStaffDto: CreateClinicStaffDto,

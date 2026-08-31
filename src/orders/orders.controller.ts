@@ -63,10 +63,18 @@ export class OrdersController {
       return this.ordersService.getOrdersForPatient(patientId, type);
     }
     if (destinationClinicId) {
-      return this.ordersService.getOrdersForDestinationClinic(destinationClinicId, status, type);
+      return this.ordersService.getOrdersForDestinationClinic(
+        destinationClinicId,
+        status,
+        type,
+      );
     }
     if (serviceUnitId) {
-      return this.ordersService.getOrdersForserviceUnit(serviceUnitId, status, type);
+      return this.ordersService.getOrdersForserviceUnit(
+        serviceUnitId,
+        status,
+        type,
+      );
     }
     if (requesterId) {
       return this.ordersService.getOrdersForRequester(requesterId);
@@ -100,7 +108,12 @@ export class OrdersController {
   @Patch(':id/status')
   async updateStatus(
     @Param('id') id: string,
-    @Body() body: { status: ancillary_order_status; reason?: string; scheduledFor?: string },
+    @Body()
+    body: {
+      status: ancillary_order_status;
+      reason?: string;
+      scheduledFor?: string;
+    },
     @Req() req: any,
   ) {
     const userId = req.user?.sub || req.user?.id;

@@ -144,10 +144,11 @@ export class ClinicController {
 
   @Get(':id/agent-status')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
-  async getAgentStatus(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  async getAgentStatus(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.clinicService.getAgentStatus(id);
   }
-
 
   @Patch(':id')
   update(

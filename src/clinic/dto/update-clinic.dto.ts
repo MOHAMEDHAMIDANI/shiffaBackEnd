@@ -9,4 +9,3 @@ export class UpdateClinicDto extends PartialType(CreateClinicDto) {
   @IsUUID('4')
   parentBranchId?: string;
 }
-

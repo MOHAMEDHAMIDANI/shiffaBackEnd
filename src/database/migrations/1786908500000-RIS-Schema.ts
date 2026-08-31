@@ -1,6 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 export class RISSchema1786908500000 implements MigrationInterface {
+  transaction = false;
+
   public async up(queryRunner: QueryRunner): Promise<void> {
     // 1. Enum: destination_mode — add SHIFFA_RADIOLOGY + PAPER_REFERRAL
     await queryRunner.query(`

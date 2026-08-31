@@ -58,7 +58,10 @@ export class RadiologyResultEntity {
   @Column({ type: 'int', default: 0, name: 'dicom_image_count' })
   dicomImageCount: number;
 
-  @ManyToOne(() => MedicalDocumentEntity, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne(() => MedicalDocumentEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
   @JoinColumn({ name: 'result_document_id' })
   resultDocument: MedicalDocumentEntity;
 

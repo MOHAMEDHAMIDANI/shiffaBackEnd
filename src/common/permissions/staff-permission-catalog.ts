@@ -202,7 +202,7 @@ export function getEffectiveStaffPermissions(
   staff: StaffPermissionSource,
 ): staff_permission[] {
   const perms = new Set<staff_permission>();
-  
+
   if (staff.permissions === null || staff.permissions === undefined) {
     // Legacy / never-set row → fall back to role defaults
     for (const p of DEFAULT_ROLE_PERMISSIONS[staff.role] ?? []) perms.add(p);
@@ -213,9 +213,9 @@ export function getEffectiveStaffPermissions(
 
   // Always merge custom role permissions if they exist
   for (const p of staff.customRole?.permissions ?? []) perms.add(p);
-  
+
   // Universal permissions are platform-level guarantees, always included
   for (const p of UNIVERSAL_STAFF_PERMISSIONS) perms.add(p);
-  
+
   return Array.from(perms);
 }

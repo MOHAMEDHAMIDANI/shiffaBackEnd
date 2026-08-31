@@ -1,4 +1,11 @@
-import { IsString, IsOptional, IsEnum, IsArray, IsUUID, IsObject } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsEnum,
+  IsArray,
+  IsUUID,
+  IsObject,
+} from 'class-validator';
 import { radiology_modality } from 'src/common/enum/all.enum';
 import { TemplateField } from '../entity/report_template.entity';
 

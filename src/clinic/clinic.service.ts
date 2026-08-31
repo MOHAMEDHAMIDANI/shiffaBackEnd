@@ -274,21 +274,25 @@ export class ClinicService {
         // Map facilityType → plan limit field
         const limitMap: Record<string, number | undefined> = {
           LABORATORY: plan.maxLaboratories,
-          PHARMACY:   plan.maxPharmacies,
-          RADIOLOGY:  plan.maxRadiologies,
+          PHARMACY: plan.maxPharmacies,
+          RADIOLOGY: plan.maxRadiologies,
         };
 
         const limit = limitMap[facilityType];
 
         if (limit !== undefined) {
           const existing = await manager.count(ClinicEntity, {
-            where: { parentClinicId, facilityType: dto.facilityType as any, isActive: true },
+            where: {
+              parentClinicId,
+              facilityType: dto.facilityType as any,
+              isActive: true,
+            },
           });
 
           if (existing >= limit) {
             throw new ForbiddenException(
               `Your subscription plan only allows ${limit} ${facilityType.toLowerCase()}(s). ` +
-              `You already have ${existing}. Please upgrade your plan to add more.`,
+                `You already have ${existing}. Please upgrade your plan to add more.`,
             );
           }
         }
