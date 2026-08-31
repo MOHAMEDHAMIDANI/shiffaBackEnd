@@ -300,6 +300,7 @@ export class OrdersService implements OnModuleInit {
       ancillary_order_status.CANCELLED,
     ],
     [ancillary_order_status.SUBMITTED]: [
+      ancillary_order_status.SCHEDULED,
       ancillary_order_status.RECEIVED,
       ancillary_order_status.REJECTED,
       ancillary_order_status.CANCELLED,
@@ -313,7 +314,10 @@ export class OrdersService implements OnModuleInit {
       ancillary_order_status.RESULT_READY,
       ancillary_order_status.CANCELLED,
     ],
-    [ancillary_order_status.RESULT_READY]: [ancillary_order_status.COMPLETED],
+    [ancillary_order_status.RESULT_READY]: [
+      ancillary_order_status.COMPLETED,
+      ancillary_order_status.IN_PROGRESS,
+    ],
     [ancillary_order_status.COMPLETED]: [],
     [ancillary_order_status.REJECTED]: [],
     [ancillary_order_status.CANCELLED]: [],
@@ -324,6 +328,7 @@ export class OrdersService implements OnModuleInit {
     newStatus: ancillary_order_status,
     updatedById: string,
     reason?: string,
+    scheduledFor?: string,
   ): Promise<AncillaryOrderEntity> {
     const order = await this.findOrderById(orderId);
     const currentStatus = order.status;
@@ -341,6 +346,11 @@ export class OrdersService implements OnModuleInit {
     }
 
     order.status = newStatus;
+
+    // Save the appointment datetime when scheduling
+    if (newStatus === ancillary_order_status.SCHEDULED && scheduledFor) {
+      order.scheduledFor = new Date(scheduledFor);
+    }
 
     if (newStatus === ancillary_order_status.CANCELLED) {
       order.cancelledById = updatedById;
@@ -440,8 +450,8 @@ export class OrdersService implements OnModuleInit {
       const order = await this.orderRepo.findOne({ where: { id: orderId } });
       if (!order) return null;
 
-      // Owner access
-      if (order.clinicId !== requestingClinicId) {
+      // Owner access: ordering clinic OR the destination radiology center can read its own results
+      if (order.clinicId !== requestingClinicId && order.destinationClinicId !== requestingClinicId) {
         // Cross-clinic share access
         const share = await this.resultShareRepo.findOne({
           where: {

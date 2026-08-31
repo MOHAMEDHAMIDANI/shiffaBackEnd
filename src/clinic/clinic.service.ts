@@ -23,6 +23,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { FacilityOwnershipEntity } from 'src/clinic_owner/entity/facility_ownership.entity';
 import { CreateChildFacilityDto } from './dto/create-child-facility.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import {
   ClinicNotFoundException,
   clinicOwnerReachedLImitException,
@@ -226,13 +227,26 @@ export class ClinicService {
   ): Promise<ClinicEntity> {
     return await this.dataSource.transaction(async (manager) => {
       // 1. Verify owner owns the parent clinic
+      // First try the new FacilityOwnership table
       const ownership = await manager.findOne(FacilityOwnershipEntity, {
         where: { userId: ownerId, clinicId: parentClinicId, isActive: true },
         relations: ['clinic'],
       });
 
+      // Fallback: some older clinics were created before FacilityOwnership was introduced.
+      // Check ClinicOwnerEntity → clinics relationship as a secondary check.
+      let parentClinic = ownership?.clinic;
       if (!ownership) {
-        throw new ForbiddenException('You do not own this parent facility.');
+        const clinicOwner = await manager.findOne(ClinicOwnerEntity, {
+          where: { userId: ownerId },
+          relations: ['clinics'],
+        });
+        parentClinic = clinicOwner?.clinics?.find(
+          (c) => c.id === parentClinicId,
+        );
+        if (!parentClinic) {
+          throw new ForbiddenException('You do not own this parent facility.');
+        }
       }
 
       // 2. (Optional) Validate that parentBranchId belongs to the parent clinic
@@ -247,11 +261,44 @@ export class ClinicService {
         }
       }
 
+      // 3. Check subscription plan limits for this facility type
+      const subscription = await manager.findOne(ClinicSubscriptionEntity, {
+        where: { clinicId: parentClinicId },
+        relations: ['plan'],
+      });
+
+      if (subscription?.plan) {
+        const plan = subscription.plan;
+        const facilityType = dto.facilityType;
+
+        // Map facilityType → plan limit field
+        const limitMap: Record<string, number | undefined> = {
+          LABORATORY: plan.maxLaboratories,
+          PHARMACY:   plan.maxPharmacies,
+          RADIOLOGY:  plan.maxRadiologies,
+        };
+
+        const limit = limitMap[facilityType];
+
+        if (limit !== undefined) {
+          const existing = await manager.count(ClinicEntity, {
+            where: { parentClinicId, facilityType: dto.facilityType as any, isActive: true },
+          });
+
+          if (existing >= limit) {
+            throw new ForbiddenException(
+              `Your subscription plan only allows ${limit} ${facilityType.toLowerCase()}(s). ` +
+              `You already have ${existing}. Please upgrade your plan to add more.`,
+            );
+          }
+        }
+      }
+
       const clinicOwner = await manager.findOne(ClinicOwnerEntity, {
         where: { userId: ownerId },
       });
 
-      // 3. Create the child ClinicEntity
+      // 4. Create the child ClinicEntity
       const childClinic = manager.create(ClinicEntity, {
         id: uuidv4(),
         name: dto.name,
@@ -263,7 +310,7 @@ export class ClinicService {
         parentBranchId: dto.parentBranchId ?? null,
         ownerId: clinicOwner?.id ?? null,
         isActive: true,
-        isVerified: ownership.clinic.isVerified,
+        isVerified: parentClinic?.isVerified ?? false,
       });
       const savedChild = await manager.save(ClinicEntity, childClinic);
 

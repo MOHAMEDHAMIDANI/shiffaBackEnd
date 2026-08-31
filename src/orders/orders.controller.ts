@@ -100,7 +100,7 @@ export class OrdersController {
   @Patch(':id/status')
   async updateStatus(
     @Param('id') id: string,
-    @Body() body: { status: ancillary_order_status; reason?: string },
+    @Body() body: { status: ancillary_order_status; reason?: string; scheduledFor?: string },
     @Req() req: any,
   ) {
     const userId = req.user?.sub || req.user?.id;
@@ -109,6 +109,7 @@ export class OrdersController {
       body.status,
       userId,
       body.reason,
+      body.scheduledFor,
     );
   }
 
