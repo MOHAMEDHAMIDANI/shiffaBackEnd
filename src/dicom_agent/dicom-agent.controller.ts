@@ -5,13 +5,18 @@ import {
   Body,
   Headers,
   Param,
+  Res,
   UseGuards,
   HttpCode,
   HttpStatus,
   BadRequestException,
   Req,
+  Header,
+  Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { DicomAgentService } from './dicom-agent.service';
+import { DicomInstallerService } from './dicom-installer.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -23,10 +28,73 @@ import { MedicalDocumentService } from 'src/medical_document/medical_document.se
 
 @Controller('dicom-agent')
 export class DicomAgentController {
+  private readonly logger = new Logger(DicomAgentController.name);
+
   constructor(
     private readonly agentService: DicomAgentService,
-    private readonly documentService: MedicalDocumentService
+    private readonly documentService: MedicalDocumentService,
+    private readonly installerService: DicomInstallerService,
   ) {}
+
+  /**
+   * Serve the Windows PowerShell installer script.
+   * The script itself prompts for the activation code interactively,
+   * so the endpoint is public and has no secrets embedded in the URL.
+   */
+  @Public()
+  @Get('install/latest.ps1')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Content-Disposition', 'inline; filename="install.ps1"')
+  getWindowsInstaller(@Req() req: any) {
+    const protocol = req.protocol || 'https';
+    const host = req.get('host') || 'api.shiffa.dz';
+    const apiBase = `${protocol}://${host}`;
+    return this.installerService.generateWindowsInstaller(apiBase);
+  }
+
+  /**
+   * Serve static agent asset files (agent.js, docker-compose.yml, etc.).
+   * Called by the installer script during download phase.
+   */
+  @Public()
+  @Get('assets/:filename')
+  async getAgentAsset(
+    @Param('filename') filename: string,
+    @Res() res: any,
+  ) {
+    // Whitelist of allowed files — prevent path traversal
+    const allowed = ['agent.js', 'docker-compose.yml', 'orthanc.json', 'package.json'];
+    if (!allowed.includes(filename)) {
+      throw new NotFoundException('Asset not found');
+    }
+
+    const nodePath = require('path');
+    const fs = require('fs');
+
+    // process.cwd() = d:\shiffa (repo root)
+    // Agent files live at d:\shiffa\shiffa-dicom-agent\
+    const candidates = [
+      nodePath.join(process.cwd(), 'shiffa-dicom-agent', filename),   // dev (this repo)
+      nodePath.join('/opt/shiffa-agent', filename),                    // prod Linux
+      nodePath.join(process.cwd(), 'agent-assets', filename),         // prod bundle fallback
+    ];
+
+    const filePath = candidates.find(p => fs.existsSync(p));
+    if (!filePath) {
+      this.logger.error(
+        `Asset '${filename}' not found. Tried:\n${candidates.join('\n')}`,
+      );
+      throw new NotFoundException(`Agent asset '${filename}' not available on this server`);
+    }
+
+    const contentType = filename.endsWith('.json')
+      ? 'application/json'
+      : 'text/plain; charset=utf-8';
+
+    const content = fs.readFileSync(filePath);
+    res.setHeader('Content-Type', contentType);
+    res.send(content);
+  }
 
   /**
    * First-boot provisioning — the agent exchanges its activation code for

@@ -5,6 +5,7 @@ import {
   RadiologyCenterAdminController,
 } from './dicom-agent.controller';
 import { DicomAgentService } from './dicom-agent.service';
+import { DicomInstallerService } from './dicom-installer.service';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
 import { RadiologyResultEntity } from 'src/orders/entity/radiology_result.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
@@ -22,7 +23,7 @@ import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_docum
     ]),
   ],
   controllers: [DicomAgentController, RadiologyCenterAdminController],
-  providers: [DicomAgentService],
+  providers: [DicomAgentService, DicomInstallerService],
   exports: [DicomAgentService],
 })
 export class DicomAgentModule {}

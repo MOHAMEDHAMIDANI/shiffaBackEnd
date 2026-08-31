@@ -37,6 +37,10 @@ export class PermissionsGuard implements CanActivate {
     if (
       user.role === role_type.SUPER_ADMIN ||
       user.role === role_type.CLINIC_OWNER ||
+      user.role === role_type.PHARMACY_OWNER ||
+      user.role === role_type.LAB_OWNER ||
+      user.role === role_type.RADIOLOGY_OWNER ||
+      user.role === role_type.HOSPITAL_OWNER ||
       user.role === role_type.CLINIC_ADMIN
     ) {
       return true;

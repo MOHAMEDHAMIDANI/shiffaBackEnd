@@ -134,12 +134,20 @@ export class ClinicController {
   }
 
   @Get(':id')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findOne(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
   ) {
     return this.clinicService.findOneById(id, req);
   }
+
+  @Get(':id/agent-status')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  async getAgentStatus(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.clinicService.getAgentStatus(id);
+  }
+
 
   @Patch(':id')
   update(
@@ -213,6 +221,7 @@ export class ClinicController {
   }
 
   @Get('radiology-centers/search')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   async findRadiologyCenters(
     @Query('q') search: string,
     @Query('wilaya') wilaya: string,

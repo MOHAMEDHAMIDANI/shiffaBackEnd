@@ -185,6 +185,9 @@ export class AncillaryOrderEntity {
   @Column({ type: 'int', name: 'mwl_retry_count', default: 0 })
   mwlRetryCount: number;
 
+  // Virtual property to hold type-specific details (populated dynamically)
+  detail?: any;
+
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;
 

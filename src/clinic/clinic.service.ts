@@ -916,6 +916,15 @@ export class ClinicService {
     return this.clinicRepository.findOneById(id, clinic_owner.id);
   }
 
+  async getAgentStatus(id: string) {
+    const clinic = await this.dataSource.getRepository(ClinicEntity).findOne({
+      where: { id },
+      select: ['id', 'facilityConfig'],
+    });
+    if (!clinic) throw new NotFoundException('Clinic not found');
+    return clinic;
+  }
+
   async updateClinic(
     clinicId: string,
     userId: string,

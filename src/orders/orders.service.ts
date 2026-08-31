@@ -198,12 +198,16 @@ export class OrdersService implements OnModuleInit {
       order: { createdAt: 'DESC' },
     });
 
-    // Populate details for PATIENT_DOCUMENT_REQUEST
+    // Populate details for PATIENT_DOCUMENT_REQUEST, RADIOLOGY, and LAB
     for (const order of orders) {
       if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
         order['detail'] = await this.patientDocRepo.findOne({
           where: { orderId: order.id },
         });
+      } else if (order.type === ancillary_order_type.RADIOLOGY) {
+        order['detail'] = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+      } else if (order.type === ancillary_order_type.LAB) {
+        order['detail'] = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
       }
     }
     return orders;
