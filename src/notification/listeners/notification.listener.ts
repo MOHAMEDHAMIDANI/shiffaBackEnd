@@ -120,27 +120,40 @@ export class NotificationListener {
       priority: notification_priority.NORMAL,
     });
     this.logger.log(
-      `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`
+      `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`,
     );
 
     // 2. Notify Patient if registered
     const ticket = await this.queueRepo.getTicket(event.ticketId);
     if (ticket && ticket.userId) {
-      const patientUser = await this.userRepo.findOne({ where: { id: ticket.userId }, select: ['id', 'email', 'phoneNumber', 'preferredLanguage'] });
+      const patientUser = await this.userRepo.findOne({
+        where: { id: ticket.userId },
+        select: ['id', 'email', 'phoneNumber', 'preferredLanguage'],
+      });
       if (patientUser) {
         const lang = patientUser.preferredLanguage || 'fr';
         // You can use a generic title/body or a specific template if available
         // Let's use generic text for now to avoid template missing errors, or use 'queue.turn.approaching'
-        this.logger.log(`[handleQueueTicketAdded] Dispatching notification to patientUser.id=${patientUser.id}`);
+        this.logger.log(
+          `[handleQueueTicketAdded] Dispatching notification to patientUser.id=${patientUser.id}`,
+        );
         await this.orchestrator.dispatch({
           type: 'queue.ticket.added.patient',
           category: notification_category.QUEUE_CALLED,
           recipientIds: [patientUser.id],
           channels: [NotificationChannel.IN_APP],
-          title: lang === 'fr' ? 'Rejoint la file d\'attente' : (lang === 'ar' ? 'انضممت إلى طابور الانتظار' : 'Joined Queue'),
-          message: lang === 'fr' 
-            ? `Votre ticket est le ${event.ticketDisplay}. Position actuelle: ${event.position}` 
-            : (lang === 'ar' ? `تذكرتك هي ${event.ticketDisplay}. المركز الحالي: ${event.position}` : `Your ticket is ${event.ticketDisplay}. Current position: ${event.position}`),
+          title:
+            lang === 'fr'
+              ? "Rejoint la file d'attente"
+              : lang === 'ar'
+                ? 'انضممت إلى طابور الانتظار'
+                : 'Joined Queue',
+          message:
+            lang === 'fr'
+              ? `Votre ticket est le ${event.ticketDisplay}. Position actuelle: ${event.position}`
+              : lang === 'ar'
+                ? `تذكرتك هي ${event.ticketDisplay}. المركز الحالي: ${event.position}`
+                : `Your ticket is ${event.ticketDisplay}. Current position: ${event.position}`,
           data: {
             ticketId: event.ticketId,
             sessionId: event.sessionId,
@@ -151,7 +164,6 @@ export class NotificationListener {
         });
       }
     }
-
   }
 
   // ==================== Appointments ====================
@@ -223,28 +235,38 @@ export class NotificationListener {
     const recipients: string[] = [];
     if (event.patientId) recipients.push(event.patientId);
     if (event.doctorId) recipients.push(event.doctorId);
-    
+
     // Do not notify all clinic staff for confirmations (unless they are the doctor)
     if (event.clinicId && event.eventName !== 'appointment.confirmed') {
       try {
         const whereClause: any = [
-          { clinicId: event.clinicId, status: staff_status.ACTIVE, branchId: IsNull() }
+          {
+            clinicId: event.clinicId,
+            status: staff_status.ACTIVE,
+            branchId: IsNull(),
+          },
         ];
-        
+
         if (event.branchId) {
-          whereClause.push({ clinicId: event.clinicId, status: staff_status.ACTIVE, branchId: event.branchId });
+          whereClause.push({
+            clinicId: event.clinicId,
+            status: staff_status.ACTIVE,
+            branchId: event.branchId,
+          });
         }
-        
+
         const staffMembers = await this.clinicStaffRepo.find({
           where: whereClause,
-          select: ['userId']
+          select: ['userId'],
         });
-        recipients.push(...staffMembers.map(s => s.userId));
+        recipients.push(...staffMembers.map((s) => s.userId));
       } catch (err) {
-        this.logger.warn(`Failed to resolve clinic staff for appointment notification: ${err.message}`);
+        this.logger.warn(
+          `Failed to resolve clinic staff for appointment notification: ${err.message}`,
+        );
       }
     }
-    
+
     return [...new Set(recipients)]; // deduplicate
   }
 
@@ -980,11 +1002,15 @@ export class NotificationListener {
   @OnEvent('order.*')
   async handleOrderEvent(event: any) {
     if (!event?.recipientIds || event.recipientIds.length === 0) {
-      this.logger.warn(`[ORDER-EVENT] No recipientIds for event: ${event?.eventName}`);
+      this.logger.warn(
+        `[ORDER-EVENT] No recipientIds for event: ${event?.eventName}`,
+      );
       return;
     }
 
-    this.logger.log(`[ORDER-EVENT] Handling event: ${event.eventName} for ${event.recipientIds.length} recipient(s)`);
+    this.logger.log(
+      `[ORDER-EVENT] Handling event: ${event.eventName} for ${event.recipientIds.length} recipient(s)`,
+    );
 
     const category =
       EVENT_CATEGORY_MAP[event.eventName] ||
@@ -997,16 +1023,24 @@ export class NotificationListener {
       });
 
       if (!user) {
-        this.logger.warn(`[ORDER-EVENT] User ${recipientId} not found, skipping`);
+        this.logger.warn(
+          `[ORDER-EVENT] User ${recipientId} not found, skipping`,
+        );
         continue;
       }
 
       let title = 'New Document Request';
-      let message = event.context?.orderDescription || 'You have a new request from your doctor.';
+      let message =
+        event.context?.orderDescription ||
+        'You have a new request from your doctor.';
 
       if (this.templateService.hasTemplate(event.eventName)) {
         const lang = user.preferredLanguage || 'fr';
-        const rendered = this.templateService.render(event.eventName, lang, event.context || event.data || {});
+        const rendered = this.templateService.render(
+          event.eventName,
+          lang,
+          event.context || event.data || {},
+        );
         title = rendered.title;
         message = rendered.body;
       }

@@ -125,7 +125,12 @@ export class ClinicStaffRepository {
   async findByUser(userId: string): Promise<ClinicStaffEntity[]> {
     return this.repo.find({
       where: { userId },
-      relations: ['clinic', 'branch', 'branchAssociations', 'branchAssociations.branch'],
+      relations: [
+        'clinic',
+        'branch',
+        'branchAssociations',
+        'branchAssociations.branch',
+      ],
     });
   }
 

@@ -125,7 +125,6 @@ export class AppointmentController {
     return this.appointmentService.confirmAppointment(id, req, res);
   }
 
-
   @Patch('cancel-appointment/:id')
   @UseGuards(AuthGuard)
   async userCancelAppointment(
@@ -475,7 +474,8 @@ export class AppointmentController {
   ) {
     if (!clinicId || !branchId || !doctorId || !startDate || !endDate) {
       return res?.status(HttpStatus.BAD_REQUEST).send({
-        message: 'clinicId, branchId, doctorId, startDate, and endDate are required',
+        message:
+          'clinicId, branchId, doctorId, startDate, and endDate are required',
       });
     }
 

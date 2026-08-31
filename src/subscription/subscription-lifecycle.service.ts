@@ -111,6 +111,23 @@ export class SubscriptionLifecycleService {
       }
     }
 
+    // Resilience 2: If STILL no subscription, maybe it's a child facility (internal department)
+    // Child facilities inherit their parent's subscription.
+    if (!subscription && clinicId) {
+      const clinicData = await this.subscriptionRepo.manager.query(
+        'SELECT parent_clinic_id FROM clinic WHERE id = $1',
+        [clinicId],
+      );
+      if (clinicData?.length && clinicData[0].parent_clinic_id) {
+        const parentSub = await this.getSubscription(
+          clinicData[0].parent_clinic_id,
+        );
+        if (parentSub) {
+          subscription = parentSub;
+        }
+      }
+    }
+
     return { clinicId, subscription };
   }
 
@@ -461,9 +478,22 @@ export class SubscriptionLifecycleService {
   // ─── Event Listeners ────────────────────────────────────────────────────
 
   @OnEvent('clinic.created')
-  async handleClinicCreated(payload: { clinicId: string; facilityType?: FacilityType }) {
+  async handleClinicCreated(payload: {
+    clinicId: string;
+    facilityType?: FacilityType;
+    isInternalDepartment?: boolean;
+  }) {
+    // Internal departments completely inherit their parent's subscription
+    if (payload.isInternalDepartment) {
+      this.logger.log(
+        `Skipping subscription creation for internal department ${payload.clinicId} - inheriting from parent`,
+      );
+      return;
+    }
+
     const facilityType = payload.facilityType ?? FacilityType.CLINIC;
-    const planTier = FACILITY_TO_DEFAULT_PLAN_TIER[facilityType] ?? SubscriptionPlanTier.SOLO;
+    const planTier =
+      FACILITY_TO_DEFAULT_PLAN_TIER[facilityType] ?? SubscriptionPlanTier.SOLO;
 
     if (planTier === SubscriptionPlanTier.SOLO) {
       await this.createForSoloDoctor(payload.clinicId);

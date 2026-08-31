@@ -174,7 +174,7 @@ export class AuthController {
 
   /**
    * Creates a Hospital Owner account.
-   * Hospital owners use the CLINIC_OWNER role — the hospital is a Clinic entity
+   * Hospital owners use the HOSPITAL_OWNER role — the hospital is a Clinic entity
    * with facilityType = HOSPITAL, created afterwards via /clinic/createClinicWithFirstBranch.
    */
   @UseGuards(AuthGuard, RolesGuard)
@@ -186,7 +186,7 @@ export class AuthController {
   ) {
     return await this.authService.createOwnerUser(
       signUpDto,
-      role_type.CLINIC_OWNER,
+      role_type.HOSPITAL_OWNER,
       response,
     );
   }
@@ -212,14 +212,21 @@ export class AuthController {
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async myProfile(@Req() req: Request, @Query('branchId') branchId?: string) {
-    const user = await this.authService.getUserFromToken(req?.user.sub!, branchId);
+    const user = await this.authService.getUserFromToken(
+      req?.user.sub!,
+      branchId,
+    );
     // Re-attach the active context from the JWT payload so the frontend
     // can restore the role/facility on page refresh without re-selecting context.
     return {
       ...user,
       activeRole: req.user?.activeRole ?? (user as any).activeRole ?? null,
-      activeFacilityId: req.user?.activeFacilityId ?? (user as any).activeFacilityId ?? null,
-      activeFacilityType: req.user?.activeFacilityType ?? (user as any).activeFacilityType ?? null,
+      activeFacilityId:
+        req.user?.activeFacilityId ?? (user as any).activeFacilityId ?? null,
+      activeFacilityType:
+        req.user?.activeFacilityType ??
+        (user as any).activeFacilityType ??
+        null,
     };
   }
 

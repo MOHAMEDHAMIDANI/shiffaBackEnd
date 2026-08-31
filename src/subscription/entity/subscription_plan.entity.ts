@@ -24,6 +24,15 @@ export class SubscriptionPlanEntity {
   @Column({ type: 'int', name: 'max_branches', default: 1 })
   maxBranches: number;
 
+  @Column({ type: 'int', name: 'max_pharmacies', default: 0 })
+  maxPharmacies: number;
+
+  @Column({ type: 'int', name: 'max_laboratories', default: 0 })
+  maxLaboratories: number;
+
+  @Column({ type: 'int', name: 'max_radiologies', default: 0 })
+  maxRadiologies: number;
+
   /** jsonb: { inpatient: true, billing: true, analytics: true, ... } */
   @Column({ type: 'jsonb', default: {} })
   features: Record<string, boolean>;

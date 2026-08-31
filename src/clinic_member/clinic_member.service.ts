@@ -72,13 +72,13 @@ export class ClinicMemberService {
     // 1. Get all branch IDs for this clinic (or just the requested one if it belongs to the clinic)
     const branches = await this.dataSource
       .getRepository(ClinicBranchEntity)
-      .find({ 
-        where: { 
-          clinicId, 
+      .find({
+        where: {
+          clinicId,
           isActive: true,
-          ...(branchId ? { id: branchId } : {})
-        }, 
-        select: ['id'] 
+          ...(branchId ? { id: branchId } : {}),
+        },
+        select: ['id'],
       });
 
     if (!branches.length) return [];
@@ -101,18 +101,18 @@ export class ClinicMemberService {
     for (const assoc of associations) {
       if (assoc.doctor && !seen.has(assoc.doctorId)) {
         seen.add(assoc.doctorId);
-        
+
         // The frontend expects the full DoctorEntity (doc.id, doc.user.firstName, doc.associations)
         const doctorObj = assoc.doctor as any;
-        
+
         // Attach associations without the circular 'doctor' reference
         doctorObj.associations = associations
-          .filter(a => a.doctorId === assoc.doctorId)
-          .map(a => {
+          .filter((a) => a.doctorId === assoc.doctorId)
+          .map((a) => {
             const { doctor, ...rest } = a;
             return rest;
           });
-        
+
         doctors.push(doctorObj);
       }
     }

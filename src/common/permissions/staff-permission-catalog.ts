@@ -67,6 +67,41 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
     requiredFeature: null,
     labelKey: 'use_chat',
   },
+  {
+    permission: staff_permission.MANAGE_LAB_ORDERS,
+    requiredFeature: null,
+    labelKey: 'manage_lab_orders',
+  },
+  {
+    permission: staff_permission.UPDATE_LAB_RESULTS,
+    requiredFeature: null,
+    labelKey: 'update_lab_results',
+  },
+  {
+    permission: staff_permission.MANAGE_PRESCRIPTIONS,
+    requiredFeature: null,
+    labelKey: 'manage_prescriptions',
+  },
+  {
+    permission: staff_permission.DISPENSE_MEDICATION,
+    requiredFeature: null,
+    labelKey: 'dispense_medication',
+  },
+  {
+    permission: staff_permission.MANAGE_PHARMACY_STOCK,
+    requiredFeature: null,
+    labelKey: 'manage_pharmacy_stock',
+  },
+  {
+    permission: staff_permission.MANAGE_IMAGING_ORDERS,
+    requiredFeature: null,
+    labelKey: 'manage_imaging_orders',
+  },
+  {
+    permission: staff_permission.UPLOAD_IMAGING_RESULTS,
+    requiredFeature: null,
+    labelKey: 'upload_imaging_results',
+  },
 ];
 
 /** Granted to every clinic staff member regardless of role template. */
@@ -167,9 +202,20 @@ export function getEffectiveStaffPermissions(
   staff: StaffPermissionSource,
 ): staff_permission[] {
   const perms = new Set<staff_permission>();
-  for (const p of staff.permissions ?? []) perms.add(p);
+  
+  if (staff.permissions === null || staff.permissions === undefined) {
+    // Legacy / never-set row → fall back to role defaults
+    for (const p of DEFAULT_ROLE_PERMISSIONS[staff.role] ?? []) perms.add(p);
+  } else {
+    // staff.permissions is the full curated list, including possibly []
+    for (const p of staff.permissions) perms.add(p);
+  }
+
+  // Always merge custom role permissions if they exist
   for (const p of staff.customRole?.permissions ?? []) perms.add(p);
-  for (const p of DEFAULT_ROLE_PERMISSIONS[staff.role] ?? []) perms.add(p);
+  
+  // Universal permissions are platform-level guarantees, always included
   for (const p of UNIVERSAL_STAFF_PERMISSIONS) perms.add(p);
+  
   return Array.from(perms);
 }

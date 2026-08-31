@@ -5,7 +5,10 @@
 
 # Uploaded files (local storage — TODO: remove when migrating to S3)
 /uploads
-
+shiffa-dicom-agent/node_modules
+shiffa-dicom-agent/.env
+shiffa-dicom-agent/config.json
+shiffa-dicom-agent/queue.db
 # Logs
 logs
 *.log

@@ -531,7 +531,7 @@ export class PatientService {
     let clinicName = 'Shiffa Clinic';
     if (branchId) {
       await this.patientRepository.addClinicAssociation(patient.id, branchId);
-      
+
       const branch = await this.clinicBranchRepository.findById(branchId);
       if (branch && branch.clinic) {
         clinicName = branch.clinic.name;
@@ -550,20 +550,26 @@ export class PatientService {
     // Send a welcome email to the newly created patient
     if (newUser.email) {
       const loginUrl = 'https://app.shiffa.online/login'; // Adjust to your actual frontend URL if needed
-      this.emailChannel.send({
-        userId: newUser.id,
-        notificationId: `welcome-${newUser.id}`,
-        email: newUser.email,
-        title: 'Bienvenue sur Shiffa !',
-        message: `La clinique ${clinicName} a créé un compte patient pour vous sur Shiffa.`,
-        category: notification_category.REGISTRATION_COMPLETE,
-        data: {
-          firstName: newUser.firstName,
-          clinicName: clinicName,
-          loginUrl,
-          year: new Date().getFullYear(),
-        },
-      }).catch(err => this.logger.error(`Welcome email fire-and-forget failed: ${err.message}`));
+      this.emailChannel
+        .send({
+          userId: newUser.id,
+          notificationId: `welcome-${newUser.id}`,
+          email: newUser.email,
+          title: 'Bienvenue sur Shiffa !',
+          message: `La clinique ${clinicName} a créé un compte patient pour vous sur Shiffa.`,
+          category: notification_category.REGISTRATION_COMPLETE,
+          data: {
+            firstName: newUser.firstName,
+            clinicName: clinicName,
+            loginUrl,
+            year: new Date().getFullYear(),
+          },
+        })
+        .catch((err) =>
+          this.logger.error(
+            `Welcome email fire-and-forget failed: ${err.message}`,
+          ),
+        );
     }
 
     return { user: newUser, patient };
@@ -596,9 +602,13 @@ export class PatientService {
     }
 
     if (clinicId || branchId) {
-      const resolvedBranchId = branchId || (clinicId ? await this.resolveToBranchId(clinicId) : null);
+      const resolvedBranchId =
+        branchId || (clinicId ? await this.resolveToBranchId(clinicId) : null);
       if (resolvedBranchId) {
-        await this.patientRepository.addClinicAssociation(patient.id, resolvedBranchId);
+        await this.patientRepository.addClinicAssociation(
+          patient.id,
+          resolvedBranchId,
+        );
         if (doctorId) {
           await this.patientRepository.addDoctorAssociation(
             patient.id,

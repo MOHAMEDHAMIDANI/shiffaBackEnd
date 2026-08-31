@@ -18,7 +18,10 @@ import { PrescriptionPrintConfigFieldEntity } from './entity/prescription_print_
     ConfigModule,
   ],
   controllers: [PrescriptionPrintConfigController],
-  providers: [PrescriptionPrintConfigService, PrescriptionPrintConfigRepository],
+  providers: [
+    PrescriptionPrintConfigService,
+    PrescriptionPrintConfigRepository,
+  ],
   exports: [PrescriptionPrintConfigService],
 })
 export class PrescriptionPrintConfigModule {}

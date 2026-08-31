@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
-import { SubscriptionStatus } from 'src/common/enum/all.enum';
+import { SubscriptionStatus, clinic_type } from 'src/common/enum/all.enum';
 import { ClinicEntity } from './entity/clinic.entity';
 import { CreateClinicDto } from './dto/create-clinic.dto';
 import { UpdateClinicDto } from './dto/update-clinic.dto';
@@ -23,6 +23,7 @@ import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { FacilityOwnershipEntity } from 'src/clinic_owner/entity/facility_ownership.entity';
 import { CreateChildFacilityDto } from './dto/create-child-facility.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import {
   ClinicNotFoundException,
   clinicOwnerReachedLImitException,
@@ -34,7 +35,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
-import { role_type, ClinicMode, FacilityType, ROLE_TO_FACILITY_TYPE } from 'src/common/enum/all.enum';
+import {
+  role_type,
+  ClinicMode,
+  FacilityType,
+  ROLE_TO_FACILITY_TYPE,
+} from 'src/common/enum/all.enum';
 import { DataSource } from 'typeorm';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
@@ -126,7 +132,8 @@ export class ClinicService {
       // Let's assume for now we use manager to save entities directly if repositories aren't transaction-aware
       // Auto-infer facilityType from the owner's role — never trust the DTO for this
       const inferredFacilityType =
-        ROLE_TO_FACILITY_TYPE[request.user.role as role_type] ?? FacilityType.CLINIC;
+        ROLE_TO_FACILITY_TYPE[request.user.role as role_type] ??
+        FacilityType.CLINIC;
 
       const clinic = manager.create(ClinicEntity, {
         id: uuidv4(),
@@ -163,6 +170,16 @@ export class ClinicService {
       clinic_owner.clinics.push(savedClinic);
       await manager.save(ClinicOwnerEntity, clinic_owner);
 
+      // Create facility ownership record so the clinic appears in my-contexts and is switchable
+      const ownership = manager.create(FacilityOwnershipEntity, {
+        id: uuidv4(),
+        userId: request.user.sub,
+        clinicId: savedClinic.id,
+        role: request.user.role || 'CLINIC_OWNER',
+        isActive: true,
+      });
+      await manager.save(FacilityOwnershipEntity, ownership);
+
       return { savedClinic, savedBranch };
     });
 
@@ -173,6 +190,7 @@ export class ClinicService {
       clinicId: savedClinic.id,
       clinicOwnerId: request.user.sub,
       facilityType: savedClinic.facilityType,
+      isInternalDepartment: !!savedClinic.parentClinicId,
     });
 
     this.eventEmitter.emit('branch.created', {
@@ -196,6 +214,12 @@ export class ClinicService {
     return savedClinic;
   }
 
+  async getChildFacilities(parentClinicId: string): Promise<ClinicEntity[]> {
+    return this.dataSource.getRepository(ClinicEntity).find({
+      where: { parentClinicId, isActive: true },
+    });
+  }
+
   async createChildFacility(
     parentClinicId: string,
     ownerId: string,
@@ -203,31 +227,104 @@ export class ClinicService {
   ): Promise<ClinicEntity> {
     return await this.dataSource.transaction(async (manager) => {
       // 1. Verify owner owns the parent clinic
+      // First try the new FacilityOwnership table
       const ownership = await manager.findOne(FacilityOwnershipEntity, {
         where: { userId: ownerId, clinicId: parentClinicId, isActive: true },
         relations: ['clinic'],
       });
-      
+
+      // Fallback: some older clinics were created before FacilityOwnership was introduced.
+      // Check ClinicOwnerEntity → clinics relationship as a secondary check.
+      let parentClinic = ownership?.clinic;
       if (!ownership) {
-        throw new ForbiddenException('You do not own this parent facility.');
+        const clinicOwner = await manager.findOne(ClinicOwnerEntity, {
+          where: { userId: ownerId },
+          relations: ['clinics'],
+        });
+        parentClinic = clinicOwner?.clinics?.find(
+          (c) => c.id === parentClinicId,
+        );
+        if (!parentClinic) {
+          throw new ForbiddenException('You do not own this parent facility.');
+        }
       }
 
-      // 2. Create the child ClinicEntity
+      // 2. (Optional) Validate that parentBranchId belongs to the parent clinic
+      if (dto.parentBranchId) {
+        const branch = await manager.findOne(ClinicBranchEntity, {
+          where: { id: dto.parentBranchId, clinicId: parentClinicId },
+        });
+        if (!branch) {
+          throw new BadRequestException(
+            'The specified branch does not belong to this clinic.',
+          );
+        }
+      }
+
+      // 3. Check subscription plan limits for this facility type
+      const subscription = await manager.findOne(ClinicSubscriptionEntity, {
+        where: { clinicId: parentClinicId },
+        relations: ['plan'],
+      });
+
+      if (subscription?.plan) {
+        const plan = subscription.plan;
+        const facilityType = dto.facilityType;
+
+        // Map facilityType → plan limit field
+        const limitMap: Record<string, number | undefined> = {
+          LABORATORY: plan.maxLaboratories,
+          PHARMACY:   plan.maxPharmacies,
+          RADIOLOGY:  plan.maxRadiologies,
+        };
+
+        const limit = limitMap[facilityType];
+
+        if (limit !== undefined) {
+          const existing = await manager.count(ClinicEntity, {
+            where: { parentClinicId, facilityType: dto.facilityType as any, isActive: true },
+          });
+
+          if (existing >= limit) {
+            throw new ForbiddenException(
+              `Your subscription plan only allows ${limit} ${facilityType.toLowerCase()}(s). ` +
+              `You already have ${existing}. Please upgrade your plan to add more.`,
+            );
+          }
+        }
+      }
+
+      const clinicOwner = await manager.findOne(ClinicOwnerEntity, {
+        where: { userId: ownerId },
+      });
+
+      // 4. Create the child ClinicEntity
       const childClinic = manager.create(ClinicEntity, {
         id: uuidv4(),
         name: dto.name,
+        description: `${dto.facilityType} Department`,
+        type: clinic_type.GENERAL, // Internal departments don't strictly use this
+        subdomain: `internal-${uuidv4().substring(0, 8)}`,
         facilityType: dto.facilityType,
         parentClinicId,
+        parentBranchId: dto.parentBranchId ?? null,
+        ownerId: clinicOwner?.id ?? null,
         isActive: true,
-        isVerified: ownership.clinic.isVerified,
+        isVerified: parentClinic?.isVerified ?? false,
       });
       const savedChild = await manager.save(ClinicEntity, childClinic);
 
-      // 3. Create default branch for the child
+      // 4. Create default branch for the child
       const defaultBranch = manager.create(ClinicBranchEntity, {
         id: uuidv4(),
         clinicId: savedChild.id,
-        address: 'Internal Department',
+        address: dto.parentBranchId
+          ? ((
+              await manager.findOne(ClinicBranchEntity, {
+                where: { id: dto.parentBranchId },
+              })
+            )?.address ?? 'Internal Department')
+          : 'Internal Department',
         latitude: 0,
         longitude: 0,
         isMainBranch: true,
@@ -237,7 +334,7 @@ export class ClinicService {
       });
       await manager.save(ClinicBranchEntity, defaultBranch);
 
-      // 4. Grant ownership to the parent owner
+      // 5. Grant ownership to the parent owner
       const newOwnership = manager.create(FacilityOwnershipEntity, {
         id: uuidv4(),
         userId: ownerId,
@@ -252,29 +349,42 @@ export class ClinicService {
 
   async getMyContexts(userId: string): Promise<any[]> {
     // Get all ownerships
-    const ownerships = await this.dataSource.getRepository(FacilityOwnershipEntity).find({
-      where: { userId, isActive: true },
-      relations: ['clinic', 'clinic.branches'],
-    });
+    const ownerships = await this.dataSource
+      .getRepository(FacilityOwnershipEntity)
+      .find({
+        where: { userId, isActive: true },
+        relations: ['clinic', 'clinic.branches'],
+      });
 
     // Get all staff assignments
-    const staffAssignments = await this.dataSource
+    const staffAssignments = (await this.dataSource
       .getRepository('ClinicStaffEntity')
       .find({
         where: { userId },
         relations: ['clinic', 'clinic.branches'],
-      }) as any[];
+      })) as any[];
 
     const contexts: any[] = [];
 
-    ownerships.forEach(o => {
+    ownerships.forEach((o) => {
+      const facilityType = o.clinic?.facilityType;
+      const role =
+        facilityType === 'CLINIC'
+          ? 'CLINIC_OWNER'
+          : facilityType === 'PHARMACY'
+            ? 'PHARMACY_OWNER'
+            : facilityType === 'LABORATORY'
+              ? 'LAB_OWNER'
+              : facilityType === 'RADIOLOGY'
+                ? 'RADIOLOGY_OWNER'
+                : facilityType === 'HOSPITAL'
+                  ? 'HOSPITAL_OWNER'
+                  : 'CLINIC_OWNER';
+
       contexts.push({
         facilityId: o.clinicId,
-        facilityType: o.clinic?.facilityType,
-        role: o.clinic?.facilityType === 'CLINIC' ? 'CLINIC_OWNER' : 
-              o.clinic?.facilityType === 'PHARMACY' ? 'PHARMACY_OWNER' :
-              o.clinic?.facilityType === 'LABORATORY' ? 'LAB_OWNER' :
-              o.clinic?.facilityType === 'RADIOLOGY' ? 'RADIOLOGY_OWNER' : 'CLINIC_OWNER',
+        facilityType,
+        role,
         isOwner: true,
         clinic: {
           id: o.clinic?.id,
@@ -286,7 +396,54 @@ export class ClinicService {
       });
     });
 
-    staffAssignments.forEach(s => {
+    // Also check ClinicOwnerEntity so any clinic created previously without a FacilityOwnership row is included
+    try {
+      const clinicOwner = await this.clinicOwnerRepository.findOneById(userId);
+      if (clinicOwner && clinicOwner.clinics) {
+        for (const c of clinicOwner.clinics) {
+          if (!ownerships.some((o) => o.clinicId === c.id)) {
+            const fullClinic = await this.clinicRepository.findByIdWithBranches(
+              c.id,
+            );
+            if (fullClinic) {
+              const facilityType = fullClinic.facilityType ?? 'CLINIC';
+              const role =
+                facilityType === 'CLINIC'
+                  ? 'CLINIC_OWNER'
+                  : facilityType === 'PHARMACY'
+                    ? 'PHARMACY_OWNER'
+                    : facilityType === 'LABORATORY'
+                      ? 'LAB_OWNER'
+                      : facilityType === 'RADIOLOGY'
+                        ? 'RADIOLOGY_OWNER'
+                        : facilityType === 'HOSPITAL'
+                          ? 'HOSPITAL_OWNER'
+                          : 'CLINIC_OWNER';
+
+              contexts.push({
+                facilityId: fullClinic.id,
+                facilityType,
+                role,
+                isOwner: true,
+                clinic: {
+                  id: fullClinic.id,
+                  name: fullClinic.name,
+                  facilityType: fullClinic.facilityType,
+                  parentClinicId: fullClinic.parentClinicId,
+                  branches: fullClinic.branches ?? [],
+                },
+              });
+            }
+          }
+        }
+      }
+    } catch (e) {
+      this.logger.warn(
+        `Failed to fetch clinicOwner fallback contexts: ${e?.message}`,
+      );
+    }
+
+    staffAssignments.forEach((s) => {
       if (s.status !== 'ACTIVE') return;
       contexts.push({
         facilityId: s.clinicId,
@@ -304,49 +461,71 @@ export class ClinicService {
     });
 
     // Get doctor contexts: DoctorEntity linked to branches of clinics
-    const doctorEntity = await this.dataSource.getRepository(DoctorEntity).findOne({
-      where: { userId },
-    });
-
-    if (doctorEntity) {
-      const doctorBranchAssociations = await this.dataSource.getRepository(DoctorBranchAssociationEntity).find({
-        where: { doctorId: doctorEntity.id },
-        relations: ['branch', 'branch.clinic', 'branch.clinic.branches'],
+    const doctorEntity = await this.dataSource
+      .getRepository(DoctorEntity)
+      .findOne({
+        where: { userId },
       });
 
-      const doctorClinicIds = new Set<string>();
-      doctorBranchAssociations.forEach(assoc => {
+    if (doctorEntity) {
+      const doctorBranchAssociations = await this.dataSource
+        .getRepository(DoctorBranchAssociationEntity)
+        .find({
+          where: { doctorId: doctorEntity.id },
+          relations: ['branch', 'branch.clinic'],
+        });
+
+      // Group by clinic, but only include branches the doctor is actually assigned to.
+      // Claude's review correctly flagged the old code exposed ALL clinic branches,
+      // not just the ones in doctor_branch_associations.
+      const clinicBranchMap = new Map<
+        string,
+        { clinic: any; branches: any[] }
+      >();
+      doctorBranchAssociations.forEach((assoc) => {
         const clinicId = assoc.branch?.clinicId;
-        if (clinicId && !doctorClinicIds.has(clinicId)) {
-          doctorClinicIds.add(clinicId);
-          const clinic = assoc.branch?.clinic;
-          contexts.push({
-            facilityId: clinicId,
-            facilityType: clinic?.facilityType ?? 'CLINIC',
-            role: 'DOCTOR',
-            isOwner: false,
-            doctorId: doctorEntity.id,
-            clinic: {
-              id: clinic?.id,
-              name: clinic?.name,
-              facilityType: clinic?.facilityType,
-              parentClinicId: clinic?.parentClinicId,
-              branches: clinic?.branches ?? [],
-            },
-          });
+        const clinic = assoc.branch?.clinic;
+        if (!clinicId || !clinic) return;
+
+        if (!clinicBranchMap.has(clinicId)) {
+          clinicBranchMap.set(clinicId, { clinic, branches: [] });
         }
+        clinicBranchMap.get(clinicId)!.branches.push(assoc.branch);
+      });
+
+      clinicBranchMap.forEach(({ clinic, branches }, clinicId) => {
+        contexts.push({
+          facilityId: clinicId,
+          facilityType: clinic?.facilityType ?? 'CLINIC',
+          role: 'DOCTOR',
+          isOwner: false,
+          doctorId: doctorEntity.id,
+          clinic: {
+            id: clinic?.id,
+            name: clinic?.name,
+            facilityType: clinic?.facilityType,
+            parentClinicId: clinic?.parentClinicId,
+            // Only the branches this doctor is actually assigned to
+            branches,
+          },
+        });
       });
     }
 
-    // Deduplicate by role only — one entry per role (first one wins)
-    // The frontend role-picker selects a role; switching clinics is done inside the dashboard
-    const seen = new Map<string, any>();
-    contexts.forEach(c => {
-      if (!seen.has(c.role)) {
-        seen.set(c.role, c);
+    // Deduplicate by (facilityId + role) — a user can legitimately hold
+    // different roles at the same facility (e.g. CLINIC_OWNER + DOCTOR),
+    // and can be CLINIC_OWNER at multiple different facilities.
+    // Do NOT deduplicate by role alone — that collapses multi-clinic users to one entry.
+    const seen = new Set<string>();
+    const deduped: any[] = [];
+    contexts.forEach((c) => {
+      const key = `${c.facilityId}::${c.role}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(c);
       }
     });
-    return Array.from(seen.values());
+    return deduped;
   }
 
   async updateBranch(
@@ -626,7 +805,14 @@ export class ClinicService {
     const userRole = request.user.role;
 
     // Clinic owner path
-    if (['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER'].includes(userRole)) {
+    if (
+      [
+        'CLINIC_OWNER',
+        'PHARMACY_OWNER',
+        'LAB_OWNER',
+        'RADIOLOGY_OWNER',
+      ].includes(userRole)
+    ) {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
       return clinic_owner.clinics;
@@ -663,7 +849,14 @@ export class ClinicService {
     const userRole = request.user.role;
 
     // Clinic owner - return all branches
-    if (['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER'].includes(userRole)) {
+    if (
+      [
+        'CLINIC_OWNER',
+        'PHARMACY_OWNER',
+        'LAB_OWNER',
+        'RADIOLOGY_OWNER',
+      ].includes(userRole)
+    ) {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
       const clinic = await this.clinicRepository.findOneById(
@@ -721,6 +914,15 @@ export class ClinicService {
       throw new Error('Clinic owner not found');
     }
     return this.clinicRepository.findOneById(id, clinic_owner.id);
+  }
+
+  async getAgentStatus(id: string) {
+    const clinic = await this.dataSource.getRepository(ClinicEntity).findOne({
+      where: { id },
+      select: ['id', 'facilityConfig'],
+    });
+    if (!clinic) throw new NotFoundException('Clinic not found');
+    return clinic;
   }
 
   async updateClinic(
@@ -937,5 +1139,27 @@ export class ClinicService {
     }
 
     return { publicUrl: file };
+  }
+
+  async findByFacilityType(
+    type: string,
+    filters: { search?: string; wilaya?: string },
+  ) {
+    const qb = this.dataSource
+      .getRepository(ClinicEntity)
+      .createQueryBuilder('clinic')
+      .where('clinic.facilityType = :type', { type });
+
+    if (filters.search) {
+      qb.andWhere('clinic.name ILIKE :search', {
+        search: `%${filters.search}%`,
+      });
+    }
+
+    if (filters.wilaya) {
+      qb.andWhere('clinic.wilaya = :wilaya', { wilaya: filters.wilaya });
+    }
+
+    return qb.getMany();
   }
 }

@@ -1,7 +1,11 @@
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
-import { clinic_type, ClinicMode, FacilityType } from 'src/common/enum/all.enum';
+import {
+  clinic_type,
+  ClinicMode,
+  FacilityType,
+} from 'src/common/enum/all.enum';
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -145,6 +149,22 @@ export class ClinicEntity {
   /** All internal departments/wings that belong to this facility. */
   @OneToMany(() => ClinicEntity, (c) => c.parentClinic)
   childFacilities: ClinicEntity[];
+
+  /**
+   * Which specific branch of the parent facility this department belongs to.
+   * E.g. Hospital → Branch A has an internal lab, Branch B does not.
+   * Null means it is clinic-wide (no specific branch association).
+   */
+  @Index()
+  @Column({ type: 'uuid', name: 'parent_branch_id', nullable: true })
+  parentBranchId: string | null;
+
+  @ManyToOne(() => ClinicBranchEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'parent_branch_id' })
+  parentBranch: ClinicBranchEntity | null;
 
   @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })
   deletedAt: Date | null;

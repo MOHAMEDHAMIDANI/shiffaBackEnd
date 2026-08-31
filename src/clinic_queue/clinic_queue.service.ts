@@ -106,13 +106,22 @@ export class ClinicQueueService {
     // Initial setup for average service time from historical visit duration
     if (!session.avgServiceTimeMinutes || session.avgServiceTimeMinutes <= 0) {
       try {
-        const historicalAvg = await this.visitService.getAverageConsultationDuration(branch.clinicId, dto.doctorId, dto.branchId);
+        const historicalAvg =
+          await this.visitService.getAverageConsultationDuration(
+            branch.clinicId,
+            dto.doctorId,
+            dto.branchId,
+          );
         if (historicalAvg > 0) {
-          await this.queueRepo.updateSession(session.id, { avgServiceTimeMinutes: historicalAvg });
+          await this.queueRepo.updateSession(session.id, {
+            avgServiceTimeMinutes: historicalAvg,
+          });
           session.avgServiceTimeMinutes = historicalAvg;
         }
       } catch (err) {
-        this.logger.warn(`Failed to seed historical avg time for session ${session.id}: ${err.message}`);
+        this.logger.warn(
+          `Failed to seed historical avg time for session ${session.id}: ${err.message}`,
+        );
       }
     }
 
@@ -324,9 +333,11 @@ export class ClinicQueueService {
       }
     }
 
-    
     if (!userId && dto.patientId) {
-      const patient = await this.patientRepo.findOne({ where: { id: dto.patientId }, select: ['id', 'userId'] });
+      const patient = await this.patientRepo.findOne({
+        where: { id: dto.patientId },
+        select: ['id', 'userId'],
+      });
       if (patient?.userId) {
         userId = patient.userId;
       }
@@ -1214,7 +1225,7 @@ export class ClinicQueueService {
       const session = await this.queueRepo.findSessionByDoctorBranchDate(
         doctorId,
         branchId,
-        todayStr
+        todayStr,
       );
       if (!session || session.status !== queue_session_status.OPEN) return;
 
@@ -1222,19 +1233,19 @@ export class ClinicQueueService {
         queue_ticket_status.IN_PROGRESS,
       ]);
       const matchingTicket = activeTickets.find(
-        (t) => t.patientId === patientId || t.userId === patientId
+        (t) => t.patientId === patientId || t.userId === patientId,
       );
 
       if (matchingTicket) {
         await this.completeService(matchingTicket.id);
         this.logger.log(
-          `Auto-completed ticket ${matchingTicket.ticketDisplay} due to visit completion`
+          `Auto-completed ticket ${matchingTicket.ticketDisplay} due to visit completion`,
         );
       }
     } catch (err) {
       this.logger.error(
         `Error auto-completing ticket for visit: ${err.message}`,
-        err.stack
+        err.stack,
       );
     }
   }

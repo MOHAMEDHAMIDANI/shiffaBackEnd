@@ -36,6 +36,24 @@ export class UpdatePlanDto {
   @Min(0)
   maxBranches?: number;
 
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxPharmacies?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxLaboratories?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxRadiologies?: number;
+
   @ApiPropertyOptional({
     example: { billing: true, visit: true, inpatient: true, analytics: true },
   })

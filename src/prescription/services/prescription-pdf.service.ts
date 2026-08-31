@@ -141,9 +141,10 @@ export class PrescriptionPdfService {
     const theme = {
       accent: config.primaryColor || C.accent,
       accentLight: config.secondaryColor
-        ? (config.secondaryColor.startsWith('#') && config.secondaryColor.length === 7
-            ? `${config.secondaryColor}1F`
-            : config.secondaryColor)
+        ? config.secondaryColor.startsWith('#') &&
+          config.secondaryColor.length === 7
+          ? `${config.secondaryColor}1F`
+          : config.secondaryColor
         : C.accentLight,
       accentMid: config.secondaryColor || C.accentMid,
     };
@@ -254,7 +255,14 @@ export class PrescriptionPdfService {
             );
           }
           if (vis.patientBar) {
-            this.drawPatientBar(theme, doc, patientName, age, prescDate, dateNaissance);
+            this.drawPatientBar(
+              theme,
+              doc,
+              patientName,
+              age,
+              prescDate,
+              dateNaissance,
+            );
           }
         };
 
@@ -327,7 +335,13 @@ export class PrescriptionPdfService {
 
         // ── Signature block ────────────────────────────────────────────
         if (vis.signature) {
-          this.drawSignatureBlock(doc, clinicInfo, doctorInfo, prescription, faitA);
+          this.drawSignatureBlock(
+            doc,
+            clinicInfo,
+            doctorInfo,
+            prescription,
+            faitA,
+          );
         }
 
         // ── Footer ────────────────────────────────────────────────────
@@ -387,7 +401,6 @@ export class PrescriptionPdfService {
     return { itemsFit: count, itemsToRender: items.slice(0, count) };
   }
 
-
   // ═════════════════════════════════════════════════════════════════════════
   //  LOGO RESOLVER  (cache-first, network fallback)
   // ═════════════════════════════════════════════════════════════════════════
@@ -412,10 +425,14 @@ export class PrescriptionPdfService {
       }
       const buf = Buffer.from(await resp.arrayBuffer());
       this.logoCache.set(url, buf);
-      this.logger.log(`[Logo] Cached (${Math.round(buf.length / 1024)} KB) for ${url}`);
+      this.logger.log(
+        `[Logo] Cached (${Math.round(buf.length / 1024)} KB) for ${url}`,
+      );
       return buf;
     } catch (err) {
-      this.logger.warn(`[Logo] Fetch failed for ${url}: ${(err as Error).message}`);
+      this.logger.warn(
+        `[Logo] Fetch failed for ${url}: ${(err as Error).message}`,
+      );
       return null;
     }
   }
@@ -551,7 +568,7 @@ export class PrescriptionPdfService {
     if (age !== null) {
       rightInfo = `Âge : ${age} ans`;
     }
-    
+
     if (rightInfo) {
       doc
         .fillColor(theme.accent)
@@ -570,7 +587,11 @@ export class PrescriptionPdfService {
   // ═════════════════════════════════════════════════════════════════════════
   //  SECTION HEADER
   // ═════════════════════════════════════════════════════════════════════════
-  private drawSection(theme: any, doc: PDFKit.PDFDocument, title: string): void {
+  private drawSection(
+    theme: any,
+    doc: PDFKit.PDFDocument,
+    title: string,
+  ): void {
     const y = doc.y;
     doc.rect(MARGIN, y + 1, 2, 10).fill(theme.accent);
     doc

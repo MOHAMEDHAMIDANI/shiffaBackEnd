@@ -41,8 +41,6 @@ export class AddPrescriptionPrintConfig1784600000000
     await queryRunner.query(
       `DROP TABLE IF EXISTS "prescription_print_config_field"`,
     );
-    await queryRunner.query(
-      `DROP TABLE IF EXISTS "prescription_print_config"`,
-    );
+    await queryRunner.query(`DROP TABLE IF EXISTS "prescription_print_config"`);
   }
 }

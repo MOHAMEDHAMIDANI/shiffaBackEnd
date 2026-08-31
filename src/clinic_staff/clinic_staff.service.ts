@@ -50,6 +50,7 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import {
   FACILITY_ROLE_AFFINITY,
   isRoleAllowedInFacility,
+  getRequiredDepartmentType,
 } from 'src/common/constants/role-affinity.map';
 
 @Injectable()
@@ -503,14 +504,91 @@ export class ClinicStaffService {
       throw new BadRequestException('You cannot modify your own staff record');
     }
 
-    // Block clinicId mutation
+    // ── clinicId mutation rules ──────────────────────────────────────────────
+    // Department-role reassignment: a PHARMACIST moving from one Pharmacy dept
+    // to another is allowed IF the target is a valid child of the same parent.
+    // Full cross-tenant transfers (to a completely different owner's clinic) are
+    // still blocked — those must go through a deactivate + re-invite flow.
     if (dto.clinicId && dto.clinicId !== staff.clinicId) {
-      throw new BadRequestException(
-        'Cannot transfer staff to a different clinic via update',
+      const targetClinic = await this.clinicRepo.findOne({
+        where: { id: dto.clinicId },
+      });
+
+      if (!targetClinic) {
+        throw new BadRequestException('Target department/clinic not found');
+      }
+
+      const currentClinic = await this.clinicRepo.findOne({
+        where: { id: staff.clinicId },
+      });
+
+      const effectiveRole = dto.role ?? staff.role;
+      const parentFacilityType = currentClinic?.facilityType as any;
+      const requiredDeptType = getRequiredDepartmentType(
+        effectiveRole as any,
+        parentFacilityType,
       );
+
+      if (requiredDeptType) {
+        // This is a department-role reassignment — target must be a child dept of the same parent
+        const sameParent =
+          targetClinic.parentClinicId === staff.clinicId ||
+          (currentClinic?.parentClinicId &&
+            targetClinic.parentClinicId === currentClinic.parentClinicId);
+
+        if (!sameParent) {
+          throw new BadRequestException(
+            `Cannot transfer ${effectiveRole} to a clinic outside the same organization`,
+          );
+        }
+        if (targetClinic.facilityType !== requiredDeptType) {
+          throw new BadRequestException(
+            `${effectiveRole} can only be assigned to a ${requiredDeptType} facility, ` +
+              `but the target is a ${targetClinic.facilityType}`,
+          );
+        }
+        // Allow the transfer by not deleting dto.clinicId below
+      } else {
+        // Not a department-role — block the cross-clinic move entirely
+        throw new BadRequestException(
+          'Cannot transfer staff to a different clinic via update. Deactivate and re-invite instead.',
+        );
+      }
+    } else {
+      // No clinicId change — strip it to prevent accidental mutation
+      delete (dto as any).clinicId;
     }
-    // Strip clinicId from the update to prevent accidental mutation
-    delete (dto as any).clinicId;
+
+    // ── Role-change validation ───────────────────────────────────────────────
+    // If role is being changed to a department-specific role, and the current
+    // facility is a CLINIC, the admin MUST also supply a valid target clinicId
+    // pointing at the correct child department type.
+    if (dto.role && dto.role !== staff.role) {
+      const currentClinicForRoleCheck = await this.clinicRepo.findOne({
+        where: { id: staff.clinicId },
+      });
+      const parentType = currentClinicForRoleCheck?.facilityType as any;
+      const requiredType = getRequiredDepartmentType(
+        dto.role as any,
+        parentType,
+      );
+      if (requiredType) {
+        // After the block above, dto.clinicId is the target dept or undefined
+        const targetId = (dto as any).clinicId ?? staff.clinicId;
+        const targetClinicForRole = await this.clinicRepo.findOne({
+          where: { id: targetId },
+        });
+        if (
+          !targetClinicForRole ||
+          targetClinicForRole.facilityType !== requiredType
+        ) {
+          throw new BadRequestException(
+            `Changing role to ${dto.role} requires reassignment to a ${requiredType} department. ` +
+              `Please supply a valid target department id.`,
+          );
+        }
+      }
+    }
 
     const oldValues = {
       role: staff.role,

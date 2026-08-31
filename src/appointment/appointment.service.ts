@@ -158,7 +158,14 @@ export class AppointmentService {
   ) {
     try {
       const role = String(req.user?.role || '');
-      const isStaffOrDoctor = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER', 'DOCTOR'].includes(role);
+      const isStaffOrDoctor = [
+        'CLINIC_OWNER',
+        'CLINIC_ADMIN',
+        'RECEPTIONIST',
+        'NURSE',
+        'OTHER',
+        'DOCTOR',
+      ].includes(role);
 
       let targetUserId = req.user.sub;
       if (isStaffOrDoctor && bookAppointmentDto.patientUserId) {
@@ -182,7 +189,7 @@ export class AppointmentService {
       const patient = isStaffBooking
         ? null
         : await this.patientRepository.findPatientByUserId(user.id);
-        
+
       if (!isStaffBooking && !patient) {
         throw new BadRequestException('Patient profile not found for user');
       }
@@ -278,7 +285,9 @@ export class AppointmentService {
               appointmentType: bookAppointmentDto.appointmentType || 'ONLINE',
               notes: bookAppointmentDto.reason || null,
               bookingSource: isStaffBooking ? 'STAFF' : 'USER',
-              status: isStaffOrDoctor ? appointment_status.CONFIRMED : appointment_status.PENDING,
+              status: isStaffOrDoctor
+                ? appointment_status.CONFIRMED
+                : appointment_status.PENDING,
             };
 
             if (isStaffBooking) {
@@ -549,8 +558,8 @@ export class AppointmentService {
       patientId: user.id,
       doctorId: doctor?.userId, // Use User ID for notification recipient
       clinicId: appointment.clinicId,
-        branchId: slot?.branchId || undefined,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+      branchId: slot?.branchId || undefined,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
       context,
       data: { appointmentId: id },
     });
@@ -1708,7 +1717,13 @@ export class AppointmentService {
   async confirmAppointment(id: string, req: Request, res: Response) {
     try {
       const role = String((req.user as any)?.role || '');
-      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
+      const isPrivileged = [
+        'CLINIC_OWNER',
+        'CLINIC_ADMIN',
+        'RECEPTIONIST',
+        'NURSE',
+        'OTHER',
+      ].includes(role);
 
       const doctor = await this.doctorRepository.findByUserId(
         (req.user as any).sub,
@@ -1789,9 +1804,10 @@ export class AppointmentService {
       });
     } catch (err) {
       console.error('confirmAppointment error:', err);
-      return res
-        .status(500)
-        .send({ message: 'Failed to confirm appointment', error: err?.message });
+      return res.status(500).send({
+        message: 'Failed to confirm appointment',
+        error: err?.message,
+      });
     }
   }
 
@@ -1807,7 +1823,13 @@ export class AppointmentService {
   ) {
     try {
       const role = String((req.user as any)?.role || '');
-      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
+      const isPrivileged = [
+        'CLINIC_OWNER',
+        'CLINIC_ADMIN',
+        'RECEPTIONIST',
+        'NURSE',
+        'OTHER',
+      ].includes(role);
 
       const doctor = await this.doctorRepository.findByUserId(
         (req.user as any).sub,
@@ -1943,7 +1965,13 @@ export class AppointmentService {
   ) {
     try {
       const role = String((req.user as any)?.role || '');
-      const isPrivileged = ['CLINIC_OWNER', 'CLINIC_ADMIN', 'RECEPTIONIST', 'NURSE', 'OTHER'].includes(role);
+      const isPrivileged = [
+        'CLINIC_OWNER',
+        'CLINIC_ADMIN',
+        'RECEPTIONIST',
+        'NURSE',
+        'OTHER',
+      ].includes(role);
 
       const doctor = await this.doctorRepository.findByUserId(
         (req.user as any).sub,

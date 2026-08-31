@@ -21,10 +21,16 @@ export const FACILITY_ROLE_AFFINITY: Record<FacilityType, role_type[]> = {
     role_type.RECEPTIONIST,
     role_type.CLINIC_ADMIN,
     role_type.LAB_TECHNICIAN, // In-house lab support
+    role_type.PHARMACIST, // In-house pharmacy support
+    role_type.PHARMACY_TECHNICIAN,
+    role_type.RADIOLOGIST, // In-house radiology support
+    role_type.RADIOLOGY_TECHNICIAN,
+    role_type.OTHER,
   ],
 
   [FacilityType.PHARMACY]: [
     role_type.PHARMACIST,
+    role_type.PHARMACY_TECHNICIAN,
     role_type.RECEPTIONIST,
     role_type.CLINIC_ADMIN,
   ],
@@ -50,11 +56,11 @@ export const FACILITY_ROLE_AFFINITY: Record<FacilityType, role_type[]> = {
     role_type.RECEPTIONIST,
     role_type.CLINIC_ADMIN,
     role_type.PHARMACIST,
+    role_type.PHARMACY_TECHNICIAN,
     role_type.LAB_TECHNICIAN,
     role_type.LAB_OWNER,
     role_type.RADIOLOGIST,
     role_type.RADIOLOGY_TECHNICIAN,
-    role_type.OTHER,
   ],
 };
 
@@ -66,4 +72,33 @@ export function isRoleAllowedInFacility(
   facilityType: FacilityType,
 ): boolean {
   return FACILITY_ROLE_AFFINITY[facilityType]?.includes(role) ?? false;
+}
+
+/**
+ * Maps department-specific roles to the ONLY FacilityType they must be assigned to
+ * when being invited/reassigned inside a CLINIC that has child departments.
+ *
+ * A PHARMACIST inside a Hospital or standalone PHARMACY does not need this check —
+ * this mapping is only enforced when the *parent* facility is a CLINIC.
+ */
+export const DEPARTMENT_ROLE_REQUIRED_FACILITY_TYPE: Partial<
+  Record<role_type, FacilityType>
+> = {
+  [role_type.LAB_TECHNICIAN]: FacilityType.LABORATORY,
+  [role_type.PHARMACIST]: FacilityType.PHARMACY,
+  [role_type.PHARMACY_TECHNICIAN]: FacilityType.PHARMACY,
+  [role_type.RADIOLOGIST]: FacilityType.RADIOLOGY,
+  [role_type.RADIOLOGY_TECHNICIAN]: FacilityType.RADIOLOGY,
+};
+
+/**
+ * Returns the required child-department FacilityType for a role when that role
+ * is being assigned inside a parent CLINIC. Returns null if no restriction applies.
+ */
+export function getRequiredDepartmentType(
+  role: role_type,
+  parentFacilityType: FacilityType,
+): FacilityType | null {
+  if (parentFacilityType !== FacilityType.CLINIC) return null;
+  return DEPARTMENT_ROLE_REQUIRED_FACILITY_TYPE[role] ?? null;
 }

@@ -47,8 +47,8 @@ export class MedicalDocumentEntity {
   @Index()
   branchId: string;
 
-  @Column({ name: 'uploader_id', type: 'uuid' })
-  uploaderId: string;
+  @Column({ name: 'uploader_id', type: 'uuid', nullable: true })
+  uploaderId: string | null;
 
   @ManyToOne(() => UserEntity, { nullable: true })
   @JoinColumn({ name: 'uploader_id' })
@@ -216,7 +216,10 @@ export class MedicalDocumentEntity {
   publicToken: string | null;
 
   /** Timestamp when the public token was generated. */
-  @Column({ name: 'public_token_created_at', type: 'timestamptz', nullable: true })
+  @Column({
+    name: 'public_token_created_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
   publicTokenCreatedAt: Date | null;
 }
-

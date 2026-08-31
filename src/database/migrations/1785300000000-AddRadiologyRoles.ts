@@ -36,6 +36,8 @@ export class AddRadiologyRoles1785300000000 implements MigrationInterface {
         USING "role"::"text"::"user_role_enum_new"
     `);
     await queryRunner.query(`DROP TYPE "user_role_enum"`);
-    await queryRunner.query(`ALTER TYPE "user_role_enum_new" RENAME TO "user_role_enum"`);
+    await queryRunner.query(
+      `ALTER TYPE "user_role_enum_new" RENAME TO "user_role_enum"`,
+    );
   }
 }

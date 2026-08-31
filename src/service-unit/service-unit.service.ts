@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  Logger,
+  BadRequestException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ServiceUnitEntity } from './entity/service_unit.entity';
@@ -16,7 +21,9 @@ export class ServiceUnitService {
   async create(data: CreateServiceUnitDto): Promise<ServiceUnitEntity> {
     const entity = this.repo.create(data);
     const saved = await this.repo.save(entity);
-    this.logger.log(`ServiceUnit created: ${saved.name} (type=${saved.type}, clinicId=${saved.clinicId}, branchId=${saved.branchId})`);
+    this.logger.log(
+      `ServiceUnit created: ${saved.name} (type=${saved.type}, clinicId=${saved.clinicId}, branchId=${saved.branchId})`,
+    );
     return this.findById(saved.id);
   }
 

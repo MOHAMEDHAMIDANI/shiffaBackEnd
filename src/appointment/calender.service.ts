@@ -24,7 +24,7 @@ interface CalendarSlot {
   appointment?: {
     id: string;
     patientName: string;
-    patientId: string;       // user account ID (userId)
+    patientId: string; // user account ID (userId)
     patientProfileId: string; // patient record ID (for Consultation routing)
     appointmentType: string;
     notes?: string;
@@ -448,7 +448,12 @@ export class CalenderService {
         : { entities: [], raw: [] };
 
     const getStatusPriority = (status: string) => {
-      const activeStatuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'NEEDS_RESCHEDULING'];
+      const activeStatuses = [
+        'PENDING',
+        'CONFIRMED',
+        'COMPLETED',
+        'NEEDS_RESCHEDULING',
+      ];
       return activeStatuses.includes(status) ? 2 : 1;
     };
     const sortedWeekAppointments = [...apResult.entities].sort((a, b) => {
@@ -462,7 +467,9 @@ export class CalenderService {
     );
 
     // Batch-resolve patient profile IDs from userIds
-    const userIds = [...new Set(apResult.entities.map((apt) => apt.userId).filter(Boolean))];
+    const userIds = [
+      ...new Set(apResult.entities.map((apt) => apt.userId).filter(Boolean)),
+    ];
     const patientProfileMap = new Map<string, string>(); // userId -> patient.id
     if (userIds.length > 0) {
       await Promise.all(
@@ -535,7 +542,8 @@ export class CalenderService {
                   ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
                   : appointment.guestName || 'Unknown',
                 patientId: appointment.userId,
-                patientProfileId: patientProfileMap.get(appointment.userId) || null,
+                patientProfileId:
+                  patientProfileMap.get(appointment.userId) || null,
                 appointmentType: appointment.appointmentType,
                 notes: appointment.notes,
                 status: appointment.status,
@@ -710,7 +718,9 @@ export class CalenderService {
     });
 
     // Batch-resolve patient profile IDs from userIds
-    const userIds = [...new Set(appointments.map((apt) => apt.userId).filter(Boolean))];
+    const userIds = [
+      ...new Set(appointments.map((apt) => apt.userId).filter(Boolean)),
+    ];
     const patientProfileMap = new Map<string, string>(); // userId -> patient.id
     if (userIds.length > 0) {
       await Promise.all(
@@ -722,7 +732,12 @@ export class CalenderService {
     }
 
     const getStatusPriority = (status: string) => {
-      const activeStatuses = ['PENDING', 'CONFIRMED', 'COMPLETED', 'NEEDS_RESCHEDULING'];
+      const activeStatuses = [
+        'PENDING',
+        'CONFIRMED',
+        'COMPLETED',
+        'NEEDS_RESCHEDULING',
+      ];
       return activeStatuses.includes(status) ? 2 : 1;
     };
     const sortedDayAppointments = [...appointments].sort((a, b) => {
@@ -752,7 +767,8 @@ export class CalenderService {
                 ? `${appointment.user.firstName || ''} ${appointment.user.lastName || ''}`.trim()
                 : appointment.guestName || 'Unknown',
               patientId: appointment.userId,
-              patientProfileId: patientProfileMap.get(appointment.userId) || null,
+              patientProfileId:
+                patientProfileMap.get(appointment.userId) || null,
               appointmentType: appointment.appointmentType,
               notes: appointment.notes,
               status: appointment.status,

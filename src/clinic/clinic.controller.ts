@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   ParseUUIDPipe,
   UseGuards,
   Res,
@@ -65,11 +66,25 @@ export class ClinicController {
 
   @Post('createChildFacility/:parentClinicId')
   createChildFacility(
-    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' })) parentClinicId: string,
+    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
+    parentClinicId: string,
     @Body() dto: CreateChildFacilityDto,
     @Req() req: Request,
   ): Promise<ClinicEntity> {
-    return this.clinicService.createChildFacility(parentClinicId, req.user?.sub, dto);
+    return this.clinicService.createChildFacility(
+      parentClinicId,
+      req.user?.sub,
+      dto,
+    );
+  }
+
+  @Get('child-facilities/:parentClinicId')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  getChildFacilities(
+    @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
+    parentClinicId: string,
+  ) {
+    return this.clinicService.getChildFacilities(parentClinicId);
   }
 
   @Get('my-contexts')
@@ -119,12 +134,20 @@ export class ClinicController {
   }
 
   @Get(':id')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findOne(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
   ) {
     return this.clinicService.findOneById(id, req);
   }
+
+  @Get(':id/agent-status')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  async getAgentStatus(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.clinicService.getAgentStatus(id);
+  }
+
 
   @Patch(':id')
   update(
@@ -195,5 +218,19 @@ export class ClinicController {
       req.user.sub,
       'banner',
     );
+  }
+
+  @Get('radiology-centers/search')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  async findRadiologyCenters(
+    @Query('q') search: string,
+    @Query('wilaya') wilaya: string,
+  ) {
+    // We import FacilityType from all.enum.ts (already imported)
+    // Actually ClinicService might not have findByFacilityType yet, so let's use a standard search if available or add it.
+    return this.clinicService.findByFacilityType('RADIOLOGY', {
+      search,
+      wilaya,
+    });
   }
 }

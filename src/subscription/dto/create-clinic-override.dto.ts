@@ -36,6 +36,24 @@ export class CreateClinicOverrideDto {
   @Min(0)
   maxBranches?: number;
 
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxPharmacies?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxLaboratories?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxRadiologies?: number;
+
   @ApiPropertyOptional({
     example: { inpatient: true, analytics: true },
     description: 'Feature overrides merged on top of base plan',

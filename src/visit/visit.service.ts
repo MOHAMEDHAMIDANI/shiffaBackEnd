@@ -203,7 +203,11 @@ export class VisitService {
     });
   }
 
-  async getAverageConsultationDuration(clinicId: string, doctorId?: string, branchId?: string): Promise<number> {
+  async getAverageConsultationDuration(
+    clinicId: string,
+    doctorId?: string,
+    branchId?: string,
+  ): Promise<number> {
     const query = this.visitRepo
       .createQueryBuilder('v')
       .select('AVG(v.durationMinutes)', 'avgDuration')
@@ -223,6 +227,8 @@ export class VisitService {
 
     const result = await query.getRawOne();
     // Default to 15 minutes if there's no data
-    return result && result.avgDuration ? Math.round(Number(result.avgDuration)) : 15;
+    return result && result.avgDuration
+      ? Math.round(Number(result.avgDuration))
+      : 15;
   }
 }

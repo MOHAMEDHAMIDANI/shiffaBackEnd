@@ -283,7 +283,14 @@ export class DoctorLeaveService {
       startDate,
       endDate,
     );
-    await this.ensureNoLeaveConflicts(dto.doctorId, startDate, endDate, undefined, undefined, dto.isGlobal ? null : dto.staffAssignmentId);
+    await this.ensureNoLeaveConflicts(
+      dto.doctorId,
+      startDate,
+      endDate,
+      undefined,
+      undefined,
+      dto.isGlobal ? null : dto.staffAssignmentId,
+    );
 
     // Create the leave request
     const created = await this.repository.create({
@@ -548,7 +555,7 @@ export class DoctorLeaveService {
       leave.endDate,
       leave.id,
       [leave_request_status.APPROVED],
-      leave.staffAssignmentId
+      leave.staffAssignmentId,
     );
 
     // 💰 DEDUCT CREDITS in a transaction
@@ -1047,7 +1054,8 @@ export class DoctorLeaveService {
         clinicIds.add(record.clinicId);
 
         // Add branches from the direct clinicId
-        const directBranches = await this.clinicBranchRepository.findAllByClinicId(record.clinicId);
+        const directBranches =
+          await this.clinicBranchRepository.findAllByClinicId(record.clinicId);
         for (const branch of directBranches) {
           branchToClinic.set(branch.id, record.clinicId);
         }

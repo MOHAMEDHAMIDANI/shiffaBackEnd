@@ -7,6 +7,7 @@ import {
   ancillary_order_status,
   order_priority,
   destination_mode,
+  mwl_sync_status,
 } from 'src/common/enum/all.enum';
 import {
   Entity,
@@ -25,17 +26,30 @@ export class AncillaryOrderEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 50, unique: true, name: 'accession_number' })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    unique: true,
+    name: 'accession_number',
+  })
   accessionNumber: string;
 
   @Column({ type: 'enum', enum: ancillary_order_type })
   type: ancillary_order_type;
 
   @Index()
-  @Column({ type: 'enum', enum: ancillary_order_status, default: ancillary_order_status.DRAFT })
+  @Column({
+    type: 'enum',
+    enum: ancillary_order_status,
+    default: ancillary_order_status.DRAFT,
+  })
   status: ancillary_order_status;
 
-  @Column({ type: 'enum', enum: order_priority, default: order_priority.ROUTINE })
+  @Column({
+    type: 'enum',
+    enum: order_priority,
+    default: order_priority.ROUTINE,
+  })
   priority: order_priority;
 
   @Column({ type: 'enum', enum: destination_mode, name: 'destination_mode' })
@@ -77,10 +91,20 @@ export class AncillaryOrderEntity {
   @Column({ type: 'uuid', name: 'service_unit_id', nullable: true })
   serviceUnitId: string | null;
 
-  @Column({ type: 'varchar', length: 200, nullable: true, name: 'external_destination_name' })
+  @Column({
+    type: 'varchar',
+    length: 200,
+    nullable: true,
+    name: 'external_destination_name',
+  })
   externalDestinationName: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'external_qr_token' })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    name: 'external_qr_token',
+  })
   externalQrToken: string | null;
 
   @Column({ type: 'text', nullable: true, name: 'clinical_indication' })
@@ -95,7 +119,11 @@ export class AncillaryOrderEntity {
   @Column({ type: 'timestamptz', nullable: true, name: 'scheduled_for' })
   scheduledFor: Date | null;
 
-  @Column({ type: 'timestamptz', nullable: true, name: 'result_acknowledged_at' })
+  @Column({
+    type: 'timestamptz',
+    nullable: true,
+    name: 'result_acknowledged_at',
+  })
   resultAcknowledgedAt: Date | null;
 
   @Column({ type: 'uuid', name: 'cancelled_by_id', nullable: true })
@@ -103,6 +131,62 @@ export class AncillaryOrderEntity {
 
   @Column({ type: 'text', nullable: true, name: 'cancellation_reason' })
   cancellationReason: string;
+
+  // ── Cross-clinic digital delivery fields (SHIFFA_RADIOLOGY mode) ──
+  @Index()
+  @Column({ type: 'uuid', name: 'ordering_clinic_id', nullable: true })
+  orderingClinicId: string | null;
+
+  @Column({ type: 'uuid', name: 'ordering_clinic_patient_id', nullable: true })
+  orderingClinicPatientId: string | null; // patientId in the *ordering* clinic's scope
+
+  @Index()
+  @Column({ type: 'uuid', name: 'destination_clinic_id', nullable: true })
+  destinationClinicId: string | null; // Shiffa radiology center receiving the order
+
+  // ── Paper referral fields (PAPER_REFERRAL mode) ──────────────────
+  @Column({
+    type: 'varchar',
+    length: 200,
+    name: 'external_referring_doctor_name',
+    nullable: true,
+  })
+  externalReferringDoctorName: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 200,
+    name: 'external_referring_clinic_name',
+    nullable: true,
+  })
+  externalReferringClinicName: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 100,
+    name: 'paper_order_reference',
+    nullable: true,
+  })
+  paperOrderReference: string | null;
+
+  // ── MWL tracking (all modes) ─────────────────────────────────────
+  @Column({
+    type: 'enum',
+    enum: mwl_sync_status,
+    name: 'mwl_sync_status',
+    default: mwl_sync_status.PENDING,
+    nullable: true,
+  })
+  mwlSyncStatus: mwl_sync_status | null;
+
+  @Column({ type: 'timestamptz', name: 'last_mwl_sync_at', nullable: true })
+  lastMwlSyncAt: Date | null;
+
+  @Column({ type: 'int', name: 'mwl_retry_count', default: 0 })
+  mwlRetryCount: number;
+
+  // Virtual property to hold type-specific details (populated dynamically)
+  detail?: any;
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;

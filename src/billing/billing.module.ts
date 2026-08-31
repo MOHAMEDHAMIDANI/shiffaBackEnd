@@ -11,6 +11,7 @@ import { PatientInsuranceEntity } from './entity/patient_insurance.entity';
 import { CorporateAccountEntity } from './entity/corporate_account.entity';
 import { InvoiceSequenceEntity } from './entity/invoice_sequence.entity';
 import { RefundEntity } from './entity/refund.entity';
+import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
 import { BillingService } from './billing.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
@@ -32,6 +33,7 @@ import { ConfigModule } from '@nestjs/config';
       CorporateAccountEntity,
       InvoiceSequenceEntity,
       RefundEntity,
+      AncillaryOrderEntity,
     ]),
     JwtModule,
     SupabaseModule,

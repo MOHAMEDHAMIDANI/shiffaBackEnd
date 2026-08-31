@@ -1,5 +1,6 @@
 import { AncillaryOrderEntity } from './ancillary_order.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { radiology_report_status } from 'src/common/enum/all.enum';
 import {
   Entity,
@@ -43,7 +44,12 @@ export class RadiologyResultEntity {
   @Column({ type: 'timestamptz', nullable: true, name: 'study_date' })
   studyDate: Date | null;
 
-  @Column({ type: 'varchar', length: 255, nullable: true, name: 'dicom_study_instance_uid' })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    name: 'dicom_study_instance_uid',
+  })
   dicomStudyInstanceUid: string | null;
 
   @Column({ type: 'int', default: 0, name: 'dicom_series_count' })
@@ -51,6 +57,13 @@ export class RadiologyResultEntity {
 
   @Column({ type: 'int', default: 0, name: 'dicom_image_count' })
   dicomImageCount: number;
+
+  @ManyToOne(() => MedicalDocumentEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'result_document_id' })
+  resultDocument: MedicalDocumentEntity;
+
+  @Column({ type: 'uuid', name: 'result_document_id', nullable: true })
+  resultDocumentId: string | null;
 
   @Column({ type: 'text', nullable: true })
   findings: string;
@@ -61,7 +74,12 @@ export class RadiologyResultEntity {
   @Column({ type: 'text', nullable: true })
   recommendations: string;
 
-  @Column({ type: 'enum', enum: radiology_report_status, default: radiology_report_status.DRAFT, name: 'report_status' })
+  @Column({
+    type: 'enum',
+    enum: radiology_report_status,
+    default: radiology_report_status.DRAFT,
+    name: 'report_status',
+  })
   reportStatus: radiology_report_status;
 
   @Column({ type: 'text', nullable: true, name: 'report_pdf_url' })
@@ -81,6 +99,25 @@ export class RadiologyResultEntity {
 
   @Column({ type: 'timestamptz', nullable: true, name: 'addendum_at' })
   addendumAt: Date | null;
+
+  // Report versioning / addendum (immutability enforcement)
+  @Column({ type: 'int', default: 1 })
+  version: number;
+
+  @Index()
+  @Column({ type: 'uuid', name: 'parent_result_id', nullable: true })
+  parentResultId: string | null;
+
+  @ManyToOne(() => RadiologyResultEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'parent_result_id' })
+  parentResult: RadiologyResultEntity | null;
+
+  // Archival reference
+  @Column({ type: 'uuid', name: 'archived_document_id', nullable: true })
+  archivedDocumentId: string | null;
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;

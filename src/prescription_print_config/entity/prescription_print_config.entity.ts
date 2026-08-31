@@ -33,11 +33,10 @@ export class PrescriptionPrintConfigEntity {
   @Column({ type: 'boolean', default: true })
   showLogo: boolean;
 
-  @OneToMany(
-    () => PrescriptionPrintConfigFieldEntity,
-    (f) => f.config,
-    { cascade: true, eager: true },
-  )
+  @OneToMany(() => PrescriptionPrintConfigFieldEntity, (f) => f.config, {
+    cascade: true,
+    eager: true,
+  })
   fields: PrescriptionPrintConfigFieldEntity[];
 
   @CreateDateColumn({ type: 'timestamptz' })

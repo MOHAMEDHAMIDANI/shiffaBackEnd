@@ -32,7 +32,11 @@ export class StaffAssignmentRoleEntity {
   @Column({ name: 'staff_id' })
   staffId: string;
 
-  @Column({ type: 'enum', enum: staff_role_type, enumName: 'staff_role_type_enum' })
+  @Column({
+    type: 'enum',
+    enum: staff_role_type,
+    enumName: 'staff_role_type_enum',
+  })
   role: staff_role_type;
 
   /**

@@ -25,7 +25,6 @@ import { StaffLeaveEntity } from './staff_leave.entity';
 import { StaffBranchAssociationEntity } from './staff_branch_association.entity';
 import { StaffAssignmentRoleEntity } from './staff_assignment_role.entity';
 
-
 @Entity('clinic_staff')
 @Unique(['clinicId', 'userId'])
 @Index(['clinicId', 'status'])
@@ -72,7 +71,11 @@ export class ClinicStaffEntity {
   customRoleId: string;
 
   @Index()
-  @Column({ type: 'enum', enum: staff_role_type, enumName: 'staff_role_type_enum' })
+  @Column({
+    type: 'enum',
+    enum: staff_role_type,
+    enumName: 'staff_role_type_enum',
+  })
   role: staff_role_type;
 
   // Array of specific granular permissions this employee has
@@ -124,7 +127,6 @@ export class ClinicStaffEntity {
   roles: StaffAssignmentRoleEntity[];
 
   @ManyToOne('ServiceUnitEntity', { nullable: true, onDelete: 'SET NULL' })
-
   @JoinColumn({ name: 'service_unit_id' })
   serviceUnit: any;
 

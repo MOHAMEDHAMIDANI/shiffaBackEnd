@@ -202,9 +202,12 @@ export class DoctorService {
 
     // Ensure user is not already a doctor
     try {
-      const existingDoctor = await this.DoctorRepository.findOneByUserId(userId);
+      const existingDoctor =
+        await this.DoctorRepository.findOneByUserId(userId);
       if (existingDoctor) {
-        throw new BadRequestException('You are already registered as a doctor.');
+        throw new BadRequestException(
+          'You are already registered as a doctor.',
+        );
       }
     } catch (e) {
       // DoctorRepository throws NotFoundException if not found, which is expected here.
@@ -235,7 +238,10 @@ export class DoctorService {
     try {
       await this.searchIndexer.reindexDoctorById(doctor.id);
     } catch (err) {
-      this.logger.error(`Failed to index self-registered doctor ${doctor.id}`, err);
+      this.logger.error(
+        `Failed to index self-registered doctor ${doctor.id}`,
+        err,
+      );
     }
 
     return doctor;
@@ -380,7 +386,8 @@ export class DoctorService {
 
     const u = doctor.user;
     // TODO: Decide if we want to hide inactive doctors from public profiles
-    if (!u || !u.isActive) throw new NotFoundException('Doctor not found or inactive');
+    if (!u || !u.isActive)
+      throw new NotFoundException('Doctor not found or inactive');
     const fullName = `${u.firstName} ${u.lastName}`;
 
     const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
@@ -617,7 +624,8 @@ export class DoctorService {
         clinicIds.add(record.clinicId);
 
         // Add branches from the direct clinicId
-        const directBranches = await this.clinicBranchRepository.findAllByClinicId(record.clinicId);
+        const directBranches =
+          await this.clinicBranchRepository.findAllByClinicId(record.clinicId);
         for (const branch of directBranches) {
           branchToClinic.set(branch.id, record.clinicId);
         }

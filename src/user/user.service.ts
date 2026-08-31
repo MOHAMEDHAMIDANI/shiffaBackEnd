@@ -290,7 +290,9 @@ export class UserService {
     if (!user) throw new BadRequestException('User not found');
     const doctor = await this.doctorRepo.findOne({ where: { userId } });
     if (!doctor) {
-      throw new BadRequestException('Only doctors can update doctor profile fields. No doctor profile found.');
+      throw new BadRequestException(
+        'Only doctors can update doctor profile fields. No doctor profile found.',
+      );
     }
 
     const updates: Partial<DoctorEntity> = {};

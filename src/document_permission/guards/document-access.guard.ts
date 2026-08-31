@@ -56,14 +56,12 @@ export class DocumentAccessGuard implements CanActivate {
       mfaVerified: request.session?.mfaVerified,
     };
 
-    let accessDecision = await this.accessControlService.verifyAccess({
+    const accessDecision = await this.accessControlService.verifyAccess({
       userId,
       documentId,
       action: requiredAction as any,
       context: accessContext,
     });
-
-
 
     if (!accessDecision.allowed) {
       await this.accessControlService.logAccess({

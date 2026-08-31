@@ -83,7 +83,10 @@ export class FileEncryptionService {
 
       const iv = this.deriveChunkIv(baseIv, i);
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-      const encrypted = Buffer.concat([cipher.update(plainChunk), cipher.final()]);
+      const encrypted = Buffer.concat([
+        cipher.update(plainChunk),
+        cipher.final(),
+      ]);
       const authTag = cipher.getAuthTag(); // only available after final()
 
       // Append auth tag inline so the chunk is self-contained for ranged decryption.
@@ -122,7 +125,7 @@ export class FileEncryptionService {
     const baseIv = crypto.randomBytes(12);
     const chunkSize = this.CHUNK_SIZE;
     const chunkMetas: ChunkMeta[] = [];
-    
+
     let buffer = Buffer.alloc(0);
     let chunkIndex = 0;
     let offset = 0; // cumulative ciphertext offset
@@ -142,7 +145,10 @@ export class FileEncryptionService {
 
             const iv = deriveIv(baseIv, chunkIndex);
             const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-            const encrypted = Buffer.concat([cipher.update(plainChunk), cipher.final()]);
+            const encrypted = Buffer.concat([
+              cipher.update(plainChunk),
+              cipher.final(),
+            ]);
             const authTag = cipher.getAuthTag();
             const combined = Buffer.concat([encrypted, authTag]);
 
@@ -168,7 +174,10 @@ export class FileEncryptionService {
           if (buffer.length > 0) {
             const iv = deriveIv(baseIv, chunkIndex);
             const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-            const encrypted = Buffer.concat([cipher.update(buffer), cipher.final()]);
+            const encrypted = Buffer.concat([
+              cipher.update(buffer),
+              cipher.final(),
+            ]);
             const authTag = cipher.getAuthTag();
             const combined = Buffer.concat([encrypted, authTag]);
 
@@ -178,7 +187,7 @@ export class FileEncryptionService {
               ciphertextLength: combined.length,
               authTag: authTag.toString('base64'),
             });
-            
+
             chunkIndex++;
             this.push(combined);
           }
@@ -198,7 +207,7 @@ export class FileEncryptionService {
         } catch (err) {
           callback(err as Error);
         }
-      }
+      },
     });
   }
 
@@ -225,8 +234,12 @@ export class FileEncryptionService {
     try {
       return Buffer.concat([decipher.update(encrypted), decipher.final()]);
     } catch (error: any) {
-      this.logger.error(`Chunk ${chunkMeta.index} decryption failed: ${error.message}`);
-      throw new Error(`Chunk ${chunkMeta.index} decryption failed — data may be corrupted`);
+      this.logger.error(
+        `Chunk ${chunkMeta.index} decryption failed: ${error.message}`,
+      );
+      throw new Error(
+        `Chunk ${chunkMeta.index} decryption failed — data may be corrupted`,
+      );
     }
   }
 
@@ -262,9 +275,16 @@ export class FileEncryptionService {
     keyVersionTag: string,
   ): ChunkManifest {
     const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(iv, 'base64'),
+    );
     decipher.setAuthTag(Buffer.from(tag, 'base64'));
-    const plaintext = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    const plaintext = Buffer.concat([
+      decipher.update(encrypted),
+      decipher.final(),
+    ]);
     return JSON.parse(plaintext.toString('utf8')) as ChunkManifest;
   }
 

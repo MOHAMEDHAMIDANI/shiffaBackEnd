@@ -16,22 +16,50 @@ export class VerifyProductionSchema1785454556287 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // ── 1. Drop stale old-style constraints (IF EXISTS — safe if already gone) ─────────────
-    await queryRunner.query(`ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_clinic_parent_clinic_id"`);
-    await queryRunner.query(`ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_08619a427d9cc70a0721e747906"`);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "FK_staff_assignment_role_staff"`);
-    await queryRunner.query(`ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_doctor_leave_staff_assignment"`);
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_facility_ownership_user"`);
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_facility_ownership_clinic"`);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_staff_assignment_role_staff_role"`);
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "UQ_facility_ownership_user_clinic"`);
+    await queryRunner.query(
+      `ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_clinic_parent_clinic_id"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "lab_result" DROP CONSTRAINT IF EXISTS "FK_08619a427d9cc70a0721e747906"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "FK_staff_assignment_role_staff"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_doctor_leave_staff_assignment"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_facility_ownership_user"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_facility_ownership_clinic"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_staff_assignment_role_staff_role"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "UQ_facility_ownership_user_clinic"`,
+    );
 
     // ── 2. Drop stale old-style indexes (IF EXISTS) ────────────────────────────────────────
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_clinic_parent_clinic_id"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_08619a427d9cc70a0721e74790"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_staff_assignment_role_staff_id"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_doctor_leave_staff_assignment_id"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_facility_ownership_user_id"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_facility_ownership_clinic_id"`);
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_clinic_parent_clinic_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_08619a427d9cc70a0721e74790"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_staff_assignment_role_staff_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_doctor_leave_staff_assignment_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_facility_ownership_user_id"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_facility_ownership_clinic_id"`,
+    );
 
     // ── 3. Drop stale lab_result columns (from deprecated laboratory module) ────────────────
     await queryRunner.query(`
@@ -61,11 +89,21 @@ export class VerifyProductionSchema1785454556287 implements MigrationInterface {
     `);
 
     // ── 4. Interval defaults (idempotent SET DEFAULT) ─────────────────────────────────────
-    await queryRunner.query(`ALTER TABLE "clinic_branch" ALTER COLUMN "appointmentDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "doctor_availability" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "appointment_day" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`);
-    await queryRunner.query(`ALTER TABLE "notification_quiet_hours" ALTER COLUMN "startTime" SET DEFAULT '22:00'`);
-    await queryRunner.query(`ALTER TABLE "notification_quiet_hours" ALTER COLUMN "endTime" SET DEFAULT '07:00'`);
+    await queryRunner.query(
+      `ALTER TABLE "clinic_branch" ALTER COLUMN "appointmentDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_availability" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "appointment_day" ALTER COLUMN "slotDuration" SET DEFAULT '30 minutes'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_quiet_hours" ALTER COLUMN "startTime" SET DEFAULT '22:00'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "notification_quiet_hours" ALTER COLUMN "endTime" SET DEFAULT '07:00'`,
+    );
 
     // ── 5. Migrate role enum ──────────────────────────────────────────────────────────────
     // Only do this if the old type still exists
@@ -118,13 +156,23 @@ export class VerifyProductionSchema1785454556287 implements MigrationInterface {
     `);
 
     // Now safe to drop the old type
-    await queryRunner.query(`DROP TYPE IF EXISTS "public"."clinic_staff_role_enum_old"`);
+    await queryRunner.query(
+      `DROP TYPE IF EXISTS "public"."clinic_staff_role_enum_old"`,
+    );
 
     // ── 6. Create canonical indexes (IF NOT EXISTS) ────────────────────────────────────────
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_9f8f46491725c0373282e7dce6" ON "clinic" ("parent_clinic_id") `);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_b629b2290c7a53769193ecad83" ON "staff_assignment_role" ("staff_id") `);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_994c7437652912b08987cd96b8" ON "facility_ownership" ("user_id") `);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_be04e3d03585743b2eee3d4f22" ON "facility_ownership" ("clinic_id") `);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_9f8f46491725c0373282e7dce6" ON "clinic" ("parent_clinic_id") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_b629b2290c7a53769193ecad83" ON "staff_assignment_role" ("staff_id") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_994c7437652912b08987cd96b8" ON "facility_ownership" ("user_id") `,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_be04e3d03585743b2eee3d4f22" ON "facility_ownership" ("clinic_id") `,
+    );
 
     // ── 7. Add canonical unique constraints (skip if already exists) ───────────────────────
     await queryRunner.query(`
@@ -186,16 +234,38 @@ export class VerifyProductionSchema1785454556287 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_be04e3d03585743b2eee3d4f226"`);
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_994c7437652912b08987cd96b88"`);
-    await queryRunner.query(`ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_50661ea4b1c2cdac98bfb5fc819"`);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "FK_b629b2290c7a53769193ecad83f"`);
-    await queryRunner.query(`ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_9f8f46491725c0373282e7dce63"`);
-    await queryRunner.query(`ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "UQ_bc514f47676248ef312eb4947f8"`);
-    await queryRunner.query(`ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_be04e3d03585743b2eee3d4f22"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_994c7437652912b08987cd96b8"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_b629b2290c7a53769193ecad83"`);
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_9f8f46491725c0373282e7dce6"`);
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_be04e3d03585743b2eee3d4f226"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "FK_994c7437652912b08987cd96b88"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "doctor_leave_request" DROP CONSTRAINT IF EXISTS "FK_50661ea4b1c2cdac98bfb5fc819"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "FK_b629b2290c7a53769193ecad83f"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "clinic" DROP CONSTRAINT IF EXISTS "FK_9f8f46491725c0373282e7dce63"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "facility_ownership" DROP CONSTRAINT IF EXISTS "UQ_bc514f47676248ef312eb4947f8"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "staff_assignment_role" DROP CONSTRAINT IF EXISTS "UQ_e5c3e7a261df1063ee5bf66cd37"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_be04e3d03585743b2eee3d4f22"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_994c7437652912b08987cd96b8"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_b629b2290c7a53769193ecad83"`,
+    );
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_9f8f46491725c0373282e7dce6"`,
+    );
   }
 }

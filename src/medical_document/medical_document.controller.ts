@@ -118,9 +118,7 @@ export class MedicalDocumentController {
    * classic busboy pitfall where the 'file' event fires before 'field' events.
    */
   @Post('upload-stream')
-  async uploadFileStream(
-    @Req() req: any,
-  ): Promise<MedicalDocumentEntity> {
+  async uploadFileStream(@Req() req: any): Promise<MedicalDocumentEntity> {
     const Busboy = require('busboy');
     const { PassThrough } = require('stream');
 
@@ -134,7 +132,11 @@ export class MedicalDocumentController {
 
       bb.on('field', (name: string, val: string) => {
         if (name === 'tags' && val) {
-          try { metadata[name] = JSON.parse(val); } catch { metadata[name] = val; }
+          try {
+            metadata[name] = JSON.parse(val);
+          } catch {
+            metadata[name] = val;
+          }
         } else {
           metadata[name] = val;
         }
@@ -151,30 +153,56 @@ export class MedicalDocumentController {
         // so that metadata fields are populated before the file stream starts.
         if (!metadata.uploaderId || (!metadata.userId && !metadata.patientId)) {
           file.resume(); // drain to prevent stall
-          return reject(new BadRequestException('Metadata (uploaderId, userId/patientId) must be sent before the file in FormData'));
+          return reject(
+            new BadRequestException(
+              'Metadata (uploaderId, userId/patientId) must be sent before the file in FormData',
+            ),
+          );
         }
 
         try {
           const { filename } = info;
           // Safely extract the extension — filename may be a raw blob name or empty
           const parts = (filename || '').split('.');
-          const fileExtension = parts.length > 1 ? parts.pop()!.toLowerCase() : '';
+          const fileExtension =
+            parts.length > 1 ? parts.pop()!.toLowerCase() : '';
 
-          const ALLOWED = ['pdf','jpg','jpeg','png','dicom','dcm','tiff','tif','doc','docx','zip'];
+          const ALLOWED = [
+            'pdf',
+            'jpg',
+            'jpeg',
+            'png',
+            'dicom',
+            'dcm',
+            'tiff',
+            'tif',
+            'doc',
+            'docx',
+            'zip',
+          ];
           if (!ALLOWED.includes(fileExtension)) {
             file.resume(); // drain stream to prevent backpressure/stall
-            return reject(new BadRequestException(`File type "${fileExtension || 'unknown'}" is not allowed. Accepted: ${ALLOWED.join(', ')}`));
+            return reject(
+              new BadRequestException(
+                `File type "${fileExtension || 'unknown'}" is not allowed. Accepted: ${ALLOWED.join(', ')}`,
+              ),
+            );
           }
 
           const estimatedSize = req.headers['content-length']
             ? parseInt(req.headers['content-length'], 10)
             : 0;
 
-          metadata.securityLevel = metadata.securityLevel || security_level.PRIVATE;
+          metadata.securityLevel =
+            metadata.securityLevel || security_level.PRIVATE;
 
           // Start processing the stream IMMEDIATELY to prevent backpressure deadlock
-          fileUploadPromise = this.documentService
-            .uploadFileStreamed(file, estimatedSize, fileExtension, metadata);
+          fileUploadPromise = this.documentService.uploadFileStreamed(
+            file,
+            estimatedSize,
+            fileExtension,
+            metadata,
+          );
         } catch (err) {
           file.resume();
           reject(err);
@@ -185,10 +213,8 @@ export class MedicalDocumentController {
         if (!fileUploadPromise) {
           return reject(new BadRequestException('No file provided in stream'));
         }
-        
-        fileUploadPromise
-          .then(resolve)
-          .catch(reject);
+
+        fileUploadPromise.then(resolve).catch(reject);
       });
 
       bb.on('error', (err: any) => reject(err));
@@ -212,9 +238,7 @@ export class MedicalDocumentController {
    */
   @Public()
   @Get('public/:token/meta')
-  async getPublicDocumentMeta(
-    @Param('token') token: string,
-  ) {
+  async getPublicDocumentMeta(@Param('token') token: string) {
     return this.documentService.findByPublicToken(token);
   }
 
@@ -235,26 +259,47 @@ export class MedicalDocumentController {
   @Public()
   @Get('test-crypto')
   async testCrypto() {
-    const manifest = { version: 2, chunkSize: 1048576, originalSize: 1234, chunkCount: 1, keyVersionTag: 'v1', baseIv: 'test', chunks: [] };
+    const manifest = {
+      version: 2,
+      chunkSize: 1048576,
+      originalSize: 1234,
+      chunkCount: 1,
+      keyVersionTag: 'v1',
+      baseIv: 'test',
+      chunks: [],
+    };
     const enc = this.documentService['fileEncryptionService'];
     const sup = this.documentService['supabaseService'];
-    
+
     // Encrypt
     const { encrypted, iv, tag } = enc.encryptManifest(manifest as any, 'v1');
-    
+
     // Upload
     const objectKey = `medoc/test-crypto-${Date.now()}.manifest.enc`;
-    await sup.uploadExactBuffer('medoc', objectKey, encrypted, 'application/octet-stream');
-    
+    await sup.uploadExactBuffer(
+      'medoc',
+      objectKey,
+      encrypted,
+      'application/octet-stream',
+    );
+
     // Download
     const downloaded = await sup.downloadFile('medoc', objectKey);
-    
+
     // Decrypt
     try {
       const dec = enc.decryptManifest(downloaded, iv, tag, 'v1');
       return { success: true, iv, tag, match: downloaded.equals(encrypted) };
     } catch (e) {
-      return { success: false, error: e.message, iv, tag, match: downloaded.equals(encrypted), dlLen: downloaded.length, origLen: encrypted.length };
+      return {
+        success: false,
+        error: e.message,
+        iv,
+        tag,
+        match: downloaded.equals(encrypted),
+        dlLen: downloaded.length,
+        origLen: encrypted.length,
+      };
     }
   }
 
@@ -277,11 +322,7 @@ export class MedicalDocumentController {
     }
     // userId is optional in query — guard already validated JWT authentication.
     // We keep the param for backward-compat but no longer throw if absent.
-    return this.documentService.streamDocumentRange(
-      documentId,
-      range,
-      res,
-    );
+    return this.documentService.streamDocumentRange(documentId, range, res);
   }
 
   /**

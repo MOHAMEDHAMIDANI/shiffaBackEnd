@@ -210,7 +210,12 @@ export class ClinicContextService {
       user &&
       (user.sub || user.id) &&
       user.role &&
-      !['CLINIC_OWNER', 'PHARMACY_OWNER', 'LAB_OWNER', 'RADIOLOGY_OWNER'].includes(user.role)
+      ![
+        'CLINIC_OWNER',
+        'PHARMACY_OWNER',
+        'LAB_OWNER',
+        'RADIOLOGY_OWNER',
+      ].includes(user.role)
     ) {
       const userId = user.sub || user.id;
       clinicId = await this.resolveFromStaffUser(userId, user.role);
