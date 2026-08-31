@@ -57,7 +57,7 @@ jobs:
           
           echo "Waiting for health check..."
           for i in $(seq 1 30); do
-            if docker compose exec -T backend wget --spider -q http://localhost:3000/health/liveness; then
+            if docker compose exec -T backend wget --spider -q http://127.0.0.1:3000/health/liveness; then
               echo "✅ Backend deployed and healthy!"
               exit 0
             fi
