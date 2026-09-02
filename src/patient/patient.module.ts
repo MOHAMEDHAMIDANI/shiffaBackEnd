@@ -19,6 +19,8 @@ import { MedicalRecordEntity } from 'src/medical_record/entity/medical_record.en
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { PatientDoctorEntity } from './entity/patient-doctor.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
+import { NoteEntity } from 'src/note/entity/note.entity';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { PatientDoctorEntity } from './entity/patient-doctor.entity';
       MedicalDocumentEntity,
       MedicalRecordEntity,
       ClinicEntity,
+      VisitEntity,
+      NoteEntity,
     ]),
     JwtModule.register({}),
     ConfigModule,

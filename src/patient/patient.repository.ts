@@ -7,6 +7,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
+import { NoteEntity } from 'src/note/entity/note.entity';
 
 @Injectable()
 export class patientRepository {
@@ -19,6 +21,10 @@ export class patientRepository {
     private readonly patientClinicRepository: Repository<PatientClinicEntity>,
     @InjectRepository(PatientDoctorEntity)
     private readonly patientDoctorRepository: Repository<PatientDoctorEntity>,
+    @InjectRepository(VisitEntity)
+    private readonly visitRepository: Repository<VisitEntity>,
+    @InjectRepository(NoteEntity)
+    private readonly noteRepository: Repository<NoteEntity>,
   ) {}
 
   /**
@@ -332,24 +338,192 @@ export class patientRepository {
     // This is required because patient.firstName is encrypted in the DB
     // and cannot be searched using a SQL LIKE clause.
     const allPatients = await qb.getMany();
+    const patientIds = allPatients.map((p) => p.id);
+
+    // 2. Batch-fetch visits for all these patients (one query, no N+1)
+    const visits = patientIds.length
+      ? await this.visitRepository
+          .createQueryBuilder('v')
+          .where('v.patient_id IN (:...patientIds)', { patientIds })
+          .select([
+            'v.patientId',
+            'v.chiefComplaint',
+            'v.notes',
+            'v.diagnosis',
+            'v.vitals',
+            'v.visitDate',
+          ])
+          .getMany()
+      : [];
+
+    // 3. Batch-fetch notes for all these patients (one query, no N+1)
+    const notes = patientIds.length
+      ? await this.noteRepository
+          .createQueryBuilder('n')
+          .where('n.patient_id IN (:...patientIds)', { patientIds })
+          .select([
+            'n.patientId',
+            'n.title',
+            'n.content',
+            'n.summary',
+            'n.followUpInstructions',
+            'n.prescriptionDetails',
+            'n.diagnosisCodes',
+          ])
+          .getMany()
+      : [];
+
+    // Group by patientId for O(1) lookup
+    const visitsByPatient = new Map<string, VisitEntity[]>();
+    for (const v of visits) {
+      if (!visitsByPatient.has(v.patientId))
+        visitsByPatient.set(v.patientId, []);
+      visitsByPatient.get(v.patientId)!.push(v);
+    }
+    const notesByPatient = new Map<string, NoteEntity[]>();
+    for (const n of notes) {
+      if (!notesByPatient.has(n.patientId))
+        notesByPatient.set(n.patientId, []);
+      notesByPatient.get(n.patientId)!.push(n);
+    }
 
     const term = searchTerm.toLowerCase();
 
-    // Perform in-memory filtering
-    const filtered = allPatients.filter((p) => {
-      const uFirst = p.user?.firstName?.toLowerCase() || '';
-      const uLast = p.user?.lastName?.toLowerCase() || '';
-      const uPhone = p.user?.phoneNumber?.toLowerCase() || '';
-      const pFirst = p.firstName?.toLowerCase() || '';
-      const pLast = p.lastName?.toLowerCase() || '';
+    // Helper function to extract a snippet
+    const getSnippet = (text: string, term: string): string => {
+      if (typeof text !== 'string') return '';
+      const idx = text.toLowerCase().indexOf(term);
+      if (idx === -1) return '';
+      const start = Math.max(0, idx - 40);
+      const end = Math.min(text.length, idx + term.length + 40);
+      let snippet = text.substring(start, end).replace(/\n/g, ' ');
+      if (start > 0) snippet = '...' + snippet;
+      if (end < text.length) snippet = snippet + '...';
+      return snippet;
+    };
 
-      return (
-        uFirst.includes(term) ||
-        uLast.includes(term) ||
-        uPhone.includes(term) ||
-        pFirst.includes(term) ||
-        pLast.includes(term)
-      );
+    // Helper function to format dates for comprehensive searching
+    const formatSearchDate = (d: Date | string | null | undefined): string => {
+      if (!d) return '';
+      try {
+        const dateObj = typeof d === 'string' ? new Date(d) : d;
+        if (isNaN(dateObj.getTime())) return '';
+        const iso = dateObj.toISOString().split('T')[0];
+        const frShort = new Intl.DateTimeFormat('fr-FR').format(dateObj);
+        const frLong = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(dateObj);
+        return `${iso} ${frShort} ${frLong}`.toLowerCase();
+      } catch (e) {
+        return String(d).toLowerCase();
+      }
+    };
+
+    // 4. In-memory filter across ALL fields
+    const filtered = allPatients.filter((p: any) => {
+      // Patient profile fields (no matchReason needed as they are visible)
+      const basicFields = [
+        p.user?.firstName,
+        p.user?.lastName,
+        p.user?.phoneNumber,
+        p.user?.email,
+        p.firstName,
+        p.lastName,
+        formatSearchDate(p.dateOfBirth),
+        p.gender,
+        formatSearchDate(p.createdAt),
+      ].map((f) => (f || '').toString().toLowerCase());
+
+      if (basicFields.some((f) => f.includes(term))) return true;
+
+      // Blood Type
+      if (p.bloodType && String(p.bloodType).toLowerCase().includes(term)) {
+        p.matchReason = `Groupe Sanguin: ${p.bloodType}`;
+        return true;
+      }
+
+      // Height / Weight
+      if (p.height && String(p.height).includes(term)) {
+        p.matchReason = `Taille: ${p.height} cm`;
+        return true;
+      }
+      if (p.weight && String(p.weight).includes(term)) {
+        p.matchReason = `Poids: ${p.weight} kg`;
+        return true;
+      }
+
+      // Check allergies
+      const allergies = (p.allergies || []).join(', ');
+      if (allergies.toLowerCase().includes(term)) {
+        p.matchReason = `Allergy: ${getSnippet(allergies, term)}`;
+        return true;
+      }
+      
+      // Check chronic conditions
+      const chronics = (p.chronicConditions || []).join(', ');
+      if (chronics.toLowerCase().includes(term)) {
+        p.matchReason = `Condition: ${getSnippet(chronics, term)}`;
+        return true;
+      }
+
+      // Check Address and Emergency Contacts
+      const extraFields = [
+        p.address,
+        p.emergencyContactName,
+        p.emergencyContactPhone,
+        p.emergencyContactRelation,
+      ].map((f) => (f || '').toString());
+      const extraFound = extraFields.find((f) => f.toLowerCase().includes(term));
+      if (extraFound) {
+         p.matchReason = `Contact: ${getSnippet(extraFound, term)}`;
+         return true;
+      }
+
+      // Visit fields
+      const pVisits = visitsByPatient.get(p.id) || [];
+      for (const v of pVisits) {
+        if (v.chiefComplaint && v.chiefComplaint.toLowerCase().includes(term)) {
+           p.matchReason = `Visit Motif: ${getSnippet(v.chiefComplaint, term)}`;
+           return true;
+        }
+        if (v.notes && v.notes.toLowerCase().includes(term)) {
+           p.matchReason = `Visit Note: ${getSnippet(v.notes, term)}`;
+           return true;
+        }
+        const flatDiag = (v.diagnosis || []).map((d: any) =>
+            typeof d === 'string' ? d : `${d.name || ''} ${d.code || ''} ${d.description || ''}`
+        ).join(', ');
+        if (flatDiag.toLowerCase().includes(term)) {
+           p.matchReason = `Diagnosis: ${getSnippet(flatDiag, term)}`;
+           return true;
+        }
+        if (v.visitDate) {
+          const vDateStr = formatSearchDate(v.visitDate);
+          if (vDateStr.includes(term)) {
+             p.matchReason = `Visit Date: ${getSnippet(vDateStr, term)}`;
+             return true;
+          }
+        }
+        const vitalsStr = Object.values(v.vitals || {}).map(String).join(' ');
+        if (vitalsStr.toLowerCase().includes(term)) {
+           p.matchReason = `Vitals: ${getSnippet(vitalsStr, term)}`;
+           return true;
+        }
+      }
+
+      // Note fields
+      const pNotes = notesByPatient.get(p.id) || [];
+      for (const n of pNotes) {
+        const fullNote = [
+          n.title || '', n.content || '', n.summary || '',
+          n.followUpInstructions || '', n.prescriptionDetails || '',
+          ...(n.diagnosisCodes || [])
+        ].join(' ');
+        if (fullNote.toLowerCase().includes(term)) {
+           p.matchReason = `Medical Note: ${getSnippet(fullNote, term)}`;
+           return true;
+        }
+      }
+
+      return false;
     });
 
     return filtered.slice(0, limit);
