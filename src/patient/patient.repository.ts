@@ -432,7 +432,25 @@ export class patientRepository {
         formatSearchDate(p.createdAt),
       ].map((f) => (f || '').toString().toLowerCase());
 
-      if (basicFields.some((f) => f.includes(term))) return true;
+      // Build full-name strings (user-linked and direct patient fields)
+      const fullNames = [
+        `${p.user?.firstName || ''} ${p.user?.lastName || ''}`.trim(),
+        `${p.user?.lastName || ''} ${p.user?.firstName || ''}`.trim(),
+        `${p.firstName || ''} ${p.lastName || ''}`.trim(),
+        `${p.lastName || ''} ${p.firstName || ''}`.trim(),
+      ].map((n) => n.toLowerCase());
+
+      const searchableFields = [...basicFields, ...fullNames];
+
+      // Single-word: any field contains it
+      // Multi-word: every word must appear somewhere in any field
+      const words = term.split(/\s+/).filter(Boolean);
+      const matchesTerm =
+        words.length <= 1
+          ? searchableFields.some((f) => f.includes(term))
+          : words.every((w) => searchableFields.some((f) => f.includes(w)));
+
+      if (matchesTerm) return true;
 
       // Blood Type
       if (p.bloodType && String(p.bloodType).toLowerCase().includes(term)) {

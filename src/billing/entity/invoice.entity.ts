@@ -21,12 +21,16 @@ import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 })
 export class InvoiceEntity extends BaseClinicScopedEntity {
   @Index()
-  @Column({ type: 'uuid', name: 'patient_id' })
-  patientId: string;
+  @Column({ type: 'uuid', name: 'patient_id', nullable: true })
+  patientId: string | null;
 
-  @ManyToOne(() => PatientEntity)
+  /** Free-text patient name for walk-in patients not registered in the system. */
+  @Column({ type: 'varchar', length: 200, name: 'patient_name', nullable: true })
+  patientName: string | null;
+
+  @ManyToOne(() => PatientEntity, { nullable: true })
   @JoinColumn({ name: 'patient_id' })
-  patient: PatientEntity;
+  patient: PatientEntity | null;
 
   @Column({ type: 'uuid', name: 'visit_id', nullable: true })
   visitId: string | null;

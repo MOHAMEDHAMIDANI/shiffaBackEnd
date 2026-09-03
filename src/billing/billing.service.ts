@@ -272,18 +272,21 @@ export class BillingService {
     });
     const saved = await this.invoiceRepo.save(invoice);
 
-    const payload = {
-      eventName: 'billing.invoice.generated',
-      invoiceId: saved.id,
-      patientId: saved.patientId,
-      clinicId,
-      channels: [NotificationChannel.IN_APP],
-      context: {
-        invoiceAmount: String(saved.totalAmount),
-        dueDate: saved.dueDate ? saved.dueDate.toDateString() : 'N/A',
-      },
-    };
-    this.eventEmitter.emit('billing.invoice.generated', payload);
+    // Only emit notification when there is a registered patient to notify
+    if (saved.patientId) {
+      const payload = {
+        eventName: 'billing.invoice.generated',
+        invoiceId: saved.id,
+        patientId: saved.patientId,
+        clinicId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          invoiceAmount: String(saved.totalAmount),
+          dueDate: saved.dueDate ? saved.dueDate.toDateString() : 'N/A',
+        },
+      };
+      this.eventEmitter.emit('billing.invoice.generated', payload);
+    }
     return saved;
   }
 

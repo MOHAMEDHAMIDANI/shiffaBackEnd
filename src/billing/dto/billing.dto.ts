@@ -12,8 +12,14 @@ import {
 import { payment_method, TaxType } from 'src/common/enum/all.enum';
 
 export class CreateInvoiceDto {
+  @IsOptional()
   @IsUUID()
-  patientId: string;
+  patientId?: string;
+
+  /** Free-text name for walk-in patients not registered in the system. */
+  @IsOptional()
+  @IsString()
+  patientName?: string;
 
   @IsOptional()
   @IsUUID()
@@ -144,6 +150,11 @@ export class UpdateInvoiceDto {
   @IsOptional()
   @IsString()
   invoiceNumber?: string;
+
+  /** Free-text name for walk-in patients not registered in the system. */
+  @IsOptional()
+  @IsString()
+  patientName?: string;
 }
 
 export class AddInvoiceItemDto {

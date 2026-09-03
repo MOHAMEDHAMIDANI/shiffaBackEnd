@@ -14,13 +14,35 @@ export class BillingReportsService {
     private readonly paymentRepo: Repository<BillingPaymentEntity>,
   ) {}
 
-  async getRevenueReport(clinicId: string, startDate: Date, endDate: Date) {
+  async getInvoiceDateRange(clinicId: string, branchId?: string) {
+    const whereClause: any = { clinicId };
+    if (branchId) whereClause.branchId = branchId;
+
+    const first = await this.invoiceRepo.findOne({
+      where: whereClause,
+      order: { createdAt: 'ASC' },
+    });
+    const last = await this.invoiceRepo.findOne({
+      where: whereClause,
+      order: { createdAt: 'DESC' },
+    });
+    return {
+      firstDate: first?.createdAt ?? null,
+      lastDate: last?.createdAt ?? null,
+    };
+  }
+
+  async getRevenueReport(clinicId: string, startDate: Date, endDate: Date, branchId?: string) {
+    const whereClause: any = {
+      clinicId,
+      createdAt: Between(startDate, endDate),
+      status: invoice_status.PAID,
+    };
+    if (branchId) whereClause.branchId = branchId;
+
     const invoices = await this.invoiceRepo.find({
-      where: {
-        clinicId,
-        createdAt: Between(startDate, endDate),
-        status: invoice_status.PAID,
-      },
+      where: whereClause,
+      order: { createdAt: 'ASC' },
     });
 
     const totalRevenue = invoices.reduce(
@@ -29,19 +51,44 @@ export class BillingReportsService {
     );
     const count = invoices.length;
 
+    const trendMap = new Map<string, { revenue: number; count: number }>();
+    for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
+      const dateStr = d.toISOString().split('T')[0];
+      trendMap.set(dateStr, { revenue: 0, count: 0 });
+    }
+
+    invoices.forEach((inv) => {
+      const dateStr = inv.createdAt.toISOString().split('T')[0];
+      if (trendMap.has(dateStr)) {
+        const current = trendMap.get(dateStr)!;
+        current.revenue += Number(inv.totalAmount);
+        current.count += 1;
+      }
+    });
+
+    const trend = Array.from(trendMap.entries()).map(([date, data]) => ({
+      date,
+      revenue: data.revenue,
+      count: data.count,
+    }));
+
     return {
       totalRevenue,
       invoiceCount: count,
       period: { startDate, endDate },
+      trend,
     };
   }
 
-  async getAgingReport(clinicId: string) {
+  async getAgingReport(clinicId: string, branchId?: string) {
+    const whereClause: any = {
+      clinicId,
+      status: invoice_status.FINALIZED,
+    };
+    if (branchId) whereClause.branchId = branchId;
+
     const overdueInvoices = await this.invoiceRepo.find({
-      where: {
-        clinicId,
-        status: invoice_status.FINALIZED, // Or PARTIALLY_PAID
-      },
+      where: whereClause,
     });
 
     const now = new Date();
@@ -54,16 +101,15 @@ export class BillingReportsService {
     };
 
     overdueInvoices.forEach((inv) => {
-      if (!inv.dueDate || inv.dueDate > now) {
+      const targetDate = inv.dueDate || inv.createdAt;
+      if (!targetDate || targetDate > now) {
         buckets.current += Number(inv.totalAmount) - Number(inv.paidAmount);
         return;
       }
-
       const diffDays = Math.floor(
-        (now.getTime() - inv.dueDate.getTime()) / (1000 * 3600 * 24),
+        (now.getTime() - targetDate.getTime()) / (1000 * 3600 * 24),
       );
       const balance = Number(inv.totalAmount) - Number(inv.paidAmount);
-
       if (diffDays <= 30) buckets['1-30 days'] += balance;
       else if (diffDays <= 60) buckets['31-60 days'] += balance;
       else if (diffDays <= 90) buckets['61-90 days'] += balance;
@@ -73,20 +119,143 @@ export class BillingReportsService {
     return buckets;
   }
 
+  async getDoctorPerformanceReport(clinicId: string, branchId?: string) {
+    const whereClause: any = { clinicId };
+    if (branchId) whereClause.branchId = branchId;
+
+    const invoices = await this.invoiceRepo.find({
+      where: whereClause,
+      relations: ['doctor'],
+    });
+
+    const doctorMap = new Map<
+      string,
+      {
+        doctorId: string;
+        doctorName: string;
+        totalBilled: number;
+        totalCollected: number;
+        totalOutstanding: number;
+        invoiceCount: number;
+      }
+    >();
+
+    invoices.forEach((inv) => {
+      if (!inv.doctorId) return;
+      const doctorId = inv.doctorId;
+      const doctorName = inv.doctor?.user
+        ? `${inv.doctor.user.firstName} ${inv.doctor.user.lastName}`
+        : 'Unknown';
+
+      if (!doctorMap.has(doctorId)) {
+        doctorMap.set(doctorId, {
+          doctorId,
+          doctorName,
+          totalBilled: 0,
+          totalCollected: 0,
+          totalOutstanding: 0,
+          invoiceCount: 0,
+        });
+      }
+
+      const entry = doctorMap.get(doctorId)!;
+      const total = Number(inv.totalAmount);
+      const paid = Number(inv.paidAmount);
+      entry.totalBilled += total;
+      entry.totalCollected += paid;
+      if (inv.status !== invoice_status.CANCELLED) {
+        entry.totalOutstanding += Math.max(0, total - paid);
+      }
+      entry.invoiceCount += 1;
+    });
+
+    return {
+      type: 'doctor',
+      doctors: Array.from(doctorMap.values()).sort(
+        (a, b) => b.totalBilled - a.totalBilled,
+      ),
+    };
+  }
+
+  async getPatientBalanceReport(clinicId: string, branchId?: string) {
+    const whereClause: any = { clinicId };
+    if (branchId) whereClause.branchId = branchId;
+
+    const invoices = await this.invoiceRepo.find({
+      where: whereClause,
+      relations: ['patient'],
+    });
+
+    const patientMap = new Map<
+      string,
+      {
+        patientId: string | null;
+        patientName: string;
+        totalBilled: number;
+        totalPaid: number;
+        totalOwed: number;
+        invoiceCount: number;
+      }
+    >();
+
+    invoices.forEach((inv) => {
+      const key = inv.patientId ?? `walkin_${inv.patientName}`;
+      const patientName =
+        inv.patientName ??
+        (inv.patient
+          ? `${inv.patient.firstName} ${inv.patient.lastName}`
+          : 'Unknown');
+
+      if (!patientMap.has(key)) {
+        patientMap.set(key, {
+          patientId: inv.patientId,
+          patientName,
+          totalBilled: 0,
+          totalPaid: 0,
+          totalOwed: 0,
+          invoiceCount: 0,
+        });
+      }
+
+      const entry = patientMap.get(key)!;
+      const total = Number(inv.totalAmount);
+      const paid = Number(inv.paidAmount);
+      entry.totalBilled += total;
+      entry.totalPaid += paid;
+      if (inv.status !== invoice_status.CANCELLED) {
+        entry.totalOwed += Math.max(0, total - paid);
+      }
+      entry.invoiceCount += 1;
+    });
+
+    return {
+      type: 'patient',
+      patients: Array.from(patientMap.values()).sort(
+        (a, b) => b.totalBilled - a.totalBilled,
+      ),
+    };
+  }
+
   async getCollectionsSummary(
     clinicId: string,
     startDate: Date,
     endDate: Date,
+    branchId?: string,
   ) {
-    const payments = await this.paymentRepo
+    const query = this.paymentRepo
       .createQueryBuilder('p')
       .innerJoin('billing_invoice', 'i', 'i.id = p.invoice_id')
       .where('i.clinic_id = :clinicId', { clinicId })
       .andWhere('p.paid_at BETWEEN :start AND :end', {
         start: startDate,
         end: endDate,
-      })
-      .getMany();
+      });
+
+    if (branchId) {
+      query.andWhere('i.branch_id = :branchId', { branchId });
+    }
+
+    const payments = await query.getMany();
 
     const byMethod = payments.reduce((acc, p) => {
       acc[p.method] = (acc[p.method] || 0) + Number(p.amount);

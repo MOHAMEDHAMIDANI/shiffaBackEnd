@@ -54,17 +54,22 @@ export class BillingController {
     @GetUserClinicId() clinicId: string,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
+    @Query('branchId') branchId?: string,
   ) {
     return this.reportsService.getRevenueReport(
       clinicId,
       new Date(start),
       new Date(end),
+      branchId,
     );
   }
 
   @Get('reports/aging')
-  async getAgingReport(@GetUserClinicId() clinicId: string) {
-    return this.reportsService.getAgingReport(clinicId);
+  async getAgingReport(
+    @GetUserClinicId() clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.reportsService.getAgingReport(clinicId, branchId);
   }
 
   @Get('reports/collections')
@@ -72,12 +77,38 @@ export class BillingController {
     @GetUserClinicId() clinicId: string,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
+    @Query('branchId') branchId?: string,
   ) {
     return this.reportsService.getCollectionsSummary(
       clinicId,
       new Date(start),
       new Date(end),
+      branchId,
     );
+  }
+
+  @Get('reports/date-range')
+  async getInvoiceDateRange(
+    @GetUserClinicId() clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.reportsService.getInvoiceDateRange(clinicId, branchId);
+  }
+
+  @Get('reports/doctors')
+  async getDoctorPerformanceReport(
+    @GetUserClinicId() clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.reportsService.getDoctorPerformanceReport(clinicId, branchId);
+  }
+
+  @Get('reports/patients')
+  async getPatientBalanceReport(
+    @GetUserClinicId() clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.reportsService.getPatientBalanceReport(clinicId, branchId);
   }
 
   // ─── Invoices ─────────────────────────────────────────────────────────────
