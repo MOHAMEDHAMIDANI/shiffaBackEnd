@@ -41,7 +41,7 @@ import {
   NotificationChannel,
   ancillary_order_type,
 } from 'src/common/enum/all.enum';
-import { SupabaseService } from 'src/supabase/supabase.service';
+import { StorageService } from 'src/storage/storage.service';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
 
@@ -73,7 +73,7 @@ export class BillingService {
     @InjectRepository(AncillaryOrderEntity)
     private readonly orderRepo: Repository<AncillaryOrderEntity>,
     private readonly eventEmitter: EventEmitter2,
-    private readonly supabaseService: SupabaseService,
+    private readonly storageService: StorageService,
   ) {}
 
   // ─── Auto-draft invoice when visit completes ──────────────────────────────
@@ -494,7 +494,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }
@@ -687,7 +687,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.supabaseService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }

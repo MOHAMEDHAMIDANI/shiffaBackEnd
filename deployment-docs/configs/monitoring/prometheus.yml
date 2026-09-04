@@ -47,3 +47,8 @@ scrape_configs:
   - job_name: 'prometheus'
     static_configs:
       - targets: ['localhost:9090']
+
+  # ── SeaweedFS Metrics ─────────────────────────
+  - job_name: 'seaweedfs'
+    static_configs:
+      - targets: ['seaweedfs-master:9333', 'seaweedfs-volume:8080', 'seaweedfs-filer:8888']

@@ -21,14 +21,14 @@ import {
   UpdateOwnerProfileDto,
 } from './dto/user.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { SupabaseService } from 'src/supabase/supabase.service';
+import { StorageService } from 'src/storage/storage.service';
 
 @Controller('user')
 @UseGuards(AuthGuard)
 export class UserController {
   constructor(
     private readonly userService: UserService,
-    private readonly supabaseService: SupabaseService,
+    private readonly storageService: StorageService,
   ) {}
 
   /** GET /user/profile – return the authenticated user's profile */
@@ -44,7 +44,8 @@ export class UserController {
   }
 
   @Patch('profile/image')
-  @UseInterceptors(FileInterceptor('file'))
+  // Max 5 MB for profile images — prevents Multer from buffering huge files in RAM
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
   async uploadDoc(
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
@@ -53,7 +54,7 @@ export class UserController {
     if (!user) {
       throw new Error('User not found');
     }
-    const { message, path, publicUrl } = await this.supabaseService.uploadFile(
+    const { message, path, publicUrl } = await this.storageService.uploadFile(
       file,
       {
         bucket: 'profile',

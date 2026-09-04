@@ -30,7 +30,7 @@ import { Request, Response } from 'express';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicEntity } from './entity/clinic.entity';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { SupabaseService } from 'src/supabase/supabase.service';
+import { StorageService } from 'src/storage/storage.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
@@ -44,7 +44,7 @@ import { SupabaseService } from 'src/supabase/supabase.service';
 export class ClinicController {
   constructor(
     private readonly clinicService: ClinicService,
-    private readonly supabaseService: SupabaseService,
+    private readonly storageService: StorageService,
   ) {}
 
   @Post('createClinicWithFirstBranch')
@@ -178,7 +178,8 @@ export class ClinicController {
   }
 
   @Post('upload-logo/:type/:id')
-  @UseInterceptors(FileInterceptor('file'))
+  // Max 5 MB for clinic logos — prevents OOM crash on large uploads
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
   @Roles(role_type.CLINIC_OWNER)
   async uploadLogo(
     @Param('type') type: string,
@@ -186,7 +187,7 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.supabaseService.uploadFile(file, {
+    const { publicUrl } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
     });
@@ -200,7 +201,8 @@ export class ClinicController {
   }
 
   @Post('upload-banner/:type/:id')
-  @UseInterceptors(FileInterceptor('file'))
+  // Max 5 MB for clinic banners — prevents OOM crash on large uploads
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
   @Roles(role_type.CLINIC_OWNER)
   async uploadBanner(
     @Param('type') type: string,
@@ -208,7 +210,7 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.supabaseService.uploadFile(file, {
+    const { publicUrl } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
     });

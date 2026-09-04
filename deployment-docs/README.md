@@ -54,6 +54,7 @@
 | 7 | [07-database-backup.md](./07-database-backup.md) | Automated PostgreSQL backups with retention & restore |
 | 8 | [08-automated-deploys.md](./08-automated-deploys.md) | GitHub Actions CI/CD → VPS zero-downtime deploys |
 | 9 | [09-monitoring.md](./09-monitoring.md) | Prometheus + Grafana + alerting + log management |
+| 10 | [10-seaweedfs-storage.md](./10-seaweedfs-storage.md) | SeaweedFS setup + Rclone offsite backups |
 
 ---
 

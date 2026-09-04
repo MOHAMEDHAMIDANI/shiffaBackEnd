@@ -53,6 +53,10 @@ async function bootstrap() {
   app.use(helmet());
   app.use(cookieParser());
   app.use(compression());
+  // Guard JSON and urlencoded bodies to 10 MB.
+  // Multipart/form-data limits are enforced per-endpoint via Multer options.
+  app.use(require('express').json({ limit: '10mb' }));
+  app.use(require('express').urlencoded({ extended: true, limit: '10mb' }));
   app.useGlobalFilters(new AllExceptionsFilter());
 
   const configService = app.get(ConfigService);

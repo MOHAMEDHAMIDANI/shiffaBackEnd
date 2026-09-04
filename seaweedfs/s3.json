@@ -1,0 +1,26 @@
+{
+  "identities": [
+    {
+      "name": "anonymous",
+      "actions": [
+        "Read"
+      ]
+    },
+    {
+      "name": "shiffa-app",
+      "credentials": [
+        {
+          "accessKey": "shiffa_local_access_key",
+          "secretKey": "shiffa_local_secret_key_32chars!!"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "List",
+        "Tagging",
+        "Write"
+      ]
+    }
+  ]
+}

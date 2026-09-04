@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as crypto from 'crypto';
-import { SupabaseService } from 'src/supabase/supabase.service';
+import { StorageService } from 'src/storage/storage.service';
 import { ConfigService } from '@nestjs/config';
 import { InvoiceEntity } from './entity/invoice.entity';
 import { DataSource } from 'typeorm';
@@ -16,7 +16,7 @@ export class InvoicePdfService {
   private readonly algorithm = 'aes-256-cbc';
 
   constructor(
-    private readonly supabaseService: SupabaseService,
+    private readonly storageService: StorageService,
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
   ) {
@@ -37,7 +37,7 @@ export class InvoicePdfService {
       mimetype: 'application/octet-stream',
     };
 
-    const result = await this.supabaseService.uploadFile(file, {
+    const result = await this.storageService.uploadFile(file, {
       bucket: 'invoice',
       folder: 'invoice',
       upsert: true,
@@ -47,7 +47,7 @@ export class InvoicePdfService {
 
   async downloadAndDecrypt(publicUrl: string): Promise<Buffer> {
     const encryptedBuffer =
-      await this.supabaseService.downloadFromUrl(publicUrl);
+      await this.storageService.downloadFromUrl(publicUrl);
     return this.decrypt(encryptedBuffer);
   }
 

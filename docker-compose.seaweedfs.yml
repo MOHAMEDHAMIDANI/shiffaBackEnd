@@ -1,0 +1,100 @@
+# SeaweedFS local development stack
+# Run:  docker compose -f docker-compose.seaweedfs.yml up -d
+# Stop: docker compose -f docker-compose.seaweedfs.yml down
+#
+# S3 API endpoint: http://localhost:8333
+# Web UI (filer): http://localhost:8888
+#
+# Access key:  shiffa_local_access_key
+# Secret key:  shiffa_local_secret_key_32chars!!
+
+version: '3.8'
+
+services:
+  # ── Master: co-ordinates volume servers ─────────────────────────────────────
+  seaweedfs-master:
+    image: chrislusf/seaweedfs:3.68
+    container_name: seaweedfs-master
+    command: >
+      master
+        -mdir=/data
+        -defaultReplication=000
+        -volumePreallocate=false
+    ports:
+      - "9333:9333"   # Master HTTP API
+      - "19333:19333" # Master gRPC
+    volumes:
+      - seaweedfs-master-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://seaweedfs-master:9333/cluster/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Volume: stores the actual file data ─────────────────────────────────────
+  seaweedfs-volume:
+    image: chrislusf/seaweedfs:3.68
+    container_name: seaweedfs-volume
+    command: >
+      volume
+        -mserver=seaweedfs-master:9333
+        -dir=/data
+        -max=100
+        -port=8080
+    volumes:
+      - seaweedfs-volume-data:/data
+    depends_on:
+      seaweedfs-master:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Filer: filesystem abstraction (needed by S3 gateway) ────────────────────
+  seaweedfs-filer:
+    image: chrislusf/seaweedfs:3.68
+    container_name: seaweedfs-filer
+    command: >
+      filer
+        -master=seaweedfs-master:9333
+        -defaultReplicaPlacement=000
+    ports:
+      - "8888:8888"   # Filer HTTP (web UI + REST)
+      - "18888:18888" # Filer gRPC
+    depends_on:
+      seaweedfs-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://seaweedfs-filer:8888/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── S3 Gateway: the endpoint your app talks to ───────────────────────────────
+  seaweedfs-s3:
+    image: chrislusf/seaweedfs:3.68
+    container_name: seaweedfs-s3
+    command: >
+      s3
+        -filer=seaweedfs-filer:8888
+        -port=8333
+        -config=/s3.json
+        -allowEmptyFolder=true
+        -ip.bind=0.0.0.0
+    ports:
+      - "8333:8333"   # S3 API — this is what you put in STORAGE_ENDPOINT
+    volumes:
+      - ./seaweedfs/s3.json:/s3.json:ro
+    depends_on:
+      seaweedfs-filer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://seaweedfs-s3:8333/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  seaweedfs-master-data:
+  seaweedfs-volume-data:

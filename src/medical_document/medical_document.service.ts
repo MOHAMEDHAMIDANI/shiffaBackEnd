@@ -23,7 +23,7 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
 import * as crypto from 'crypto';
 import { Readable } from 'stream';
-import { SupabaseService } from 'src/supabase/supabase.service';
+import { StorageService } from 'src/storage/storage.service';
 import axios from 'axios';
 
 @Injectable()
@@ -50,7 +50,7 @@ export class MedicalDocumentService {
     private readonly documentPermissionService: DocumentPermissionService,
     private readonly userRepository: UserRepository,
     private readonly doctorRepository: DoctorRepository,
-    private readonly supabaseService: SupabaseService,
+    private readonly storageService: StorageService,
   ) {}
 
   async uploadFileLocally(
@@ -148,14 +148,14 @@ export class MedicalDocumentService {
 
     // Upload BOTH objects to Supabase Storage.
     // If either fails, the DB record is not created.
-    await this.supabaseService.uploadExactBuffer(
+    await this.storageService.uploadExactBuffer(
       'medoc',
       `${storagePath}.enc`,
       ciphertext,
       'application/octet-stream',
     );
 
-    await this.supabaseService.uploadExactBuffer(
+    await this.storageService.uploadExactBuffer(
       'medoc',
       `${storagePath}.manifest.enc`,
       encManifest,
@@ -360,7 +360,7 @@ export class MedicalDocumentService {
 
     try {
       // ── Step 3: upload ciphertext ───────────────────────────────────────────
-      await this.supabaseService.uploadExactBuffer(
+      await this.storageService.uploadExactBuffer(
         'medoc',
         `${storagePath}.enc`,
         ciphertext,
@@ -378,7 +378,7 @@ export class MedicalDocumentService {
         activeKeyVersion,
       );
 
-      await this.supabaseService.uploadExactBuffer(
+      await this.storageService.uploadExactBuffer(
         'medoc',
         `${storagePath}.manifest.enc`,
         encManifest,
@@ -464,7 +464,7 @@ export class MedicalDocumentService {
     } catch (e) {
       if (uploadedEnc) {
         try {
-          await this.supabaseService.deleteExactFile(
+          await this.storageService.deleteExactFile(
             'medoc',
             `${storagePath}.enc`,
           );
@@ -476,7 +476,7 @@ export class MedicalDocumentService {
       }
       if (uploadedManifest) {
         try {
-          await this.supabaseService.deleteExactFile(
+          await this.storageService.deleteExactFile(
             'medoc',
             `${storagePath}.manifest.enc`,
           );
@@ -534,7 +534,7 @@ export class MedicalDocumentService {
       encryptedBuffer = Buffer.from(response.data);
     } else {
       // Documents stored in Supabase `medoc` bucket (object key stored in DB).
-      encryptedBuffer = await this.supabaseService.downloadFile(
+      encryptedBuffer = await this.storageService.downloadFile(
         'medoc',
         fileUrl,
       );
@@ -591,7 +591,7 @@ export class MedicalDocumentService {
     if (!doc.storagePath || !doc.manifestIv || !doc.manifestTag) {
       throw new Error(`Document ${doc.id} is missing manifest fields`);
     }
-    const encManifest = await this.supabaseService.downloadFile(
+    const encManifest = await this.storageService.downloadFile(
       'medoc',
       `${doc.storagePath}.manifest.enc`,
     );
@@ -641,7 +641,7 @@ export class MedicalDocumentService {
         });
         encryptedBuffer = Buffer.from(response.data);
       } else {
-        encryptedBuffer = await this.supabaseService.downloadFile(
+        encryptedBuffer = await this.storageService.downloadFile(
           'medoc',
           doc.fileUrl,
         );
@@ -706,7 +706,7 @@ export class MedicalDocumentService {
     for (let i = firstChunk; i <= lastChunk; i++) {
       const meta = manifest.chunks[i];
       // Note: downloadFileRange args: start, end (inclusive)
-      const ciphertext = await this.supabaseService.downloadFileRange(
+      const ciphertext = await this.storageService.downloadFileRange(
         'medoc',
         `${doc.storagePath}.enc`,
         meta.ciphertextOffset,
@@ -754,14 +754,14 @@ export class MedicalDocumentService {
       tag: manifestTag,
     } = this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
 
-    await this.supabaseService.uploadExactBuffer(
+    await this.storageService.uploadExactBuffer(
       'medoc',
       `${storagePath}.enc`,
       ciphertext,
       'application/octet-stream',
     );
 
-    await this.supabaseService.uploadExactBuffer(
+    await this.storageService.uploadExactBuffer(
       'medoc',
       `${storagePath}.manifest.enc`,
       encManifest,

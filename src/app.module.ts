@@ -71,7 +71,7 @@ import { InpatientModule } from './inpatient/inpatient.module';
 import { BillingModule } from './billing/billing.module';
 import { SubscriptionModule } from './subscription/subscription.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
-import { SupabaseModule } from './supabase/supabase.module';
+import { StorageModule } from './storage/storage.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
 import { AuthGuard } from './auth/auth.guard';
@@ -96,7 +96,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
 @Module({
   imports: [
     PgBossModule,
-    SupabaseModule,
+    StorageModule,
     CommonModule,
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,

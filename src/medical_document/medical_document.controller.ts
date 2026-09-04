@@ -269,7 +269,7 @@ export class MedicalDocumentController {
       chunks: [],
     };
     const enc = this.documentService['fileEncryptionService'];
-    const sup = this.documentService['supabaseService'];
+    const sup = this.documentService['storageService'];
 
     // Encrypt
     const { encrypted, iv, tag } = enc.encryptManifest(manifest as any, 'v1');

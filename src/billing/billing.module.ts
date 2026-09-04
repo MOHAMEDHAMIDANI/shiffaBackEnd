@@ -17,7 +17,7 @@ import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
 import { OverdueTrackingJob } from './overdue-tracking.job';
 import { BillingController } from './billing.controller';
-import { SupabaseModule } from 'src/supabase/supabase.module';
+// StorageModule is @Global() — no need to import it explicitly here
 import { ConfigModule } from '@nestjs/config';
 
 @Module({
@@ -36,7 +36,6 @@ import { ConfigModule } from '@nestjs/config';
       AncillaryOrderEntity,
     ]),
     JwtModule,
-    SupabaseModule,
     ConfigModule,
   ],
   controllers: [BillingController],

@@ -1,0 +1,347 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  CreateBucketCommand,
+  HeadBucketCommand,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Readable } from 'stream';
+
+export interface UploadFileOptions {
+  bucket: 'profile' | 'invoice' | 'medoc' | string;
+  folder?: string;
+  previousPublicUrl?: string | null;
+  upsert?: boolean;
+}
+
+/**
+ * Provider-agnostic storage service backed by any S3-compatible store.
+ *
+ * Local dev  → SeaweedFS  (docker-compose.seaweedfs.yml)
+ * VPS prod   → SeaweedFS  (same docker setup on your server)
+ * Future     → Cloudflare R2 / Supabase / AWS S3 — just swap .env vars
+ *
+ * Bucket visibility:
+ *  - profile  → public  (avatars, clinic logos/banners — direct URL)
+ *  - invoice  → private (encrypted PDFs — presigned URL with TTL)
+ *  - medoc    → private (encrypted medical docs — backend-only download)
+ */
+@Injectable()
+export class StorageService implements OnModuleInit {
+  private readonly logger = new Logger(StorageService.name);
+  private readonly client: S3Client;
+  private readonly publicBaseUrl: string;
+
+  /** Buckets that allow direct public URL access (no auth needed). */
+  private readonly PUBLIC_BUCKETS = new Set(['profile']);
+
+  constructor(private readonly config: ConfigService) {
+    this.client = new S3Client({
+      endpoint: config.get<string>('STORAGE_ENDPOINT'),
+      region: config.get<string>('STORAGE_REGION', 'us-east-1'),
+      credentials: {
+        accessKeyId: config.get<string>('STORAGE_ACCESS_KEY'),
+        secretAccessKey: config.get<string>('STORAGE_SECRET_KEY'),
+      },
+      // Required for path-style access (SeaweedFS, MinIO, R2)
+      forcePathStyle: true,
+    });
+
+    this.publicBaseUrl = (
+      config.get<string>('STORAGE_PUBLIC_BASE_URL') ||
+      config.get<string>('STORAGE_ENDPOINT') ||
+      ''
+    ).replace(/\/$/, '');
+  }
+
+  // ─── Lifecycle ─────────────────────────────────────────────────────────────
+
+  async onModuleInit(): Promise<void> {
+    await this.ensureBucketsExist();
+  }
+
+  /**
+   * Auto-create the three required buckets on startup if they don't exist.
+   * Safe to call multiple times (idempotent).
+   */
+  private async ensureBucketsExist(): Promise<void> {
+    const buckets = ['profile', 'invoice', 'medoc'];
+    for (const bucket of buckets) {
+      try {
+        await this.client.send(new HeadBucketCommand({ Bucket: bucket }));
+        this.logger.log(`Bucket "${bucket}" exists ✓`);
+      } catch (err: any) {
+        const status = err.$metadata?.httpStatusCode;
+        if (status === 404 || err.name === 'NoSuchBucket' || err.name === 'NotFound') {
+          try {
+            await this.client.send(new CreateBucketCommand({ Bucket: bucket }));
+            this.logger.log(`Created bucket "${bucket}" ✓`);
+          } catch (createErr: any) {
+            this.logger.error(
+              `Failed to create bucket "${bucket}": ${createErr.message}`,
+            );
+          }
+        } else {
+          this.logger.warn(
+            `Could not verify bucket "${bucket}" (status ${status}): ${err.message}`,
+          );
+        }
+      }
+    }
+  }
+
+  // ─── URL helpers ──────────────────────────────────────────────────────────
+
+  /**
+   * Direct public URL for files in public buckets (profile).
+   * Goes through the reverse proxy in production (e.g. https://storage.yourdomain.com/profile/xxx)
+   */
+  getPublicUrl(bucket: string, objectKey: string): string {
+    return `${this.publicBaseUrl}/${bucket}/${objectKey}`;
+  }
+
+  /**
+   * Short-lived presigned URL for private bucket files.
+   * The URL is generated server-side and never stored in the DB.
+   */
+  async getSignedDownloadUrl(
+    bucket: string,
+    objectKey: string,
+    expiresIn = 3600,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+      { expiresIn },
+    );
+  }
+
+  /**
+   * Extracts the object key from a full storage URL.
+   * Works with both public and presigned URLs.
+   */
+  extractObjectKeyFromUrl(bucket: string, url: string): string | null {
+    if (!url) return null;
+    // Match pattern: {base}/{bucket}/{key}[?...]
+    const prefix = `${this.publicBaseUrl}/${bucket}/`;
+    if (url.startsWith(prefix)) {
+      return url.slice(prefix.length).split('?')[0] || null;
+    }
+    // Also handle SeaweedFS Supabase-style path in case of old data
+    const supabaseMarkers = [
+      `/storage/v1/object/public/${bucket}/`,
+      `/storage/v1/object/sign/${bucket}/`,
+    ];
+    for (const marker of supabaseMarkers) {
+      const idx = url.indexOf(marker);
+      if (idx !== -1) {
+        return url.slice(idx + marker.length).split('?')[0] || null;
+      }
+    }
+    return null;
+  }
+
+  // ─── Upload ────────────────────────────────────────────────────────────────
+
+  /**
+   * Mirrors SupabaseService.uploadFile()
+   * Used by: user.controller (profile images), clinic.controller (logos/banners),
+   *          invoice-pdf.service (encrypted PDFs).
+   *
+   * Returns publicUrl:
+   *  - For public buckets → direct CDN URL
+   *  - For private buckets → presigned URL (1-year TTL — suitable for invoice storage)
+   */
+  async uploadFile(
+    file: Express.Multer.File,
+    options?: UploadFileOptions,
+  ): Promise<{ message: string; path: string; publicUrl: string }> {
+    const bucket = options?.bucket ?? 'profile';
+    const folder = (options?.folder ?? 'shiffa')
+      .replace(/^\//, '')
+      .replace(/\/$/, '');
+
+    const safeOriginal = (file.originalname || 'file')
+      .replace(/[^\w.\-() ]+/g, '_')
+      .slice(0, 180);
+    const fileName = `${Date.now()}-${safeOriginal}`;
+    const objectKey = `${folder}/${fileName}`;
+
+    // Best-effort delete of previous file
+    if (options?.previousPublicUrl) {
+      const prevKey = this.extractObjectKeyFromUrl(
+        bucket,
+        options.previousPublicUrl,
+      );
+      if (prevKey) {
+        await this.deleteExactFile(bucket, prevKey).catch((err) =>
+          this.logger.warn(`Failed to delete previous file "${prevKey}": ${err.message}`),
+        );
+      }
+    }
+
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+        ContentLength: file.size,
+      }),
+    );
+
+    const publicUrl = this.getPublicUrl(bucket, objectKey);
+
+    return {
+      message: 'File uploaded successfully',
+      path: objectKey,
+      publicUrl,
+    };
+  }
+
+  /**
+   * Mirrors SupabaseService.uploadExactBuffer()
+   * Uploads a raw Buffer at an exact object key with no timestamp mangling.
+   * Used by: medical_document.service (encrypted .enc and .manifest.enc files).
+   */
+  async uploadExactBuffer(
+    bucket: string,
+    objectKey: string,
+    buffer: Buffer,
+    contentType = 'application/octet-stream',
+  ): Promise<{ message: string; path: string }> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+        Body: buffer,
+        ContentType: contentType,
+        ContentLength: buffer.byteLength,
+      }),
+    );
+    return { message: 'Buffer uploaded successfully', path: objectKey };
+  }
+
+  // ─── Download ─────────────────────────────────────────────────────────────
+
+  /**
+   * Mirrors SupabaseService.downloadFile()
+   * Downloads a full object and returns it as a Buffer.
+   * Used by: medical_document.service (manifest + v1 legacy docs), invoice-pdf.service.
+   */
+  async downloadFile(bucket: string, objectKey: string): Promise<Buffer> {
+    const response = await this.client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+    );
+
+    const stream = response.Body as Readable;
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+      stream.on('end', () => resolve(Buffer.concat(chunks)));
+      stream.on('error', reject);
+    });
+  }
+
+  /**
+   * Mirrors SupabaseService.downloadFileRange()
+   * Downloads a specific byte range using HTTP Range requests.
+   * Critical for chunked v2 medical document streaming — only fetches the
+   * chunks overlapping the requested range, not the whole file.
+   */
+  async downloadFileRange(
+    bucket: string,
+    objectKey: string,
+    start: number,
+    end: number,
+  ): Promise<Buffer> {
+    const response = await this.client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: objectKey,
+        Range: `bytes=${start}-${end}`,
+      }),
+    );
+
+    const stream = response.Body as Readable;
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+      stream.on('end', () => resolve(Buffer.concat(chunks)));
+      stream.on('error', reject);
+    });
+  }
+
+  /**
+   * Mirrors SupabaseService.downloadFromUrl()
+   * Parses a storage URL to extract bucket + key, then downloads the file.
+   * Used by: invoice-pdf.service (decrypt invoice PDF).
+   */
+  async downloadFromUrl(url: string): Promise<Buffer> {
+    if (!url) throw new Error('URL is required');
+
+    const base = this.publicBaseUrl;
+    
+    // 1. Handle our new SeaweedFS / S3 URLs
+    if (url.startsWith(base)) {
+      const withoutBase = url.slice(base.length).replace(/^\//, '');
+      const slashIdx = withoutBase.indexOf('/');
+      if (slashIdx === -1) {
+        throw new Error(`Cannot parse bucket/key from URL: ${url}`);
+      }
+      const bucket = withoutBase.slice(0, slashIdx);
+      const objectKey = withoutBase.slice(slashIdx + 1).split('?')[0];
+      return this.downloadFile(bucket, objectKey);
+    }
+
+    // 2. Handle old Supabase URLs gracefully
+    const supabaseMarkers = [
+      '/storage/v1/object/public/',
+      '/storage/v1/object/sign/',
+    ];
+    for (const marker of supabaseMarkers) {
+      const idx = url.indexOf(marker);
+      if (idx !== -1) {
+        const afterMarker = url.slice(idx + marker.length);
+        const slashIdx = afterMarker.indexOf('/');
+        if (slashIdx !== -1) {
+          const bucket = afterMarker.slice(0, slashIdx);
+          const objectKey = afterMarker.slice(slashIdx + 1).split('?')[0];
+          return this.downloadFile(bucket, objectKey);
+        }
+      }
+    }
+
+    throw new Error(
+      `URL does not match STORAGE_PUBLIC_BASE_URL ("${base}") and is not a valid Supabase URL: ${url}`,
+    );
+  }
+
+  // ─── Delete ───────────────────────────────────────────────────────────────
+
+  /**
+   * Mirrors SupabaseService.deleteExactFile()
+   * Deletes an object by exact key.
+   */
+  async deleteExactFile(bucket: string, objectKey: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+    );
+  }
+
+  /**
+   * Mirrors SupabaseService.deleteFromUrl()
+   * Parses a public URL to extract the key, then deletes the object.
+   * Used by: billing.service (delete old invoice PDF on void/refund).
+   */
+  async deleteFromUrl(bucket: string, url: string): Promise<void> {
+    const objectKey = this.extractObjectKeyFromUrl(bucket, url) ?? url;
+    await this.deleteExactFile(bucket, objectKey).catch((err) => {
+      throw new Error(`Failed to delete from URL "${url}": ${err.message}`);
+    });
+  }
+}

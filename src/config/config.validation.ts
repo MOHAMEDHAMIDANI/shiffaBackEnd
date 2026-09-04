@@ -87,4 +87,15 @@ export const configValidationSchema = Joi.object({
   ELASTICSEARCH_CLINIC_INDEX: Joi.string().default('clinics'),
   ELASTICSEARCH_DOCTOR_INDEX: Joi.string().default('doctors'),
   ELASTICSEARCH_BRANCH_INDEX: Joi.string().default('branches'),
+
+  // ── File Storage (SeaweedFS / S3-compatible) ─────────────────────────────
+  // Point at any S3-compatible store: local SeaweedFS, Cloudflare R2, AWS S3, etc.
+  STORAGE_ENDPOINT: Joi.string().default('http://localhost:8333'),
+  STORAGE_ACCESS_KEY: Joi.string().default('shiffa_local_access_key'),
+  STORAGE_SECRET_KEY: Joi.string().default('shiffa_local_secret_key_32chars!!'),
+  STORAGE_REGION: Joi.string().default('us-east-1'),
+  // Public base URL used to build direct links for public buckets (profile).
+  // In prod this should be https://storage.yourdomain.com or your reverse-proxy URL.
+  STORAGE_PUBLIC_BASE_URL: Joi.string().default('http://localhost:8333'),
 }).options({ allowUnknown: true });
+
