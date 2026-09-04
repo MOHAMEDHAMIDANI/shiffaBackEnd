@@ -116,10 +116,20 @@ export class MedicationCatalogRepository {
         .getMany();
     }
 
-    // Combine results and add source field
+    // Combine results and add source field, mapping nom_de_marque to name and dci to genericName
     const results = [
-      ...privateMedications.map((m) => ({ ...m, source: 'personal' })),
-      ...globalMedications.map((m) => ({ ...m, source: 'verified' })),
+      ...privateMedications.map((m) => ({
+        ...m,
+        source: 'personal',
+        name: m.nom_de_marque,
+        genericName: m.dci,
+      })),
+      ...globalMedications.map((m) => ({
+        ...m,
+        source: 'verified',
+        name: m.nom_de_marque,
+        genericName: m.dci,
+      })),
     ];
 
     // Final limit and return

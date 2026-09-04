@@ -8,6 +8,7 @@ import {
   Post,
   UseGuards,
   Query,
+  Req,
 } from '@nestjs/common';
 import { ParseUUIDPipe } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
@@ -39,21 +40,46 @@ export class ClinicStockController {
     return this.service.findAll();
   }
 
+  @Post('movement')
+  applyMovement(@Req() req: any, @Body() dto: any) {
+    dto.userId = req.user?.sub;
+    return this.service.applyMovement(dto);
+  }
+
+  @Get(':id/history')
+  getHistory(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.service.findHistory(id);
+  }
+
   @Get(':id')
   findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.findOne(id);
   }
 
+  @Get('branch/:branchId/pending-returns')
+  getPendingReturns(@Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string) {
+    return this.service.findPendingReturns(branchId);
+  }
+
+  @Get('branch/:branchId/audit')
+  getAuditLog(@Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string) {
+    return this.service.findAuditLog(branchId);
+  }
+
   @Patch(':id')
   update(
+    @Req() req: any,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateClinicStockDto,
   ) {
-    return this.service.update(id, dto);
+    return this.service.update(id, dto, req.user?.sub);
   }
 
   @Delete(':id')
-  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.service.remove(id);
+  remove(
+    @Req() req: any,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.service.remove(id, req.user?.sub);
   }
 }

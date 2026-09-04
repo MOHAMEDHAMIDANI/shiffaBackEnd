@@ -1,16 +1,23 @@
 import { Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ClinicMedicationStockEntity } from './entity/clinic_medication_stock.entity';
+import { ClinicStockMovementEntity } from 'src/clinic_stock/entity/clinic_stock_movement.entity';
+import { ClinicStockAuditEntity } from 'src/clinic_stock/entity/clinic_stock_audit.entity';
 import { CreateClinicMedicationStockDto } from './dto/create-clinic_medication_stock.dto';
 import { UpdateClinicMedicationStockDto } from './dto/update-clinic_medication_stock.dto';
+import { CreateClinicStockMovementDto } from 'src/clinic_stock/dto/create-clinic_stock_movement.dto';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { stock_status } from 'src/common/enum/all.enum';
+import { stock_item_type, stock_status } from 'src/common/enum/all.enum';
 
 @Injectable()
 export class ClinicMedicationStockRepository {
   constructor(
     @InjectRepository(ClinicMedicationStockEntity)
     private readonly clinicMedicationStockRepository: Repository<ClinicMedicationStockEntity>,
+    @InjectRepository(ClinicStockMovementEntity)
+    private readonly stockMovementRepository: Repository<ClinicStockMovementEntity>,
+    @InjectRepository(ClinicStockAuditEntity)
+    private readonly auditRepository: Repository<ClinicStockAuditEntity>,
   ) {}
 
   async create(
@@ -50,6 +57,7 @@ export class ClinicMedicationStockRepository {
   async findOne(id: string): Promise<ClinicMedicationStockEntity> {
     const found = await this.clinicMedicationStockRepository.findOne({
       where: { id },
+      relations: ['medication'],
     });
     if (!found) throw new NotFoundException('Medication stock item not found');
     return found;
@@ -61,13 +69,37 @@ export class ClinicMedicationStockRepository {
   ): Promise<ClinicMedicationStockEntity> {
     const existing = await this.findOne(id);
     Object.assign(existing, dto);
-    return this.clinicMedicationStockRepository.save(existing);
+    if (dto.medicationId === null) {
+      existing.medication = null;
+    }
+    await this.clinicMedicationStockRepository.save(existing);
+    return this.findOne(id);
+  }
+
+  async createMovement(
+    dto: CreateClinicStockMovementDto,
+  ): Promise<ClinicStockMovementEntity> {
+    const movement = this.stockMovementRepository.create(dto as any);
+    return this.stockMovementRepository.save(movement as any);
+  }
+
+  async updateMovement(id: string, attrs: Partial<ClinicStockMovementEntity>) {
+    await this.stockMovementRepository.update(id, attrs);
   }
 
   async remove(id: string): Promise<void> {
     const res = await this.clinicMedicationStockRepository.delete(id);
     if (!res.affected)
       throw new NotFoundException('Medication stock item not found');
+  }
+
+  async createAudit(data: Partial<ClinicStockAuditEntity>): Promise<ClinicStockAuditEntity> {
+    const audit = this.auditRepository.create(data);
+    return this.auditRepository.save(audit);
+  }
+
+  async findOneMovement(id: string): Promise<ClinicStockMovementEntity> {
+    return this.stockMovementRepository.findOne({ where: { id } });
   }
 
   async findByClinicAndMedicationId(
@@ -121,5 +153,13 @@ export class ClinicMedicationStockRepository {
         where: { id: clinicId },
         relations: ['owner'],
       });
+  }
+
+  async findMovementHistory(itemId: string) {
+    return this.stockMovementRepository.find({
+      where: { itemId, itemType: stock_item_type.MEDICATION },
+      relations: ['user', 'recipientUser', 'returnedByUser'],
+      order: { createdAt: 'DESC' },
+    });
   }
 }

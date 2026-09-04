@@ -121,6 +121,18 @@ export enum stock_status {
   DISCONTINUED = 'DISCONTINUED',
 }
 
+export enum stock_item_type {
+  SUPPLY = 'SUPPLY',
+  MEDICATION = 'MEDICATION',
+}
+
+export enum stock_movement_type {
+  RESTOCK = 'RESTOCK',
+  WITHDRAW = 'WITHDRAW',
+  RETURN = 'RETURN',
+  ADJUSTMENT = 'ADJUSTMENT',
+}
+
 export enum clinic_type {
   GENERAL = 'GENERAL',
   SPECIALIZED = 'SPECIALIZED',
