@@ -8,7 +8,7 @@ import * as path from 'path';
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const SUPABASE_BASE = 'https://vmvqahiblzsnlqbrywow.supabase.co/storage/v1/object/public';
+const SUPABASE_BASE = 'https://dufgsyxloggvufwnxrtz.supabase.co/storage/v1/object/public';
 let NEW_BASE = process.env.STORAGE_PUBLIC_BASE_URL || 'http://localhost:8333';
 NEW_BASE = NEW_BASE.replace(/\/$/, '');
 
