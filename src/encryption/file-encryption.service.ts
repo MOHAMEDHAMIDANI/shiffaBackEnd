@@ -7,6 +7,9 @@ import { Transform, TransformCallback } from 'stream';
 import { pipeline } from 'stream/promises';
 import { KeyManagementService } from './key-management.service';
 import { ChunkManifest, ChunkMeta } from './chunk-manifest.interface';
+import { join } from 'path';
+const Piscina = require('piscina');
+import type { DecryptChunkArgs } from './decryption.worker';
 
 interface EncryptedFileMetadata {
   versionTag: string; // Changed from version: number to versionTag: string
@@ -25,10 +28,14 @@ export class FileEncryptionService {
   private readonly logger = new Logger(FileEncryptionService.name);
   private readonly algorithm = 'aes-256-gcm';
   private readonly ivLength = 16;
-  /** 1 MB per chunk — tune if typical medical docs are much larger/smaller. */
   private readonly CHUNK_SIZE = 1_048_576;
+  private readonly pool: any;
 
-  constructor(private readonly keyManagementService: KeyManagementService) {}
+  constructor(private readonly keyManagementService: KeyManagementService) {
+    this.pool = new Piscina({
+      filename: join(__dirname, 'decryption.worker' + (__filename.endsWith('.ts') ? '.ts' : '.js')),
+    });
+  }
 
   /** Returns the currently active encryption key version tag (e.g. 'v1', 'v2'). */
   getActiveKeyVersion(): string {
@@ -242,6 +249,37 @@ export class FileEncryptionService {
       );
     }
   }
+
+  /**
+   * Decrypts a single chunk using a worker thread to avoid blocking the main event loop.
+   */
+  async decryptChunkAtAsync(
+    chunkCiphertext: Buffer,
+    chunkMeta: ChunkMeta,
+    baseIv: Buffer,
+    key: Buffer,
+  ): Promise<Buffer> {
+    try {
+      // Pass the raw Uint8Array buffers directly to Piscina (avoids structured cloning overhead of Buffer class instances across some Node versions)
+      const args: DecryptChunkArgs = {
+        chunkCiphertext: new Uint8Array(chunkCiphertext),
+        chunkMeta,
+        baseIv: new Uint8Array(baseIv),
+        key: new Uint8Array(key),
+      };
+      
+      const result = await this.pool.run(args);
+      return Buffer.from(result);
+    } catch (error: any) {
+      this.logger.error(
+        `Chunk ${chunkMeta.index} async decryption failed: ${error.message}`,
+      );
+      throw new Error(
+        `Chunk ${chunkMeta.index} async decryption failed — data may be corrupted`,
+      );
+    }
+  }
+
 
   /**
    * Encrypts the manifest JSON using a single-shot AES-256-GCM call (same as encryptBuffer).

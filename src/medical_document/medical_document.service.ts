@@ -717,7 +717,7 @@ export class MedicalDocumentService {
             meta.ciphertextOffset,
             meta.ciphertextOffset + meta.ciphertextLength - 1,
           );
-          const plainChunk = this.fileEncryptionService.decryptChunkAt(
+          const plainChunk = await this.fileEncryptionService.decryptChunkAtAsync(
             ciphertext,
             meta,
             baseIv,
