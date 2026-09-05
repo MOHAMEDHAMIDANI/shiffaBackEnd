@@ -694,31 +694,49 @@ export class MedicalDocumentService {
       'Content-Length': end - start + 1,
     });
 
+    // ── Parallel chunk fetch with ordered streaming ────────────────────────
+    // Fetches up to 8 encrypted chunks simultaneously from SeaweedFS,
+    // then decrypts and streams them in order. Eliminates sequential round-trip
+    // latency which caused timeouts on large DICOM files.
+    const CONCURRENCY = 8;
+    const chunkIndices = [];
     for (let i = firstChunk; i <= lastChunk; i++) {
-      const meta = manifest.chunks[i];
-      // Note: downloadFileRange args: start, end (inclusive)
-      const ciphertext = await this.storageService.downloadFileRange(
-        'medoc',
-        `${doc.storagePath}.enc`,
-        meta.ciphertextOffset,
-        meta.ciphertextOffset + meta.ciphertextLength - 1,
-      );
-
-      const plainChunk = this.fileEncryptionService.decryptChunkAt(
-        ciphertext,
-        meta,
-        baseIv,
-        key,
-      );
-
-      // Trim to the requested byte range on the first/last chunk
-      const chunkStart = i * manifest.chunkSize;
-      const sliceStart = i === firstChunk ? start - chunkStart : 0;
-      const sliceEnd =
-        i === lastChunk ? end - chunkStart + 1 : plainChunk.length;
-
-      res.write(plainChunk.subarray(sliceStart, sliceEnd));
+      chunkIndices.push(i);
     }
+
+    for (let batch = 0; batch < chunkIndices.length; batch += CONCURRENCY) {
+      const batchIndices = chunkIndices.slice(batch, batch + CONCURRENCY);
+
+      // Fetch all chunks in this batch in parallel
+      const batchResults = await Promise.all(
+        batchIndices.map(async (i) => {
+          const meta = manifest.chunks[i];
+          const ciphertext = await this.storageService.downloadFileRange(
+            'medoc',
+            `${doc.storagePath}.enc`,
+            meta.ciphertextOffset,
+            meta.ciphertextOffset + meta.ciphertextLength - 1,
+          );
+          const plainChunk = this.fileEncryptionService.decryptChunkAt(
+            ciphertext,
+            meta,
+            baseIv,
+            key,
+          );
+          return { i, plainChunk };
+        }),
+      );
+
+      // Write in order (Promise.all preserves order)
+      for (const { i, plainChunk } of batchResults) {
+        const chunkStart = i * manifest.chunkSize;
+        const sliceStart = i === firstChunk ? start - chunkStart : 0;
+        const sliceEnd =
+          i === lastChunk ? end - chunkStart + 1 : plainChunk.length;
+        res.write(plainChunk.subarray(sliceStart, sliceEnd));
+      }
+    }
+
     res.end();
   }
 
