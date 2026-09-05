@@ -66,7 +66,7 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 2G
 
   frontend:
     build:
@@ -218,6 +218,7 @@ services:
     depends_on:
       - backend
       - frontend
+      - seaweedfs-s3
     networks:
       - shiffa-internal
     healthcheck:

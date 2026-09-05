@@ -36,21 +36,37 @@ async function main() {
     `, [SUPABASE_BASE, NEW_BASE, `${SUPABASE_BASE}%`]);
     console.log(`Updated ${usersRes[1]} users.`);
 
-    // 2. Clinics (logoImageUrl)
+    // 2. Clinic table (logoImageUrl)
     const clinicsLogoRes = await dataSource.query(`
       UPDATE clinic 
       SET "logoImageUrl" = REPLACE("logoImageUrl", $1, $2)
       WHERE "logoImageUrl" LIKE $3
     `, [SUPABASE_BASE, NEW_BASE, `${SUPABASE_BASE}%`]);
-    console.log(`Updated ${clinicsLogoRes[1]} clinic logos.`);
+    console.log(`Updated ${clinicsLogoRes[1]} clinic logos (clinic table).`);
 
-    // 3. Clinics (bannerImageUrl)
+    // 3. Clinic table (bannerImageUrl)
     const clinicsBannerRes = await dataSource.query(`
       UPDATE clinic 
       SET "bannerImageUrl" = REPLACE("bannerImageUrl", $1, $2)
       WHERE "bannerImageUrl" LIKE $3
     `, [SUPABASE_BASE, NEW_BASE, `${SUPABASE_BASE}%`]);
-    console.log(`Updated ${clinicsBannerRes[1]} clinic banners.`);
+    console.log(`Updated ${clinicsBannerRes[1]} clinic banners (clinic table).`);
+
+    // 4. Clinic branch (logoImageUrl)
+    const branchLogoRes = await dataSource.query(`
+      UPDATE clinic_branch
+      SET "logoImageUrl" = REPLACE("logoImageUrl", $1, $2)
+      WHERE "logoImageUrl" LIKE $3
+    `, [SUPABASE_BASE, NEW_BASE, `${SUPABASE_BASE}%`]);
+    console.log(`Updated ${branchLogoRes[1]} branch logos.`);
+
+    // 5. Clinic branch (bannerImageUrl)
+    const branchBannerRes = await dataSource.query(`
+      UPDATE clinic_branch
+      SET "bannerImageUrl" = REPLACE("bannerImageUrl", $1, $2)
+      WHERE "bannerImageUrl" LIKE $3
+    `, [SUPABASE_BASE, NEW_BASE, `${SUPABASE_BASE}%`]);
+    console.log(`Updated ${branchBannerRes[1]} branch banners.`);
 
     // 4. Invoices (pdf_url)
     const invoicesRes = await dataSource.query(`

@@ -314,59 +314,50 @@ export class MedicalDocumentService {
       hashCtx.update(chunk);
     });
 
-    // Collect all encrypted output chunks
-    const ciphertextParts: Buffer[] = [];
-    chunkStream.on('data', (chunk: Buffer) => ciphertextParts.push(chunk));
+    // Pipe file into chunk stream
+    fileStream.pipe(chunkStream);
 
+    // ── Step 2: stream ciphertext directly to storage ──────────────────────
+    let uploadedEnc = false;
+    let uploadedManifest = false;
     let manifestReceived: any = null;
+
     chunkStream.on('manifest-ready', (manifest) => {
       manifestReceived = manifest;
     });
 
-    // Pipe and wait for the transform to fully finish
-    await new Promise<void>((resolve, reject) => {
-      chunkStream.on('finish', resolve);
-      chunkStream.on('error', reject);
-      fileStream.on('error', reject);
-      fileStream.pipe(chunkStream);
-    });
-
-    const ciphertext = Buffer.concat(ciphertextParts);
-    const fileHash = hashCtx.digest('hex');
-
-    if (isZip) {
-      if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504b0304) {
-        throw new BadRequestException('Invalid ZIP file format.');
-      }
-    }
-
-    if (!manifestReceived) {
-      throw new Error(
-        'ChunkEncryptionStream did not emit manifest-ready — possible empty file',
-      );
-    }
-
-    // ── Step 2: duplicate check ─────────────────────────────────────────────
-    const existingDoc =
-      await this.documentRepository.findDocumentByHash(fileHash);
-    if (existingDoc) {
-      throw new ConflictException(
-        `Document with this hash already exists (ID: ${existingDoc.id})`,
-      );
-    }
-
-    let uploadedEnc = false;
-    let uploadedManifest = false;
-
     try {
-      // ── Step 3: upload ciphertext ───────────────────────────────────────────
-      await this.storageService.uploadExactBuffer(
+      // This waits for the stream to fully encrypt and upload to SeaweedFS
+      await this.storageService.uploadExactStream(
         'medoc',
         `${storagePath}.enc`,
-        ciphertext,
+        chunkStream,
         'application/octet-stream',
       );
       uploadedEnc = true;
+
+      const fileHash = hashCtx.digest('hex');
+
+      if (isZip) {
+        if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504b0304) {
+          throw new BadRequestException('Invalid ZIP file format.');
+        }
+      }
+
+      if (!manifestReceived) {
+        throw new Error(
+          'ChunkEncryptionStream did not emit manifest-ready — possible empty file',
+        );
+      }
+
+      // ── Step 3: duplicate check (after upload, using the final hash) ────────
+      const existingDoc =
+        await this.documentRepository.findDocumentByHash(fileHash);
+      if (existingDoc) {
+        throw new ConflictException(
+          `Document with this hash already exists (ID: ${existingDoc.id})`,
+        );
+      }
 
       // ── Step 4: encrypt + upload manifest ──────────────────────────────────
       const {

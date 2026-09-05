@@ -9,6 +9,7 @@ import {
   HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Upload } from '@aws-sdk/lib-storage';
 import { Readable } from 'stream';
 
 export interface UploadFileOptions {
@@ -224,6 +225,33 @@ export class StorageService implements OnModuleInit {
       }),
     );
     return { message: 'Buffer uploaded successfully', path: objectKey };
+  }
+
+  /**
+   * Uploads a Readable stream directly to SeaweedFS without buffering the whole 
+   * file in memory. Prevents OOM kills on large DICOM uploads.
+   */
+  async uploadExactStream(
+    bucket: string,
+    objectKey: string,
+    stream: Readable,
+    contentType = 'application/octet-stream',
+  ): Promise<{ message: string; path: string }> {
+    const upload = new Upload({
+      client: this.client,
+      params: {
+        Bucket: bucket,
+        Key: objectKey,
+        Body: stream,
+        ContentType: contentType,
+      },
+      // Optional: limit queue size if needed to control memory
+      queueSize: 4, 
+      partSize: 5 * 1024 * 1024, // 5MB parts
+    });
+
+    await upload.done();
+    return { message: 'Stream uploaded successfully', path: objectKey };
   }
 
   // ─── Download ─────────────────────────────────────────────────────────────
