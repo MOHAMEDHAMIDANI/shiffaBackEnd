@@ -1093,6 +1093,49 @@ export class ClinicQueueService {
     return this.queueRepo.getDisplayData(branchId, doctorId);
   }
 
+  async getPublicTicketStatus(ticketId: string): Promise<any> {
+    const ticket = await this.queueRepo.getTicket(ticketId);
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+    
+    let position = 0;
+    let estimatedWaitMinutes = 0;
+
+    if (ticket.status === queue_ticket_status.WAITING || ticket.status === queue_ticket_status.CALLED) {
+       position = await this.queueRepo.getQueuePosition(ticketId);
+       const session = await this.queueRepo.getSession(ticket.queueSessionId);
+       estimatedWaitMinutes = this.calculateEstimatedWait(
+         session.avgServiceTimeMinutes,
+         position,
+       );
+    }
+
+    const patientName = ticket.patientName || 'Patient';
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+
+    return {
+      id: ticket.id,
+      ticketDisplay: ticket.ticketDisplay,
+      ticketNumber: ticket.ticketNumber,
+      status: ticket.status,
+      entryType: ticket.entryType,
+      priorityScore: ticket.priorityScore,
+      joinedAt: ticket.joinedAt,
+      calledAt: ticket.calledAt,
+      serviceStartAt: ticket.serviceStartAt,
+      serviceEndAt: ticket.serviceEndAt,
+      patientName: patientName,
+      patientPhone: ticket.patientPhone,
+      position,
+      estimatedWaitMinutes,
+      clinicName: session?.clinic?.name || session?.branch?.clinic?.name || ticket.queueSession?.clinic?.name || 'Clinique',
+      branchName: session?.branch?.address || session?.branch?.wilaya || '',
+      branchPhone: session?.branch?.phoneNumber || '',
+      doctorName: session?.doctor?.user ? `${session.doctor.user.lastName || ''} ${session.doctor.user.firstName || ''}`.trim() : null
+    };
+  }
+
   // ==================== Shared Branch Queue ====================
 
   async joinBranchQueue(

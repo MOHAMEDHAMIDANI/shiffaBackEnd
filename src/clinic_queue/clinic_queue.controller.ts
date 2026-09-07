@@ -288,6 +288,13 @@ export class ClinicQueueController {
     return this.queueService.getTicketHistory(req['user'].sub);
   }
 
+  @Get('ticket/:ticketId/public')
+  @Public()
+  @ApiOperation({ summary: 'Public ticket tracking page (real-time position)' })
+  getPublicTicketStatus(@Param('ticketId') ticketId: string) {
+    return this.queueService.getPublicTicketStatus(ticketId);
+  }
+
   // ==================== Display Endpoints (Public) ====================
 
   @Get('branch/:branchId/display')
