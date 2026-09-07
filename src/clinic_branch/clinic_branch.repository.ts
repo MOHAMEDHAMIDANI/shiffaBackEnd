@@ -224,6 +224,46 @@ export class ClinicBranchRepository {
       ],
     });
   }
+
+  /** Find doctors actively associated with any of the branches — public-safe fields. */
+  async findActiveDoctorsByBranchIds(
+    branchIds: string[],
+  ): Promise<DoctorBranchAssociationEntity[]> {
+    if (!branchIds || branchIds.length === 0) return [];
+    return this.assocRepository.find({
+      where: {
+        branchId: In(branchIds),
+        isActive: true,
+        doctor: {
+          isAvailable: true,
+          user: {
+            isActive: true,
+          },
+        },
+      },
+      relations: [
+        'doctor',
+        'doctor.user',
+        'doctor.associations',
+        'doctor.associations.branch',
+        'doctor.associations.branch.clinic',
+        'doctor.availabilities',
+      ],
+    });
+  }
+
+  /** Find clinic by subdomain (case-insensitive fallback) */
+  async findClinicBySubdomain(subdomain: string): Promise<ClinicEntity | null> {
+    const clean = subdomain.trim();
+    const clinicRepo = this.clinicBranchRepository.manager.getRepository(ClinicEntity);
+    return clinicRepo.findOne({
+      where: [
+        { subdomain: clean.toLowerCase() },
+        { subdomain: clean },
+      ],
+      relations: ['branches'],
+    });
+  }
   async save(branch: ClinicBranchEntity): Promise<ClinicBranchEntity> {
     return this.clinicBranchRepository.save(branch);
   }

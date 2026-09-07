@@ -74,6 +74,88 @@ export class ClinicBranchService {
     };
   }
 
+  /**
+   * Public clinic portfolio by subdomain — no auth required.
+   * Returns clinic data + all branches + all doctors from those branches.
+   */
+  async getPublicClinicProfile(
+    subdomain: string,
+  ): Promise<PublicBranchProfileDto> {
+    const clinic = await this.repo.findClinicBySubdomain(subdomain);
+    if (!clinic) throw new NotFoundException('Clinic not found');
+
+    const branches = await this.repo.findActiveByClinicId(clinic.id);
+    const mainBranch = branches.find((b) => b.isMainBranch) ?? branches[0];
+
+    const branchIds = branches.map((b) => b.id);
+    const associations = await this.repo.findActiveDoctorsByBranchIds(branchIds);
+
+    const seenDoctorIds = new Set<string>();
+    const doctors: PublicBranchDoctorDto[] = [];
+    for (const assoc of associations) {
+      if (assoc.doctor && !seenDoctorIds.has(assoc.doctor.id)) {
+        seenDoctorIds.add(assoc.doctor.id);
+        doctors.push(this.mapDoctor(assoc));
+      }
+    }
+
+    const reviews = mainBranch
+      ? await this.ratingRepository.findByBranch(mainBranch.id)
+      : [];
+
+    return {
+      id: mainBranch ? mainBranch.id : clinic.id,
+      address: mainBranch?.address ?? '',
+      wilaya: mainBranch?.wilaya ?? null,
+      commune: mainBranch?.commune ?? null,
+      phoneNumber: mainBranch?.phoneNumber ?? null,
+      email: mainBranch?.email ?? null,
+      rating: mainBranch ? mainBranch.rating : 0,
+      ratingCount: mainBranch ? mainBranch.ratingCount : 0,
+      isMainBranch: true,
+      openingTime: mainBranch?.openingTime ?? '08:00',
+      closingTime: mainBranch?.closingTime ?? '17:00',
+      openDays: mainBranch?.openDays ?? null,
+      closedDays: mainBranch?.closedDays ?? null,
+      openState: mainBranch?.openState ?? false,
+      acceptedInsurance: mainBranch?.acceptedInsurance ?? [],
+      logoImageUrl: clinic.logoImageUrl ?? mainBranch?.logoImageUrl ?? null,
+      bannerImageUrl: clinic.bannerImageUrl ?? mainBranch?.bannerImageUrl ?? null,
+      services: mainBranch?.services ?? null,
+      appointmentPreferences: mainBranch?.appointmentPreferences ?? null,
+      clinic: {
+        id: clinic.id,
+        name: clinic.name,
+        description: clinic.description,
+        type: clinic.type,
+        logoImageUrl: clinic.logoImageUrl ?? null,
+        bannerImageUrl: clinic.bannerImageUrl ?? null,
+        faqs: clinic.faqs ?? [],
+        biography: clinic.biography ?? null,
+        isVerified: clinic.isVerified,
+        subdomain: clinic.subdomain,
+      },
+      siblingBranches: branches.map(this.mapSiblingBranch),
+      doctors,
+      reviews: reviews.map((r: any) => ({
+        rating: r.rating,
+        comment: r.comment,
+        createdAt: r.createdAt,
+        user: {
+          name: r.user
+            ? (r.user.name ?? `${r.user.firstName} ${r.user.lastName}`)
+            : '',
+          profileImageUrl: r.user?.profileImageUrl ?? '',
+        },
+      })),
+      faqs:
+        clinic.faqs && Array.isArray(clinic.faqs) && clinic.faqs.length > 0
+          ? clinic.faqs
+          : (mainBranch?.faqs ?? []),
+      avgTime: mainBranch?.appointmentDuration ?? null,
+    };
+  }
+
   private mapClinic(branch: ClinicBranchEntity): PublicBranchClinicDto {
     const c = branch.clinic;
     return {

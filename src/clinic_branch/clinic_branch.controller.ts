@@ -44,4 +44,13 @@ export class ClinicBranchController {
   ): Promise<PublicBranchProfileDto> {
     return this.service.getPublicBranchProfile(id);
   }
+
+  /** Public — returns clinic portfolio page data by clinic subdomain. */
+  @Get('public/clinic/:subdomain')
+  @Public()
+  getPublicClinic(
+    @Param('subdomain') subdomain: string,
+  ): Promise<PublicBranchProfileDto> {
+    return this.service.getPublicClinicProfile(subdomain);
+  }
 }
