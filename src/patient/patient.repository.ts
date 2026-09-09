@@ -427,6 +427,7 @@ export class patientRepository {
         p.user?.email,
         p.firstName,
         p.lastName,
+        p.phoneNumber,
         formatSearchDate(p.dateOfBirth),
         p.gender,
         formatSearchDate(p.createdAt),

@@ -32,6 +32,11 @@ export class CreatePatientDto {
   @IsOptional()
   lastName?: string;
 
+  @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  phoneNumber?: string;
+
   @IsDateString()
   @IsOptional()
   dateOfBirth?: string;
