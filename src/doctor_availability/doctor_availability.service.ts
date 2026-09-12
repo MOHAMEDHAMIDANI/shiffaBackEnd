@@ -73,6 +73,7 @@ export class DoctorAvailabilityService {
       endTime: end,
       breakStartTime: breakStart,
       breakEndTime: breakEnd,
+      slotDuration: this.sanitizeSlotDuration(dto.slotDuration) ?? '30 minutes',
     };
 
     const createdSchedules = await Promise.all(
@@ -161,6 +162,7 @@ export class DoctorAvailabilityService {
       endTime: end,
       breakStartTime: breakStart,
       breakEndTime: breakEnd,
+      slotDuration: this.sanitizeSlotDuration(dto.slotDuration),
     };
 
     const result = await this.doctorAvailabilityRepository.update(
@@ -784,6 +786,44 @@ export class DoctorAvailabilityService {
     return `${hours.toString().padStart(2, '0')}:${minutes
       .toString()
       .padStart(2, '0')}`;
+  }
+
+  private sanitizeSlotDuration(slotDuration?: any): string | undefined {
+    if (slotDuration === undefined) {
+      return undefined;
+    }
+    if (!slotDuration) {
+      return '30 minutes';
+    }
+    if (typeof slotDuration === 'number') {
+      return `${slotDuration > 0 ? slotDuration : 30} minutes`;
+    }
+    if (typeof slotDuration === 'object') {
+      const hours = Number(slotDuration.hours || 0);
+      const minutes = Number(slotDuration.minutes || 0);
+      const total = hours * 60 + minutes;
+      return `${total > 0 ? total : 30} minutes`;
+    }
+    const str = String(slotDuration).trim();
+    if (str.includes('[object Object]')) {
+      return '30 minutes';
+    }
+    if (str.includes(':')) {
+      const parts = str.split(':');
+      const h = parseInt(parts[0], 10) || 0;
+      const m = parseInt(parts[1], 10) || 0;
+      const total = h * 60 + m;
+      return `${total > 0 ? total : 30} minutes`;
+    }
+    const hourMatch = str.match(/(\d+)\s*(hour|hours|hr|hrs|h)/i);
+    if (hourMatch) {
+      return `${(parseInt(hourMatch[1], 10) || 0) * 60} minutes`;
+    }
+    const match = str.match(/\d+/);
+    if (match) {
+      return `${parseInt(match[0], 10) || 30} minutes`;
+    }
+    return '30 minutes';
   }
 
   /**

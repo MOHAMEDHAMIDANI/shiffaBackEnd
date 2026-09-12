@@ -99,8 +99,17 @@ export class BillingController {
   async getDoctorPerformanceReport(
     @GetUserClinicId() clinicId: string,
     @Query('branchId') branchId?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
   ) {
-    return this.reportsService.getDoctorPerformanceReport(clinicId, branchId);
+    const start = startDate ? new Date(startDate) : undefined;
+    const end = endDate ? new Date(endDate) : undefined;
+    return this.reportsService.getDoctorPerformanceReport(
+      clinicId,
+      branchId,
+      start,
+      end,
+    );
   }
 
   @Get('reports/patients')

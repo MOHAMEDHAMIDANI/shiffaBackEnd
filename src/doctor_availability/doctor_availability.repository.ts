@@ -73,7 +73,8 @@ export class DoctorAvailabilityRepository {
       availability.isAvailable = payload.isAvailable;
     }
     if (payload.slotDuration !== undefined) {
-      availability.slotDuration = payload.slotDuration;
+      const val = String(payload.slotDuration);
+      availability.slotDuration = val.includes('[object Object]') ? '30 minutes' : payload.slotDuration;
     }
     if (payload.maxPatientsPerSlot !== undefined) {
       availability.maxPatientsPerSlot = payload.maxPatientsPerSlot;

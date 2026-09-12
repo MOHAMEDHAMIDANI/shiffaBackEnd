@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between } from 'typeorm';
+import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
 import { InvoiceEntity } from './entity/invoice.entity';
 import { BillingPaymentEntity } from './entity/payment.entity';
 import { invoice_status } from 'src/common/enum/all.enum';
@@ -119,13 +119,25 @@ export class BillingReportsService {
     return buckets;
   }
 
-  async getDoctorPerformanceReport(clinicId: string, branchId?: string) {
+  async getDoctorPerformanceReport(
+    clinicId: string,
+    branchId?: string,
+    startDate?: Date,
+    endDate?: Date,
+  ) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
+    if (startDate && endDate) {
+      whereClause.createdAt = Between(startDate, endDate);
+    } else if (startDate) {
+      whereClause.createdAt = MoreThanOrEqual(startDate);
+    } else if (endDate) {
+      whereClause.createdAt = LessThanOrEqual(endDate);
+    }
 
     const invoices = await this.invoiceRepo.find({
       where: whereClause,
-      relations: ['doctor'],
+      relations: ['doctor', 'doctor.user'],
     });
 
     const doctorMap = new Map<
@@ -171,6 +183,7 @@ export class BillingReportsService {
 
     return {
       type: 'doctor',
+      period: startDate && endDate ? { startDate, endDate } : null,
       doctors: Array.from(doctorMap.values()).sort(
         (a, b) => b.totalBilled - a.totalBilled,
       ),
