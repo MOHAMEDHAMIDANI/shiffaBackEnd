@@ -69,21 +69,20 @@ export class ClinicMemberService {
    * Returns unique doctors (de-duped by doctorId).
    */
   async getClinicDoctors(clinicId: string, branchId?: string): Promise<any[]> {
-    // 1. Get all branch IDs for this clinic (or just the requested one if it belongs to the clinic)
-    const branches = await this.dataSource
-      .getRepository(ClinicBranchEntity)
-      .find({
-        where: {
-          clinicId,
-          isActive: true,
-          ...(branchId ? { id: branchId } : {}),
-        },
-        select: ['id'],
-      });
+    let branchIds: string[] = [];
+    if (branchId) {
+      branchIds = [branchId];
+    } else if (clinicId) {
+      const branches = await this.dataSource
+        .getRepository(ClinicBranchEntity)
+        .find({
+          where: { clinicId },
+          select: ['id'],
+        });
+      branchIds = branches.map((b) => b.id);
+    }
 
-    if (!branches.length) return [];
-
-    const branchIds = branches.map((b) => b.id);
+    if (!branchIds.length) return [];
 
     // 2. Get active doctor-branch associations for those branches
     const associations = await this.dataSource
@@ -92,7 +91,7 @@ export class ClinicMemberService {
       .leftJoinAndSelect('dba.doctor', 'doctor')
       .leftJoinAndSelect('doctor.user', 'user')
       .where('dba.branchId IN (:...branchIds)', { branchIds })
-      .andWhere('dba.isActive = :active', { active: true })
+      .andWhere('(dba.isActive = true OR dba.isActive IS NULL)')
       .getMany();
 
     // 3. De-duplicate by doctorId
