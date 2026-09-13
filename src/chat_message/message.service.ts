@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -19,6 +20,7 @@ import { StorageService } from 'src/storage/storage.service';
 
 @Injectable()
 export class MessageService {
+  private readonly logger = new Logger(MessageService.name);
   constructor(
     @InjectRepository(MessageEntity)
     private readonly messageRepo: Repository<MessageEntity>,
@@ -358,7 +360,7 @@ export class MessageService {
       params.file.originalname?.toLowerCase().endsWith('.dicom');
 
     const result = await this.storageService.uploadFile(params.file, {
-      bucket: 'medoc',
+      bucket: 'profile',
       folder: 'chat',
     });
 
@@ -402,25 +404,36 @@ export class MessageService {
       );
     }
 
+    const ext = doc.fileExtension?.toLowerCase() || '';
+    const docType = doc.documentType?.toUpperCase() || '';
     const isDicom =
-      doc.fileExtension?.toLowerCase() === 'dcm' ||
-      doc.fileExtension?.toLowerCase() === 'dicom' ||
-      doc.documentType?.toLowerCase() === 'dicom' ||
+      ext === 'dcm' ||
+      ext === 'dicom' ||
+      ext === 'zip' ||
+      docType === 'DICOM' ||
+      docType === 'DICOM_SERIES' ||
+      docType === 'RADIOLOGY' ||
+      (Array.isArray(doc.tags) && doc.tags.includes('dicom')) ||
       doc.fileUrl?.toLowerCase().includes('.dcm');
 
     const mimeType = isDicom
       ? 'application/dicom'
-      : doc.fileExtension?.toLowerCase() === 'pdf'
+      : ext === 'pdf'
       ? 'application/pdf'
-      : doc.fileExtension?.toLowerCase() === 'png'
+      : ext === 'png'
       ? 'image/png'
-      : doc.fileExtension?.toLowerCase() === 'jpg' ||
-        doc.fileExtension?.toLowerCase() === 'jpeg'
+      : ext === 'jpg' || ext === 'jpeg'
       ? 'image/jpeg'
       : 'application/octet-stream';
 
+    // Shared medical documents use the backend's authenticated decrypted download route,
+    // or fall back to doc.fileUrl if missing.
+    const sharedUrl = doc.id
+      ? `/medical-documents/${doc.id}/view`
+      : doc.fileUrl || '';
+
     const attachment = {
-      url: doc.fileUrl,
+      url: sharedUrl,
       fileName: doc.title || `Medical_Document.${doc.fileExtension || 'pdf'}`,
       fileSize: Number(doc.fileSize) || 0,
       mimeType,
@@ -524,6 +537,26 @@ export class MessageService {
 
 
 
+  /**
+   * Convert a legacy plain medoc URL into a backend proxy URL so the browser
+   * never directly hits the private S3 bucket (which causes AccessDenied or
+   * SignatureDoesNotMatch when the public host differs from the signing host).
+   *
+   * Returns a /chat/files/proxy?key=<objectKey> path that the backend serves
+   * by fetching from S3 server-side and streaming to the client.
+   */
+  private refreshMedocUrl(url: string | undefined | null): string {
+    if (!url) return url ?? '';
+    // Already a proxy URL — don't rewrite
+    if (url.startsWith('/chat/files/proxy')) return url;
+    // Only touch medoc bucket plain URLs (not profile/ or invoice/ bucket)
+    if (!url.includes('/medoc/')) return url;
+    const key = this.storageService.extractObjectKeyFromUrl('medoc', url);
+    if (!key) return url;
+    // Route through backend proxy — no signature required client-side
+    return `/chat/files/proxy?key=${encodeURIComponent(key)}`;
+  }
+
   async getMessages(params: {
     conversationId: string;
     userId: string;
@@ -558,7 +591,29 @@ export class MessageService {
       }
     }
 
-    return query.getMany();
+    const messages = await query.getMany();
+
+    // ── Rewrite any legacy medoc attachment URLs to the backend proxy ──────────
+    // Files uploaded before the profile-bucket migration are stored with plain
+    // medoc URLs. We convert them to /chat/files/proxy?key=... so the browser
+    // fetches them via the authenticated NestJS proxy instead of hitting the
+    // private S3 bucket directly (which causes AccessDenied / SignatureDoesNotMatch).
+    for (const msg of messages) {
+      if (msg.attachments?.length) {
+        msg.attachments = msg.attachments.map((att) => ({
+          ...att,
+          url: this.refreshMedocUrl(att.url),
+        }));
+      }
+      if (msg.voiceData?.url) {
+        msg.voiceData = {
+          ...msg.voiceData,
+          url: this.refreshMedocUrl(msg.voiceData.url),
+        };
+      }
+    }
+
+    return messages;
   }
 
   async deleteMessage(params: {
