@@ -17,6 +17,7 @@ import { UserEntity } from 'src/user/entity/user.entity';
 import { DicomWorklistService } from './dicom-worklist.service';
 import { ReportTemplateService } from './report-template.service';
 import { ReportTemplateController } from './report-template.controller';
+import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { ReportTemplateController } from './report-template.controller';
       PatientEntity,
       UserEntity,
     ]),
+    ChatSystemModule,
   ],
   providers: [OrdersService, DicomWorklistService, ReportTemplateService],
   controllers: [OrdersController, ReportTemplateController],

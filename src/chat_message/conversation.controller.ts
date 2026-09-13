@@ -21,10 +21,10 @@ export class ConversationController {
   @Get()
   async getUserConversations(
     @Query('userId') userId: string,
-    @Query('userType') userType: ParticipantType,
+    @Query('userType') userType?: ParticipantType,
   ) {
-    if (!userId || !userType) {
-      throw new BadRequestException('userId and userType are required');
+    if (!userId) {
+      throw new BadRequestException('userId is required');
     }
     return this.conversationService.getUserConversations(userId, userType);
   }

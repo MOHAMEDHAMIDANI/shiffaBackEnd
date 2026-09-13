@@ -136,7 +136,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
         autoLoadEntities: true,
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
         synchronize: false,
-        migrations: [__dirname + '/database/migrations/*{.ts,.js}'],
+        migrations: [__dirname + '/database/migrations/*.{ts,js}'],
         migrationsRun: configService.get<string>('NODE_ENV') === 'production',
         logging: false,
         retryAttempts: 10,

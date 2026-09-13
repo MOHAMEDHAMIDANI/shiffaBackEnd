@@ -12,8 +12,10 @@ import { ConversationParticipantEntity } from './entity/conversation_participant
 import { MessageReadReceiptEntity } from './entity/message_read_receipt.entity';
 import { ConversationEntity } from './entity/conversation.entity';
 import { FileAttachmentEntity } from './entity/file_attachment.entity';
-import { MessageType, ParticipantType } from 'src/common/enum/all.enum';
+import { MessageType, ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
+import { StorageService } from 'src/storage/storage.service';
 
 @Injectable()
 export class MessageService {
@@ -30,8 +32,29 @@ export class MessageService {
     private readonly fileAttachmentRepo: Repository<FileAttachmentEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    @InjectRepository(MedicalDocumentEntity)
+    private readonly medicalDocRepo: Repository<MedicalDocumentEntity>,
+    private readonly storageService: StorageService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
+
+  /**
+   * Resolve a user's full name from their ID.
+   * Used to enrich socket events with a human-readable sender name so the
+   * frontend never has to fall back to "Someone" in toast notifications.
+   */
+  private async resolveSenderName(userId: string): Promise<string> {
+    try {
+      const user = await this.userRepo.findOne({
+        where: { id: userId },
+        select: ['id', 'firstName', 'lastName'],
+      });
+      if (user) return `${user.firstName} ${user.lastName}`.trim();
+    } catch {
+      // Never let a name lookup failure break a message send
+    }
+    return '';
+  }
 
   async sendTextMessage(params: {
     conversationId: string;
@@ -86,25 +109,19 @@ export class MessageService {
     await this.updateConversationLastMessage(conversationId, saved.sentAt);
     await this.incrementUnreadCounts(conversationId, senderId);
 
+    // Resolve sender name so the frontend can display it in notifications
+    // without falling back to "Someone". Run in parallel with the emit.
+    const senderName = await this.resolveSenderName(senderId);
+
     this.eventEmitter.emit('message.sent', {
-      message: saved,
+      message: { ...saved, senderName },
       conversationId,
     });
 
+
     if (mentions && mentions.length > 0) {
-      // Resolve sender's real name for notifications
-      let senderName = senderId;
-      try {
-        const senderUser = await this.userRepo.findOne({
-          where: { id: senderId },
-          select: ['id', 'firstName', 'lastName'],
-        });
-        if (senderUser) {
-          senderName = `${senderUser.firstName} ${senderUser.lastName}`.trim();
-        }
-      } catch (e) {
-        // Fallback to senderId if user lookup fails
-      }
+      // senderName is already resolved above via resolveSenderName() — reuse it
+      const mentionSenderName = senderName || senderId;
 
       for (const mention of mentions) {
         this.eventEmitter.emit('chat.user.mentioned', {
@@ -114,7 +131,7 @@ export class MessageService {
           recipientIds: [mention.userId],
           channels: ['IN_APP'],
           context: {
-            senderName,
+            senderName: mentionSenderName,
             messagePreview: content.substring(0, 100),
           },
           data: { messageId: saved.id },
@@ -126,11 +143,12 @@ export class MessageService {
           conversationId,
           messageId: saved.id,
           mentionedBy: senderId,
-          senderName,
+          senderName: mentionSenderName,
           messagePreview: content.substring(0, 150),
         });
       }
     }
+
 
     return saved;
   }
@@ -173,8 +191,10 @@ export class MessageService {
     );
     await this.incrementUnreadCounts(params.conversationId, params.senderId);
 
+    const senderName = await this.resolveSenderName(params.senderId);
+
     this.eventEmitter.emit('message.sent', {
-      message: saved,
+      message: { ...saved, senderName },
       conversationId: params.conversationId,
     });
 
@@ -193,6 +213,8 @@ export class MessageService {
       thumbnailUrl?: string;
       fileHash?: string;
       fileType?: string;
+      isDicom?: boolean;
+      medicalDocumentId?: string;
     }>;
     caption?: string;
     metadata?: { ipAddress?: string; deviceInfo?: string };
@@ -242,7 +264,7 @@ export class MessageService {
     const savedAttachments =
       await this.fileAttachmentRepo.save(attachmentEntities);
 
-    saved.attachments = savedAttachments.map((file) => ({
+    saved.attachments = savedAttachments.map((file, idx) => ({
       id: file.id,
       url: file.fileUrl,
       fileName: file.fileName,
@@ -251,6 +273,12 @@ export class MessageService {
       thumbnailUrl: file.thumbnailUrl,
       uploadedBy: file.uploadedBy,
       uploadedAt: file.uploadedAt.toISOString(),
+      isDicom:
+        params.attachments[idx]?.isDicom ??
+        (file.mimeType === 'application/dicom' ||
+          file.fileName?.toLowerCase().endsWith('.dcm') ||
+          file.fileName?.toLowerCase().endsWith('.dicom')),
+      medicalDocumentId: params.attachments[idx]?.medicalDocumentId,
     }));
 
     const savedMessage = await this.messageRepo.save(saved);
@@ -260,13 +288,156 @@ export class MessageService {
     );
     await this.incrementUnreadCounts(params.conversationId, params.senderId);
 
+    const senderName = await this.resolveSenderName(params.senderId);
+
     this.eventEmitter.emit('message.sent', {
-      message: savedMessage,
+      message: { ...savedMessage, senderName },
       conversationId: params.conversationId,
     });
 
     return savedMessage;
   }
+
+  async sendSystemMessage(params: {
+    conversationId: string;
+    action: string;
+    metadata: Record<string, any>;
+    triggeredBy?: string;
+    triggeredByType?: ParticipantType;
+    content?: string;
+  }): Promise<MessageEntity> {
+    const message = this.messageRepo.create({
+      conversationId: params.conversationId,
+      senderId: params.triggeredBy || '00000000-0000-0000-0000-000000000000',
+      senderType: params.triggeredByType || ParticipantType.DOCTOR,
+      content: params.content || '',
+      messageType: MessageType.SYSTEM,
+      isSystemMessage: true,
+      systemMessageData: {
+        action: params.action,
+        metadata: params.metadata,
+      },
+    });
+
+    const saved = await this.messageRepo.save(message);
+    await this.updateConversationLastMessage(
+      params.conversationId,
+      saved.sentAt,
+    );
+
+    this.eventEmitter.emit('message.sent', {
+      message: saved,
+      conversationId: params.conversationId,
+    });
+
+    return saved;
+  }
+
+  async uploadAttachment(params: {
+    conversationId: string;
+    file: Express.Multer.File;
+    userId: string;
+    userType: ParticipantType;
+  }): Promise<{
+    url: string;
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    isDicom: boolean;
+    medicalDocumentId: string | null;
+  }> {
+    await this.verifyParticipant(
+      params.conversationId,
+      params.userId,
+      params.userType,
+    );
+
+    const isDicom =
+      params.file.mimetype === 'application/dicom' ||
+      params.file.originalname?.toLowerCase().endsWith('.dcm') ||
+      params.file.originalname?.toLowerCase().endsWith('.dicom');
+
+    const result = await this.storageService.uploadFile(params.file, {
+      bucket: 'medoc',
+      folder: 'chat',
+    });
+
+    return {
+      url: result.publicUrl,
+      fileName: params.file.originalname,
+      fileSize: params.file.size,
+      mimeType: params.file.mimetype,
+      isDicom,
+      medicalDocumentId: null,
+    };
+  }
+
+  async shareMedicalDocument(params: {
+    conversationId: string;
+    medicalDocumentId: string;
+    userId: string;
+    userType: ParticipantType;
+  }): Promise<MessageEntity> {
+    await this.verifyParticipant(
+      params.conversationId,
+      params.userId,
+      params.userType,
+    );
+
+    const doc = await this.medicalDocRepo.findOne({
+      where: { id: params.medicalDocumentId },
+    });
+
+    if (!doc) {
+      throw new NotFoundException('Medical document not found');
+    }
+
+    // ── Ownership check ──────────────────────────────────────────────────────
+    // The document must belong to the requesting user.
+    // Doctors/clinic managers sharing a patient document go through a different
+    // flow (they have explicit access granted via the medical_document service).
+    if (doc.userId && doc.userId !== params.userId) {
+      throw new ForbiddenException(
+        'You do not have permission to share this document',
+      );
+    }
+
+    const isDicom =
+      doc.fileExtension?.toLowerCase() === 'dcm' ||
+      doc.fileExtension?.toLowerCase() === 'dicom' ||
+      doc.documentType?.toLowerCase() === 'dicom' ||
+      doc.fileUrl?.toLowerCase().includes('.dcm');
+
+    const mimeType = isDicom
+      ? 'application/dicom'
+      : doc.fileExtension?.toLowerCase() === 'pdf'
+      ? 'application/pdf'
+      : doc.fileExtension?.toLowerCase() === 'png'
+      ? 'image/png'
+      : doc.fileExtension?.toLowerCase() === 'jpg' ||
+        doc.fileExtension?.toLowerCase() === 'jpeg'
+      ? 'image/jpeg'
+      : 'application/octet-stream';
+
+    const attachment = {
+      url: doc.fileUrl,
+      fileName: doc.title || `Medical_Document.${doc.fileExtension || 'pdf'}`,
+      fileSize: Number(doc.fileSize) || 0,
+      mimeType,
+      fileType: isDicom ? 'DICOM' : 'DOCUMENT',
+      isDicom,
+      medicalDocumentId: doc.id,
+    };
+
+    return this.sendFileMessage({
+      conversationId: params.conversationId,
+      senderId: params.userId,
+      senderType: params.userType,
+      attachments: [attachment],
+      caption: `Shared from medical records: ${attachment.fileName}`,
+    });
+  }
+
 
   async markAsRead(params: {
     conversationId: string;
@@ -274,9 +445,26 @@ export class MessageService {
     userType: ParticipantType;
     messageIds?: string[];
   }): Promise<void> {
-    const { conversationId, userId, userType, messageIds } = params;
+    const { conversationId, userId, messageIds } = params;
 
-    await this.verifyParticipant(conversationId, userId, userType);
+    // ── Resolve the participant record ────────────────────────────────────────
+    // The caller may send a userType that doesn't match the participant row
+    // (e.g. a doctor-who-is-clinic-owner sends CLINIC_MANAGER but was added as
+    // DOCTOR). We verify the caller is a member, then use the DB's actual type
+    // for all subsequent writes so we always hit the right row.
+    await this.verifyParticipant(conversationId, userId, params.userType);
+
+    const participant = await this.participantRepo.findOne({
+      where: {
+        conversationId,
+        participantId: userId,
+        isActive: true,
+      },
+    });
+
+    if (!participant) return; // verifyParticipant would have thrown already
+
+    const resolvedUserType = participant.participantType;
 
     let messages: MessageEntity[] = [];
 
@@ -285,18 +473,10 @@ export class MessageService {
         where: { id: In(messageIds), conversationId },
       });
     } else {
-      const participant = await this.participantRepo.findOne({
-        where: {
-          conversationId,
-          participantId: userId,
-          participantType: userType,
-        },
-      });
-
       messages = await this.messageRepo.find({
         where: {
           conversationId,
-          sentAt: MoreThan(participant?.lastReadAt || new Date(0)),
+          sentAt: MoreThan(participant.lastReadAt || new Date(0)),
           isDeleted: false,
         },
       });
@@ -304,37 +484,33 @@ export class MessageService {
 
     if (messages.length === 0) {
       await this.participantRepo.update(
-        { conversationId, participantId: userId, participantType: userType },
+        { conversationId, participantId: userId, participantType: resolvedUserType },
         { lastReadAt: new Date(), unreadCount: 0 },
       );
       return;
     }
 
-    const existingReceipts = await this.readReceiptRepo.find({
-      where: {
-        messageId: In(messages.map((m) => m.id)),
-        participantId: userId,
-        participantType: userType,
-      },
-    });
-
-    const existingIds = new Set(existingReceipts.map((r) => r.messageId));
-    const receipts = messages
-      .filter((msg) => !existingIds.has(msg.id))
-      .map((msg) =>
-        this.readReceiptRepo.create({
-          messageId: msg.id,
-          participantId: userId,
-          participantType: userType,
-        }),
-      );
-
-    if (receipts.length > 0) {
-      await this.readReceiptRepo.save(receipts);
+    // ── Upsert read receipts (ON CONFLICT DO NOTHING) ─────────────────────────
+    // Using TypeORM's createQueryBuilder + orIgnore() to safely perform
+    // INSERT ... ON CONFLICT DO NOTHING without manual SQL parameter casting.
+    if (messages.length > 0) {
+      await this.readReceiptRepo
+        .createQueryBuilder()
+        .insert()
+        .into(MessageReadReceiptEntity)
+        .values(
+          messages.map((msg) => ({
+            messageId: msg.id,
+            participantId: userId,
+            participantType: resolvedUserType,
+          })),
+        )
+        .orIgnore()
+        .execute();
     }
 
     await this.participantRepo.update(
-      { conversationId, participantId: userId, participantType: userType },
+      { conversationId, participantId: userId, participantType: resolvedUserType },
       { lastReadAt: new Date(), unreadCount: 0 },
     );
 
@@ -344,6 +520,9 @@ export class MessageService {
       messageIds: messages.map((m) => m.id),
     });
   }
+
+
+
 
   async getMessages(params: {
     conversationId: string;
@@ -459,16 +638,60 @@ export class MessageService {
   private async verifyParticipant(
     conversationId: string,
     userId: string,
-    userType: ParticipantType,
+    userType?: ParticipantType,
   ): Promise<void> {
-    const participant = await this.participantRepo.findOne({
-      where: {
-        conversationId,
-        participantId: userId,
-        participantType: userType,
-        isActive: true,
-      },
-    });
+    // 1. Check exact match with userType
+    let participant = userType
+      ? await this.participantRepo.findOne({
+          where: {
+            conversationId,
+            participantId: userId,
+            participantType: userType,
+            isActive: true,
+          },
+        })
+      : null;
+
+    // 2. If not found, check any active participation for this userId in this conversation
+    if (!participant) {
+      participant = await this.participantRepo.findOne({
+        where: {
+          conversationId,
+          participantId: userId,
+          isActive: true,
+        },
+      });
+    }
+
+    // 3. Fallback: check if user is the conversation creator or directly referenced as doctor/patient
+    if (!participant) {
+      const conv = await this.conversationRepo.findOne({
+        where: { id: conversationId },
+      });
+      if (
+        conv &&
+        (conv.createdBy === userId ||
+          conv.patientId === userId ||
+          conv.doctorId === userId)
+      ) {
+        try {
+          const newPart = this.participantRepo.create({
+            conversationId,
+            participantId: userId,
+            participantType: userType || ParticipantType.CLINIC_MANAGER,
+            isActive: true,
+            role:
+              conv.createdBy === userId
+                ? ParticipantRole.OWNER
+                : ParticipantRole.MEMBER,
+          });
+          await this.participantRepo.save(newPart);
+          return;
+        } catch {
+          return;
+        }
+      }
+    }
 
     if (!participant) {
       throw new ForbiddenException('Not a participant of this conversation');

@@ -54,6 +54,8 @@ export class MessageEntity {
     thumbnailUrl?: string;
     uploadedBy: string;
     uploadedAt: string;
+    isDicom?: boolean;
+    medicalDocumentId?: string;
   }>;
 
   @Column({

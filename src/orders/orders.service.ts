@@ -26,9 +26,12 @@ import {
   destination_mode,
   radiology_report_status,
   NotificationChannel,
+  ParticipantType,
 } from 'src/common/enum/all.enum';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { ConversationService } from 'src/chat_message/conversation.service';
+import { MessageService } from 'src/chat_message/message.service';
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
@@ -55,6 +58,8 @@ export class OrdersService implements OnModuleInit {
     private readonly patientRepo: Repository<PatientEntity>,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    private readonly conversationService: ConversationService,
+    private readonly messageService: MessageService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -113,6 +118,10 @@ export class OrdersService implements OnModuleInit {
     // Save the type-specific detail record
     if (detail) {
       await this.saveOrderDetail(savedOrder.id, savedOrder.type, detail);
+    }
+
+    if (savedOrder.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
+      await this.notifyPatientViaChat(savedOrder, detail);
     }
 
     // Fire notification based on destination
@@ -380,6 +389,16 @@ export class OrdersService implements OnModuleInit {
     }
 
     const saved = await this.orderRepo.save(order);
+
+    if (
+      saved.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST &&
+      newStatus === ancillary_order_status.RESULT_READY
+    ) {
+      const docDetail = await this.patientDocRepo.findOne({
+        where: { orderId: saved.id },
+      });
+      await this.notifyDoctorViaChat(saved, docDetail);
+    }
 
     // Fire status-change notifications
     this.emitStatusChangeNotification(saved, currentStatus);
@@ -802,6 +821,8 @@ export class OrdersService implements OnModuleInit {
       data: { orderId: order.id, fileUrl },
     });
 
+    await this.notifyDoctorViaChat(order, saved);
+
     return saved;
   }
 
@@ -967,5 +988,128 @@ export class OrdersService implements OnModuleInit {
     }
 
     return activated;
+  }
+
+  // ─── Chat Notifications for Patient Document Requests ──────
+
+  private async notifyPatientViaChat(
+    order: AncillaryOrderEntity,
+    detail: any,
+  ): Promise<void> {
+    try {
+      const patient = await this.patientRepo.findOne({
+        where: { id: order.patientId },
+        relations: ['user'],
+      });
+
+      if (!patient || !patient.userId) {
+        this.logger.log(
+          `Skipping chat notification for order ${order.accessionNumber}: patient has no user account`,
+        );
+        return;
+      }
+
+      let doctorName = 'Your Doctor';
+      const doctorUser = await this.userRepo.findOne({
+        where: { id: order.requesterId },
+        select: ['id', 'firstName', 'lastName'],
+      });
+      if (doctorUser) {
+        doctorName = `Dr. ${doctorUser.firstName || ''} ${doctorUser.lastName || ''}`.trim();
+      }
+
+      const conversation =
+        await this.conversationService.ensurePatientDoctorPair(
+          patient.userId,
+          order.requesterId,
+          order.requesterId,
+        );
+
+      const requestTitle =
+        detail?.requestTitle || 'Medical Document Request';
+
+      await this.messageService.sendSystemMessage({
+        conversationId: conversation.id,
+        action: 'DOCUMENT_REQUEST',
+        metadata: {
+          orderId: order.id,
+          orderAccession: order.accessionNumber,
+          requestTitle,
+          instructions: detail?.instructions || '',
+          dueDate: detail?.dueDate || null,
+          priority: order.priority,
+          requestedByName: doctorName,
+          deepLinkUrl: `/User/MyRequests?orderId=${order.id}`,
+        },
+        triggeredBy: order.requesterId,
+        triggeredByType: ParticipantType.DOCTOR,
+        content: `Document Request: ${requestTitle}`,
+      });
+
+      this.logger.log(
+        `Sent chat notification for doc request ${order.accessionNumber} to patient ${patient.userId}`,
+      );
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to notify patient via chat: ${err.message}`,
+        err.stack,
+      );
+    }
+  }
+
+  private async notifyDoctorViaChat(
+    order: AncillaryOrderEntity,
+    detail?: any,
+  ): Promise<void> {
+    try {
+      const patient = await this.patientRepo.findOne({
+        where: { id: order.patientId },
+        relations: ['user'],
+      });
+
+      if (!patient || !patient.userId) {
+        return;
+      }
+
+      const patientName = patient.user
+        ? `${patient.user.firstName || ''} ${patient.user.lastName || ''}`.trim()
+        : 'Patient';
+
+      const conversation =
+        await this.conversationService.ensurePatientDoctorPair(
+          patient.userId,
+          order.requesterId,
+          patient.userId,
+        );
+
+      const requestTitle =
+        detail?.requestTitle || 'Requested Document';
+
+      await this.messageService.sendSystemMessage({
+        conversationId: conversation.id,
+        action: 'DOCUMENT_UPLOADED',
+        metadata: {
+          orderId: order.id,
+          orderAccession: order.accessionNumber,
+          requestTitle,
+          patientName,
+          uploadedFileUrl: detail?.uploadedFileUrl,
+          patientId: order.patientId,
+          deepLinkUrl: `/doctor/patient/${order.patientId}`,
+        },
+        triggeredBy: patient.userId,
+        triggeredByType: ParticipantType.PATIENT,
+        content: `Document Uploaded: ${requestTitle}`,
+      });
+
+      this.logger.log(
+        `Sent chat notification for uploaded doc ${order.accessionNumber} to doctor ${order.requesterId}`,
+      );
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to notify doctor via chat: ${err.message}`,
+        err.stack,
+      );
+    }
   }
 }

@@ -4,6 +4,8 @@ import {
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -16,13 +18,13 @@ import { JwtService } from '@nestjs/jwt';
 import { ParticipantType } from 'src/common/enum/all.enum';
 
 @WebSocketGateway({
-  namespace: 'chat',
+  namespace: '/chat',
   cors: {
     origin: true,
     credentials: true,
   },
 })
-export class ChatGateway {
+export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
@@ -61,10 +63,14 @@ export class ChatGateway {
 
   async handleConnection(client: Socket) {
     try {
-      const token =
+      let token =
         client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.replace('Bearer ', '') ||
-        this.extractTokenFromCookies(client);
+        client.handshake.headers?.authorization?.replace('Bearer ', '');
+
+      // Fallback: try to get from cookies (important for httpOnly flows)
+      if (!token && client.handshake.headers?.cookie) {
+        token = this.extractTokenFromCookies(client);
+      }
 
       if (!token) {
         this.logger.warn(`Chat client ${client.id} connected without token`);
@@ -77,26 +83,32 @@ export class ChatGateway {
       });
 
       const userId = payload.sub;
-      const userType = client.handshake.auth?.userType;
-
-      if (!userId || !userType) {
+      if (!userId) {
+        this.logger.warn(`Chat client ${client.id} token missing sub`);
         client.disconnect(true);
         return;
       }
 
+      const userType =
+        client.handshake.auth?.userType || payload.role || 'PATIENT';
+
       client.data.userId = userId;
       client.data.userType = userType;
 
-      const conversations = await this.conversationService.getUserConversations(
-        userId,
-        userType as ParticipantType,
-      );
+      // Always join user's personal room for direct events, mentions, and notifications
+      client.join(`user:${userId}`);
 
-      conversations.forEach((conv) => {
-        client.join(`conversation:${conv.id}`);
+      // Join all active conversations this user is part of
+      const conversationIds =
+        await this.conversationService.getUserActiveConversationIds(userId);
+
+      conversationIds.forEach((convId) => {
+        client.join(`conversation:${convId}`);
       });
 
-      client.join(`user:${userId}`);
+      this.logger.log(
+        `Chat client ${client.id} connected (user: ${userId}, joined ${conversationIds.length} conversations)`,
+      );
     } catch (error) {
       this.logger.warn(
         `Chat client ${client.id} auth failed: ${error.message}`,
@@ -105,20 +117,32 @@ export class ChatGateway {
     }
   }
 
+  handleDisconnect(client: Socket) {
+    this.logger.log(`Chat client ${client.id} disconnected`);
+  }
+
   @SubscribeMessage('join_conversation')
   async handleJoinConversation(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string } | string,
   ) {
-    client.join(`conversation:${data.conversationId}`);
+    const conversationId =
+      typeof data === 'string' ? data : data?.conversationId;
+    if (conversationId) {
+      client.join(`conversation:${conversationId}`);
+    }
   }
 
   @SubscribeMessage('leave_conversation')
   async handleLeaveConversation(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string } | string,
   ) {
-    client.leave(`conversation:${data.conversationId}`);
+    const conversationId =
+      typeof data === 'string' ? data : data?.conversationId;
+    if (conversationId) {
+      client.leave(`conversation:${conversationId}`);
+    }
   }
 
   @SubscribeMessage('typing_start')
@@ -162,28 +186,80 @@ export class ChatGateway {
     });
   }
 
-  private handleMessageSent(data: { message: any; conversationId: string }) {
+  private async handleMessageSent(data: {
+    message: any;
+    conversationId: string;
+  }) {
     if (!this.server) return;
-    this.server
-      .to(`conversation:${data.conversationId}`)
-      .emit('new_message', { message: data.message });
+    try {
+      const participantIds =
+        await this.conversationService.getConversationParticipantIds(
+          data.conversationId,
+        );
+
+      // Chained .to() broadcasts to the union of rooms and socket.io sends at most once per client
+      let emitter = this.server.to(`conversation:${data.conversationId}`);
+      for (const pId of participantIds) {
+        emitter = emitter.to(`user:${pId}`);
+      }
+      emitter.emit('new_message', { message: data.message });
+    } catch (e) {
+      this.server
+        .to(`conversation:${data.conversationId}`)
+        .emit('new_message', { message: data.message });
+    }
   }
 
-  private handleMessageEdited(data: { message: any; conversationId: string }) {
+  private async handleMessageEdited(data: {
+    message: any;
+    conversationId: string;
+  }) {
     if (!this.server) return;
-    this.server
-      .to(`conversation:${data.conversationId}`)
-      .emit('message_edited', { message: data.message });
+    try {
+      const participantIds =
+        await this.conversationService.getConversationParticipantIds(
+          data.conversationId,
+        );
+
+      let emitter = this.server.to(`conversation:${data.conversationId}`);
+      for (const pId of participantIds) {
+        emitter = emitter.to(`user:${pId}`);
+      }
+      emitter.emit('message_edited', { message: data.message });
+    } catch {
+      this.server
+        .to(`conversation:${data.conversationId}`)
+        .emit('message_edited', { message: data.message });
+    }
   }
 
-  private handleMessageDeleted(data: {
+  private async handleMessageDeleted(data: {
     messageId: string;
     conversationId: string;
   }) {
     if (!this.server) return;
-    this.server
-      .to(`conversation:${data.conversationId}`)
-      .emit('message_deleted', { messageId: data.messageId });
+    try {
+      const participantIds =
+        await this.conversationService.getConversationParticipantIds(
+          data.conversationId,
+        );
+
+      let emitter = this.server.to(`conversation:${data.conversationId}`);
+      for (const pId of participantIds) {
+        emitter = emitter.to(`user:${pId}`);
+      }
+      emitter.emit('message_deleted', {
+        messageId: data.messageId,
+        conversationId: data.conversationId,
+      });
+    } catch {
+      this.server
+        .to(`conversation:${data.conversationId}`)
+        .emit('message_deleted', {
+          messageId: data.messageId,
+          conversationId: data.conversationId,
+        });
+    }
   }
 
   private handleMessagesRead(data: {
@@ -195,6 +271,7 @@ export class ChatGateway {
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('messages_read', {
+        conversationId: data.conversationId,
         userId: data.userId,
         messageIds: data.messageIds,
       });
@@ -209,6 +286,7 @@ export class ChatGateway {
     this.server
       .to(`conversation:${data.conversationId}`)
       .emit('typing_started', {
+        conversationId: data.conversationId,
         userId: data.userId,
         userName: data.userName,
       });
@@ -221,7 +299,10 @@ export class ChatGateway {
     if (!this.server) return;
     this.server
       .to(`conversation:${data.conversationId}`)
-      .emit('typing_stopped', { userId: data.userId });
+      .emit('typing_stopped', {
+        conversationId: data.conversationId,
+        userId: data.userId,
+      });
   }
 
   private handleUserMentioned(data: {
@@ -245,7 +326,14 @@ export class ChatGateway {
   private extractTokenFromCookies(client: Socket): string | null {
     const cookieHeader = client.handshake.headers?.cookie;
     if (!cookieHeader) return null;
-    const match = cookieHeader.match(/access_token=([^;]+)/);
-    return match ? match[1] : null;
+    const cookies = cookieHeader.split(';').reduce(
+      (acc, c) => {
+        const [key, val] = c.trim().split('=');
+        if (key && val) acc[key] = val;
+        return acc;
+      },
+      {} as Record<string, string>,
+    );
+    return cookies['access_token'] || null;
   }
 }

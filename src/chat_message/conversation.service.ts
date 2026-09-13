@@ -399,16 +399,38 @@ export class ConversationService {
     });
   }
 
+  async getUserActiveConversationIds(userId: string): Promise<string[]> {
+    const participants = await this.participantRepo.find({
+      where: { participantId: userId, isActive: true },
+      select: ['conversationId'],
+    });
+    return participants.map((p) => p.conversationId);
+  }
+
+  async getConversationParticipantIds(
+    conversationId: string,
+  ): Promise<string[]> {
+    const participants = await this.participantRepo.find({
+      where: { conversationId, isActive: true },
+      select: ['participantId'],
+    });
+    return participants.map((p) => p.participantId);
+  }
+
   async getUserConversations(
     userId: string,
-    userType: ParticipantType,
+    userType?: ParticipantType,
   ): Promise<ConversationWithMetadata[]> {
+    const where: any = {
+      participantId: userId,
+      isActive: true,
+    };
+    if (userType) {
+      where.participantType = userType;
+    }
+
     const userParticipants = await this.participantRepo.find({
-      where: {
-        participantId: userId,
-        participantType: userType,
-        isActive: true,
-      },
+      where,
       relations: ['conversation'],
       order: { isPinned: 'DESC', pinnedOrder: 'ASC' },
     });
@@ -549,11 +571,45 @@ export class ConversationService {
       throw new BadRequestException('patientId and doctorId are required');
     }
 
-    return this.getOrCreatePatientDoctorConversation(
+    const conversation = await this.getOrCreatePatientDoctorConversation(
       patientId,
       doctorId,
       createdBy,
     );
+
+    // If the caller is a clinic manager (not the patient or doctor),
+    // ensure they are also added as a participant so they can read/send messages.
+    if (createdBy && createdBy !== patientId && createdBy !== doctorId) {
+      try {
+        const existingParticipant = await this.participantRepo.findOne({
+          where: {
+            conversationId: conversation.id,
+            participantId: createdBy,
+            isActive: true,
+          },
+        });
+
+        if (!existingParticipant) {
+          await this.addParticipant({
+            conversationId: conversation.id,
+            participantId: createdBy,
+            participantType: ParticipantType.CLINIC_MANAGER,
+            role: ParticipantRole.MEMBER,
+            canLeave: true,
+            isAutoAdded: true,
+          });
+          this.logger.log(
+            `Auto-added clinic manager ${createdBy} as participant to patient-doctor conv ${conversation.id}`,
+          );
+        }
+      } catch (e) {
+        this.logger.warn(
+          `Failed to auto-add clinic manager to patient-doctor conv: ${e.message}`,
+        );
+      }
+    }
+
+    return conversation;
   }
 
   async getOrCreateClinicDoctorConversation(
