@@ -482,6 +482,31 @@ export class MedicalDocumentService {
   }
 
   /**
+   * Helper to safely format Content-Disposition header with RFC 5987 / RFC 6266 UTF-8 encoding.
+   * Prevents ERR_INVALID_CHAR when title contains non-ASCII characters (e.g. Arabic, accents).
+   */
+  private createContentDispositionHeader(
+    title: string | undefined | null,
+    fileExtension: string | undefined | null,
+    disposition = 'attachment',
+  ): string {
+    const ext = (fileExtension || 'bin').replace(/^\./, '');
+    const rawName = title ? `${title}.${ext}` : `document.${ext}`;
+
+    // Clean safe ASCII fallback filename for older HTTP clients
+    const safeAsciiFilename = rawName
+      .replace(/[^\x20-\x7E]/g, '_')
+      .replace(/["\\]/g, '_');
+
+    // RFC 5987 / RFC 6266 UTF-8 encoding for full unicode/Arabic filename support
+    const encodedFilename = encodeURIComponent(rawName)
+      .replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+      .replace(/\*/g, '%2A');
+
+    return `${disposition}; filename="${safeAsciiFilename}"; filename*=UTF-8''${encodedFilename}`;
+  }
+
+  /**
    * Download and decrypt a stored document.
    * For v2 chunked documents, delegates to streamDocumentRange (same decrypt path).
    * For v1 documents, decrypts the whole blob and serves it as an attachment.
@@ -506,7 +531,10 @@ export class MedicalDocumentService {
         );
       }
       res.set({
-        'Content-Disposition': `attachment; filename="${document.title}.${document.fileExtension}"`,
+        'Content-Disposition': this.createContentDispositionHeader(
+          document.title,
+          document.fileExtension,
+        ),
       });
       await this.streamDocumentRange(documentId, undefined, res);
       return;
@@ -536,7 +564,10 @@ export class MedicalDocumentService {
       const mimeType = this.getMimeType(document.fileExtension);
       res.set({
         'Content-Type': mimeType,
-        'Content-Disposition': `attachment; filename="${document.title}.${document.fileExtension}"`,
+        'Content-Disposition': this.createContentDispositionHeader(
+          document.title,
+          document.fileExtension,
+        ),
       });
       return new StreamableFile(encryptedBuffer);
     }
@@ -565,7 +596,10 @@ export class MedicalDocumentService {
 
       res.set({
         'Content-Type': mimeType,
-        'Content-Disposition': `attachment; filename="${document.title}.${document.fileExtension}"`,
+        'Content-Disposition': this.createContentDispositionHeader(
+          document.title,
+          document.fileExtension,
+        ),
         'Content-Length': decryptedBuffer.length,
       });
       return new StreamableFile(decryptedBuffer);
