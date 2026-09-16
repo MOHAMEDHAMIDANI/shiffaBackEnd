@@ -44,6 +44,13 @@ export const TEST_USERS = [
     email: 'patient@test.com',
   },
   {
+    role: role_type.PATIENT,
+    firstName: 'Test1',
+    lastName: 'Patient1',
+    phoneNumber: '0000000006',
+    email: 'patient1@test.com',
+  },
+  {
     role: role_type.USER,
     firstName: 'Test',
     lastName: 'User',
