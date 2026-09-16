@@ -55,12 +55,14 @@ export class BillingController {
     @Query('startDate') start: string,
     @Query('endDate') end: string,
     @Query('branchId') branchId?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
     return this.reportsService.getRevenueReport(
       clinicId,
       new Date(start),
       new Date(end),
       branchId,
+      doctorId,
     );
   }
 
@@ -68,8 +70,9 @@ export class BillingController {
   async getAgingReport(
     @GetUserClinicId() clinicId: string,
     @Query('branchId') branchId?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
-    return this.reportsService.getAgingReport(clinicId, branchId);
+    return this.reportsService.getAgingReport(clinicId, branchId, doctorId);
   }
 
   @Get('reports/collections')
@@ -78,12 +81,14 @@ export class BillingController {
     @Query('startDate') start: string,
     @Query('endDate') end: string,
     @Query('branchId') branchId?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
     return this.reportsService.getCollectionsSummary(
       clinicId,
       new Date(start),
       new Date(end),
       branchId,
+      doctorId,
     );
   }
 
@@ -91,8 +96,9 @@ export class BillingController {
   async getInvoiceDateRange(
     @GetUserClinicId() clinicId: string,
     @Query('branchId') branchId?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
-    return this.reportsService.getInvoiceDateRange(clinicId, branchId);
+    return this.reportsService.getInvoiceDateRange(clinicId, branchId, doctorId);
   }
 
   @Get('reports/doctors')
@@ -101,6 +107,7 @@ export class BillingController {
     @Query('branchId') branchId?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
@@ -109,6 +116,7 @@ export class BillingController {
       branchId,
       start,
       end,
+      doctorId,
     );
   }
 
@@ -116,8 +124,9 @@ export class BillingController {
   async getPatientBalanceReport(
     @GetUserClinicId() clinicId: string,
     @Query('branchId') branchId?: string,
+    @Query('doctorId') doctorId?: string,
   ) {
-    return this.reportsService.getPatientBalanceReport(clinicId, branchId);
+    return this.reportsService.getPatientBalanceReport(clinicId, branchId, doctorId);
   }
 
   // ─── Invoices ─────────────────────────────────────────────────────────────
@@ -176,11 +185,12 @@ export class BillingController {
     @Query('patientId') patientId?: string,
     @Query('doctorId') doctorId?: string,
     @Query('visitId') visitId?: string,
+    @Query('branchId') branchId?: string,
     @Query('clinicId') queryClinicId?: string,
   ) {
     const cid = clinicId || queryClinicId;
     if (!cid) throw new BadRequestException('clinicId is required');
-    return this.billingService.findInvoices(cid, patientId, doctorId, visitId);
+    return this.billingService.findInvoices(cid, patientId, doctorId, visitId, branchId);
   }
 
   @Get('invoices/:id')

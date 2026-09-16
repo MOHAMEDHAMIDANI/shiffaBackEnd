@@ -14,9 +14,10 @@ export class BillingReportsService {
     private readonly paymentRepo: Repository<BillingPaymentEntity>,
   ) {}
 
-  async getInvoiceDateRange(clinicId: string, branchId?: string) {
+  async getInvoiceDateRange(clinicId: string, branchId?: string, doctorId?: string) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
+    if (doctorId) whereClause.doctorId = doctorId;
 
     const first = await this.invoiceRepo.findOne({
       where: whereClause,
@@ -32,13 +33,14 @@ export class BillingReportsService {
     };
   }
 
-  async getRevenueReport(clinicId: string, startDate: Date, endDate: Date, branchId?: string) {
+  async getRevenueReport(clinicId: string, startDate: Date, endDate: Date, branchId?: string, doctorId?: string) {
     const whereClause: any = {
       clinicId,
       createdAt: Between(startDate, endDate),
       status: invoice_status.PAID,
     };
     if (branchId) whereClause.branchId = branchId;
+    if (doctorId) whereClause.doctorId = doctorId;
 
     const invoices = await this.invoiceRepo.find({
       where: whereClause,
@@ -80,12 +82,13 @@ export class BillingReportsService {
     };
   }
 
-  async getAgingReport(clinicId: string, branchId?: string) {
+  async getAgingReport(clinicId: string, branchId?: string, doctorId?: string) {
     const whereClause: any = {
       clinicId,
       status: invoice_status.FINALIZED,
     };
     if (branchId) whereClause.branchId = branchId;
+    if (doctorId) whereClause.doctorId = doctorId;
 
     const overdueInvoices = await this.invoiceRepo.find({
       where: whereClause,
@@ -124,9 +127,11 @@ export class BillingReportsService {
     branchId?: string,
     startDate?: Date,
     endDate?: Date,
+    doctorId?: string,
   ) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
+    if (doctorId) whereClause.doctorId = doctorId;
     if (startDate && endDate) {
       whereClause.createdAt = Between(startDate, endDate);
     } else if (startDate) {
@@ -154,14 +159,14 @@ export class BillingReportsService {
 
     invoices.forEach((inv) => {
       if (!inv.doctorId) return;
-      const doctorId = inv.doctorId;
+      const docId = inv.doctorId;
       const doctorName = inv.doctor?.user
         ? `${inv.doctor.user.firstName} ${inv.doctor.user.lastName}`
         : 'Unknown';
 
-      if (!doctorMap.has(doctorId)) {
-        doctorMap.set(doctorId, {
-          doctorId,
+      if (!doctorMap.has(docId)) {
+        doctorMap.set(docId, {
+          doctorId: docId,
           doctorName,
           totalBilled: 0,
           totalCollected: 0,
@@ -170,7 +175,7 @@ export class BillingReportsService {
         });
       }
 
-      const entry = doctorMap.get(doctorId)!;
+      const entry = doctorMap.get(docId)!;
       const total = Number(inv.totalAmount);
       const paid = Number(inv.paidAmount);
       entry.totalBilled += total;
@@ -190,9 +195,10 @@ export class BillingReportsService {
     };
   }
 
-  async getPatientBalanceReport(clinicId: string, branchId?: string) {
+  async getPatientBalanceReport(clinicId: string, branchId?: string, doctorId?: string) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
+    if (doctorId) whereClause.doctorId = doctorId;
 
     const invoices = await this.invoiceRepo.find({
       where: whereClause,
@@ -254,6 +260,7 @@ export class BillingReportsService {
     startDate: Date,
     endDate: Date,
     branchId?: string,
+    doctorId?: string,
   ) {
     const query = this.paymentRepo
       .createQueryBuilder('p')
@@ -266,6 +273,9 @@ export class BillingReportsService {
 
     if (branchId) {
       query.andWhere('i.branch_id = :branchId', { branchId });
+    }
+    if (doctorId) {
+      query.andWhere('i.doctor_id = :doctorId', { doctorId });
     }
 
     const payments = await query.getMany();

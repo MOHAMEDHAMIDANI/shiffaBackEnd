@@ -337,11 +337,13 @@ export class BillingService {
     patientId?: string,
     doctorId?: string,
     visitId?: string,
+    branchId?: string,
   ) {
     const where: any = { clinicId };
     if (patientId) where.patientId = patientId;
     if (doctorId) where.doctorId = doctorId;
     if (visitId) where.visitId = visitId;
+    if (branchId) where.branchId = branchId;
     return this.invoiceRepo.find({
       where,
       relations: ['items', 'patient', 'doctor', 'doctor.user'],
