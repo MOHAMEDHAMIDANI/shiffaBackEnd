@@ -464,7 +464,7 @@ export class ClinicQueueController {
 
   @Put('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)
   @ApiOperation({ summary: 'Upsert auto-schedule for doctor+branch' })
   upsertSchedule(
     @Param('branchId') branchId: string,
