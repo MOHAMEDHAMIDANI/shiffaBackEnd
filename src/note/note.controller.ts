@@ -9,6 +9,7 @@ import {
   Query,
   BadRequestException,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { NoteService } from './note.service';
@@ -36,7 +37,14 @@ export class NoteController {
    * - Communication for other doctors
    */
   @Post()
-  async createNote(@Body() createNoteDto: CreateNoteDto): Promise<NoteEntity> {
+  async createNote(
+    @Body() createNoteDto: CreateNoteDto,
+    @Req() req: any,
+  ): Promise<NoteEntity> {
+    // Fall back to JWT user if userId not explicitly provided
+    if (!createNoteDto.userId) {
+      createNoteDto.userId = req.user?.id || req.user?.sub || createNoteDto.doctorId;
+    }
     return this.noteService.createNote(createNoteDto);
   }
 

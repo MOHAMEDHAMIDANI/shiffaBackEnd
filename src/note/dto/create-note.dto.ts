@@ -39,8 +39,8 @@ export class CreateNoteDto {
   appointmentId?: string;
 
   @IsUUID()
-  @IsNotEmpty()
-  userId: string;
+  @IsOptional()
+  userId?: string;
 
   @IsUUID()
   @IsNotEmpty()

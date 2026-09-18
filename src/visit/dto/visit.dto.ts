@@ -72,6 +72,16 @@ export class CreateVisitDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsArray()
+  structuredDiagnosis?: any[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
+  chronicConditions?: any[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
   medications?: any[];
 
   @ApiPropertyOptional()
@@ -130,3 +140,36 @@ export class VisitFilterDto {
   @IsOptional()
   limit?: number = 20;
 }
+
+export class CreateVisitLetterDto {
+  @ApiProperty()
+  @IsUUID()
+  patientId: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  catalogItemId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiProperty()
+  @IsString()
+  title: string;
+
+  @ApiProperty()
+  @IsString()
+  body: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  variables?: Record<string, any>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  includeInReport?: boolean;
+}
+

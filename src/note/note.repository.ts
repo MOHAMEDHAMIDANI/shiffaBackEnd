@@ -130,7 +130,10 @@ export class NoteRepository {
     noteId: string,
     updateNoteDto: UpdateNoteDto,
   ): Promise<NoteEntity> {
-    await this.noteRepository.update(noteId, updateNoteDto);
+    const { clinicId, ...updateData } = updateNoteDto as any;
+    if (Object.keys(updateData).length > 0) {
+      await this.noteRepository.update(noteId, updateData);
+    }
     return this.findNoteById(noteId);
   }
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
 import { OrdersService } from './orders.service';
 import { OrdersController } from './orders.controller';
 import { AncillaryOrderEntity } from './entity/ancillary_order.entity';
@@ -18,6 +19,9 @@ import { DicomWorklistService } from './dicom-worklist.service';
 import { ReportTemplateService } from './report-template.service';
 import { ReportTemplateController } from './report-template.controller';
 import { ChatSystemModule } from 'src/chat_message/chat_system.module';
+import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
+import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
+import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
 
 @Module({
   imports: [
@@ -35,9 +39,17 @@ import { ChatSystemModule } from 'src/chat_message/chat_system.module';
       UserEntity,
     ]),
     ChatSystemModule,
+    PrescriptionPrintConfigModule,
+    ConfigModule,
   ],
-  providers: [OrdersService, DicomWorklistService, ReportTemplateService],
+  providers: [
+    OrdersService,
+    DicomWorklistService,
+    ReportTemplateService,
+    QrBarcodeService,
+    AncillaryOrderPdfService,
+  ],
   controllers: [OrdersController, ReportTemplateController],
-  exports: [OrdersService, DicomWorklistService],
+  exports: [OrdersService, DicomWorklistService, AncillaryOrderPdfService],
 })
 export class OrdersModule {}

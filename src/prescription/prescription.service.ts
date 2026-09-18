@@ -661,29 +661,11 @@ export class PrescriptionService {
     audit: AuditContext,
   ): Promise<PrescriptionEntity> {
     const prescription = await this.prescriptionRepository.findOne(id);
-
-    if (
-      prescription.status !== prescription_status.ACTIVE &&
-      prescription.status !== prescription_status.FINALIZED
-    ) {
-      throw new BadRequestException(
-        'Can only cancel active or finalized prescriptions',
-      );
+    if (!prescription) {
+      throw new NotFoundException(`Prescription ${id} not found`);
     }
 
-    prescription.status = prescription_status.CANCELLED;
-    await this.prescriptionRepository.save(prescription);
-
-    await this.prescriptionHistoryService.logAction(
-      id,
-      'CANCELLED',
-      audit.performedBy,
-      'DOCTOR',
-      { reason },
-      reason,
-      audit.ipAddress,
-      audit.userAgent,
-    );
+    await this.prescriptionRepository.remove(id);
 
     return prescription;
   }

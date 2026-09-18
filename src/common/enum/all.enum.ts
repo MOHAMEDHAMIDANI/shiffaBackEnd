@@ -911,3 +911,12 @@ export const FACILITY_TO_DEFAULT_PLAN_TIER: Record<
   [FacilityType.LABORATORY]: SubscriptionPlanTier.LABORATORY,
   [FacilityType.RADIOLOGY]: SubscriptionPlanTier.RADIOLOGY,
 };
+
+export enum catalog_item_type {
+  DIAGNOSIS = 'DIAGNOSIS',
+  LAB_PANEL = 'LAB_PANEL',
+  RADIOLOGY_PROTOCOL = 'RADIOLOGY_PROTOCOL',
+  LETTER_TEMPLATE = 'LETTER_TEMPLATE',
+  CHRONIC_CONDITION = 'CHRONIC_CONDITION',
+}
+

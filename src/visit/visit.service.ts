@@ -6,19 +6,31 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import * as crypto from 'crypto';
 import { VisitEntity } from './entity/visit.entity';
+import { VisitLetterEntity } from './entity/visit_letter.entity';
 import {
   CreateVisitDto,
+  CreateVisitLetterDto,
   UpdateVisitDto,
   VisitFilterDto,
 } from './dto/visit.dto';
 import { visit_status } from 'src/common/enum/all.enum';
+
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
+import { NoteEntity } from 'src/note/entity/note.entity';
 
 @Injectable()
 export class VisitService {
   constructor(
     @InjectRepository(VisitEntity)
     private readonly visitRepo: Repository<VisitEntity>,
+    @InjectRepository(VisitLetterEntity)
+    private readonly letterRepo: Repository<VisitLetterEntity>,
+    @InjectRepository(MedicalDocumentEntity)
+    private readonly medicalDocRepo: Repository<MedicalDocumentEntity>,
+    @InjectRepository(NoteEntity)
+    private readonly noteRepo: Repository<NoteEntity>,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -166,7 +178,14 @@ export class VisitService {
   }
 
   async findOne(clinicId: string, id: string): Promise<VisitEntity> {
-    const visit = await this.visitRepo.findOne({ where: { id, clinicId } });
+    const where: any = { id };
+    if (clinicId) {
+      where.clinicId = clinicId;
+    }
+    const visit = await this.visitRepo.findOne({
+      where,
+      relations: ['patient', 'doctor', 'doctor.user', 'clinic', 'branch'],
+    });
     if (!visit) throw new NotFoundException('Visit not found');
     return visit;
   }
@@ -231,4 +250,171 @@ export class VisitService {
       ? Math.round(Number(result.avgDuration))
       : 15;
   }
+
+  async createLetter(
+    clinicId: string,
+    visitId: string,
+    userId: string,
+    dto: CreateVisitLetterDto,
+  ): Promise<VisitLetterEntity> {
+    const visit = await this.findOne(clinicId, visitId);
+    const resolvedClinicId = clinicId || visit.clinicId;
+    const resolvedPatientId = dto.patientId || visit.patientId;
+    const doctorId = (dto as any).doctorId || visit.doctorId;
+    const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const qrToken = `LET-${Date.now().toString(36).toUpperCase()}-${randomHex}`;
+
+    const letter = this.letterRepo.create({
+      ...dto,
+      clinicId: resolvedClinicId,
+      patientId: resolvedPatientId,
+      visitId,
+      doctorId,
+      createdById: userId,
+      updatedById: userId,
+      qrToken,
+      includeInReport: dto.includeInReport ?? true,
+    });
+    return this.letterRepo.save(letter);
+  }
+
+  async getLettersByVisit(clinicId: string, visitId: string): Promise<VisitLetterEntity[]> {
+    const where: any = { visitId };
+    if (clinicId) {
+      where.clinicId = clinicId;
+    }
+    return this.letterRepo.find({
+      where,
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async getLetterById(letterId: string): Promise<VisitLetterEntity> {
+    const letter = await this.letterRepo.findOne({
+      where: { id: letterId },
+      relations: [
+        'patient',
+        'doctor',
+        'doctor.user',
+        'doctor.primaryBranch',
+        'visit',
+        'visit.clinic',
+        'visit.branch',
+      ],
+    });
+    if (!letter) {
+      throw new NotFoundException(`Letter ${letterId} not found`);
+    }
+    if (letter.clinicId && !letter.visit?.clinic) {
+      try {
+        const clinicRepo = this.visitRepo.manager.getRepository('ClinicEntity');
+        const clinic = await clinicRepo.findOne({ where: { id: letter.clinicId } });
+        if (clinic) {
+          if (!letter.visit) {
+            letter.visit = { clinic } as any;
+          } else {
+            letter.visit.clinic = clinic as any;
+          }
+        }
+      } catch {
+        // non-blocking fallback
+      }
+    }
+    return letter;
+  }
+
+  async updateLetter(
+    letterId: string,
+    dto: Partial<CreateVisitLetterDto>,
+  ): Promise<VisitLetterEntity> {
+    const letter = await this.letterRepo.findOne({ where: { id: letterId } });
+    if (!letter) {
+      throw new NotFoundException(`Letter ${letterId} not found`);
+    }
+    if (dto.title !== undefined) letter.title = dto.title;
+    if (dto.body !== undefined) letter.body = dto.body;
+    if (dto.category !== undefined) letter.category = dto.category;
+    if (dto.variables !== undefined) letter.variables = dto.variables;
+    if (dto.includeInReport !== undefined) letter.includeInReport = dto.includeInReport;
+    return this.letterRepo.save(letter);
+  }
+
+  async deleteLetter(letterId: string): Promise<void> {
+    await this.letterRepo.delete(letterId);
+  }
+
+  async getVisitReportData(clinicId: string, id: string) {
+    const visit = await this.findOne(clinicId, id);
+    const [letters, medicalDocuments, note] = await Promise.all([
+      this.letterRepo.find({
+        where: { visitId: id },
+        order: { createdAt: 'ASC' },
+      }),
+      this.medicalDocRepo.find({
+        where: { visitId: id, isArchived: false },
+        order: { createdAt: 'ASC' },
+      }),
+      this.noteRepo.findOne({
+        where: { visitId: id },
+        order: { createdAt: 'DESC' },
+      }),
+    ]);
+    return {
+      visit,
+      letters,
+      medicalDocuments,
+      note,
+    };
+  }
+
+  async verifyReportPublic(id: string) {
+    const visit = await this.visitRepo.findOne({
+      where: { id },
+      relations: ['patient', 'doctor', 'doctor.user', 'clinic', 'branch'],
+    });
+    if (!visit) throw new NotFoundException('Consultation report not found');
+    const doctorName = visit.doctor?.user
+      ? `Dr. ${visit.doctor.user.firstName} ${visit.doctor.user.lastName}`
+      : 'Praticien';
+    const patientInitials = visit.patient
+      ? `${visit.patient.firstName?.[0] || ''}.${visit.patient.lastName?.[0] || ''}.`
+      : 'P.';
+
+    return {
+      status: 'VERIFIED',
+      documentType: 'CONSULTATION_REPORT',
+      id: visit.id,
+      clinicName: visit.clinic?.name || 'Cabinet Médical',
+      doctorName,
+      patientInitials,
+      visitDate: visit.visitDate || visit.createdAt,
+      verifiedAt: new Date().toISOString(),
+    };
+  }
+
+  async verifyLetterPublic(tokenOrId: string) {
+    const letter = await this.letterRepo.findOne({
+      where: [{ qrToken: tokenOrId }, { id: tokenOrId }],
+      relations: ['patient', 'doctor', 'doctor.user'],
+    });
+    if (!letter) throw new NotFoundException('Document not found or invalid');
+    const doctorName = letter.doctor?.user
+      ? `Dr. ${letter.doctor.user.firstName} ${letter.doctor.user.lastName}`
+      : 'Praticien';
+    const patientInitials = letter.patient
+      ? `${letter.patient.firstName?.[0] || ''}.${letter.patient.lastName?.[0] || ''}.`
+      : 'P.';
+
+    return {
+      status: 'VERIFIED',
+      documentType: 'MEDICAL_CERTIFICATE',
+      title: letter.title,
+      qrToken: letter.qrToken,
+      doctorName,
+      patientInitials,
+      issuedAt: letter.createdAt,
+      verifiedAt: new Date().toISOString(),
+    };
+  }
 }
+

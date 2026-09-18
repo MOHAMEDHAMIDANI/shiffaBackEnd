@@ -107,6 +107,22 @@ export class AncillaryOrderEntity {
   })
   externalQrToken: string | null;
 
+  @Column({ type: 'uuid', name: 'catalog_item_id', nullable: true })
+  @Index()
+  catalogItemId: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    name: 'qr_token',
+  })
+  @Index()
+  qrToken: string | null;
+
+  @Column({ type: 'boolean', default: true, name: 'include_in_report' })
+  includeInReport: boolean;
+
   @Column({ type: 'text', nullable: true, name: 'clinical_indication' })
   clinicalIndication: string;
 

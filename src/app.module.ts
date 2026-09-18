@@ -29,6 +29,7 @@ import { DoctorAvailabilityModule } from './doctor_availability/doctor_availabil
 import { NoteModule } from './note/note.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { MedicationCatalogModule } from './medication_catalog/medication_catalog.module';
+import { MedicalCatalogModule } from './medical_catalog/medical_catalog.module';
 import { VideoConsultationModule } from './video_consultation/video_consultation.module';
 import { PrescriptionModule } from './prescription/prescription.module';
 import { PrescriptionItemModule } from './prescription_item/prescription_item.module';
@@ -163,6 +164,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     NoteModule,
     CalendarModule,
     MedicationCatalogModule,
+    MedicalCatalogModule,
     VideoConsultationModule,
     PrescriptionModule,
     PrescriptionItemModule,

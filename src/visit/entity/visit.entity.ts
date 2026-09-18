@@ -66,6 +66,37 @@ export class VisitEntity extends BaseClinicScopedEntity {
   @Column({ type: 'jsonb', name: 'diagnosis', nullable: true, default: [] })
   diagnosis: any[];
 
+  /** Structured diagnoses picked from catalog or custom, with snapshot labels */
+  @Column({
+    type: 'jsonb',
+    name: 'structured_diagnosis',
+    nullable: true,
+    default: () => "'[]'",
+  })
+  structuredDiagnosis: {
+    catalogItemId?: string;
+    code?: string;
+    labelFr: string;
+    labelAr?: string;
+    source: 'clinic' | 'global' | 'custom';
+    addedBy?: string;
+    addedAt?: string;
+  }[];
+
+  /** Active chronic conditions for this patient recorded during visit */
+  @Column({
+    type: 'jsonb',
+    name: 'chronic_conditions',
+    nullable: true,
+    default: () => "'[]'",
+  })
+  chronicConditions: {
+    catalogItemId?: string;
+    code?: string;
+    labelFr: string;
+    source: string;
+  }[];
+
   /** jsonb array of medication references */
   @Column({ type: 'jsonb', name: 'medications', nullable: true, default: [] })
   medications: any[];

@@ -14,7 +14,7 @@ export class PrescriptionHistoryEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @ManyToOne(() => PrescriptionEntity)
+  @ManyToOne(() => PrescriptionEntity, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'prescription_id' })
   prescription: PrescriptionEntity;
 

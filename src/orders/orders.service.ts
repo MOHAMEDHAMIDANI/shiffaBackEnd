@@ -165,13 +165,95 @@ export class OrdersService implements OnModuleInit {
 
   // ─── Read Orders ───────────────────────────────────────────
 
+  private getLookupWhereConditions(identifier: string): any[] {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+    const conditions: any[] = [
+      { accessionNumber: identifier },
+      { externalQrToken: identifier },
+      { qrToken: identifier },
+    ];
+    if (isUuid) {
+      conditions.push({ id: identifier });
+    }
+    return conditions;
+  }
+
   async findOrderById(id: string): Promise<AncillaryOrderEntity> {
     const order = await this.orderRepo.findOne({
-      where: { id },
-      relations: ['patient', 'requester', 'serviceUnit'],
+      where: this.getLookupWhereConditions(id),
+      relations: ['patient', 'requester', 'serviceUnit', 'visit', 'visit.clinic', 'visit.branch'],
     });
     if (!order) throw new NotFoundException(`Order ${id} not found`);
     return order;
+  }
+
+  async findOrderWithDetail(id: string): Promise<{ order: AncillaryOrderEntity; detail: any }> {
+    const order = await this.orderRepo.findOne({
+      where: this.getLookupWhereConditions(id),
+      relations: [
+        'patient',
+        'requester',
+        'serviceUnit',
+        'visit',
+        'visit.clinic',
+        'visit.branch',
+      ],
+    });
+    if (!order) throw new NotFoundException(`Order ${id} not found`);
+
+    let detail: any = null;
+    if (order.type === ancillary_order_type.RADIOLOGY) {
+      detail = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+    } else if (order.type === ancillary_order_type.LAB) {
+      detail = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+    } else if (order.type === ancillary_order_type.PHARMACY) {
+      detail = await this.pharmacyDetailRepo.findOne({ where: { orderId: order.id } });
+    }
+
+    return { order, detail };
+  }
+
+  async updateOrder(id: string, orderData: any, detailData?: any): Promise<AncillaryOrderEntity> {
+    const order = await this.orderRepo.findOne({ where: { id } });
+    if (!order) throw new NotFoundException(`Order ${id} not found`);
+    Object.assign(order, orderData);
+    await this.orderRepo.save(order);
+
+    if (detailData) {
+      if (order.type === ancillary_order_type.RADIOLOGY) {
+        let detail = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        if (detail) {
+          Object.assign(detail, detailData);
+          await this.radiologyDetailRepo.save(detail);
+        }
+      } else if (order.type === ancillary_order_type.LAB) {
+        let detail = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        if (detail) {
+          Object.assign(detail, detailData);
+          await this.labDetailRepo.save(detail);
+        }
+      } else if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
+        let detail = await this.patientDocRepo.findOne({ where: { orderId: order.id } });
+        if (detail) {
+          Object.assign(detail, detailData);
+          await this.patientDocRepo.save(detail);
+        }
+      }
+    }
+    return order;
+  }
+
+  async deleteOrder(id: string): Promise<void> {
+    const order = await this.orderRepo.findOne({ where: { id } });
+    if (!order) return;
+    if (order.type === ancillary_order_type.RADIOLOGY) {
+      await this.radiologyDetailRepo.delete({ orderId: id });
+    } else if (order.type === ancillary_order_type.LAB) {
+      await this.labDetailRepo.delete({ orderId: id });
+    } else if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
+      await this.patientDocRepo.delete({ orderId: id });
+    }
+    await this.orderRepo.delete(id);
   }
 
   async getOrdersForVisit(visitId: string): Promise<AncillaryOrderEntity[]> {

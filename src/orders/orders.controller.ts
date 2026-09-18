@@ -2,14 +2,18 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
   Req,
+  Res,
   UseGuards,
   Headers,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { OrdersService } from './orders.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import {
@@ -17,6 +21,9 @@ import {
   ancillary_order_type,
 } from 'src/common/enum/all.enum';
 import { DicomWorklistService } from './dicom-worklist.service';
+import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
+
+import { Public } from 'src/common/decorators/public.decorator';
 
 @Controller('orders')
 @UseGuards(AuthGuard)
@@ -24,6 +31,7 @@ export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
     private readonly dicomWorklistService: DicomWorklistService,
+    private readonly ancillaryOrderPdfService: AncillaryOrderPdfService,
   ) {}
 
   // ─── Create Order ──────────────────────────────────────────
@@ -35,11 +43,63 @@ export class OrdersController {
     return this.ordersService.createOrder(orderData, detail);
   }
 
+  // ─── Public Tracking & PDF Endpoints ───────────────────────
+
+  @Get('track/:id')
+  @Public()
+  async getPublicOrderTrack(@Param('id') id: string) {
+    return this.ordersService.findOrderWithDetail(id);
+  }
+
+  @Get('track/:id/pdf')
+  @Public()
+  async getPublicOrderTrackPdf(@Param('id') id: string, @Res() res: Response) {
+    const { order, detail } = await this.ordersService.findOrderWithDetail(id);
+    const pdfBuffer = await this.ancillaryOrderPdfService.generatePdf(
+      order,
+      detail,
+    );
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="demande-${order.accessionNumber || id}.pdf"`,
+      'Content-Length': pdfBuffer.length,
+    });
+    res.end(pdfBuffer);
+  }
+
   // ─── Get Orders ────────────────────────────────────────────
+
+  @Get(':id/pdf')
+  @Public()
+  async getOrderPdf(@Param('id') id: string, @Res() res: Response) {
+    const { order, detail } = await this.ordersService.findOrderWithDetail(id);
+    const pdfBuffer = await this.ancillaryOrderPdfService.generatePdf(
+      order,
+      detail,
+    );
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="demande-${order.accessionNumber || id}.pdf"`,
+      'Content-Length': pdfBuffer.length,
+    });
+    res.end(pdfBuffer);
+  }
 
   @Get(':id')
   async getOrder(@Param('id') id: string) {
     return this.ordersService.findOrderById(id);
+  }
+
+  @Put(':id')
+  async updateOrder(@Param('id') id: string, @Body() body: any) {
+    const { detail, ...orderData } = body;
+    return this.ordersService.updateOrder(id, orderData, detail);
+  }
+
+  @Delete(':id')
+  async deleteOrder(@Param('id') id: string) {
+    await this.ordersService.deleteOrder(id);
+    return { success: true };
   }
 
   @Get()
