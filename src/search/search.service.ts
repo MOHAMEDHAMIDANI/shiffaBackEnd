@@ -50,9 +50,14 @@ export class SearchService {
       );
     const nearbyBranchIds = branchResults.map((b) => b.branchId);
 
-    // 2. Search Doctors
+    // Facility breakdown counts for tabs
+    const totalClinicsCount = await this.countBranchesByType('CLINIC', params, latitude, longitude, radiusKm);
+    const totalHospitalsCount = await this.countBranchesByType('HOSPITAL', params, latitude, longitude, radiusKm);
+    const totalRadiologyCount = await this.countBranchesByType('RADIOLOGY', params, latitude, longitude, radiusKm);
+
+    // 2. Search Doctors (independent of facility tab filter)
     const { data: doctors, total: totalDoctors } = await this.searchDoctors(
-      params,
+      { ...params, clinicType: undefined },
       nearbyBranchIds,
       limit,
       skip,
@@ -97,7 +102,9 @@ export class SearchService {
       nearbyBranchIds,
       totals: {
         doctors: totalDoctors,
-        clinics: totalClinics,
+        clinics: totalClinicsCount,
+        hospitals: totalHospitalsCount,
+        radiology: totalRadiologyCount,
         branches: totalBranches,
         pharmacies: totalPharmacies,
         laboratories: totalLaboratories,
@@ -149,7 +156,7 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('primaryClinic.type = :type', { type: params.clinicType });
+      query.andWhere('primaryClinic.facilityType = :type', { type: params.clinicType });
     }
 
     if (params.wilaya) {
@@ -260,7 +267,7 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.type = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
     }
 
     if (params.wilaya) {
@@ -289,7 +296,7 @@ export class SearchService {
       specialization: d.specialization,
       clinicName: (d.primaryBranch as any)?.clinic?.name || 'Independent',
       clinicId: (d.primaryBranch as any)?.clinic?.id,
-      clinicType: (d.primaryBranch as any)?.clinic?.type,
+      clinicType: (d.primaryBranch as any)?.clinic?.facilityType,
       branchWilayas: d.primaryBranch?.wilaya ? [d.primaryBranch.wilaya] : [],
       primaryBranchId: d.primaryBranchId,
       isVerified: d.isVerified,
@@ -329,7 +336,7 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.type = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
     }
 
     const [results, total] = await query
@@ -345,7 +352,7 @@ export class SearchService {
       name: c.name,
       subdomain: c.subdomain,
       description: c.description,
-      type: c.type,
+      type: c.facilityType,
       services: [], // Services are on branches
       branchWilayas: [], // Would need join
       isActive: c.isActive,
@@ -387,7 +394,7 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.type = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
     }
 
     // Haversine formula for distance (parameterized)
@@ -412,7 +419,7 @@ export class SearchService {
       branchId: b.id,
       clinicId: b.clinicId,
       clinicName: b.clinic.name,
-      clinicType: b.clinic.type,
+      clinicType: b.clinic.facilityType,
       clinicSubdomain: b.clinic.subdomain,
       address: b.address,
       wilaya: b.wilaya,
@@ -436,6 +443,48 @@ export class SearchService {
     }));
 
     return { data, total };
+  }
+
+  private async countBranchesByType(
+    facilityType: string,
+    params: SearchDto,
+    latitude?: number,
+    longitude?: number,
+    radiusKm = 5,
+  ): Promise<number> {
+    const query = this.branchRepo
+      .createQueryBuilder('branch')
+      .leftJoin('branch.clinic', 'clinic')
+      .where('branch.isActive = :isActive', { isActive: true })
+      .andWhere('clinic.facilityType = :facilityType', { facilityType });
+
+    const searchText = params.q || params.clinicName;
+    if (searchText) {
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
+            .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
+        }),
+      );
+    }
+
+    if (params.wilaya) {
+      query.andWhere('branch.wilaya ILIKE :wilaya', {
+        wilaya: `%${params.wilaya}%`,
+      });
+    }
+
+    if (latitude !== undefined && longitude !== undefined) {
+      const distanceSql = `(6371 * acos(cos(radians(:branchLat)) * cos(radians(branch.latitude)) * cos(radians(branch.longitude) - radians(:branchLng)) + sin(radians(:branchLat)) * sin(radians(branch.latitude))))`;
+      query
+        .setParameter('branchLat', latitude)
+        .setParameter('branchLng', longitude);
+      query.andWhere(`${distanceSql} <= :radius`, { radius: radiusKm });
+    }
+
+    return query.getCount();
   }
 
   private async searchPharmacies(

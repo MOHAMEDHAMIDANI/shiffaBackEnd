@@ -20,7 +20,42 @@ export class ClinicApplicationService {
     dto: CreateClinicApplicationDto,
   ): Promise<ClinicApplication> {
     try {
-      const application = this.applicationRepository.create(dto);
+      const payload: Partial<ClinicApplication> = {
+        clinicName: dto.clinicName,
+        licenseNumber: dto.licenseNumber,
+        address: dto.address,
+        phone: dto.phone,
+        email: dto.email,
+        message: dto.message,
+      };
+
+      if (dto.subscription) {
+        const sub = dto.subscription;
+        if (sub.duration?.id || sub.duration?.label || typeof sub.duration === 'string') {
+          payload.subscriptionDuration = sub.duration?.id || sub.duration?.label || String(sub.duration);
+        }
+        if (typeof sub.doctors === 'number') {
+          payload.doctorsCount = sub.doctors;
+        }
+        if (typeof sub.branches === 'number') {
+          payload.branchesCount = sub.branches;
+        }
+        if (Array.isArray(sub.addons)) {
+          payload.selectedAddons = sub.addons.map((a: any) =>
+            typeof a === 'string' ? a : a.id || a.name,
+          );
+        }
+        if (typeof sub.monthlyPrice === 'number') {
+          payload.monthlyPrice = sub.monthlyPrice;
+        }
+        if (typeof sub.totalForPeriod === 'number' || typeof sub.totalPrice === 'number') {
+          payload.totalPrice = sub.totalForPeriod ?? sub.totalPrice;
+        }
+      }
+
+      delete (payload as any).subscription;
+
+      const application = this.applicationRepository.create(payload);
       return await this.applicationRepository.save(application);
     } catch (error) {
       console.error('Error creating clinic application:', error);

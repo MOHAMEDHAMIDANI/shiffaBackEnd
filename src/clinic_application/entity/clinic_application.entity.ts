@@ -23,17 +23,8 @@ export class ClinicApplication {
   @Column({ type: 'varchar', length: 150 })
   licenseNumber: string;
 
-  @Column({ type: 'int' })
-  foundedYear: number;
-
-  @Column({ type: 'int' })
-  capacity: number;
-
   @Column({ type: 'text' })
   address: string;
-
-  @Column({ type: 'varchar', length: 255 })
-  contactName: string;
 
   @Column({ type: 'varchar', length: 20 })
   phone: string;
@@ -41,11 +32,26 @@ export class ClinicApplication {
   @Column({ type: 'varchar', length: 255 })
   email: string;
 
-  @Column('text', { array: true, default: [] })
-  specialties: string[];
-
   @Column({ type: 'text', nullable: true })
   message?: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  subscriptionDuration?: string;
+
+  @Column({ type: 'int', default: 1 })
+  doctorsCount: number;
+
+  @Column({ type: 'int', default: 1 })
+  branchesCount: number;
+
+  @Column('text', { array: true, default: [] })
+  selectedAddons: string[];
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  monthlyPrice?: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  totalPrice?: number;
 
   @Column({
     type: 'enum',
