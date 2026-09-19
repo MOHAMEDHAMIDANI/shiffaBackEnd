@@ -35,7 +35,9 @@ describe('ClinicStockService', () => {
       findClinicWithOwner: jest.fn(),
     } as any;
 
-    const service = new ClinicStockService(repository, { emit: jest.fn() } as any);
+    const service = new ClinicStockService(repository, {
+      emit: jest.fn(),
+    } as any);
 
     const result = await service.applyMovement({
       itemId: 'stock-1',

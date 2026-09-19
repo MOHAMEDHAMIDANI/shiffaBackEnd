@@ -45,7 +45,9 @@ export class UserController {
 
   @Patch('profile/image')
   // Max 5 MB for profile images — prevents Multer from buffering huge files in RAM
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   async uploadDoc(
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,

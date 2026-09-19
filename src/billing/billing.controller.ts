@@ -98,7 +98,11 @@ export class BillingController {
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
-    return this.reportsService.getInvoiceDateRange(clinicId, branchId, doctorId);
+    return this.reportsService.getInvoiceDateRange(
+      clinicId,
+      branchId,
+      doctorId,
+    );
   }
 
   @Get('reports/doctors')
@@ -126,7 +130,11 @@ export class BillingController {
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
-    return this.reportsService.getPatientBalanceReport(clinicId, branchId, doctorId);
+    return this.reportsService.getPatientBalanceReport(
+      clinicId,
+      branchId,
+      doctorId,
+    );
   }
 
   // ─── Invoices ─────────────────────────────────────────────────────────────
@@ -190,7 +198,13 @@ export class BillingController {
   ) {
     const cid = clinicId || queryClinicId;
     if (!cid) throw new BadRequestException('clinicId is required');
-    return this.billingService.findInvoices(cid, patientId, doctorId, visitId, branchId);
+    return this.billingService.findInvoices(
+      cid,
+      patientId,
+      doctorId,
+      visitId,
+      branchId,
+    );
   }
 
   @Get('invoices/:id')

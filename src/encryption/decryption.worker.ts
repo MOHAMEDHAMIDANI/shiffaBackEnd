@@ -25,14 +25,14 @@ function deriveChunkIv(baseIv: Uint8Array, chunkIndex: number): Buffer {
 
 export default function decryptChunkWorker(args: DecryptChunkArgs): Uint8Array {
   const { chunkCiphertext, chunkMeta, baseIv, key } = args;
-  
+
   const chunkBuf = Buffer.from(chunkCiphertext);
   const tag = chunkBuf.subarray(chunkBuf.length - 16);
   const encrypted = chunkBuf.subarray(0, chunkBuf.length - 16);
   const iv = deriveChunkIv(baseIv, chunkMeta.index);
-  
+
   const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(key), iv);
   decipher.setAuthTag(tag);
-  
+
   return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }

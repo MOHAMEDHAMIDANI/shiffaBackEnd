@@ -98,7 +98,7 @@ export class InvoicePdfService {
     const clinicName = clinic ? clinic.name : 'SHIFFA CLINIC';
     const patientName = patient
       ? `${patient.firstName} ${patient.lastName}`
-      : (invoice.patientName || 'N/A');
+      : invoice.patientName || 'N/A';
     const doctorName =
       doctor && doctor.user
         ? `Dr. ${doctor.user.firstName} ${doctor.user.lastName}`

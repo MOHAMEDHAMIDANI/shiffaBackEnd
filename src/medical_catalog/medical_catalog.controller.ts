@@ -24,7 +24,10 @@ import { MergeClinicCatalogItemDto } from './dto/merge-clinic-catalog-item.dto';
 export class MedicalCatalogController {
   constructor(private readonly service: MedicalCatalogService) {}
 
-  private extractClinicId(req: any, queryClinicId?: string): string | undefined {
+  private extractClinicId(
+    req: any,
+    queryClinicId?: string,
+  ): string | undefined {
     return (
       queryClinicId ||
       req.headers?.['x-clinic-id'] ||
@@ -76,7 +79,12 @@ export class MedicalCatalogController {
     const userId = req.user?.sub;
     const resolvedClinicId = this.extractClinicId(req, clinicId);
     const isForce = force === 'true' || force === '1';
-    return this.service.createClinicItem(userId, dto, resolvedClinicId, isForce);
+    return this.service.createClinicItem(
+      userId,
+      dto,
+      resolvedClinicId,
+      isForce,
+    );
   }
 
   @Patch('clinic/:id')

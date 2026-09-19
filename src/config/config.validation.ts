@@ -98,4 +98,3 @@ export const configValidationSchema = Joi.object({
   // In prod this should be https://storage.yourdomain.com or your reverse-proxy URL.
   STORAGE_PUBLIC_BASE_URL: Joi.string().default('http://localhost:8333'),
 }).options({ allowUnknown: true });
-

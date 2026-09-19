@@ -1,9 +1,4 @@
-import {
-  IsEmail,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicApplicationDto {

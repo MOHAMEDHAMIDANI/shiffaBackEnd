@@ -25,7 +25,12 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   patientId: string | null;
 
   /** Free-text patient name for walk-in patients not registered in the system. */
-  @Column({ type: 'varchar', length: 200, name: 'patient_name', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 200,
+    name: 'patient_name',
+    nullable: true,
+  })
   patientName: string | null;
 
   @ManyToOne(() => PatientEntity, { nullable: true })

@@ -34,11 +34,6 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
     VisitLetterPdfService,
     VisitReportPdfService,
   ],
-  exports: [
-    VisitService,
-    VisitLetterPdfService,
-    VisitReportPdfService,
-  ],
+  exports: [VisitService, VisitLetterPdfService, VisitReportPdfService],
 })
 export class VisitModule {}
-

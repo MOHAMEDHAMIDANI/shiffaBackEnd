@@ -1,6 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddVisitStructuredFields1789400000001 implements MigrationInterface {
+export class AddVisitStructuredFields1789400000001
+  implements MigrationInterface
+{
   name = 'AddVisitStructuredFields1789400000001';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -37,10 +39,18 @@ export class AddVisitStructuredFields1789400000001 implements MigrationInterface
       );
     `);
 
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_visit_letter_clinic_visit" ON "visit_letter" ("clinic_id", "visit_id");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_visit_letter_clinic_patient" ON "visit_letter" ("clinic_id", "patient_id");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_visit_letter_visit_id" ON "visit_letter" ("visit_id");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_visit_letter_qr_token" ON "visit_letter" ("qr_token");`);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_visit_letter_clinic_visit" ON "visit_letter" ("clinic_id", "visit_id");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_visit_letter_clinic_patient" ON "visit_letter" ("clinic_id", "patient_id");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_visit_letter_visit_id" ON "visit_letter" ("visit_id");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_visit_letter_qr_token" ON "visit_letter" ("qr_token");`,
+    );
 
     // 3. Extend ancillary_order table
     await queryRunner.query(`
@@ -50,8 +60,12 @@ export class AddVisitStructuredFields1789400000001 implements MigrationInterface
         ADD COLUMN IF NOT EXISTS "include_in_report" boolean NOT NULL DEFAULT true;
     `);
 
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_ancillary_order_catalog_item_id" ON "ancillary_order" ("catalog_item_id");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_ancillary_order_qr_token" ON "ancillary_order" ("qr_token");`);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_ancillary_order_catalog_item_id" ON "ancillary_order" ("catalog_item_id");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_ancillary_order_qr_token" ON "ancillary_order" ("qr_token");`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

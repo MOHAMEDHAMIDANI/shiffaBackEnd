@@ -43,7 +43,8 @@ export class NoteController {
   ): Promise<NoteEntity> {
     // Fall back to JWT user if userId not explicitly provided
     if (!createNoteDto.userId) {
-      createNoteDto.userId = req.user?.id || req.user?.sub || createNoteDto.doctorId;
+      createNoteDto.userId =
+        req.user?.id || req.user?.sub || createNoteDto.doctorId;
     }
     return this.noteService.createNote(createNoteDto);
   }

@@ -1,4 +1,9 @@
-import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ClinicStockEntity } from './entity/clinic_stock.entity';
 import { CreateClinicStockDto } from './dto/create-clinic_stock.dto';
 import { UpdateClinicStockDto } from './dto/update-clinic_stock.dto';
@@ -75,15 +80,20 @@ export class ClinicStockService {
       case stock_movement_type.RETURN:
         nextQuantity = previousQuantity + dto.quantity;
         if (dto.parentMovementId) {
-          const parent = await this.repository.findOneMovement(dto.parentMovementId);
+          const parent = await this.repository.findOneMovement(
+            dto.parentMovementId,
+          );
           if (parent) {
-            const newReturnedQty = (parent.returnedQuantity || 0) + dto.quantity;
+            const newReturnedQty =
+              (parent.returnedQuantity || 0) + dto.quantity;
             const isFullyReturned = newReturnedQty >= parent.quantity;
             await this.repository.updateMovement(dto.parentMovementId, {
               returnedQuantity: newReturnedQty,
               isReturned: isFullyReturned,
               returnedAt: isFullyReturned ? new Date() : parent.returnedAt,
-              returnedByUserId: isFullyReturned ? dto.userId : parent.returnedByUserId,
+              returnedByUserId: isFullyReturned
+                ? dto.userId
+                : parent.returnedByUserId,
             });
           }
         }
@@ -181,7 +191,11 @@ export class ClinicStockService {
     if (userId) {
       const changes: Record<string, any> = {};
       for (const key of Object.keys(dto)) {
-        if (dto[key as keyof UpdateClinicStockDto] !== undefined && existing[key as keyof ClinicStockEntity] !== dto[key as keyof UpdateClinicStockDto]) {
+        if (
+          dto[key as keyof UpdateClinicStockDto] !== undefined &&
+          existing[key as keyof ClinicStockEntity] !==
+            dto[key as keyof UpdateClinicStockDto]
+        ) {
           changes[key] = {
             old: existing[key as keyof ClinicStockEntity],
             new: dto[key as keyof UpdateClinicStockDto],

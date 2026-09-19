@@ -81,7 +81,9 @@ export class VisitLetterPdfService {
       this.logoCache.set(url, buf);
       return buf;
     } catch (err) {
-      this.logger.warn(`Failed to resolve logo for letter: ${(err as Error).message}`);
+      this.logger.warn(
+        `Failed to resolve logo for letter: ${(err as Error).message}`,
+      );
       return null;
     }
   }
@@ -96,7 +98,8 @@ export class VisitLetterPdfService {
     const theme = {
       accent: config.primaryColor || C.accent,
       accentLight: config.secondaryColor
-        ? config.secondaryColor.startsWith('#') && config.secondaryColor.length === 7
+        ? config.secondaryColor.startsWith('#') &&
+          config.secondaryColor.length === 7
           ? `${config.secondaryColor}1F`
           : config.secondaryColor
         : C.accentLight,
@@ -147,7 +150,8 @@ export class VisitLetterPdfService {
 
         let patientName = 'Patient(e)';
         if (letter.patient) {
-          patientName = `${letter.patient.firstName || ''} ${letter.patient.lastName || ''}`.trim();
+          patientName =
+            `${letter.patient.firstName || ''} ${letter.patient.lastName || ''}`.trim();
         }
         patientName = this.san(patientName);
 
@@ -157,7 +161,9 @@ export class VisitLetterPdfService {
         }
 
         const clinicName = this.san(
-          (letter.visit?.branch as any)?.name || clinic?.name || 'CABINET MÉDICAL',
+          (letter.visit?.branch as any)?.name ||
+            clinic?.name ||
+            'CABINET MÉDICAL',
         );
         const branchAddress = this.san(
           letter.visit?.branch?.address ||
@@ -187,7 +193,10 @@ export class VisitLetterPdfService {
             .text(clinicName, MARGIN, startY, { width: textW });
 
           // Contact line
-          const contactLine = [branchAddress, branchPhone ? `Tél : ${branchPhone}` : '']
+          const contactLine = [
+            branchAddress,
+            branchPhone ? `Tél : ${branchPhone}` : '',
+          ]
             .filter(Boolean)
             .join('  ·  ');
           if (contactLine) {
@@ -203,9 +212,14 @@ export class VisitLetterPdfService {
             .fillColor(C.textDark)
             .fontSize(10.5)
             .font('Helvetica-Bold')
-            .text(`${doctorName}  ·  ${this.san(specialty)}`, MARGIN, doc.y + 2, {
-              width: textW,
-            });
+            .text(
+              `${doctorName}  ·  ${this.san(specialty)}`,
+              MARGIN,
+              doc.y + 2,
+              {
+                width: textW,
+              },
+            );
 
           // Ordre No. Pill
           const ordreNumber = letter.doctor?.ordreNumber;
@@ -239,7 +253,9 @@ export class VisitLetterPdfService {
                 valign: 'center',
               });
             } catch (e) {
-              this.logger.warn(`Failed to draw logo PDF: ${(e as Error).message}`);
+              this.logger.warn(
+                `Failed to draw logo PDF: ${(e as Error).message}`,
+              );
             }
           }
 
@@ -288,7 +304,9 @@ export class VisitLetterPdfService {
         }
 
         // ── 3. DOCUMENT TITLE ──────────────────────────────────────────────────
-        const docTitle = this.san((letter.title || 'CERTIFICAT MÉDICAL').toUpperCase());
+        const docTitle = this.san(
+          (letter.title || 'CERTIFICAT MÉDICAL').toUpperCase(),
+        );
         const titleH = 24;
         const titleY = doc.y;
 
@@ -322,7 +340,8 @@ export class VisitLetterPdfService {
         doc.y += 16;
 
         // ── 5. SIGNATURE & STAMP BLOCK ─────────────────────────────────────────
-        const totalFooterSpace = (vis.signature ? 80 : 0) + (vis.footer ? 35 : 0);
+        const totalFooterSpace =
+          (vis.signature ? 80 : 0) + (vis.footer ? 35 : 0);
         const minFooterY = PAGE_H - MARGIN - totalFooterSpace;
 
         if (doc.y > minFooterY) {
@@ -339,9 +358,13 @@ export class VisitLetterPdfService {
             (clinic as any)?.address ||
             '';
           const faitA = hasValue(commune) ? commune : '';
-          const dateStr = format(letter.createdAt || new Date(), 'dd MMMM yyyy', {
-            locale: fr,
-          });
+          const dateStr = format(
+            letter.createdAt || new Date(),
+            'dd MMMM yyyy',
+            {
+              locale: fr,
+            },
+          );
 
           const metaY = doc.y;
           const faitText = `Fait à : ${faitA ? this.san(faitA) + ', le ' : 'Le '}${dateStr}`;
@@ -364,7 +387,10 @@ export class VisitLetterPdfService {
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
               const qrSize = 52;
-              doc.image(qrBuffer, MARGIN, stampBoxY, { width: qrSize, height: qrSize });
+              doc.image(qrBuffer, MARGIN, stampBoxY, {
+                width: qrSize,
+                height: qrSize,
+              });
               doc
                 .fillColor(C.textLight)
                 .fontSize(6.5)
@@ -421,9 +447,14 @@ export class VisitLetterPdfService {
             .fillColor(C.textLight)
             .fontSize(7)
             .font('Courier')
-            .text(letter.qrToken || `LET-${letter.id.slice(0, 8).toUpperCase()}`, MARGIN, rowY, {
-              lineBreak: false,
-            });
+            .text(
+              letter.qrToken || `LET-${letter.id.slice(0, 8).toUpperCase()}`,
+              MARGIN,
+              rowY,
+              {
+                lineBreak: false,
+              },
+            );
 
           const stamp = `Impression : ${format(new Date(), 'dd/MM/yyyy HH:mm')}`;
           doc.fontSize(7).font('Helvetica');
@@ -437,7 +468,9 @@ export class VisitLetterPdfService {
 
         doc.end();
       } catch (err) {
-        this.logger.error(`Letter PDF generation failed: ${(err as Error).message}`);
+        this.logger.error(
+          `Letter PDF generation failed: ${(err as Error).message}`,
+        );
         reject(err);
       }
     });

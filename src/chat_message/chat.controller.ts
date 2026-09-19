@@ -37,10 +37,7 @@ export class ChatController {
    * Usage: GET /chat/files/proxy?key=chat%2Ffilename.jpg
    */
   @Get('files/proxy')
-  async proxyFile(
-    @Query('key') key: string,
-    @Res() res: Response,
-  ) {
+  async proxyFile(@Query('key') key: string, @Res() res: Response) {
     if (!key) {
       throw new BadRequestException('key query parameter is required');
     }
@@ -61,13 +58,20 @@ export class ChatController {
     // Infer content-type from extension
     const ext = safeKey.split('.').pop()?.toLowerCase() ?? '';
     const mimeMap: Record<string, string> = {
-      jpg: 'image/jpeg', jpeg: 'image/jpeg',
-      png: 'image/png', gif: 'image/gif',
-      webp: 'image/webp', bmp: 'image/bmp',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      gif: 'image/gif',
+      webp: 'image/webp',
+      bmp: 'image/bmp',
       svg: 'image/svg+xml',
       pdf: 'application/pdf',
-      mp4: 'video/mp4', mov: 'video/quicktime',
-      mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', webm: 'audio/webm',
+      mp4: 'video/mp4',
+      mov: 'video/quicktime',
+      mp3: 'audio/mpeg',
+      ogg: 'audio/ogg',
+      wav: 'audio/wav',
+      webm: 'audio/webm',
       dcm: 'application/dicom',
     };
     const contentType = mimeMap[ext] ?? 'application/octet-stream';
@@ -94,8 +98,7 @@ export class ChatController {
     if (!file) {
       throw new BadRequestException('file is required');
     }
-    const userId =
-      bodyUserId || queryUserId || req?.user?.sub || req?.user?.id;
+    const userId = bodyUserId || queryUserId || req?.user?.sub || req?.user?.id;
     const userType =
       bodyUserType || queryUserType || (req?.user?.role as ParticipantType);
 

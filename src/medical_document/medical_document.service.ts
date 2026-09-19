@@ -339,7 +339,10 @@ export class MedicalDocumentService {
       const fileHash = hashCtx.digest('hex');
 
       if (isZip) {
-        if (firstBytes.length < 4 || firstBytes.readUInt32BE(0) !== 0x504b0304) {
+        if (
+          firstBytes.length < 4 ||
+          firstBytes.readUInt32BE(0) !== 0x504b0304
+        ) {
           throw new BadRequestException('Invalid ZIP file format.');
         }
       }
@@ -500,7 +503,10 @@ export class MedicalDocumentService {
 
     // RFC 5987 / RFC 6266 UTF-8 encoding for full unicode/Arabic filename support
     const encodedFilename = encodeURIComponent(rawName)
-      .replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+      .replace(
+        /['()]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+      )
       .replace(/\*/g, '%2A');
 
     return `${disposition}; filename="${safeAsciiFilename}"; filename*=UTF-8''${encodedFilename}`;
@@ -751,12 +757,13 @@ export class MedicalDocumentService {
             meta.ciphertextOffset,
             meta.ciphertextOffset + meta.ciphertextLength - 1,
           );
-          const plainChunk = await this.fileEncryptionService.decryptChunkAtAsync(
-            ciphertext,
-            meta,
-            baseIv,
-            key,
-          );
+          const plainChunk =
+            await this.fileEncryptionService.decryptChunkAtAsync(
+              ciphertext,
+              meta,
+              baseIv,
+              key,
+            );
           return { i, plainChunk };
         }),
       );

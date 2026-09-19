@@ -1,6 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class FixVisitLetterAuditColumns1789400000002 implements MigrationInterface {
+export class FixVisitLetterAuditColumns1789400000002
+  implements MigrationInterface
+{
   name = 'FixVisitLetterAuditColumns1789400000002';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

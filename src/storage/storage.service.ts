@@ -77,7 +77,11 @@ export class StorageService implements OnModuleInit {
         this.logger.log(`Bucket "${bucket}" exists ✓`);
       } catch (err: any) {
         const status = err.$metadata?.httpStatusCode;
-        if (status === 404 || err.name === 'NoSuchBucket' || err.name === 'NotFound') {
+        if (
+          status === 404 ||
+          err.name === 'NoSuchBucket' ||
+          err.name === 'NotFound'
+        ) {
           try {
             await this.client.send(new CreateBucketCommand({ Bucket: bucket }));
             this.logger.log(`Created bucket "${bucket}" ✓`);
@@ -180,7 +184,9 @@ export class StorageService implements OnModuleInit {
       );
       if (prevKey) {
         await this.deleteExactFile(bucket, prevKey).catch((err) =>
-          this.logger.warn(`Failed to delete previous file "${prevKey}": ${err.message}`),
+          this.logger.warn(
+            `Failed to delete previous file "${prevKey}": ${err.message}`,
+          ),
         );
       }
     }
@@ -228,7 +234,7 @@ export class StorageService implements OnModuleInit {
   }
 
   /**
-   * Uploads a Readable stream directly to SeaweedFS without buffering the whole 
+   * Uploads a Readable stream directly to SeaweedFS without buffering the whole
    * file in memory. Prevents OOM kills on large DICOM uploads.
    */
   async uploadExactStream(
@@ -246,7 +252,7 @@ export class StorageService implements OnModuleInit {
         ContentType: contentType,
       },
       // Optional: limit queue size if needed to control memory
-      queueSize: 4, 
+      queueSize: 4,
       partSize: 5 * 1024 * 1024, // 5MB parts
     });
 
@@ -313,7 +319,7 @@ export class StorageService implements OnModuleInit {
     if (!url) throw new Error('URL is required');
 
     const base = this.publicBaseUrl;
-    
+
     // 1. Handle our new SeaweedFS / S3 URLs
     if (url.startsWith(base)) {
       const withoutBase = url.slice(base.length).replace(/^\//, '');

@@ -1098,17 +1098,20 @@ export class ClinicQueueService {
     if (!ticket) {
       throw new NotFoundException('Ticket not found');
     }
-    
+
     let position = 0;
     let estimatedWaitMinutes = 0;
 
-    if (ticket.status === queue_ticket_status.WAITING || ticket.status === queue_ticket_status.CALLED) {
-       position = await this.queueRepo.getQueuePosition(ticketId);
-       const session = await this.queueRepo.getSession(ticket.queueSessionId);
-       estimatedWaitMinutes = this.calculateEstimatedWait(
-         session.avgServiceTimeMinutes,
-         position,
-       );
+    if (
+      ticket.status === queue_ticket_status.WAITING ||
+      ticket.status === queue_ticket_status.CALLED
+    ) {
+      position = await this.queueRepo.getQueuePosition(ticketId);
+      const session = await this.queueRepo.getSession(ticket.queueSessionId);
+      estimatedWaitMinutes = this.calculateEstimatedWait(
+        session.avgServiceTimeMinutes,
+        position,
+      );
     }
 
     const patientName = ticket.patientName || 'Patient';
@@ -1129,10 +1132,16 @@ export class ClinicQueueService {
       patientPhone: ticket.patientPhone,
       position,
       estimatedWaitMinutes,
-      clinicName: session?.clinic?.name || session?.branch?.clinic?.name || ticket.queueSession?.clinic?.name || 'Clinique',
+      clinicName:
+        session?.clinic?.name ||
+        session?.branch?.clinic?.name ||
+        ticket.queueSession?.clinic?.name ||
+        'Clinique',
       branchName: session?.branch?.address || session?.branch?.wilaya || '',
       branchPhone: session?.branch?.phoneNumber || '',
-      doctorName: session?.doctor?.user ? `${session.doctor.user.lastName || ''} ${session.doctor.user.firstName || ''}`.trim() : null
+      doctorName: session?.doctor?.user
+        ? `${session.doctor.user.lastName || ''} ${session.doctor.user.firstName || ''}`.trim()
+        : null,
     };
   }
 

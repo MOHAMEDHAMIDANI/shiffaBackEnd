@@ -10,12 +10,19 @@ import { catalog_item_type } from 'src/common/enum/all.enum';
 
 @Entity('medical_catalog')
 @Index(['type', 'isActive'])
-@Index(['type', 'codeSystem', 'code'], { unique: true, where: '"code" IS NOT NULL' })
+@Index(['type', 'codeSystem', 'code'], {
+  unique: true,
+  where: '"code" IS NOT NULL',
+})
 export class MedicalCatalogEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'enum', enum: catalog_item_type, enumName: 'catalog_item_type_enum' })
+  @Column({
+    type: 'enum',
+    enum: catalog_item_type,
+    enumName: 'catalog_item_type_enum',
+  })
   @Index()
   type: catalog_item_type;
 

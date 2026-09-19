@@ -69,7 +69,9 @@ export class ClinicStockRepository {
     await this.stockMovementRepository.update(id, attrs);
   }
 
-  async findMovementHistory(itemId: string): Promise<ClinicStockMovementEntity[]> {
+  async findMovementHistory(
+    itemId: string,
+  ): Promise<ClinicStockMovementEntity[]> {
     return this.stockMovementRepository.find({
       where: { itemId },
       relations: ['user', 'recipientUser', 'returnedByUser'],
@@ -96,12 +98,16 @@ export class ClinicStockRepository {
       });
   }
 
-  async createAudit(data: Partial<ClinicStockAuditEntity>): Promise<ClinicStockAuditEntity> {
+  async createAudit(
+    data: Partial<ClinicStockAuditEntity>,
+  ): Promise<ClinicStockAuditEntity> {
     const audit = this.auditRepository.create(data);
     return this.auditRepository.save(audit);
   }
 
-  async findPendingReturns(branchId: string): Promise<ClinicStockMovementEntity[]> {
+  async findPendingReturns(
+    branchId: string,
+  ): Promise<ClinicStockMovementEntity[]> {
     return this.stockMovementRepository.find({
       where: {
         branchId,

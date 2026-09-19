@@ -255,12 +255,10 @@ export class ClinicBranchRepository {
   /** Find clinic by subdomain (case-insensitive fallback) */
   async findClinicBySubdomain(subdomain: string): Promise<ClinicEntity | null> {
     const clean = subdomain.trim();
-    const clinicRepo = this.clinicBranchRepository.manager.getRepository(ClinicEntity);
+    const clinicRepo =
+      this.clinicBranchRepository.manager.getRepository(ClinicEntity);
     return clinicRepo.findOne({
-      where: [
-        { subdomain: clean.toLowerCase() },
-        { subdomain: clean },
-      ],
+      where: [{ subdomain: clean.toLowerCase() }, { subdomain: clean }],
       relations: ['branches'],
     });
   }

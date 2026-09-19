@@ -174,8 +174,6 @@ export class PrescriptionController {
     });
   }
 
-
-
   @Patch(':id/refill')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   refill(

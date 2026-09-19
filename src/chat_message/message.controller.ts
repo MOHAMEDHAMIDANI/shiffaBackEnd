@@ -236,8 +236,7 @@ export class MessageController {
     if (!file) {
       throw new BadRequestException('file is required');
     }
-    const userId =
-      bodyUserId || queryUserId || req?.user?.sub || req?.user?.id;
+    const userId = bodyUserId || queryUserId || req?.user?.sub || req?.user?.id;
     const userType =
       bodyUserType || queryUserType || (req?.user?.role as ParticipantType);
 

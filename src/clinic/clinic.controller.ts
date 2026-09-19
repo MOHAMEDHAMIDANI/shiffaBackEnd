@@ -179,7 +179,9 @@ export class ClinicController {
 
   @Post('upload-logo/:type/:id')
   // Max 5 MB for clinic logos — prevents OOM crash on large uploads
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @Roles(role_type.CLINIC_OWNER)
   async uploadLogo(
     @Param('type') type: string,
@@ -202,7 +204,9 @@ export class ClinicController {
 
   @Post('upload-banner/:type/:id')
   // Max 5 MB for clinic banners — prevents OOM crash on large uploads
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
   @Roles(role_type.CLINIC_OWNER)
   async uploadBanner(
     @Param('type') type: string,

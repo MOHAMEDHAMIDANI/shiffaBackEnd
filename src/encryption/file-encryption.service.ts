@@ -33,7 +33,10 @@ export class FileEncryptionService {
 
   constructor(private readonly keyManagementService: KeyManagementService) {
     this.pool = new Piscina({
-      filename: join(__dirname, 'decryption.worker' + (__filename.endsWith('.ts') ? '.ts' : '.js')),
+      filename: join(
+        __dirname,
+        'decryption.worker' + (__filename.endsWith('.ts') ? '.ts' : '.js'),
+      ),
     });
   }
 
@@ -267,7 +270,7 @@ export class FileEncryptionService {
         baseIv: new Uint8Array(baseIv),
         key: new Uint8Array(key),
       };
-      
+
       const result = await this.pool.run(args);
       return Buffer.from(result);
     } catch (error: any) {
@@ -279,7 +282,6 @@ export class FileEncryptionService {
       );
     }
   }
-
 
   /**
    * Encrypts the manifest JSON using a single-shot AES-256-GCM call (same as encryptBuffer).

@@ -51,9 +51,27 @@ export class SearchService {
     const nearbyBranchIds = branchResults.map((b) => b.branchId);
 
     // Facility breakdown counts for tabs
-    const totalClinicsCount = await this.countBranchesByType('CLINIC', params, latitude, longitude, radiusKm);
-    const totalHospitalsCount = await this.countBranchesByType('HOSPITAL', params, latitude, longitude, radiusKm);
-    const totalRadiologyCount = await this.countBranchesByType('RADIOLOGY', params, latitude, longitude, radiusKm);
+    const totalClinicsCount = await this.countBranchesByType(
+      'CLINIC',
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+    );
+    const totalHospitalsCount = await this.countBranchesByType(
+      'HOSPITAL',
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+    );
+    const totalRadiologyCount = await this.countBranchesByType(
+      'RADIOLOGY',
+      params,
+      latitude,
+      longitude,
+      radiusKm,
+    );
 
     // 2. Search Doctors (independent of facility tab filter)
     const { data: doctors, total: totalDoctors } = await this.searchDoctors(
@@ -156,7 +174,9 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('primaryClinic.facilityType = :type', { type: params.clinicType });
+      query.andWhere('primaryClinic.facilityType = :type', {
+        type: params.clinicType,
+      });
     }
 
     if (params.wilaya) {
@@ -267,7 +287,9 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', {
+        type: params.clinicType,
+      });
     }
 
     if (params.wilaya) {
@@ -336,7 +358,9 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', {
+        type: params.clinicType,
+      });
     }
 
     const [results, total] = await query
@@ -394,7 +418,9 @@ export class SearchService {
     }
 
     if (params.clinicType) {
-      query.andWhere('clinic.facilityType = :type', { type: params.clinicType });
+      query.andWhere('clinic.facilityType = :type', {
+        type: params.clinicType,
+      });
     }
 
     // Haversine formula for distance (parameterized)

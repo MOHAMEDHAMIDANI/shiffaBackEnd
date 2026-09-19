@@ -66,7 +66,10 @@ export class ClinicMedicationStockController {
   }
 
   @Delete(':id')
-  remove(@Req() req: any, @Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  remove(
+    @Req() req: any,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.remove(id, req.user?.sub);
   }
 }

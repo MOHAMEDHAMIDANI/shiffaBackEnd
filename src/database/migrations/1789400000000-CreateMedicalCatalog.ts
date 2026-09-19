@@ -55,13 +55,27 @@ export class CreateMedicalCatalog1789400000000 implements MigrationInterface {
     `);
 
     // 5. Indexes for medical_catalog
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_type_isActive" ON "medical_catalog" ("type", "isActive");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_type" ON "medical_catalog" ("type");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_labelFr" ON "medical_catalog" ("labelFr");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_isActive" ON "medical_catalog" ("isActive");`);
-    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS "UQ_medical_catalog_type_system_code" ON "medical_catalog" ("type", "code_system", "code") WHERE "code" IS NOT NULL;`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_search_text_trgm" ON "medical_catalog" USING gin ("search_text" gin_trgm_ops);`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_labelFr_trgm" ON "medical_catalog" USING gin ("labelFr" gin_trgm_ops);`);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_type_isActive" ON "medical_catalog" ("type", "isActive");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_type" ON "medical_catalog" ("type");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_labelFr" ON "medical_catalog" ("labelFr");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_isActive" ON "medical_catalog" ("isActive");`,
+    );
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_medical_catalog_type_system_code" ON "medical_catalog" ("type", "code_system", "code") WHERE "code" IS NOT NULL;`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_search_text_trgm" ON "medical_catalog" USING gin ("search_text" gin_trgm_ops);`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_medical_catalog_labelFr_trgm" ON "medical_catalog" USING gin ("labelFr" gin_trgm_ops);`,
+    );
 
     // 6. Create clinic_catalog_item table
     await queryRunner.query(`
@@ -87,19 +101,37 @@ export class CreateMedicalCatalog1789400000000 implements MigrationInterface {
     `);
 
     // 7. Indexes for clinic_catalog_item
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_clinic_type_active" ON "clinic_catalog_item" ("clinicId", "type", "isActive");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_clinicId" ON "clinic_catalog_item" ("clinicId");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_createdBy" ON "clinic_catalog_item" ("createdBy");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_isActive" ON "clinic_catalog_item" ("isActive");`);
-    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS "UQ_clinic_catalog_clinic_type_label" ON "clinic_catalog_item" ("clinicId", "type", "labelFr");`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_search_text_trgm" ON "clinic_catalog_item" USING gin ("search_text" gin_trgm_ops);`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_labelFr_trgm" ON "clinic_catalog_item" USING gin ("labelFr" gin_trgm_ops);`);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_clinic_type_active" ON "clinic_catalog_item" ("clinicId", "type", "isActive");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_clinicId" ON "clinic_catalog_item" ("clinicId");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_createdBy" ON "clinic_catalog_item" ("createdBy");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_isActive" ON "clinic_catalog_item" ("isActive");`,
+    );
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_clinic_catalog_clinic_type_label" ON "clinic_catalog_item" ("clinicId", "type", "labelFr");`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_search_text_trgm" ON "clinic_catalog_item" USING gin ("search_text" gin_trgm_ops);`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_clinic_catalog_labelFr_trgm" ON "clinic_catalog_item" USING gin ("labelFr" gin_trgm_ops);`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DROP TABLE IF EXISTS "clinic_catalog_item";`);
     await queryRunner.query(`DROP TABLE IF EXISTS "medical_catalog";`);
-    await queryRunner.query(`DROP TYPE IF EXISTS "public"."medical_catalog_status_enum";`);
-    await queryRunner.query(`DROP TYPE IF EXISTS "public"."catalog_item_type_enum";`);
+    await queryRunner.query(
+      `DROP TYPE IF EXISTS "public"."medical_catalog_status_enum";`,
+    );
+    await queryRunner.query(
+      `DROP TYPE IF EXISTS "public"."catalog_item_type_enum";`,
+    );
   }
 }

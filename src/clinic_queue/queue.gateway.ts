@@ -59,7 +59,9 @@ export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
           const branchId = client.handshake.query.branchId as string;
           client.join(`branch-queue:${branchId}`);
           client.join(`display:${branchId}`);
-          this.logger.log(`Public client connected for display branch ${branchId}`);
+          this.logger.log(
+            `Public client connected for display branch ${branchId}`,
+          );
           return;
         }
         this.logger.warn(`Queue client ${client.id} connected without token`);
@@ -75,20 +77,22 @@ export class QueueGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.data.role = payload.role;
     } catch (error) {
       if (client.handshake.query.ticketId) {
-          // Public ticket tracking bypass
-          client.data.isPublic = true;
-          const ticketId = client.handshake.query.ticketId as string;
-          client.join(`ticket:${ticketId}`);
-          this.logger.log(`Public client connected for ticket ${ticketId}`);
-          return;
+        // Public ticket tracking bypass
+        client.data.isPublic = true;
+        const ticketId = client.handshake.query.ticketId as string;
+        client.join(`ticket:${ticketId}`);
+        this.logger.log(`Public client connected for ticket ${ticketId}`);
+        return;
       }
       if (client.handshake.query.branchId) {
-          client.data.isPublic = true;
-          const branchId = client.handshake.query.branchId as string;
-          client.join(`branch-queue:${branchId}`);
-          client.join(`display:${branchId}`);
-          this.logger.log(`Public client connected for display branch ${branchId}`);
-          return;
+        client.data.isPublic = true;
+        const branchId = client.handshake.query.branchId as string;
+        client.join(`branch-queue:${branchId}`);
+        client.join(`display:${branchId}`);
+        this.logger.log(
+          `Public client connected for display branch ${branchId}`,
+        );
+        return;
       }
       this.logger.warn(`Queue client ${client.id} failed JWT verification`);
       client.disconnect(true);

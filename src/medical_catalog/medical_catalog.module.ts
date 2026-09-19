@@ -10,10 +10,7 @@ import { ClinicMemberModule } from 'src/clinic_member/clinic_member.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([
-      MedicalCatalogEntity,
-      ClinicCatalogItemEntity,
-    ]),
+    TypeOrmModule.forFeature([MedicalCatalogEntity, ClinicCatalogItemEntity]),
     JwtModule.register({}),
     ClinicMemberModule,
   ],

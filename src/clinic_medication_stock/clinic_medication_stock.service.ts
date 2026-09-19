@@ -73,15 +73,20 @@ export class ClinicMedicationStockService {
       case stock_movement_type.RETURN:
         nextQuantity = previousQuantity + dto.quantity;
         if (dto.parentMovementId) {
-          const parent = await this.repository.findOneMovement(dto.parentMovementId);
+          const parent = await this.repository.findOneMovement(
+            dto.parentMovementId,
+          );
           if (parent) {
-            const newReturnedQty = (parent.returnedQuantity || 0) + dto.quantity;
+            const newReturnedQty =
+              (parent.returnedQuantity || 0) + dto.quantity;
             const isFullyReturned = newReturnedQty >= parent.quantity;
             await this.repository.updateMovement(dto.parentMovementId, {
               returnedQuantity: newReturnedQty,
               isReturned: isFullyReturned,
               returnedAt: isFullyReturned ? new Date() : parent.returnedAt,
-              returnedByUserId: isFullyReturned ? dto.userId : parent.returnedByUserId,
+              returnedByUserId: isFullyReturned
+                ? dto.userId
+                : parent.returnedByUserId,
             });
           }
         }
@@ -170,7 +175,11 @@ export class ClinicMedicationStockService {
     if (userId) {
       const changes: Record<string, any> = {};
       for (const key of Object.keys(dto)) {
-        if (dto[key as keyof UpdateClinicMedicationStockDto] !== undefined && existing[key as keyof ClinicMedicationStockEntity] !== dto[key as keyof UpdateClinicMedicationStockDto]) {
+        if (
+          dto[key as keyof UpdateClinicMedicationStockDto] !== undefined &&
+          existing[key as keyof ClinicMedicationStockEntity] !==
+            dto[key as keyof UpdateClinicMedicationStockDto]
+        ) {
           changes[key] = {
             old: existing[key as keyof ClinicMedicationStockEntity],
             new: dto[key as keyof UpdateClinicMedicationStockDto],
@@ -184,7 +193,11 @@ export class ClinicMedicationStockService {
           branchId: updated.branchId,
           itemType: 'MEDICATION' as any,
           itemId: updated.id,
-          itemName: existing.customMedicationName || existing.medication?.nom_de_marque || existing.medication?.dci || 'Medication',
+          itemName:
+            existing.customMedicationName ||
+            existing.medication?.nom_de_marque ||
+            existing.medication?.dci ||
+            'Medication',
           action: AuditActionType.EDIT,
           userId,
           changes: changes,
@@ -237,7 +250,11 @@ export class ClinicMedicationStockService {
         branchId: existing.branchId,
         itemType: 'MEDICATION' as any,
         itemId: existing.id,
-        itemName: existing.customMedicationName || existing.medication?.nom_de_marque || existing.medication?.dci || 'Medication',
+        itemName:
+          existing.customMedicationName ||
+          existing.medication?.nom_de_marque ||
+          existing.medication?.dci ||
+          'Medication',
         action: AuditActionType.DELETE,
         userId,
         changes: { deletedAt: new Date() },

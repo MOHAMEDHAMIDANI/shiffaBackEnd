@@ -17,7 +17,11 @@ export class MedicalCatalogRepository {
     private readonly clinicRepo: Repository<ClinicCatalogItemEntity>,
   ) {}
 
-  private buildSearchText(labelFr: string, synonyms?: string[], code?: string): string {
+  private buildSearchText(
+    labelFr: string,
+    synonyms?: string[],
+    code?: string,
+  ): string {
     return [labelFr, ...(synonyms || []), code].filter(Boolean).join(' ');
   }
 
@@ -156,7 +160,11 @@ export class MedicalCatalogRepository {
     createdBy: string,
     dto: CreateClinicCatalogItemDto,
   ): Promise<ClinicCatalogItemEntity> {
-    const searchText = this.buildSearchText(dto.labelFr, dto.synonyms, dto.code);
+    const searchText = this.buildSearchText(
+      dto.labelFr,
+      dto.synonyms,
+      dto.code,
+    );
     const item = this.clinicRepo.create({
       ...dto,
       clinicId,
@@ -179,7 +187,11 @@ export class MedicalCatalogRepository {
     }
 
     Object.assign(item, dto);
-    item.searchText = this.buildSearchText(item.labelFr, item.synonyms, item.code);
+    item.searchText = this.buildSearchText(
+      item.labelFr,
+      item.synonyms,
+      item.code,
+    );
     return this.clinicRepo.save(item);
   }
 
@@ -225,8 +237,14 @@ export class MedicalCatalogRepository {
     }));
   }
 
-  async createGlobal(dto: CreateMedicalCatalogDto): Promise<MedicalCatalogEntity> {
-    const searchText = this.buildSearchText(dto.labelFr, dto.synonyms, dto.code);
+  async createGlobal(
+    dto: CreateMedicalCatalogDto,
+  ): Promise<MedicalCatalogEntity> {
+    const searchText = this.buildSearchText(
+      dto.labelFr,
+      dto.synonyms,
+      dto.code,
+    );
     const item = this.globalRepo.create({
       ...dto,
       searchText,

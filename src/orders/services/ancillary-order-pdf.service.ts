@@ -77,12 +77,17 @@ export class AncillaryOrderPdfService {
       this.logoCache.set(url, buf);
       return buf;
     } catch (e) {
-      this.logger.warn(`Failed to resolve logo for order: ${(e as Error).message}`);
+      this.logger.warn(
+        `Failed to resolve logo for order: ${(e as Error).message}`,
+      );
       return null;
     }
   }
 
-  async generatePdf(order: AncillaryOrderEntity, detail?: any): Promise<Buffer> {
+  async generatePdf(
+    order: AncillaryOrderEntity,
+    detail?: any,
+  ): Promise<Buffer> {
     const requester = order.requester;
     const doctorId = order.requesterId || (requester as any)?.doctor?.id;
 
@@ -94,7 +99,8 @@ export class AncillaryOrderPdfService {
     const theme = {
       accent: config.primaryColor || C.accent,
       accentLight: config.secondaryColor
-        ? config.secondaryColor.startsWith('#') && config.secondaryColor.length === 7
+        ? config.secondaryColor.startsWith('#') &&
+          config.secondaryColor.length === 7
           ? `${config.secondaryColor}1F`
           : config.secondaryColor
         : C.accentLight,
@@ -123,8 +129,8 @@ export class AncillaryOrderPdfService {
         const docTitleText = isLab
           ? "DEMANDE D'EXAMENS BIOLOGIQUES"
           : isRad
-          ? "DEMANDE D'IMAGERIE MÉDICALE"
-          : 'DEMANDE D\'EXAMEN ANCILLAIRE';
+            ? "DEMANDE D'IMAGERIE MÉDICALE"
+            : "DEMANDE D'EXAMEN ANCILLAIRE";
 
         const doc = new PDFDocument({
           size: [PAGE_W, PAGE_H],
@@ -165,7 +171,8 @@ export class AncillaryOrderPdfService {
 
         let patientName = 'Patient(e)';
         if (order.patient) {
-          patientName = `${order.patient.firstName || ''} ${order.patient.lastName || ''}`.trim();
+          patientName =
+            `${order.patient.firstName || ''} ${order.patient.lastName || ''}`.trim();
         }
         patientName = this.san(patientName);
 
@@ -188,7 +195,10 @@ export class AncillaryOrderPdfService {
             .font('Helvetica-Bold')
             .text(clinicName, MARGIN, startY, { width: textW });
 
-          const contactLine = [branchAddress, branchPhone ? `Tél : ${branchPhone}` : '']
+          const contactLine = [
+            branchAddress,
+            branchPhone ? `Tél : ${branchPhone}` : '',
+          ]
             .filter(Boolean)
             .join('  ·  ');
           if (contactLine) {
@@ -203,9 +213,14 @@ export class AncillaryOrderPdfService {
             .fillColor(C.textDark)
             .fontSize(10.5)
             .font('Helvetica-Bold')
-            .text(`${doctorName}  ·  ${this.san(specialty)}`, MARGIN, doc.y + 2, {
-              width: textW,
-            });
+            .text(
+              `${doctorName}  ·  ${this.san(specialty)}`,
+              MARGIN,
+              doc.y + 2,
+              {
+                width: textW,
+              },
+            );
 
           const ordreNumber = (requester as any)?.doctor?.ordreNumber;
           if (ordreNumber) {
@@ -315,8 +330,14 @@ export class AncillaryOrderPdfService {
         const metaBoxH = 18;
         doc.rect(MARGIN, metaBoxY, CONTENT_W, metaBoxH).fill('#F8FAFC');
 
-        const orderDateStr = format(order.createdAt || new Date(), 'dd MMMM yyyy', { locale: fr });
-        const priorityStr = order.priority ? `Priorité : ${order.priority}` : 'Priorité : Normale';
+        const orderDateStr = format(
+          order.createdAt || new Date(),
+          'dd MMMM yyyy',
+          { locale: fr },
+        );
+        const priorityStr = order.priority
+          ? `Priorité : ${order.priority}`
+          : 'Priorité : Normale';
         const accessStr = `N° Demande : ${order.accessionNumber}`;
 
         doc
@@ -329,10 +350,15 @@ export class AncillaryOrderPdfService {
           .fillColor(C.textMuted)
           .fontSize(7.5)
           .font('Helvetica')
-          .text(`Date : ${orderDateStr}   ·   ${priorityStr}`, MARGIN + 8, metaBoxY + 5, {
-            align: 'right',
-            width: CONTENT_W - 16,
-          });
+          .text(
+            `Date : ${orderDateStr}   ·   ${priorityStr}`,
+            MARGIN + 8,
+            metaBoxY + 5,
+            {
+              align: 'right',
+              width: CONTENT_W - 16,
+            },
+          );
 
         doc.y = metaBoxY + metaBoxH + 12;
 
@@ -345,10 +371,16 @@ export class AncillaryOrderPdfService {
         doc.y += 6;
 
         if (isLab) {
-          const tests = detail?.requestedTests || (order as any).labDetail?.requestedTests || [];
+          const tests =
+            detail?.requestedTests ||
+            (order as any).labDetail?.requestedTests ||
+            [];
           if (Array.isArray(tests) && tests.length > 0) {
             for (const t of tests) {
-              const testTitle = typeof t === 'string' ? t : t.testName || t.name || JSON.stringify(t);
+              const testTitle =
+                typeof t === 'string'
+                  ? t
+                  : t.testName || t.name || JSON.stringify(t);
               const testCode = t.testCode ? ` [${t.testCode}]` : '';
               const testCat = t.category ? ` (${t.category})` : '';
 
@@ -356,7 +388,11 @@ export class AncillaryOrderPdfService {
                 .fillColor(C.textDark)
                 .fontSize(9)
                 .font('Helvetica-Bold')
-                .text(`• ${this.san(testTitle)}${this.san(testCode)}${this.san(testCat)}`, MARGIN + 12, doc.y);
+                .text(
+                  `• ${this.san(testTitle)}${this.san(testCode)}${this.san(testCat)}`,
+                  MARGIN + 12,
+                  doc.y,
+                );
               doc.y += 4;
             }
           } else {
@@ -364,13 +400,20 @@ export class AncillaryOrderPdfService {
               .fillColor(C.textDark)
               .fontSize(9)
               .font('Helvetica')
-              .text(`• ${this.san(order.clinicalIndication || 'Bilan Biologique Complet')}`, MARGIN + 12, doc.y);
+              .text(
+                `• ${this.san(order.clinicalIndication || 'Bilan Biologique Complet')}`,
+                MARGIN + 12,
+                doc.y,
+              );
             doc.y += 4;
           }
 
           // Specimen or Fasting note
-          const specimen = detail?.specimenType || (order as any).labDetail?.specimenType;
-          const fasting = detail?.fastingRequired || (order as any).labDetail?.fastingRequired;
+          const specimen =
+            detail?.specimenType || (order as any).labDetail?.specimenType;
+          const fasting =
+            detail?.fastingRequired ||
+            (order as any).labDetail?.fastingRequired;
           const notesArr = [
             specimen ? `Échantillon: ${specimen}` : null,
             fasting ? 'À JEUN REQUIS' : null,
@@ -382,20 +425,35 @@ export class AncillaryOrderPdfService {
               .fillColor(C.textMuted)
               .fontSize(8)
               .font('Helvetica-Oblique')
-              .text(`Consignes prélèvement : ${notesArr.join('  ·  ')}`, MARGIN + 12, doc.y);
+              .text(
+                `Consignes prélèvement : ${notesArr.join('  ·  ')}`,
+                MARGIN + 12,
+                doc.y,
+              );
             doc.y += 6;
           }
         } else if (isRad) {
-          const modality = detail?.modality || (order as any).radiologyDetail?.modality || 'RADIO';
-          const bodyRegion = detail?.bodyRegion || (order as any).radiologyDetail?.bodyRegion || '';
-          const laterality = detail?.laterality || (order as any).radiologyDetail?.laterality;
-          const contrast = detail?.contrastRequired || (order as any).radiologyDetail?.contrastRequired;
+          const modality =
+            detail?.modality ||
+            (order as any).radiologyDetail?.modality ||
+            'RADIO';
+          const bodyRegion =
+            detail?.bodyRegion ||
+            (order as any).radiologyDetail?.bodyRegion ||
+            '';
+          const laterality =
+            detail?.laterality || (order as any).radiologyDetail?.laterality;
+          const contrast =
+            detail?.contrastRequired ||
+            (order as any).radiologyDetail?.contrastRequired;
 
           const examLine = [
             modality,
             bodyRegion ? `— ${bodyRegion}` : null,
             laterality ? `(${laterality})` : null,
-          ].filter(Boolean).join(' ');
+          ]
+            .filter(Boolean)
+            .join(' ');
 
           doc
             .fillColor(C.textDark)
@@ -409,7 +467,11 @@ export class AncillaryOrderPdfService {
               .fillColor('#C2410C')
               .fontSize(8)
               .font('Helvetica-Bold')
-              .text('• Injection de produit de contraste requise', MARGIN + 16, doc.y);
+              .text(
+                '• Injection de produit de contraste requise',
+                MARGIN + 16,
+                doc.y,
+              );
             doc.y += 4;
           }
         } else {
@@ -417,7 +479,11 @@ export class AncillaryOrderPdfService {
             .fillColor(C.textDark)
             .fontSize(9)
             .font('Helvetica')
-            .text(`• Demande d'examen : ${this.san(order.accessionNumber)}`, MARGIN + 12, doc.y);
+            .text(
+              `• Demande d'examen : ${this.san(order.accessionNumber)}`,
+              MARGIN + 12,
+              doc.y,
+            );
           doc.y += 4;
         }
 
@@ -428,7 +494,11 @@ export class AncillaryOrderPdfService {
             .fillColor(theme.accent)
             .fontSize(8.5)
             .font('Helvetica-Bold')
-            .text('Renseignements cliniques & Renseignements médicaux :', MARGIN + 4, doc.y);
+            .text(
+              'Renseignements cliniques & Renseignements médicaux :',
+              MARGIN + 4,
+              doc.y,
+            );
           doc.y += 4;
           doc
             .fillColor(C.textDark)
@@ -447,9 +517,14 @@ export class AncillaryOrderPdfService {
             .fillColor('#D97706')
             .fontSize(8)
             .font('Helvetica-Bold')
-            .text(`Note / Instructions particulières : ${this.san(order.specialInstructions)}`, MARGIN + 12, doc.y, {
-              width: CONTENT_W - 16,
-            });
+            .text(
+              `Note / Instructions particulières : ${this.san(order.specialInstructions)}`,
+              MARGIN + 12,
+              doc.y,
+              {
+                width: CONTENT_W - 16,
+              },
+            );
           doc.y += 6;
         }
 
@@ -457,7 +532,10 @@ export class AncillaryOrderPdfService {
         if (vis.signature !== false) {
           const STAMP_W = 150;
           const STAMP_H = 55;
-          const stampBoxY = Math.max(doc.y + 16, PAGE_H - MARGIN - STAMP_H - 12);
+          const stampBoxY = Math.max(
+            doc.y + 16,
+            PAGE_H - MARGIN - STAMP_H - 12,
+          );
           const stampX = MARGIN + CONTENT_W - STAMP_W;
 
           // QR Code in bottom-left if enabled
@@ -466,16 +544,26 @@ export class AncillaryOrderPdfService {
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
               const qrSize = 48;
-              doc.image(qrBuffer, MARGIN, stampBoxY, { width: qrSize, height: qrSize });
+              doc.image(qrBuffer, MARGIN, stampBoxY, {
+                width: qrSize,
+                height: qrSize,
+              });
               doc
                 .fillColor(C.textLight)
                 .fontSize(6)
                 .font('Helvetica')
-                .text('Vérifiable en ligne', MARGIN - 2, stampBoxY + qrSize + 2, {
-                  width: qrSize + 4,
-                  align: 'center',
-                });
-            } catch { /* optional fallback */ }
+                .text(
+                  'Vérifiable en ligne',
+                  MARGIN - 2,
+                  stampBoxY + qrSize + 2,
+                  {
+                    width: qrSize + 4,
+                    align: 'center',
+                  },
+                );
+            } catch {
+              /* optional fallback */
+            }
           }
 
           // Doctor stamp box on bottom-right
@@ -506,7 +594,9 @@ export class AncillaryOrderPdfService {
 
         doc.end();
       } catch (err) {
-        this.logger.error(`Ancillary Order PDF generation failed: ${(err as Error).message}`);
+        this.logger.error(
+          `Ancillary Order PDF generation failed: ${(err as Error).message}`,
+        );
         reject(err);
       }
     });

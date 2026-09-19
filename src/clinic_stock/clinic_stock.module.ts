@@ -10,7 +10,11 @@ import { ClinicStockRepository } from './clinic_stock.repository';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ClinicStockEntity, ClinicStockMovementEntity, ClinicStockAuditEntity]),
+    TypeOrmModule.forFeature([
+      ClinicStockEntity,
+      ClinicStockMovementEntity,
+      ClinicStockAuditEntity,
+    ]),
     JwtModule.register({}),
   ],
   controllers: [ClinicStockController],

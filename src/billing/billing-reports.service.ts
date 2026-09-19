@@ -14,7 +14,11 @@ export class BillingReportsService {
     private readonly paymentRepo: Repository<BillingPaymentEntity>,
   ) {}
 
-  async getInvoiceDateRange(clinicId: string, branchId?: string, doctorId?: string) {
+  async getInvoiceDateRange(
+    clinicId: string,
+    branchId?: string,
+    doctorId?: string,
+  ) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
     if (doctorId) whereClause.doctorId = doctorId;
@@ -33,7 +37,13 @@ export class BillingReportsService {
     };
   }
 
-  async getRevenueReport(clinicId: string, startDate: Date, endDate: Date, branchId?: string, doctorId?: string) {
+  async getRevenueReport(
+    clinicId: string,
+    startDate: Date,
+    endDate: Date,
+    branchId?: string,
+    doctorId?: string,
+  ) {
     const whereClause: any = {
       clinicId,
       createdAt: Between(startDate, endDate),
@@ -54,7 +64,11 @@ export class BillingReportsService {
     const count = invoices.length;
 
     const trendMap = new Map<string, { revenue: number; count: number }>();
-    for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
+    for (
+      let d = new Date(startDate);
+      d <= endDate;
+      d.setDate(d.getDate() + 1)
+    ) {
       const dateStr = d.toISOString().split('T')[0];
       trendMap.set(dateStr, { revenue: 0, count: 0 });
     }
@@ -195,7 +209,11 @@ export class BillingReportsService {
     };
   }
 
-  async getPatientBalanceReport(clinicId: string, branchId?: string, doctorId?: string) {
+  async getPatientBalanceReport(
+    clinicId: string,
+    branchId?: string,
+    doctorId?: string,
+  ) {
     const whereClause: any = { clinicId };
     if (branchId) whereClause.branchId = branchId;
     if (doctorId) whereClause.doctorId = doctorId;

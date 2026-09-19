@@ -93,7 +93,9 @@ export class ClinicMedicationStockRepository {
       throw new NotFoundException('Medication stock item not found');
   }
 
-  async createAudit(data: Partial<ClinicStockAuditEntity>): Promise<ClinicStockAuditEntity> {
+  async createAudit(
+    data: Partial<ClinicStockAuditEntity>,
+  ): Promise<ClinicStockAuditEntity> {
     const audit = this.auditRepository.create(data);
     return this.auditRepository.save(audit);
   }

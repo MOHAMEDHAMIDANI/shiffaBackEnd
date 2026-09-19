@@ -382,8 +382,7 @@ export class patientRepository {
     }
     const notesByPatient = new Map<string, NoteEntity[]>();
     for (const n of notes) {
-      if (!notesByPatient.has(n.patientId))
-        notesByPatient.set(n.patientId, []);
+      if (!notesByPatient.has(n.patientId)) notesByPatient.set(n.patientId, []);
       notesByPatient.get(n.patientId)!.push(n);
     }
 
@@ -410,7 +409,11 @@ export class patientRepository {
         if (isNaN(dateObj.getTime())) return '';
         const iso = dateObj.toISOString().split('T')[0];
         const frShort = new Intl.DateTimeFormat('fr-FR').format(dateObj);
-        const frLong = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(dateObj);
+        const frLong = new Intl.DateTimeFormat('fr-FR', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }).format(dateObj);
         return `${iso} ${frShort} ${frLong}`.toLowerCase();
       } catch (e) {
         return String(d).toLowerCase();
@@ -475,7 +478,7 @@ export class patientRepository {
         p.matchReason = `Allergy: ${getSnippet(allergies, term)}`;
         return true;
       }
-      
+
       // Check chronic conditions
       const chronics = (p.chronicConditions || []).join(', ');
       if (chronics.toLowerCase().includes(term)) {
@@ -490,41 +493,49 @@ export class patientRepository {
         p.emergencyContactPhone,
         p.emergencyContactRelation,
       ].map((f) => (f || '').toString());
-      const extraFound = extraFields.find((f) => f.toLowerCase().includes(term));
+      const extraFound = extraFields.find((f) =>
+        f.toLowerCase().includes(term),
+      );
       if (extraFound) {
-         p.matchReason = `Contact: ${getSnippet(extraFound, term)}`;
-         return true;
+        p.matchReason = `Contact: ${getSnippet(extraFound, term)}`;
+        return true;
       }
 
       // Visit fields
       const pVisits = visitsByPatient.get(p.id) || [];
       for (const v of pVisits) {
         if (v.chiefComplaint && v.chiefComplaint.toLowerCase().includes(term)) {
-           p.matchReason = `Visit Motif: ${getSnippet(v.chiefComplaint, term)}`;
-           return true;
+          p.matchReason = `Visit Motif: ${getSnippet(v.chiefComplaint, term)}`;
+          return true;
         }
         if (v.notes && v.notes.toLowerCase().includes(term)) {
-           p.matchReason = `Visit Note: ${getSnippet(v.notes, term)}`;
-           return true;
+          p.matchReason = `Visit Note: ${getSnippet(v.notes, term)}`;
+          return true;
         }
-        const flatDiag = (v.diagnosis || []).map((d: any) =>
-            typeof d === 'string' ? d : `${d.name || ''} ${d.code || ''} ${d.description || ''}`
-        ).join(', ');
+        const flatDiag = (v.diagnosis || [])
+          .map((d: any) =>
+            typeof d === 'string'
+              ? d
+              : `${d.name || ''} ${d.code || ''} ${d.description || ''}`,
+          )
+          .join(', ');
         if (flatDiag.toLowerCase().includes(term)) {
-           p.matchReason = `Diagnosis: ${getSnippet(flatDiag, term)}`;
-           return true;
+          p.matchReason = `Diagnosis: ${getSnippet(flatDiag, term)}`;
+          return true;
         }
         if (v.visitDate) {
           const vDateStr = formatSearchDate(v.visitDate);
           if (vDateStr.includes(term)) {
-             p.matchReason = `Visit Date: ${getSnippet(vDateStr, term)}`;
-             return true;
+            p.matchReason = `Visit Date: ${getSnippet(vDateStr, term)}`;
+            return true;
           }
         }
-        const vitalsStr = Object.values(v.vitals || {}).map(String).join(' ');
+        const vitalsStr = Object.values(v.vitals || {})
+          .map(String)
+          .join(' ');
         if (vitalsStr.toLowerCase().includes(term)) {
-           p.matchReason = `Vitals: ${getSnippet(vitalsStr, term)}`;
-           return true;
+          p.matchReason = `Vitals: ${getSnippet(vitalsStr, term)}`;
+          return true;
         }
       }
 
@@ -532,13 +543,16 @@ export class patientRepository {
       const pNotes = notesByPatient.get(p.id) || [];
       for (const n of pNotes) {
         const fullNote = [
-          n.title || '', n.content || '', n.summary || '',
-          n.followUpInstructions || '', n.prescriptionDetails || '',
-          ...(n.diagnosisCodes || [])
+          n.title || '',
+          n.content || '',
+          n.summary || '',
+          n.followUpInstructions || '',
+          n.prescriptionDetails || '',
+          ...(n.diagnosisCodes || []),
         ].join(' ');
         if (fullNote.toLowerCase().includes(term)) {
-           p.matchReason = `Medical Note: ${getSnippet(fullNote, term)}`;
-           return true;
+          p.matchReason = `Medical Note: ${getSnippet(fullNote, term)}`;
+          return true;
         }
       }
 

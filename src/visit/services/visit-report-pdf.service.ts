@@ -72,11 +72,12 @@ export class VisitReportPdfService {
       this.logoCache.set(url, buf);
       return buf;
     } catch (e) {
-      this.logger.warn(`Failed to resolve logo for report: ${(e as Error).message}`);
+      this.logger.warn(
+        `Failed to resolve logo for report: ${(e as Error).message}`,
+      );
       return null;
     }
   }
-
 
   private san(text: string | null | undefined): string {
     if (!text) return '';
@@ -105,7 +106,9 @@ export class VisitReportPdfService {
     extraData?: any,
   ): Promise<Buffer> {
     const isDataObj = 'visit' in visitOrData;
-    const visit = isDataObj ? (visitOrData as VisitReportData).visit : (visitOrData as VisitEntity);
+    const visit = isDataObj
+      ? (visitOrData as VisitReportData).visit
+      : (visitOrData as VisitEntity);
     const letters = isDataObj
       ? (visitOrData as VisitReportData).letters || []
       : extraData?.letters || [];
@@ -115,7 +118,9 @@ export class VisitReportPdfService {
     const note = isDataObj
       ? (visitOrData as VisitReportData).note || null
       : extraData?.note || null;
-    const finalExtra = isDataObj ? (visitOrData as VisitReportData).extraData : extraData;
+    const finalExtra = isDataObj
+      ? (visitOrData as VisitReportData).extraData
+      : extraData;
 
     const frontendUrl =
       this.configService.get('FRONTEND_URL') ||
@@ -152,7 +157,9 @@ export class VisitReportPdfService {
           'Médecine Générale';
 
         const clinicName = this.san(
-          (visit.branch as any)?.name || visit.clinic?.name || 'Cabinet Médical',
+          (visit.branch as any)?.name ||
+            visit.clinic?.name ||
+            'Cabinet Médical',
         );
         const branchLoc = visit.branch
           ? [visit.branch.address, visit.branch.commune, visit.branch.wilaya]
@@ -160,12 +167,15 @@ export class VisitReportPdfService {
               .join(', ')
           : '';
         const locationText = this.san(
-          branchLoc || (visit.clinic as any)?.address || 'Consultation Médicale',
+          branchLoc ||
+            (visit.clinic as any)?.address ||
+            'Consultation Médicale',
         );
 
         let patientName = 'Patient(e)';
         if (visit.patient) {
-          patientName = `${visit.patient.firstName || ''} ${visit.patient.lastName || ''}`.trim();
+          patientName =
+            `${visit.patient.firstName || ''} ${visit.patient.lastName || ''}`.trim();
         }
         patientName = this.san(patientName);
 
@@ -186,7 +196,8 @@ export class VisitReportPdfService {
         const theme = {
           accent: config.primaryColor || C.accent,
           accentLight: config.secondaryColor
-            ? config.secondaryColor.startsWith('#') && config.secondaryColor.length === 7
+            ? config.secondaryColor.startsWith('#') &&
+              config.secondaryColor.length === 7
               ? `${config.secondaryColor}1F`
               : config.secondaryColor
             : C.accentLight,
@@ -232,7 +243,12 @@ export class VisitReportPdfService {
             .font('Helvetica-Bold')
             .fontSize(11)
             .fillColor(C.textDark)
-            .text(`${doctorName}  ·  ${this.san(specialty)}`, MARGIN_X, doc.y + 2, { width: textW });
+            .text(
+              `${doctorName}  ·  ${this.san(specialty)}`,
+              MARGIN_X,
+              doc.y + 2,
+              { width: textW },
+            );
 
           // Ordre No. pill
           const ordreNumber = visit.doctor?.ordreNumber;
@@ -242,9 +258,13 @@ export class VisitReportPdfService {
             const pillW = doc.widthOfString(pillTxt) + 16;
             const pillH = 14;
             const pillY = doc.y + 4;
-            doc.roundedRect(MARGIN_X, pillY, pillW, pillH, 7)
+            doc
+              .roundedRect(MARGIN_X, pillY, pillW, pillH, 7)
               .fillAndStroke(theme.accentLight, theme.accentMid);
-            doc.fillColor(theme.accent).fontSize(8).font('Helvetica')
+            doc
+              .fillColor(theme.accent)
+              .fontSize(8)
+              .font('Helvetica')
               .text(pillTxt, MARGIN_X + 8, pillY + 3, { width: pillW - 16 });
             doc.y = pillY + pillH;
           }
@@ -253,8 +273,11 @@ export class VisitReportPdfService {
           if (logoBuffer) {
             try {
               doc.image(logoBuffer, logoX, logoY, {
-                width: logoW, height: logoH,
-                fit: [logoW, logoH], align: 'center', valign: 'center',
+                width: logoW,
+                height: logoH,
+                fit: [logoW, logoH],
+                align: 'center',
+                valign: 'center',
               });
             } catch (e) {
               this.logger.warn(`Failed to draw logo: ${(e as Error).message}`);
@@ -262,13 +285,20 @@ export class VisitReportPdfService {
           }
 
           // Ensure we're below both text and logo height
-          const headerBottom = Math.max(doc.y, headerStartY + (logoBuffer ? logoH : 0));
+          const headerBottom = Math.max(
+            doc.y,
+            headerStartY + (logoBuffer ? logoH : 0),
+          );
           doc.y = headerBottom + 6;
 
           // Accent divider line
           const dividerY = doc.y;
-          doc.moveTo(MARGIN_X, dividerY).lineTo(PAGE_W - MARGIN_X, dividerY)
-            .lineWidth(1).strokeColor(theme.accentMid).stroke();
+          doc
+            .moveTo(MARGIN_X, dividerY)
+            .lineTo(PAGE_W - MARGIN_X, dividerY)
+            .lineWidth(1)
+            .strokeColor(theme.accentMid)
+            .stroke();
           doc.y = dividerY + 8;
         }
 
@@ -286,11 +316,19 @@ export class VisitReportPdfService {
             .font('Helvetica-Bold')
             .fontSize(10)
             .fillColor(theme.accent)
-            .text(`PATIENT(E) : ${patientName.toUpperCase()}`, MARGIN_X + 12, bannerY + 8);
+            .text(
+              `PATIENT(E) : ${patientName.toUpperCase()}`,
+              MARGIN_X + 12,
+              bannerY + 8,
+            );
 
           const ageStr = age !== null ? `Âge : ${age} ans` : '';
-          const patientGender = visit.patient?.gender ? `Sexe : ${visit.patient.gender}` : '';
-          const bloodType = visit.patient?.bloodType ? `Groupe : ${visit.patient.bloodType}` : '';
+          const patientGender = visit.patient?.gender
+            ? `Sexe : ${visit.patient.gender}`
+            : '';
+          const bloodType = visit.patient?.bloodType
+            ? `Groupe : ${visit.patient.bloodType}`
+            : '';
           const patientMeta = [visitDateStr, ageStr, patientGender, bloodType]
             .filter(Boolean)
             .join('   ·   ');
@@ -303,7 +341,6 @@ export class VisitReportPdfService {
 
           currentY = bannerY + bannerH + 12;
         }
-
 
         // ── Helper: Section Title ──────────────────────────────────────────────
         const renderSectionTitle = (title: string) => {
@@ -381,12 +418,17 @@ export class VisitReportPdfService {
                 .font('Helvetica-Bold')
                 .fontSize(9)
                 .fillColor('#1E293B')
-                .text(`• ${codePrefix}${this.san(d.labelFr)}`, MARGIN_X + 8, currentY);
+                .text(
+                  `• ${codePrefix}${this.san(d.labelFr)}`,
+                  MARGIN_X + 8,
+                  currentY,
+                );
               currentY = doc.y + 2;
             }
           } else if (visit.diagnosis && visit.diagnosis.length > 0) {
             for (const d of visit.diagnosis) {
-              const text = typeof d === 'string' ? d : d.text || JSON.stringify(d);
+              const text =
+                typeof d === 'string' ? d : d.text || JSON.stringify(d);
               if (text && text.trim()) {
                 doc
                   .font('Helvetica-Bold')
@@ -404,7 +446,11 @@ export class VisitReportPdfService {
               .font('Helvetica-Bold')
               .fontSize(8.5)
               .fillColor('#64748B')
-              .text('Affections de longue durée (ALD) :', MARGIN_X + 8, currentY);
+              .text(
+                'Affections de longue durée (ALD) :',
+                MARGIN_X + 8,
+                currentY,
+              );
             currentY += 12;
 
             for (const c of visit.chronicConditions) {
@@ -413,7 +459,11 @@ export class VisitReportPdfService {
                 .font('Helvetica')
                 .fontSize(8.5)
                 .fillColor('#475569')
-                .text(`- ${codePrefix}${this.san(c.labelFr)}`, MARGIN_X + 16, currentY);
+                .text(
+                  `- ${codePrefix}${this.san(c.labelFr)}`,
+                  MARGIN_X + 16,
+                  currentY,
+                );
               currentY = doc.y + 2;
             }
           }
@@ -446,9 +496,12 @@ export class VisitReportPdfService {
 
         // ── 7. PLAN & SUIVI (From Note Form) ──────────────────────────────────
         const planSummary = note?.summary || finalExtra?.summary;
-        const followUp = note?.followUpInstructions || finalExtra?.followUpInstructions;
-        const rxDetails = note?.prescriptionDetails || finalExtra?.prescriptionDetails;
-        const nextAppt = note?.nextAppointmentDate || finalExtra?.nextAppointmentDate;
+        const followUp =
+          note?.followUpInstructions || finalExtra?.followUpInstructions;
+        const rxDetails =
+          note?.prescriptionDetails || finalExtra?.prescriptionDetails;
+        const nextAppt =
+          note?.nextAppointmentDate || finalExtra?.nextAppointmentDate;
 
         if (planSummary || followUp || rxDetails || nextAppt) {
           renderSectionTitle('5. Plan de soins & Consignes de suivi');
@@ -492,7 +545,11 @@ export class VisitReportPdfService {
               .font('Helvetica-Bold')
               .fontSize(8.5)
               .fillColor('#0F172A')
-              .text('Traitement prescrit / Recommandations :', MARGIN_X + 8, currentY);
+              .text(
+                'Traitement prescrit / Recommandations :',
+                MARGIN_X + 8,
+                currentY,
+              );
             currentY = doc.y + 2;
             doc
               .font('Helvetica')
@@ -510,7 +567,11 @@ export class VisitReportPdfService {
               .font('Helvetica-Bold')
               .fontSize(8.5)
               .fillColor('#0284C7')
-              .text(`Prochain rendez-vous prévu : ${nextDateStr}`, MARGIN_X + 8, currentY);
+              .text(
+                `Prochain rendez-vous prévu : ${nextDateStr}`,
+                MARGIN_X + 8,
+                currentY,
+              );
             currentY = doc.y + 8;
           }
 
@@ -548,9 +609,14 @@ export class VisitReportPdfService {
               .font('Helvetica-Bold')
               .fontSize(9)
               .fillColor('#0F172A')
-              .text(this.san(letItem.title || 'Certificat Médical'), MARGIN_X + 14, itemY + 8, {
-                width: textW,
-              });
+              .text(
+                this.san(letItem.title || 'Certificat Médical'),
+                MARGIN_X + 14,
+                itemY + 8,
+                {
+                  width: textW,
+                },
+              );
 
             const docDate = this.fmtDate(letItem.createdAt);
             const refText = `Réf: ${letItem.qrToken || letItem.id.slice(0, 8)}  ·  Délivré le ${docDate}`;
@@ -565,7 +631,10 @@ export class VisitReportPdfService {
             try {
               const qrBuf = await this.qrService.generateQrBuffer(letQrUrl);
               const qrX = MARGIN_X + CONTENT_W - 18 - qrSize;
-              doc.image(qrBuf, qrX, itemY + 4, { width: qrSize, height: qrSize });
+              doc.image(qrBuf, qrX, itemY + 4, {
+                width: qrSize,
+                height: qrSize,
+              });
             } catch {
               // optional fallback
             }
@@ -591,9 +660,14 @@ export class VisitReportPdfService {
               .font('Helvetica-Bold')
               .fontSize(9)
               .fillColor('#0F172A')
-              .text(this.san(mDoc.title || 'Document Médical'), MARGIN_X + 14, itemY + 8, {
-                width: textW,
-              });
+              .text(
+                this.san(mDoc.title || 'Document Médical'),
+                MARGIN_X + 14,
+                itemY + 8,
+                {
+                  width: textW,
+                },
+              );
 
             const docDate = this.fmtDate(mDoc.documentDate || mDoc.createdAt);
             const typeStr = (mDoc.documentType || 'DOCUMENT').toUpperCase();
@@ -601,9 +675,14 @@ export class VisitReportPdfService {
               .font('Helvetica')
               .fontSize(7.5)
               .fillColor('#64748B')
-              .text(`Type: ${typeStr}  ·  Date: ${docDate}`, MARGIN_X + 14, itemY + 24, {
-                width: textW,
-              });
+              .text(
+                `Type: ${typeStr}  ·  Date: ${docDate}`,
+                MARGIN_X + 14,
+                itemY + 24,
+                {
+                  width: textW,
+                },
+              );
 
             // Document QR code
             const docQrUrl = mDoc.publicToken
@@ -612,7 +691,10 @@ export class VisitReportPdfService {
             try {
               const qrBuf = await this.qrService.generateQrBuffer(docQrUrl);
               const qrX = MARGIN_X + CONTENT_W - 18 - qrSize;
-              doc.image(qrBuf, qrX, itemY + 4, { width: qrSize, height: qrSize });
+              doc.image(qrBuf, qrX, itemY + 4, {
+                width: qrSize,
+                height: qrSize,
+              });
             } catch {
               // optional fallback
             }
@@ -644,7 +726,10 @@ export class VisitReportPdfService {
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
               const qrSize = 46;
-              doc.image(qrBuffer, MARGIN_X + 4, blockY, { width: qrSize, height: qrSize });
+              doc.image(qrBuffer, MARGIN_X + 4, blockY, {
+                width: qrSize,
+                height: qrSize,
+              });
               doc
                 .font('Helvetica')
                 .fontSize(6.5)
@@ -653,7 +738,9 @@ export class VisitReportPdfService {
                   width: qrSize + 8,
                   align: 'center',
                 });
-            } catch { /* optional */ }
+            } catch {
+              /* optional */
+            }
           }
 
           // Doctor stamp & signature box on bottom-right
@@ -724,7 +811,9 @@ export class VisitReportPdfService {
 
         doc.end();
       } catch (err) {
-        this.logger.error(`Visit Report PDF generation failed: ${(err as Error).message}`);
+        this.logger.error(
+          `Visit Report PDF generation failed: ${(err as Error).message}`,
+        );
         reject(err);
       }
     });

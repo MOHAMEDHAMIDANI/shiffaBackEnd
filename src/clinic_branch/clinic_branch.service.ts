@@ -88,7 +88,8 @@ export class ClinicBranchService {
     const mainBranch = branches.find((b) => b.isMainBranch) ?? branches[0];
 
     const branchIds = branches.map((b) => b.id);
-    const associations = await this.repo.findActiveDoctorsByBranchIds(branchIds);
+    const associations =
+      await this.repo.findActiveDoctorsByBranchIds(branchIds);
 
     const seenDoctorIds = new Set<string>();
     const doctors: PublicBranchDoctorDto[] = [];
@@ -120,7 +121,8 @@ export class ClinicBranchService {
       openState: mainBranch?.openState ?? false,
       acceptedInsurance: mainBranch?.acceptedInsurance ?? [],
       logoImageUrl: clinic.logoImageUrl ?? mainBranch?.logoImageUrl ?? null,
-      bannerImageUrl: clinic.bannerImageUrl ?? mainBranch?.bannerImageUrl ?? null,
+      bannerImageUrl:
+        clinic.bannerImageUrl ?? mainBranch?.bannerImageUrl ?? null,
       services: mainBranch?.services ?? null,
       appointmentPreferences: mainBranch?.appointmentPreferences ?? null,
       clinic: {

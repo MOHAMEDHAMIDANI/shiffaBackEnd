@@ -278,7 +278,10 @@ export class VisitService {
     return this.letterRepo.save(letter);
   }
 
-  async getLettersByVisit(clinicId: string, visitId: string): Promise<VisitLetterEntity[]> {
+  async getLettersByVisit(
+    clinicId: string,
+    visitId: string,
+  ): Promise<VisitLetterEntity[]> {
     const where: any = { visitId };
     if (clinicId) {
       where.clinicId = clinicId;
@@ -308,7 +311,9 @@ export class VisitService {
     if (letter.clinicId && !letter.visit?.clinic) {
       try {
         const clinicRepo = this.visitRepo.manager.getRepository('ClinicEntity');
-        const clinic = await clinicRepo.findOne({ where: { id: letter.clinicId } });
+        const clinic = await clinicRepo.findOne({
+          where: { id: letter.clinicId },
+        });
         if (clinic) {
           if (!letter.visit) {
             letter.visit = { clinic } as any;
@@ -335,7 +340,8 @@ export class VisitService {
     if (dto.body !== undefined) letter.body = dto.body;
     if (dto.category !== undefined) letter.category = dto.category;
     if (dto.variables !== undefined) letter.variables = dto.variables;
-    if (dto.includeInReport !== undefined) letter.includeInReport = dto.includeInReport;
+    if (dto.includeInReport !== undefined)
+      letter.includeInReport = dto.includeInReport;
     return this.letterRepo.save(letter);
   }
 
@@ -417,4 +423,3 @@ export class VisitService {
     };
   }
 }
-

@@ -10,7 +10,11 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ClinicMedicationStockEntity, ClinicStockMovementEntity, ClinicStockAuditEntity]),
+    TypeOrmModule.forFeature([
+      ClinicMedicationStockEntity,
+      ClinicStockMovementEntity,
+      ClinicStockAuditEntity,
+    ]),
     ClinicOwnerModule,
   ],
   controllers: [ClinicMedicationStockController],

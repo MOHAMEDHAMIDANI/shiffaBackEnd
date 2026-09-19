@@ -172,4 +172,3 @@ export class CreateVisitLetterDto {
   @IsOptional()
   includeInReport?: boolean;
 }
-

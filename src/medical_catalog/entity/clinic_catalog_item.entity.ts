@@ -24,7 +24,11 @@ export class ClinicCatalogItemEntity {
   @Index()
   createdBy: string;
 
-  @Column({ type: 'enum', enum: catalog_item_type, enumName: 'catalog_item_type_enum' })
+  @Column({
+    type: 'enum',
+    enum: catalog_item_type,
+    enumName: 'catalog_item_type_enum',
+  })
   type: catalog_item_type;
 
   @Column({ type: 'varchar', length: 50, nullable: true })

@@ -17,7 +17,9 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * NULL patient_id, which is acceptable because down-migrations are not run
  * in production automatically.
  */
-export class AddPatientNameToInvoice1787200000000 implements MigrationInterface {
+export class AddPatientNameToInvoice1787200000000
+  implements MigrationInterface
+{
   name = 'AddPatientNameToInvoice1787200000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

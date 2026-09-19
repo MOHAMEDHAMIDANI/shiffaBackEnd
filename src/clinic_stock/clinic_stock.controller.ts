@@ -57,12 +57,16 @@ export class ClinicStockController {
   }
 
   @Get('branch/:branchId/pending-returns')
-  getPendingReturns(@Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string) {
+  getPendingReturns(
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+  ) {
     return this.service.findPendingReturns(branchId);
   }
 
   @Get('branch/:branchId/audit')
-  getAuditLog(@Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string) {
+  getAuditLog(
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+  ) {
     return this.service.findAuditLog(branchId);
   }
 

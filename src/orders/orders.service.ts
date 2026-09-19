@@ -166,7 +166,10 @@ export class OrdersService implements OnModuleInit {
   // ─── Read Orders ───────────────────────────────────────────
 
   private getLookupWhereConditions(identifier: string): any[] {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier);
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        identifier,
+      );
     const conditions: any[] = [
       { accessionNumber: identifier },
       { externalQrToken: identifier },
@@ -181,13 +184,22 @@ export class OrdersService implements OnModuleInit {
   async findOrderById(id: string): Promise<AncillaryOrderEntity> {
     const order = await this.orderRepo.findOne({
       where: this.getLookupWhereConditions(id),
-      relations: ['patient', 'requester', 'serviceUnit', 'visit', 'visit.clinic', 'visit.branch'],
+      relations: [
+        'patient',
+        'requester',
+        'serviceUnit',
+        'visit',
+        'visit.clinic',
+        'visit.branch',
+      ],
     });
     if (!order) throw new NotFoundException(`Order ${id} not found`);
     return order;
   }
 
-  async findOrderWithDetail(id: string): Promise<{ order: AncillaryOrderEntity; detail: any }> {
+  async findOrderWithDetail(
+    id: string,
+  ): Promise<{ order: AncillaryOrderEntity; detail: any }> {
     const order = await this.orderRepo.findOne({
       where: this.getLookupWhereConditions(id),
       relations: [
@@ -203,17 +215,27 @@ export class OrdersService implements OnModuleInit {
 
     let detail: any = null;
     if (order.type === ancillary_order_type.RADIOLOGY) {
-      detail = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+      detail = await this.radiologyDetailRepo.findOne({
+        where: { orderId: order.id },
+      });
     } else if (order.type === ancillary_order_type.LAB) {
-      detail = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+      detail = await this.labDetailRepo.findOne({
+        where: { orderId: order.id },
+      });
     } else if (order.type === ancillary_order_type.PHARMACY) {
-      detail = await this.pharmacyDetailRepo.findOne({ where: { orderId: order.id } });
+      detail = await this.pharmacyDetailRepo.findOne({
+        where: { orderId: order.id },
+      });
     }
 
     return { order, detail };
   }
 
-  async updateOrder(id: string, orderData: any, detailData?: any): Promise<AncillaryOrderEntity> {
+  async updateOrder(
+    id: string,
+    orderData: any,
+    detailData?: any,
+  ): Promise<AncillaryOrderEntity> {
     const order = await this.orderRepo.findOne({ where: { id } });
     if (!order) throw new NotFoundException(`Order ${id} not found`);
     Object.assign(order, orderData);
@@ -221,19 +243,25 @@ export class OrdersService implements OnModuleInit {
 
     if (detailData) {
       if (order.type === ancillary_order_type.RADIOLOGY) {
-        let detail = await this.radiologyDetailRepo.findOne({ where: { orderId: order.id } });
+        const detail = await this.radiologyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
         if (detail) {
           Object.assign(detail, detailData);
           await this.radiologyDetailRepo.save(detail);
         }
       } else if (order.type === ancillary_order_type.LAB) {
-        let detail = await this.labDetailRepo.findOne({ where: { orderId: order.id } });
+        const detail = await this.labDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
         if (detail) {
           Object.assign(detail, detailData);
           await this.labDetailRepo.save(detail);
         }
       } else if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
-        let detail = await this.patientDocRepo.findOne({ where: { orderId: order.id } });
+        const detail = await this.patientDocRepo.findOne({
+          where: { orderId: order.id },
+        });
         if (detail) {
           Object.assign(detail, detailData);
           await this.patientDocRepo.save(detail);
@@ -1097,7 +1125,8 @@ export class OrdersService implements OnModuleInit {
         select: ['id', 'firstName', 'lastName'],
       });
       if (doctorUser) {
-        doctorName = `Dr. ${doctorUser.firstName || ''} ${doctorUser.lastName || ''}`.trim();
+        doctorName =
+          `Dr. ${doctorUser.firstName || ''} ${doctorUser.lastName || ''}`.trim();
       }
 
       const conversation =
@@ -1107,8 +1136,7 @@ export class OrdersService implements OnModuleInit {
           order.requesterId,
         );
 
-      const requestTitle =
-        detail?.requestTitle || 'Medical Document Request';
+      const requestTitle = detail?.requestTitle || 'Medical Document Request';
 
       await this.messageService.sendSystemMessage({
         conversationId: conversation.id,
@@ -1164,8 +1192,7 @@ export class OrdersService implements OnModuleInit {
           patient.userId,
         );
 
-      const requestTitle =
-        detail?.requestTitle || 'Requested Document';
+      const requestTitle = detail?.requestTitle || 'Requested Document';
 
       await this.messageService.sendSystemMessage({
         conversationId: conversation.id,

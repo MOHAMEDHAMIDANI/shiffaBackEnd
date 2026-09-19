@@ -31,8 +31,13 @@ export class ClinicApplicationService {
 
       if (dto.subscription) {
         const sub = dto.subscription;
-        if (sub.duration?.id || sub.duration?.label || typeof sub.duration === 'string') {
-          payload.subscriptionDuration = sub.duration?.id || sub.duration?.label || String(sub.duration);
+        if (
+          sub.duration?.id ||
+          sub.duration?.label ||
+          typeof sub.duration === 'string'
+        ) {
+          payload.subscriptionDuration =
+            sub.duration?.id || sub.duration?.label || String(sub.duration);
         }
         if (typeof sub.doctors === 'number') {
           payload.doctorsCount = sub.doctors;
@@ -48,7 +53,10 @@ export class ClinicApplicationService {
         if (typeof sub.monthlyPrice === 'number') {
           payload.monthlyPrice = sub.monthlyPrice;
         }
-        if (typeof sub.totalForPeriod === 'number' || typeof sub.totalPrice === 'number') {
+        if (
+          typeof sub.totalForPeriod === 'number' ||
+          typeof sub.totalPrice === 'number'
+        ) {
           payload.totalPrice = sub.totalForPeriod ?? sub.totalPrice;
         }
       }

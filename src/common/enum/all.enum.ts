@@ -919,4 +919,3 @@ export enum catalog_item_type {
   LETTER_TEMPLATE = 'LETTER_TEMPLATE',
   CHRONIC_CONDITION = 'CHRONIC_CONDITION',
 }
-

@@ -13,7 +13,11 @@ import { ConversationParticipantEntity } from './entity/conversation_participant
 import { MessageReadReceiptEntity } from './entity/message_read_receipt.entity';
 import { ConversationEntity } from './entity/conversation.entity';
 import { FileAttachmentEntity } from './entity/file_attachment.entity';
-import { MessageType, ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
+import {
+  MessageType,
+  ParticipantRole,
+  ParticipantType,
+} from 'src/common/enum/all.enum';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { StorageService } from 'src/storage/storage.service';
@@ -120,7 +124,6 @@ export class MessageService {
       conversationId,
     });
 
-
     if (mentions && mentions.length > 0) {
       // senderName is already resolved above via resolveSenderName() — reuse it
       const mentionSenderName = senderName || senderId;
@@ -150,7 +153,6 @@ export class MessageService {
         });
       }
     }
-
 
     return saved;
   }
@@ -419,12 +421,12 @@ export class MessageService {
     const mimeType = isDicom
       ? 'application/dicom'
       : ext === 'pdf'
-      ? 'application/pdf'
-      : ext === 'png'
-      ? 'image/png'
-      : ext === 'jpg' || ext === 'jpeg'
-      ? 'image/jpeg'
-      : 'application/octet-stream';
+        ? 'application/pdf'
+        : ext === 'png'
+          ? 'image/png'
+          : ext === 'jpg' || ext === 'jpeg'
+            ? 'image/jpeg'
+            : 'application/octet-stream';
 
     // Shared medical documents use the backend's authenticated decrypted download route,
     // or fall back to doc.fileUrl if missing.
@@ -450,7 +452,6 @@ export class MessageService {
       caption: `Shared from medical records: ${attachment.fileName}`,
     });
   }
-
 
   async markAsRead(params: {
     conversationId: string;
@@ -497,7 +498,11 @@ export class MessageService {
 
     if (messages.length === 0) {
       await this.participantRepo.update(
-        { conversationId, participantId: userId, participantType: resolvedUserType },
+        {
+          conversationId,
+          participantId: userId,
+          participantType: resolvedUserType,
+        },
         { lastReadAt: new Date(), unreadCount: 0 },
       );
       return;
@@ -523,7 +528,11 @@ export class MessageService {
     }
 
     await this.participantRepo.update(
-      { conversationId, participantId: userId, participantType: resolvedUserType },
+      {
+        conversationId,
+        participantId: userId,
+        participantType: resolvedUserType,
+      },
       { lastReadAt: new Date(), unreadCount: 0 },
     );
 
@@ -533,9 +542,6 @@ export class MessageService {
       messageIds: messages.map((m) => m.id),
     });
   }
-
-
-
 
   /**
    * Convert a legacy plain medoc URL into a backend proxy URL so the browser

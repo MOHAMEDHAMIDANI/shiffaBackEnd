@@ -40,8 +40,17 @@ export class PrescriptionRepository {
 
   async remove(id: string): Promise<void> {
     const manager = this.repository.manager;
-    await manager.query(`DELETE FROM "prescription_item" WHERE "prescription_id" = $1`, [id]).catch(() => null);
-    await manager.query(`DELETE FROM "prescription_history" WHERE "prescription_id" = $1`, [id]).catch(() => null);
+    await manager
+      .query(`DELETE FROM "prescription_item" WHERE "prescription_id" = $1`, [
+        id,
+      ])
+      .catch(() => null);
+    await manager
+      .query(
+        `DELETE FROM "prescription_history" WHERE "prescription_id" = $1`,
+        [id],
+      )
+      .catch(() => null);
     await this.repository.delete(id);
   }
 

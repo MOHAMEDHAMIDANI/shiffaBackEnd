@@ -161,5 +161,3 @@ export class VisitController {
     res.end(pdfBuffer);
   }
 }
-
-
