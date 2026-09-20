@@ -102,8 +102,25 @@ jobs:
             "${COMPOSE_DIR}/seaweedfs"* \
             2>/dev/null || true
 
+          # Package SeaweedFS Storage Volumes (Patient documents, scans, PDFs)
+          echo "Checking and archiving SeaweedFS volumes..."
+          VOL_DATA=$(docker volume ls -q | grep -E 'seaweedfs.*volume-data' | head -n 1 || true)
+          VOL_MASTER=$(docker volume ls -q | grep -E 'seaweedfs.*master-data' | head -n 1 || true)
+
+          if [ -n "${VOL_DATA}" ]; then
+            echo "Found SeaweedFS volume data: ${VOL_DATA}. Archiving..."
+            docker run --rm -v "${VOL_DATA}:/data:ro" -v "${GITHUB_WORKSPACE}:/backup" alpine tar -czvf /backup/seaweedfs-volume-data.tar.gz -C /data . || true
+          else
+            echo "No seaweedfs-volume-data volume found."
+          fi
+
+          if [ -n "${VOL_MASTER}" ]; then
+            echo "Found SeaweedFS master volume: ${VOL_MASTER}. Archiving..."
+            docker run --rm -v "${VOL_MASTER}:/data:ro" -v "${GITHUB_WORKSPACE}:/backup" alpine tar -czvf /backup/seaweedfs-master-data.tar.gz -C /data . || true
+          fi
+
           echo "Generated backup files:"
-          ls -lh "${GITHUB_WORKSPACE}"/shiffa_*
+          ls -lh "${GITHUB_WORKSPACE}"/shiffa_* "${GITHUB_WORKSPACE}"/seaweedfs_* 2>/dev/null || true
 
       # ── 2. (OPTIONAL) RESTORE DIRECTLY TO TARGET DATABASE ────
       - name: Pipe directly to target database
@@ -125,6 +142,8 @@ jobs:
             ${{ github.workspace }}/shiffa_db.dump
             ${{ github.workspace }}/shiffa_db.sql.gz
             ${{ github.workspace }}/shiffa_configs.tar.gz
+            ${{ github.workspace }}/seaweedfs-volume-data.tar.gz
+            ${{ github.workspace }}/seaweedfs-master-data.tar.gz
           retention-days: 14
 
       # ── 4. (OPTIONAL) RESTORE SSH & FIREWALL ACCESS ──────────
