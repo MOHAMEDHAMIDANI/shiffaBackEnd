@@ -1,0 +1,151 @@
+name: 🚨 Emergency VPS Backup & Rescue
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_db_url:
+        description: 'Target PostgreSQL URL (optional, e.g., postgresql://user:pass@new-host:5432/shiffa)'
+        required: false
+        default: ''
+      open_ssh:
+        description: 'Open SSH (port 22 & 2222) in UFW to all IPs? (true/false)'
+        required: false
+        default: 'true'
+      ssh_public_key:
+        description: 'Your PC SSH Public Key (optional: will be added to authorized_keys)'
+        required: false
+        default: ''
+  push:
+    paths:
+      - '.github/workflows/emergency-backup.yml'
+
+jobs:
+  rescue:
+    name: Backup DB & Rescue VPS
+    runs-on: self-hosted
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      # ── 1. DUMP DATABASE & COLLECT CONFIGS ───────────────────
+      - name: Export PostgreSQL Database & Configs
+        run: |
+          echo "=========================================="
+          echo "Starting Emergency Shiffa Backup on VPS..."
+          echo "=========================================="
+
+          # Determine compose file
+          COMPOSE_DIR="/opt/shiffa"
+          cd "${COMPOSE_DIR}"
+
+          # Detect compose configuration
+          COMPOSE_FILE=""
+          if [ -f "${COMPOSE_DIR}/docker-compose.prod.yml" ]; then
+            COMPOSE_FILE="-f ${COMPOSE_DIR}/docker-compose.prod.yml"
+          elif [ -f "${COMPOSE_DIR}/docker-compose.yml" ]; then
+            COMPOSE_FILE="-f ${COMPOSE_DIR}/docker-compose.yml"
+          fi
+
+          # Source environment variables
+          if [ -f "${COMPOSE_DIR}/.env.production" ]; then
+            set -a
+            source "${COMPOSE_DIR}/.env.production"
+            set +a
+          elif [ -f "${COMPOSE_DIR}/.env" ]; then
+            set -a
+            source "${COMPOSE_DIR}/.env"
+            set +a
+          fi
+
+          DB_USER="${POSTGRES_USER:-shiffa_admin}"
+          DB_NAME="${POSTGRES_DB:-shiffa}"
+
+          echo "Targeting DB: ${DB_NAME} (User: ${DB_USER})"
+
+          # Dump in Custom format (ideal for pg_restore)
+          echo "Dumping database in custom compressed format..."
+          docker compose ${COMPOSE_FILE} exec -T postgres pg_dump \
+            -U "${DB_USER}" \
+            -d "${DB_NAME}" \
+            --format=custom \
+            --compress=9 \
+            --verbose > "${GITHUB_WORKSPACE}/shiffa_db.dump" || \
+          docker exec -t shiffa-postgres pg_dump \
+            -U "${DB_USER}" \
+            -d "${DB_NAME}" \
+            --format=custom \
+            --compress=9 > "${GITHUB_WORKSPACE}/shiffa_db.dump"
+
+          # Dump in Plain SQL gzip format (universal compatibility)
+          echo "Dumping database in plain SQL gzip format..."
+          docker compose ${COMPOSE_FILE} exec -T postgres pg_dump \
+            -U "${DB_USER}" \
+            -d "${DB_NAME}" \
+            --clean \
+            --if-exists \
+            --no-owner \
+            --no-privileges | gzip > "${GITHUB_WORKSPACE}/shiffa_db.sql.gz" || \
+          docker exec -t shiffa-postgres pg_dump \
+            -U "${DB_USER}" \
+            -d "${DB_NAME}" \
+            --clean \
+            --if-exists \
+            --no-owner \
+            --no-privileges | gzip > "${GITHUB_WORKSPACE}/shiffa_db.sql.gz"
+
+          # Package all configurations, .env, and Nginx setups
+          echo "Archiving configurations and environment files..."
+          tar -czvf "${GITHUB_WORKSPACE}/shiffa_configs.tar.gz" \
+            "${COMPOSE_DIR}/.env"* \
+            "${COMPOSE_DIR}/nginx"* \
+            "${COMPOSE_DIR}/seaweedfs"* \
+            2>/dev/null || true
+
+          echo "Generated backup files:"
+          ls -lh "${GITHUB_WORKSPACE}"/shiffa_*
+
+      # ── 2. (OPTIONAL) RESTORE DIRECTLY TO TARGET DATABASE ────
+      - name: Pipe directly to target database
+        if: ${{ github.event.inputs.target_db_url != '' }}
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_db_url }}
+        run: |
+          echo "🚀 Streaming database directly into target DB..."
+          gunzip -c "${GITHUB_WORKSPACE}/shiffa_db.sql.gz" | \
+            docker run --rm -i postgres:15-alpine psql "${TARGET_URL}"
+          echo "✅ Database restored to target successfully!"
+
+      # ── 3. UPLOAD FILES AS GITHUB ARTIFACTS ───────────────────
+      - name: Upload Backup Files to GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: shiffa-emergency-backup
+          path: |
+            ${{ github.workspace }}/shiffa_db.dump
+            ${{ github.workspace }}/shiffa_db.sql.gz
+            ${{ github.workspace }}/shiffa_configs.tar.gz
+          retention-days: 14
+
+      # ── 4. (OPTIONAL) RESTORE SSH & FIREWALL ACCESS ──────────
+      - name: Unlock SSH on UFW Firewall
+        if: ${{ github.event.inputs.open_ssh != 'false' }}
+        run: |
+          echo "🔓 Unlocking SSH ports (22 & 2222) in UFW..."
+          sudo ufw allow 22/tcp comment "Rescue SSH port 22" || true
+          sudo ufw allow 2222/tcp comment "Rescue SSH port 2222" || true
+          sudo ufw reload || true
+          echo "UFW Firewall Status:"
+          sudo ufw status verbose
+
+      - name: Add SSH Key (if provided)
+        if: ${{ github.event.inputs.ssh_public_key != '' }}
+        env:
+          SSH_KEY: ${{ github.event.inputs.ssh_public_key }}
+        run: |
+          echo "Adding your SSH public key to authorized_keys..."
+          mkdir -p /home/deploy/.ssh /root/.ssh
+          echo "${SSH_KEY}" | sudo tee -a /home/deploy/.ssh/authorized_keys
+          echo "${SSH_KEY}" | sudo tee -a /root/.ssh/authorized_keys
+          sudo chmod 600 /home/deploy/.ssh/authorized_keys /root/.ssh/authorized_keys
+          echo "✅ SSH Key added to deploy and root!"
