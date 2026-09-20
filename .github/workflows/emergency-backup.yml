@@ -130,22 +130,21 @@ jobs:
       # ── 4. (OPTIONAL) RESTORE SSH & FIREWALL ACCESS ──────────
       - name: Unlock SSH on UFW Firewall
         if: ${{ github.event.inputs.open_ssh != 'false' }}
+        continue-on-error: true
         run: |
-          echo "🔓 Unlocking SSH ports (22 & 2222) in UFW..."
-          sudo ufw allow 22/tcp comment "Rescue SSH port 22" || true
-          sudo ufw allow 2222/tcp comment "Rescue SSH port 2222" || true
-          sudo ufw reload || true
-          echo "UFW Firewall Status:"
-          sudo ufw status verbose
+          echo "🔓 Unlocking SSH ports (22 & 2222) in UFW (if sudo without password is permitted)..."
+          sudo -n ufw allow 22/tcp comment "Rescue SSH port 22" || echo "Sudo requires password, skipping UFW modification"
+          sudo -n ufw allow 2222/tcp comment "Rescue SSH port 2222" || echo "Sudo requires password, skipping UFW modification"
+          sudo -n ufw reload || true
 
       - name: Add SSH Key (if provided)
         if: ${{ github.event.inputs.ssh_public_key != '' }}
+        continue-on-error: true
         env:
           SSH_KEY: ${{ github.event.inputs.ssh_public_key }}
         run: |
-          echo "Adding your SSH public key to authorized_keys..."
-          mkdir -p /home/deploy/.ssh /root/.ssh
-          echo "${SSH_KEY}" | sudo tee -a /home/deploy/.ssh/authorized_keys
-          echo "${SSH_KEY}" | sudo tee -a /root/.ssh/authorized_keys
-          sudo chmod 600 /home/deploy/.ssh/authorized_keys /root/.ssh/authorized_keys
-          echo "✅ SSH Key added to deploy and root!"
+          echo "Adding your SSH public key to user authorized_keys..."
+          mkdir -p ~/.ssh
+          echo "${SSH_KEY}" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          echo "✅ SSH Key added to current runner user!"
