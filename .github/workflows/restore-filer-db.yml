@@ -1,0 +1,76 @@
+name: 🔄 Restore SeaweedFS Filer DB (NEW VPS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      recovery_run_id:
+        description: 'Run ID of the recovery workflow (the number in the URL of that run)'
+        required: true
+        type: string
+
+jobs:
+  restore-filer-db:
+    name: Restore filer LevelDB to new VPS
+    runs-on: [self-hosted, production]
+
+    steps:
+      - name: Download filer DB artifact from recovery run
+        uses: actions/download-artifact@v4
+        with:
+          name: seaweedfs-filer-db-recovery
+          run-id: ${{ inputs.recovery_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/filer-recovery
+
+      - name: Extract archive
+        run: |
+          ls -lh /tmp/filer-recovery/
+          cd /tmp/filer-recovery
+          tar -xzf seaweedfs_filer_recovery.tar.gz
+          echo "=== Extracted contents ==="
+          ls -lh /tmp/filer-recovery/
+          du -sh /tmp/filer-recovery/filerldb2_backup/
+
+      - name: Stop filer and S3
+        run: |
+          docker stop seaweedfs-s3 seaweedfs-filer || true
+
+      - name: Restore filerldb2 into filer volume
+        run: |
+          # Copy the filerldb2 from old VPS into the filer data volume
+          docker run --rm \
+            -v shiffa_seaweedfs-filer-data:/filerdata \
+            -v /tmp/filer-recovery:/src \
+            busybox sh -c "
+              rm -rf /filerdata/filerldb2 &&
+              cp -a /src/filerldb2_backup /filerdata/filerldb2 &&
+              echo '=== Restore done ===' &&
+              ls -la /filerdata/ &&
+              du -sh /filerdata/filerldb2/
+            "
+
+      - name: Start filer and S3 with restored data
+        run: |
+          cd /opt/shiffa
+          docker compose up -d seaweedfs-filer seaweedfs-s3
+          echo "Waiting for filer to be ready..."
+          sleep 15
+
+      - name: Verify buckets are restored
+        run: |
+          echo "=== S3 bucket list ==="
+          docker exec shiffa-backend sh -c "wget -qO- http://seaweedfs-s3:8333/" || true
+          echo ""
+          echo "=== Filer data ==="
+          docker exec seaweedfs-filer sh -c "ls -la /data/" || true
+
+      - name: Restart backend
+        run: |
+          docker restart shiffa-backend
+          echo "Waiting for backend to start..."
+          sleep 20
+          docker logs shiffa-backend --tail 15 | grep -E "Bucket|bucket|Storage|ERROR|WARN" || true
+
+      - name: Cleanup temp files
+        if: always()
+        run: rm -rf /tmp/filer-recovery
