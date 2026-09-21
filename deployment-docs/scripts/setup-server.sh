@@ -39,7 +39,15 @@ chmod 0440 /etc/sudoers.d/deploy
 
 # Setup SSH directory for deploy user
 mkdir -p /home/deploy/.ssh
-touch /home/deploy/.ssh/authorized_keys
+
+# Auto-copy your SSH key from root so deploy can log in immediately with the same key!
+if [ -f /root/.ssh/authorized_keys ]; then
+    cp /root/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys
+    echo "ℹ️ Auto-copied SSH keys from root to deploy user."
+else
+    touch /home/deploy/.ssh/authorized_keys
+fi
+
 chmod 700 /home/deploy/.ssh
 chmod 600 /home/deploy/.ssh/authorized_keys
 chown -R deploy:deploy /home/deploy/.ssh
