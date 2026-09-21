@@ -6,7 +6,7 @@ on:
 jobs:
   recover-filer-db:
     name: Dump filer LevelDB from old VPS
-    runs-on: self-hosted   # NO 'production' label → runs on OLD VPS only
+    runs-on: [self-hosted, old-vps]   # Specific label for OLD VPS runner only
 
     steps:
       - name: Find filer container and dump its LevelDB
