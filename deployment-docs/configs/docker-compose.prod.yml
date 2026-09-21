@@ -155,6 +155,8 @@ services:
       filer
         -master=seaweedfs-master:9333
         -defaultReplicaPlacement=000
+    volumes:
+      - seaweedfs-filer-data:/data
     depends_on:
       seaweedfs-master:
         condition: service_healthy
@@ -317,6 +319,8 @@ volumes:
   seaweedfs-master-data:
     driver: local
   seaweedfs-volume-data:
+    driver: local
+  seaweedfs-filer-data:
     driver: local
   certbot_webroot:
     driver: local

@@ -1,0 +1,53 @@
+name: 🔧 Recover SeaweedFS Filer DB (OLD VPS)
+
+on:
+  workflow_dispatch:  # Manual trigger only
+
+jobs:
+  recover-filer-db:
+    name: Dump filer LevelDB from old VPS
+    runs-on: self-hosted   # NO 'production' label → runs on OLD VPS only
+
+    steps:
+      - name: Find filer container and dump its LevelDB
+        run: |
+          echo "=== Running on: $(hostname) ==="
+          echo "=== Docker containers ==="
+          docker ps --format "table {{.Names}}\t{{.Status}}"
+
+          # Find the filer container name
+          FILER=$(docker ps --format "{{.Names}}" | grep filer)
+          echo "Filer container: $FILER"
+
+          # Dump the filerldb2 to /tmp
+          echo "=== Dumping filerldb2 ==="
+          docker cp "$FILER":/data/filerldb2 /tmp/filerldb2_backup
+
+          # Also dump the master data for completeness
+          MASTER=$(docker ps --format "{{.Names}}" | grep master)
+          echo "Master container: $MASTER"
+          docker cp "$MASTER":/data /tmp/seaweedfs_master_backup
+
+          echo "=== Contents ==="
+          ls -lh /tmp/filerldb2_backup/
+          du -sh /tmp/filerldb2_backup/
+
+          # Create a tarball
+          tar -czf /tmp/seaweedfs_filer_recovery.tar.gz \
+            -C /tmp filerldb2_backup
+
+          echo "=== Archive size ==="
+          ls -lh /tmp/seaweedfs_filer_recovery.tar.gz
+
+      - name: Upload filer DB as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seaweedfs-filer-db-recovery
+          path: /tmp/seaweedfs_filer_recovery.tar.gz
+          retention-days: 7
+
+      - name: Cleanup temp files
+        if: always()
+        run: |
+          rm -rf /tmp/filerldb2_backup /tmp/seaweedfs_master_backup /tmp/seaweedfs_filer_recovery.tar.gz
+          echo "Cleanup done"
