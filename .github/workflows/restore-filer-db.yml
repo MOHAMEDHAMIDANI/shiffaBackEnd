@@ -12,6 +12,9 @@ jobs:
   restore-filer-db:
     name: Restore filer LevelDB to new VPS
     runs-on: [self-hosted, production]
+    permissions:
+      actions: read
+      contents: read
 
     steps:
       - name: Download filer DB artifact from recovery run
