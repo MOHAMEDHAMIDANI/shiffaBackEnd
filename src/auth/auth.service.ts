@@ -687,20 +687,37 @@ export class AuthService {
         }
       }
     } else if (role === 'DOCTOR' && doctorAssignment) {
-      // Verify this doctor is associated with this facility via branch associations
-      const branchAssoc = await this.dataSource.query(
-        `SELECT dba.id FROM doctor_branch_associations dba
-         JOIN clinic_branch cb ON cb.id = dba.branch_id
-         WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 LIMIT 1`,
-        [doctorAssignment.id, facilityId],
-      );
-      if (branchAssoc.length > 0) {
+      if (ownership && ['CLINIC', 'HOSPITAL'].includes(ownership.clinic?.facilityType)) {
         hasContext = true;
-        const clinicEntity = await this.dataSource.query(
-          `SELECT "facility_type" FROM clinic WHERE id = $1 LIMIT 1`,
-          [facilityId],
+        facilityType = ownership.clinic?.facilityType ?? 'CLINIC';
+      } else {
+        // Check if clinic is owned via ClinicOwnerEntity
+        const ownerCheck = await this.dataSource.query(
+          `SELECT c.id, c.facility_type FROM clinic c
+           JOIN clinic_owner co ON co.id = c.owner_id
+           WHERE co.user_id = $1 AND c.id = $2 AND (c.facility_type = 'CLINIC' OR c.facility_type = 'HOSPITAL' OR c.facility_type IS NULL) LIMIT 1`,
+          [userId, facilityId],
         );
-        facilityType = clinicEntity[0]?.facility_type ?? 'CLINIC';
+        if (ownerCheck.length > 0) {
+          hasContext = true;
+          facilityType = ownerCheck[0].facility_type ?? 'CLINIC';
+        } else {
+          // Verify this doctor is associated with this facility via branch associations
+          const branchAssoc = await this.dataSource.query(
+            `SELECT dba.id FROM doctor_branch_associations dba
+             JOIN clinic_branch cb ON cb.id = dba.branch_id
+             WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 LIMIT 1`,
+            [doctorAssignment.id, facilityId],
+          );
+          if (branchAssoc.length > 0) {
+            hasContext = true;
+            const clinicEntity = await this.dataSource.query(
+              `SELECT "facility_type" FROM clinic WHERE id = $1 LIMIT 1`,
+              [facilityId],
+            );
+            facilityType = clinicEntity[0]?.facility_type ?? 'CLINIC';
+          }
+        }
       }
     } else if (staffAssignment) {
       if (
