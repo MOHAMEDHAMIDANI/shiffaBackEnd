@@ -261,6 +261,8 @@ export class VisitLetterPdfService {
 
         // ── 6. FOOTER ────────────────────────────────────────────────────────
         if (vis.footer) {
+          const footerTop = PAGE_H - 28 - 30;
+          if (doc.y < footerTop) doc.y = footerTop;
           drawFooter(doc, layout, {
             refText:
               letter.qrToken || `LET-${letter.id.slice(0, 8).toUpperCase()}`,

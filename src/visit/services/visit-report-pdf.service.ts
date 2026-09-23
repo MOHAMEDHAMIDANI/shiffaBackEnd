@@ -612,13 +612,16 @@ export class VisitReportPdfService {
           const STAMP_BOX_H = 60;
           const STAMP_BOX_W = 175;
           const stampNeededH = 80;
+          const footerReserved = vis.footer !== false ? 35 : 0;
+          const bottomReserved = 28 + footerReserved;
 
-          if (currentY + stampNeededH > 795) {
+          if (currentY + stampNeededH + footerReserved > PAGE_H - 28) {
             doc.addPage();
             currentY = 32;
           }
 
-          const blockY = currentY + 10;
+          const bottomAnchorY = PAGE_H - bottomReserved - STAMP_BOX_H - 14;
+          const blockY = Math.max(currentY + 10, bottomAnchorY);
           const stampX = PAGE_W - MARGIN_X - STAMP_BOX_W;
 
           if (vis.qrCode !== false) {
@@ -652,7 +655,7 @@ export class VisitReportPdfService {
 
         // ── 10. FOOTER ────────────────────────────────────────────────────────
         if (vis.footer !== false) {
-          doc.y = PAGE_H - 28 - 16;
+          doc.y = PAGE_H - 28 - 32;
           drawFooter(doc, layout, {
             refText: `Rapport de consultation · ID: ${visit.id}`,
             customText: 'Shiffa Medical Intelligence',
