@@ -19,19 +19,17 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *        - rxSignature       text     — Ed25519 base64 signature
  *        - signedAt          timestamptz
  *
- * IMPORTANT:  `ALTER TYPE … ADD VALUE` cannot run inside a transaction in
- * PostgreSQL < 12. Postgres 12+ allows it, but only for new values added via
- * ADD VALUE (not renamed/dropped). We set `transaction = false` so TypeORM
- * runs this migration outside its normal BEGIN/COMMIT wrapper, guaranteeing
- * compatibility across Postgres 11-16.
+ * Transaction note:
+ *   On PostgreSQL ≥ 12, `ALTER TYPE … ADD VALUE` is permitted inside a
+ *   transaction block, so this migration runs safely under the global
+ *   `migrationsTransactionMode: "all"` setting without any override.
+ *   The DO $$ … EXCEPTION … END $$ wrappers make each ADD VALUE call
+ *   idempotent even if the value already exists.
  */
 export class AddRevokedStatusToPrescription1789700000001
   implements MigrationInterface
 {
   name = 'AddRevokedStatusToPrescription1789700000001';
-
-  /** Run outside the default transaction so ALTER TYPE ADD VALUE is safe. */
-  transaction = false;
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // ── 1. Add REVOKED to the prescription status enum ───────────────────────
