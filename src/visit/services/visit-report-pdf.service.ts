@@ -1,7 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
-import * as fs from 'fs';
 import { VisitEntity } from '../entity/visit.entity';
 import { VisitLetterEntity } from '../entity/visit_letter.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
@@ -13,6 +12,24 @@ import {
 } from 'src/prescription_print_config/prescription_print_config.service';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { PDF_LOGO_CACHE } from 'src/common/pdf/pdf-theme.module';
+import {
+  PAGE_SIZES,
+  buildThemeFromConfig,
+  resolveLogoBuffer,
+  resolveFontSet,
+  san,
+  calcAge,
+  drawLetterhead,
+  drawHeader,
+  drawPatientBar,
+  drawStampBlock,
+  drawQrBlock,
+  drawFooter,
+  LayoutCtx,
+  HeaderContext,
+  DEFAULT_PALETTE,
+} from 'src/common/pdf/pdf-theme';
 
 export interface VisitReportData {
   visit: VisitEntity;
@@ -22,66 +39,27 @@ export interface VisitReportData {
   extraData?: any;
 }
 
-const PAGE_W = 595.28; // A4 width in pt
-const PAGE_H = 841.89; // A4 height in pt
-const MARGIN_X = 40;
-const CONTENT_W = PAGE_W - MARGIN_X * 2; // 515.28 pt
-
-// Fallback palette (used when no print config)
-const C = {
-  accent: '#0A6B52',
-  accentLight: '#E6F4F0',
-  accentMid: '#9FD9C9',
-  textDark: '#0F1923',
-  textMuted: '#6B7280',
-  textLight: '#9CA3AF',
-  divider: '#E5E7EB',
-};
+// ── A4 page layout ────────────────────────────────────────────────────────────
+const A4 = PAGE_SIZES.A4;
+const PAGE_W = A4.width;
+const PAGE_H = A4.height;
+const MARGIN_X = A4.marginX!; // 40
+const CONTENT_W = A4.contentW; // 515.28 pt
 
 @Injectable()
 export class VisitReportPdfService {
   private readonly logger = new Logger(VisitReportPdfService.name);
-  private readonly logoCache = new Map<string, Buffer>();
 
   constructor(
     private readonly qrService: QrBarcodeService,
     private readonly configService: ConfigService,
     private readonly printConfigService: PrescriptionPrintConfigService,
+    @Inject(PDF_LOGO_CACHE)
+    private readonly logoCache: Map<string, Buffer>,
   ) {}
 
-  private async resolveLogoBuffer(url: string): Promise<Buffer | null> {
-    if (!url) return null;
-    if (this.logoCache.has(url)) return this.logoCache.get(url)!;
-    try {
-      if (fs.existsSync(url)) {
-        const buf = await fs.promises.readFile(url);
-        this.logoCache.set(url, buf);
-        return buf;
-      }
-      let fetchUrl = url;
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        const base =
-          process.env.STORAGE_PUBLIC_BASE_URL ||
-          process.env.STORAGE_ENDPOINT ||
-          'http://localhost:9000';
-        fetchUrl = `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`;
-      }
-      const resp = await fetch(fetchUrl, { signal: AbortSignal.timeout(5000) });
-      if (!resp.ok) return null;
-      const buf = Buffer.from(await resp.arrayBuffer());
-      this.logoCache.set(url, buf);
-      return buf;
-    } catch (e) {
-      this.logger.warn(
-        `Failed to resolve logo for report: ${(e as Error).message}`,
-      );
-      return null;
-    }
-  }
-
   private san(text: string | null | undefined): string {
-    if (!text) return '';
-    return String(text).replace(/[^\x00-\x7F\u00C0-\u024F]/g, '?');
+    return san(text);
   }
 
   private fmtDate(d: Date | string | null | undefined): string {
@@ -91,14 +69,6 @@ export class VisitReportPdfService {
     } catch {
       return '—';
     }
-  }
-
-  private calcAge(dob: Date): number {
-    const now = new Date();
-    let years = now.getFullYear() - dob.getFullYear();
-    const m = now.getMonth() - dob.getMonth();
-    if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) years--;
-    return years;
   }
 
   async generatePdf(
@@ -149,14 +119,14 @@ export class VisitReportPdfService {
         doc.on('error', reject);
 
         const doctorName = visit.doctor?.user
-          ? `Dr. ${this.san(visit.doctor.user.firstName)} ${this.san(visit.doctor.user.lastName)}`
+          ? `Dr. ${san(visit.doctor.user.firstName)} ${san(visit.doctor.user.lastName)}`
           : 'Docteur';
         const specialty =
           visit.doctor?.specialization ||
           (visit.doctor as any)?.specialty ||
           'Médecine Générale';
 
-        const clinicName = this.san(
+        const clinicName = san(
           (visit.branch as any)?.name ||
             visit.clinic?.name ||
             'Cabinet Médical',
@@ -166,7 +136,7 @@ export class VisitReportPdfService {
               .filter(Boolean)
               .join(', ')
           : '';
-        const locationText = this.san(
+        const locationText = san(
           branchLoc ||
             (visit.clinic as any)?.address ||
             'Consultation Médicale',
@@ -177,132 +147,64 @@ export class VisitReportPdfService {
           patientName =
             `${visit.patient.firstName || ''} ${visit.patient.lastName || ''}`.trim();
         }
-        patientName = this.san(patientName);
+        patientName = san(patientName);
 
         let age: number | null = null;
         if (visit.patient?.dateOfBirth) {
-          age = this.calcAge(new Date(visit.patient.dateOfBirth));
+          age = calcAge(new Date(visit.patient.dateOfBirth));
         }
 
         const visitDateStr = this.fmtDate(visit.visitDate || visit.createdAt);
 
-        // ── Resolve doctor's print config ───────────────────────────────────────
+        // ── Resolve doctor's print config ────────────────────────────────────
         const doctorId = visit.doctorId || visit.doctor?.id;
         const config = doctorId
           ? await this.printConfigService.findEffectiveConfig(doctorId)
           : DEFAULT_PRINT_CONFIG;
 
         const vis = config.fieldMap;
-        const theme = {
-          accent: config.primaryColor || C.accent,
-          accentLight: config.secondaryColor
-            ? config.secondaryColor.startsWith('#') &&
-              config.secondaryColor.length === 7
-              ? `${config.secondaryColor}1F`
-              : config.secondaryColor
-            : C.accentLight,
-          accentMid: config.secondaryColor || C.accentMid,
-        };
+        const theme = buildThemeFromConfig(config);
+        const fonts = resolveFontSet(config);
+        const layout: LayoutCtx = { margin: MARGIN_X, contentW: CONTENT_W, fonts };
 
         // Resolve logo from branch or clinic
         const clinic = visit.clinic;
         const branch = visit.branch;
-        const logoUrl = branch?.logoImageUrl || clinic?.logoImageUrl;
+        const logoUrl =
+          config.logoUrl || branch?.logoImageUrl || clinic?.logoImageUrl;
         let logoBuffer: Buffer | null = null;
         if (config.showLogo !== false && logoUrl) {
-          logoBuffer = await this.resolveLogoBuffer(logoUrl);
+          logoBuffer = await resolveLogoBuffer(logoUrl, this.logoCache, this.logger);
         }
 
-        // ── 1. CLINIC & DOCTOR HEADER (Prescription-style) ─────────────────────
-        if (vis.header !== false) {
-          const headerStartY = 28;
-          const logoW = 64;
-          const logoH = 46;
-          const logoX = PAGE_W - MARGIN_X - logoW;
-          const logoY = headerStartY;
-          const textW = logoBuffer ? CONTENT_W - logoW - 16 : CONTENT_W;
-
-          // Clinic name
-          doc
-            .font('Helvetica-Bold')
-            .fontSize(13)
-            .fillColor(C.textDark)
-            .text(clinicName, MARGIN_X, headerStartY, { width: textW });
-
-          // Contact / location
-          if (locationText) {
-            doc
-              .font('Helvetica')
-              .fontSize(8)
-              .fillColor(C.textMuted)
-              .text(locationText, MARGIN_X, doc.y + 1, { width: textW });
-          }
-
-          // Doctor name + specialty
-          doc
-            .font('Helvetica-Bold')
-            .fontSize(11)
-            .fillColor(C.textDark)
-            .text(
-              `${doctorName}  ·  ${this.san(specialty)}`,
-              MARGIN_X,
-              doc.y + 2,
-              { width: textW },
-            );
-
-          // Ordre No. pill
-          const ordreNumber = visit.doctor?.ordreNumber;
-          if (ordreNumber) {
-            const pillTxt = `N° Ordre : ${this.san(ordreNumber)}`;
-            doc.fontSize(8).font('Helvetica');
-            const pillW = doc.widthOfString(pillTxt) + 16;
-            const pillH = 14;
-            const pillY = doc.y + 4;
-            doc
-              .roundedRect(MARGIN_X, pillY, pillW, pillH, 7)
-              .fillAndStroke(theme.accentLight, theme.accentMid);
-            doc
-              .fillColor(theme.accent)
-              .fontSize(8)
-              .font('Helvetica')
-              .text(pillTxt, MARGIN_X + 8, pillY + 3, { width: pillW - 16 });
-            doc.y = pillY + pillH;
-          }
-
-          // Logo on top-right
-          if (logoBuffer) {
-            try {
-              doc.image(logoBuffer, logoX, logoY, {
-                width: logoW,
-                height: logoH,
-                fit: [logoW, logoH],
-                align: 'center',
-                valign: 'center',
-              });
-            } catch (e) {
-              this.logger.warn(`Failed to draw logo: ${(e as Error).message}`);
-            }
-          }
-
-          // Ensure we're below both text and logo height
-          const headerBottom = Math.max(
-            doc.y,
-            headerStartY + (logoBuffer ? logoH : 0),
+        let letterheadBuffer: Buffer | null = null;
+        if (config.letterheadImageUrl) {
+          letterheadBuffer = await resolveLogoBuffer(
+            config.letterheadImageUrl,
+            this.logoCache,
+            this.logger,
           );
-          doc.y = headerBottom + 6;
-
-          // Accent divider line
-          const dividerY = doc.y;
-          doc
-            .moveTo(MARGIN_X, dividerY)
-            .lineTo(PAGE_W - MARGIN_X, dividerY)
-            .lineWidth(1)
-            .strokeColor(theme.accentMid)
-            .stroke();
-          doc.y = dividerY + 8;
         }
 
-        // ── 2. PATIENT BANNER (Compact) ─────────────────────────────────────────
+        // ── 0. Letterhead background ─────────────────────────────────────────
+        if (letterheadBuffer) {
+          drawLetterhead(doc, letterheadBuffer, PAGE_W, PAGE_H, this.logger);
+        }
+
+        // ── 1. CLINIC & DOCTOR HEADER ────────────────────────────────────────
+        if (vis.header !== false) {
+          const headerCtx: HeaderContext = {
+            clinicName: clinicName || 'Cabinet Médical',
+            contactLine: locationText,
+            doctorLine: `${doctorName}  ·  ${san(specialty)}`,
+            ordreNumber: visit.doctor?.ordreNumber ?? null,
+          };
+
+          doc.y = 28; // Reset to A4 top margin before header
+          await drawHeader(doc, layout, theme, headerCtx, logoBuffer, config, this.logger);
+        }
+
+        // ── 2. PATIENT BANNER (Compact) ──────────────────────────────────────
         let currentY = doc.y;
         if (vis.patientBar !== false) {
           const bannerY = doc.y;
@@ -313,7 +215,7 @@ export class VisitReportPdfService {
           doc.rect(MARGIN_X, bannerY, 3, bannerH).fill(theme.accent);
 
           doc
-            .font('Helvetica-Bold')
+            .font(fonts.bold)
             .fontSize(10)
             .fillColor(theme.accent)
             .text(
@@ -334,19 +236,19 @@ export class VisitReportPdfService {
             .join('   ·   ');
 
           doc
-            .font('Helvetica')
+            .font(fonts.regular)
             .fontSize(8.5)
-            .fillColor(C.textMuted)
+            .fillColor(DEFAULT_PALETTE.textMuted)
             .text(patientMeta, MARGIN_X + 12, bannerY + 24);
 
           currentY = bannerY + bannerH + 12;
         }
 
-        // ── Helper: Section Title ──────────────────────────────────────────────
+        // ── Helper: Section Title ─────────────────────────────────────────────
         const renderSectionTitle = (title: string) => {
           doc.rect(MARGIN_X, currentY + 1, 2, 11).fill(theme.accent);
           doc
-            .font('Helvetica-Bold')
+            .font(fonts.bold)
             .fontSize(9)
             .fillColor(theme.accent)
             .text(title.toUpperCase(), MARGIN_X + 8, currentY + 2);
@@ -705,13 +607,12 @@ export class VisitReportPdfService {
           currentY += 6;
         }
 
-        // ── 9. SIGNATURE & STAMP BLOCK (Smart Vertical Placement) ──────────────
+        // ── 9. SIGNATURE & STAMP BLOCK (Smart Vertical Placement) ───────────────
         if (vis.signature !== false) {
           const STAMP_BOX_H = 60;
           const STAMP_BOX_W = 175;
           const stampNeededH = 80;
 
-          // If it fits on the current page before footer (at y=795), place it on page 1!
           if (currentY + stampNeededH > 795) {
             doc.addPage();
             currentY = 32;
@@ -720,93 +621,42 @@ export class VisitReportPdfService {
           const blockY = currentY + 10;
           const stampX = PAGE_W - MARGIN_X - STAMP_BOX_W;
 
-          // Scannable Verification QR Code on bottom-left
           if (vis.qrCode !== false) {
             const qrContent = `${frontendUrl}/verify/report/${visit.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
-              const qrSize = 46;
-              doc.image(qrBuffer, MARGIN_X + 4, blockY, {
-                width: qrSize,
-                height: qrSize,
-              });
-              doc
-                .font('Helvetica')
-                .fontSize(6.5)
-                .fillColor(C.textLight)
-                .text('Vérifier en ligne', MARGIN_X, blockY + qrSize + 2, {
-                  width: qrSize + 8,
-                  align: 'center',
-                });
+              drawQrBlock(doc, layout, qrBuffer, blockY, 'Vérifier en ligne', 46);
             } catch {
               /* optional */
             }
           }
 
-          // Doctor stamp & signature box on bottom-right
           doc
-            .font('Helvetica-Bold')
+            .font(fonts.bold)
             .fontSize(8.5)
-            .fillColor(C.textDark)
+            .fillColor(DEFAULT_PALETTE.textDark)
             .text('Signature et cachet du médecin :', stampX, blockY - 14);
 
-          doc
-            .roundedRect(stampX, blockY, STAMP_BOX_W, STAMP_BOX_H, 4)
-            .lineWidth(0.8)
-            .strokeColor(C.divider)
-            .stroke();
-
-          doc
-            .font('Helvetica')
-            .fontSize(7.5)
-            .fillColor(C.textLight)
-            .text('Cachet et signature du médecin', stampX, blockY + 6, {
-              width: STAMP_BOX_W,
-              align: 'center',
-            });
-
-          doc
-            .font('Helvetica-Bold')
-            .fontSize(8.5)
-            .fillColor(theme.accent)
-            .text(doctorName, stampX, blockY + STAMP_BOX_H - 16, {
-              width: STAMP_BOX_W,
-              align: 'center',
-            });
+          drawStampBlock(doc, layout, theme, {
+            stampBoxY: blockY,
+            twoBoxes: false,
+            boxH: STAMP_BOX_H,
+            boxW: STAMP_BOX_W,
+            primaryX: stampX,
+            primaryLabel: 'Cachet et signature du médecin',
+            primaryBottomText: doctorName,
+          });
 
           currentY = blockY + STAMP_BOX_H + 8;
         }
 
-        // ── 10. FOOTER ─────────────────────────────────────────────────────────
+        // ── 10. FOOTER ────────────────────────────────────────────────────────
         if (vis.footer !== false) {
-          const footerY = PAGE_H - 28;
-          doc
-            .moveTo(MARGIN_X, footerY - 8)
-            .lineTo(PAGE_W - MARGIN_X, footerY - 8)
-            .strokeColor('#E2E8F0')
-            .lineWidth(0.5)
-            .stroke();
-
-          doc
-            .font('Helvetica')
-            .fontSize(7)
-            .fillColor('#94A3B8')
-            .text(
-              `Rapport de consultation médicale · ID: ${visit.id} · Shiffa Medical Intelligence`,
-              MARGIN_X,
-              footerY - 4,
-              { lineBreak: false },
-            );
-
-          const printStamp = `Impression : ${format(new Date(), 'dd/MM/yyyy HH:mm')}`;
-          const stampW = doc.widthOfString(printStamp);
-          doc
-            .font('Helvetica')
-            .fontSize(7)
-            .fillColor('#94A3B8')
-            .text(printStamp, PAGE_W - MARGIN_X - stampW, footerY - 4, {
-              lineBreak: false,
-            });
+          doc.y = PAGE_H - 28 - 16;
+          drawFooter(doc, layout, {
+            refText: `Rapport de consultation · ID: ${visit.id}`,
+            customText: 'Shiffa Medical Intelligence',
+          });
         }
 
         doc.end();

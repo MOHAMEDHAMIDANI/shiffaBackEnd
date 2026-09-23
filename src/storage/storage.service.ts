@@ -131,12 +131,12 @@ export class StorageService implements OnModuleInit {
    */
   extractObjectKeyFromUrl(bucket: string, url: string): string | null {
     if (!url) return null;
-    // Match pattern: {base}/{bucket}/{key}[?...]
+    // 1. Direct prefix match: {base}/{bucket}/{key}[?...]
     const prefix = `${this.publicBaseUrl}/${bucket}/`;
     if (url.startsWith(prefix)) {
       return url.slice(prefix.length).split('?')[0] || null;
     }
-    // Also handle SeaweedFS Supabase-style path in case of old data
+    // 2. SeaweedFS / Supabase-style markers in case of legacy URLs
     const supabaseMarkers = [
       `/storage/v1/object/public/${bucket}/`,
       `/storage/v1/object/sign/${bucket}/`,
@@ -146,6 +146,16 @@ export class StorageService implements OnModuleInit {
       if (idx !== -1) {
         return url.slice(idx + marker.length).split('?')[0] || null;
       }
+    }
+    // 3. Fallback: match any /{bucket}/ occurrence in URL
+    const bucketMarker = `/${bucket}/`;
+    const idx = url.indexOf(bucketMarker);
+    if (idx !== -1) {
+      return url.slice(idx + bucketMarker.length).split('?')[0] || null;
+    }
+    // 4. If url is already an object key (not a full URL or absolute path)
+    if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('/')) {
+      return url.split('?')[0] || null;
     }
     return null;
   }
@@ -365,6 +375,7 @@ export class StorageService implements OnModuleInit {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
     );
+    this.logger.log(`Deleted file "${objectKey}" from bucket "${bucket}" ✓`);
   }
 
   /**
@@ -373,7 +384,11 @@ export class StorageService implements OnModuleInit {
    * Used by: billing.service (delete old invoice PDF on void/refund).
    */
   async deleteFromUrl(bucket: string, url: string): Promise<void> {
-    const objectKey = this.extractObjectKeyFromUrl(bucket, url) ?? url;
+    const objectKey = this.extractObjectKeyFromUrl(bucket, url);
+    if (!objectKey) {
+      this.logger.warn(`Cannot delete from URL: could not extract key from "${url}"`);
+      return;
+    }
     await this.deleteExactFile(bucket, objectKey).catch((err) => {
       throw new Error(`Failed to delete from URL "${url}": ${err.message}`);
     });

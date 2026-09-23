@@ -8,6 +8,8 @@ import { PrescriptionPrintConfigRepository } from './prescription_print_config.r
 import { PrescriptionPrintConfigEntity } from './entity/prescription_print_config.entity';
 import { PrescriptionPrintConfigFieldEntity } from './entity/prescription_print_config_field.entity';
 
+import { PrescriptionPrintConfigTemplateService } from './prescription_print_config_template.service';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -20,8 +22,12 @@ import { PrescriptionPrintConfigFieldEntity } from './entity/prescription_print_
   controllers: [PrescriptionPrintConfigController],
   providers: [
     PrescriptionPrintConfigService,
+    PrescriptionPrintConfigTemplateService,
     PrescriptionPrintConfigRepository,
   ],
-  exports: [PrescriptionPrintConfigService],
+  exports: [
+    PrescriptionPrintConfigService,
+    PrescriptionPrintConfigTemplateService,
+  ],
 })
 export class PrescriptionPrintConfigModule {}

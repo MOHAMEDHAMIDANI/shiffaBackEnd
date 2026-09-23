@@ -79,6 +79,7 @@ import { AuthGuard } from './auth/auth.guard';
 // import Redis from 'ioredis'; // COMMENTED OUT
 import { MemoryCacheModule } from './cache/memory-cache.module';
 import { PgBossModule } from './common/pg-boss/pg-boss.module';
+import { PdfThemeModule } from './common/pdf/pdf-theme.module';
 
 // Healthcare Ecosystem Modules
 // PharmacyModule, LaboratoryModule deprecated — unified into ClinicEntity with facilityType
@@ -98,6 +99,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
   imports: [
     PgBossModule,
     StorageModule,
+    PdfThemeModule,
     CommonModule,
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,

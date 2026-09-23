@@ -1,7 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
-import * as fs from 'fs';
 import { AncillaryOrderEntity } from '../entity/ancillary_order.entity';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import {
@@ -12,108 +11,76 @@ import {
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { ancillary_order_type } from 'src/common/enum/all.enum';
+import { PDF_LOGO_CACHE } from 'src/common/pdf/pdf-theme.module';
+import {
+  PAGE_SIZES,
+  buildThemeFromConfig,
+  resolveLogoBuffer,
+  resolveFontSet,
+  san,
+  calcAge,
+  drawLetterhead,
+  drawHeader,
+  drawPatientBar,
+  drawStampBlock,
+  drawQrBlock,
+  LayoutCtx,
+  HeaderContext,
+  DEFAULT_PALETTE,
+} from 'src/common/pdf/pdf-theme';
 
-// ─── A5 Layout Constants (Identical to Prescription / Letter PDF) ────────────
-const PAGE_W = 419.53; // A5 width in pt
-const PAGE_H = 595.28; // A5 height in pt
-const MARGIN = 32;
-const CONTENT_W = PAGE_W - MARGIN * 2; // 355.53 pt
-
-const C = {
-  accent: '#0A6B52',
-  accentLight: '#E6F4F0',
-  accentMid: '#9FD9C9',
-  textDark: '#0F1923',
-  textMuted: '#6B7280',
-  textLight: '#9CA3AF',
-  divider: '#E5E7EB',
-  stampBorder: '#CBD5E1',
-};
+// ── A5 page layout ────────────────────────────────────────────────────────────
+const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } =
+  PAGE_SIZES.A5;
 
 @Injectable()
 export class AncillaryOrderPdfService {
   private readonly logger = new Logger(AncillaryOrderPdfService.name);
-  private readonly logoCache = new Map<string, Buffer>();
 
   constructor(
     private readonly qrService: QrBarcodeService,
     private readonly printConfigService: PrescriptionPrintConfigService,
     private readonly configService: ConfigService,
+    @Inject(PDF_LOGO_CACHE)
+    private readonly logoCache: Map<string, Buffer>,
   ) {}
-
-  private san(text: string | null | undefined): string {
-    if (!text) return '';
-    return String(text).replace(/[^\x00-\x7F\u00C0-\u024F]/g, '?');
-  }
-
-  private calcAge(dob: Date): number {
-    const now = new Date();
-    let years = now.getFullYear() - dob.getFullYear();
-    const m = now.getMonth() - dob.getMonth();
-    if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) years--;
-    return years;
-  }
-
-  private async resolveLogoBuffer(url: string): Promise<Buffer | null> {
-    if (!url) return null;
-    if (this.logoCache.has(url)) return this.logoCache.get(url)!;
-    try {
-      if (fs.existsSync(url)) {
-        const buf = await fs.promises.readFile(url);
-        this.logoCache.set(url, buf);
-        return buf;
-      }
-      let fetchUrl = url;
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        const base =
-          process.env.STORAGE_PUBLIC_BASE_URL ||
-          process.env.STORAGE_ENDPOINT ||
-          'http://localhost:9000';
-        fetchUrl = `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`;
-      }
-      const resp = await fetch(fetchUrl, { signal: AbortSignal.timeout(5000) });
-      if (!resp.ok) return null;
-      const buf = Buffer.from(await resp.arrayBuffer());
-      this.logoCache.set(url, buf);
-      return buf;
-    } catch (e) {
-      this.logger.warn(
-        `Failed to resolve logo for order: ${(e as Error).message}`,
-      );
-      return null;
-    }
-  }
 
   async generatePdf(
     order: AncillaryOrderEntity,
     detail?: any,
   ): Promise<Buffer> {
     const requester = order.requester;
-    const doctorId = order.requesterId || (requester as any)?.doctor?.id;
+    const doctorId =
+      order.visit?.doctorId ||
+      (requester as any)?.doctor?.id ||
+      order.requesterId;
 
     const config: ResolvedPrintConfig = doctorId
       ? await this.printConfigService.findEffectiveConfig(doctorId)
       : DEFAULT_PRINT_CONFIG;
 
     const vis = config.fieldMap;
-    const theme = {
-      accent: config.primaryColor || C.accent,
-      accentLight: config.secondaryColor
-        ? config.secondaryColor.startsWith('#') &&
-          config.secondaryColor.length === 7
-          ? `${config.secondaryColor}1F`
-          : config.secondaryColor
-        : C.accentLight,
-      accentMid: config.secondaryColor || C.accentMid,
-    };
+    const theme = buildThemeFromConfig(config);
+    const fonts = resolveFontSet(config);
+    const layout: LayoutCtx = { margin: MARGIN, contentW: CONTENT_W, fonts };
 
     const clinic = order.visit?.clinic || (order as any).clinic;
     const branch = order.visit?.branch || (order as any).branch;
-    const logoUrl = branch?.logoImageUrl || clinic?.logoImageUrl;
+    const logoUrl =
+      config.logoUrl || branch?.logoImageUrl || clinic?.logoImageUrl;
 
     let logoBuffer: Buffer | null = null;
     if (config.showLogo !== false && logoUrl) {
-      logoBuffer = await this.resolveLogoBuffer(logoUrl);
+      logoBuffer = await resolveLogoBuffer(logoUrl, this.logoCache, this.logger);
+    }
+
+    let letterheadBuffer: Buffer | null = null;
+    if (config.letterheadImageUrl) {
+      letterheadBuffer = await resolveLogoBuffer(
+        config.letterheadImageUrl,
+        this.logoCache,
+        this.logger,
+      );
     }
 
     const frontendUrl =
@@ -152,138 +119,53 @@ export class AncillaryOrderPdfService {
         doc.on('error', reject);
 
         const doctorName = requester
-          ? `Dr. ${this.san(requester.firstName)} ${this.san(requester.lastName)}`
+          ? `Dr. ${san(requester.firstName)} ${san(requester.lastName)}`
           : 'Dr. Practitioner';
         const specialty =
           (requester as any)?.doctor?.specialization ||
           (requester as any)?.specialty ||
           'Médecine Générale';
 
-        const clinicName = this.san(
-          branch?.name || clinic?.name || 'CABINET MÉDICAL',
-        );
-        const branchAddress = this.san(
-          branch?.address || clinic?.address || '',
-        );
-        const branchPhone = this.san(
-          branch?.phoneNumber || clinic?.phone || '',
-        );
+        const clinicName = san(branch?.name || clinic?.name || 'CABINET MÉDICAL');
+        const branchAddress = san(branch?.address || clinic?.address || '');
+        const branchPhone = san(branch?.phoneNumber || clinic?.phone || '');
 
         let patientName = 'Patient(e)';
         if (order.patient) {
           patientName =
             `${order.patient.firstName || ''} ${order.patient.lastName || ''}`.trim();
         }
-        patientName = this.san(patientName);
+        patientName = san(patientName);
 
         let age: number | null = null;
         if (order.patient?.dateOfBirth) {
-          age = this.calcAge(new Date(order.patient.dateOfBirth));
+          age = calcAge(new Date(order.patient.dateOfBirth));
         }
 
-        // ── 1. HEADER (Prescription style) ──────────────────────────────────
-        if (vis.header !== false) {
-          const startY = doc.y;
-          const logoW = 55;
-          const logoH = 38;
-          const logoX = MARGIN + CONTENT_W - logoW;
-          const textW = logoBuffer ? CONTENT_W - logoW - 10 : CONTENT_W;
-
-          doc
-            .fillColor(C.textDark)
-            .fontSize(12)
-            .font('Helvetica-Bold')
-            .text(clinicName, MARGIN, startY, { width: textW });
-
-          const contactLine = [
+        const headerCtx: HeaderContext = {
+          clinicName,
+          contactLine: [
             branchAddress,
             branchPhone ? `Tél : ${branchPhone}` : '',
           ]
             .filter(Boolean)
-            .join('  ·  ');
-          if (contactLine) {
-            doc
-              .fillColor(C.textMuted)
-              .fontSize(7.5)
-              .font('Helvetica')
-              .text(contactLine, MARGIN, doc.y + 1, { width: textW });
-          }
+            .join('  ·  '),
+          doctorLine: `${doctorName}  ·  ${san(specialty)}`,
+          ordreNumber: (requester as any)?.doctor?.ordreNumber ?? null,
+        };
 
-          doc
-            .fillColor(C.textDark)
-            .fontSize(10.5)
-            .font('Helvetica-Bold')
-            .text(
-              `${doctorName}  ·  ${this.san(specialty)}`,
-              MARGIN,
-              doc.y + 2,
-              {
-                width: textW,
-              },
-            );
-
-          const ordreNumber = (requester as any)?.doctor?.ordreNumber;
-          if (ordreNumber) {
-            const pillTxt = `N° Ordre : ${this.san(ordreNumber)}`;
-            doc.fontSize(7.5).font('Helvetica');
-            const pillW = doc.widthOfString(pillTxt) + 14;
-            const pillH = 13;
-            const pillY = doc.y + 3;
-            doc
-              .roundedRect(MARGIN, pillY, pillW, pillH, 6)
-              .fillAndStroke(theme.accentLight, theme.accentMid);
-            doc
-              .fillColor(theme.accent)
-              .fontSize(7.5)
-              .font('Helvetica')
-              .text(pillTxt, MARGIN + 7, pillY + 2.5, { width: pillW - 14 });
-            doc.y = pillY + pillH;
-          }
-
-          if (logoBuffer) {
-            try {
-              doc.image(logoBuffer, logoX, startY + 2, {
-                width: logoW,
-                height: logoH,
-                fit: [logoW, logoH],
-                align: 'center',
-                valign: 'center',
-              });
-            } catch (e) {
-              this.logger.warn(`Failed to draw logo: ${(e as Error).message}`);
-            }
-          }
-
-          doc.y = Math.max(doc.y, startY + (logoBuffer ? logoH : 0)) + 8;
-
-          doc
-            .moveTo(MARGIN, doc.y)
-            .lineTo(MARGIN + CONTENT_W, doc.y)
-            .lineWidth(1)
-            .strokeColor(theme.accentMid)
-            .stroke();
-
-          doc.y += 8;
+        // ── 0. Letterhead background ─────────────────────────────────────────
+        if (letterheadBuffer) {
+          drawLetterhead(doc, letterheadBuffer, PAGE_W, PAGE_H, this.logger);
         }
 
-        // ── 2. PATIENT BAR (Prescription style) ─────────────────────────────
+        // ── 1. HEADER ────────────────────────────────────────────────────────
+        if (vis.header !== false) {
+          await drawHeader(doc, layout, theme, headerCtx, logoBuffer, config, this.logger);
+        }
+
+        // ── 2. PATIENT BAR ───────────────────────────────────────────────────
         if (vis.patientBar !== false) {
-          const barH = 24;
-          const barY = doc.y;
-
-          doc.rect(MARGIN, barY, CONTENT_W, barH).fill(theme.accentLight);
-          doc.rect(MARGIN, barY, 3, barH).fill(theme.accent);
-
-          const centerY = barY + barH / 2;
-
-          doc
-            .fillColor(theme.accent)
-            .fontSize(8.5)
-            .font('Helvetica-Bold')
-            .text(`Patient(e) : ${patientName}`, MARGIN + 10, centerY - 4, {
-              baseline: 'middle',
-            });
-
           const metaRight = [
             age !== null ? `${age} ans` : null,
             order.patient?.gender ? `Sexe: ${order.patient.gender}` : null,
@@ -291,19 +173,11 @@ export class AncillaryOrderPdfService {
             .filter(Boolean)
             .join('  ·  ');
 
-          if (metaRight) {
-            doc
-              .fillColor(theme.accent)
-              .fontSize(8.5)
-              .font('Helvetica-Bold')
-              .text(metaRight, MARGIN, centerY - 4, {
-                align: 'right',
-                width: CONTENT_W - 10,
-                baseline: 'middle',
-              });
-          }
-
-          doc.y = barY + barH + 10;
+          drawPatientBar(doc, layout, theme, {
+            patientName,
+            rightInfo: metaRight || undefined,
+            barHeight: 24,
+          });
         }
 
         // ── 3. DOCUMENT TITLE & ORDER REF BANNER ────────────────────────────
@@ -317,7 +191,7 @@ export class AncillaryOrderPdfService {
         doc
           .fillColor(theme.accent)
           .fontSize(10)
-          .font('Helvetica-Bold')
+          .font(fonts.bold)
           .text(docTitleText, MARGIN, titleY + 6, {
             align: 'center',
             width: CONTENT_W,
@@ -341,32 +215,29 @@ export class AncillaryOrderPdfService {
         const accessStr = `N° Demande : ${order.accessionNumber}`;
 
         doc
-          .fillColor(C.textMuted)
+          .fillColor(DEFAULT_PALETTE.textMuted)
           .fontSize(7.5)
-          .font('Helvetica')
+          .font(fonts.regular)
           .text(accessStr, MARGIN + 8, metaBoxY + 5);
 
         doc
-          .fillColor(C.textMuted)
+          .fillColor(DEFAULT_PALETTE.textMuted)
           .fontSize(7.5)
-          .font('Helvetica')
+          .font(fonts.regular)
           .text(
             `Date : ${orderDateStr}   ·   ${priorityStr}`,
             MARGIN + 8,
             metaBoxY + 5,
-            {
-              align: 'right',
-              width: CONTENT_W - 16,
-            },
+            { align: 'right', width: CONTENT_W - 16 },
           );
 
         doc.y = metaBoxY + metaBoxH + 12;
 
         // ── 4. ORDERED ITEMS DETAILS ─────────────────────────────────────────
         doc
-          .fillColor(C.textDark)
+          .fillColor(DEFAULT_PALETTE.textDark)
           .fontSize(9.5)
-          .font('Helvetica-Bold')
+          .font(fonts.bold)
           .text('EXAMENS & PRESTATIONS DEMANDÉS :', MARGIN + 4, doc.y);
         doc.y += 6;
 
@@ -385,11 +256,11 @@ export class AncillaryOrderPdfService {
               const testCat = t.category ? ` (${t.category})` : '';
 
               doc
-                .fillColor(C.textDark)
+                .fillColor(DEFAULT_PALETTE.textDark)
                 .fontSize(9)
-                .font('Helvetica-Bold')
+                .font(fonts.bold)
                 .text(
-                  `• ${this.san(testTitle)}${this.san(testCode)}${this.san(testCat)}`,
+                  `• ${san(testTitle)}${san(testCode)}${san(testCat)}`,
                   MARGIN + 12,
                   doc.y,
                 );
@@ -397,18 +268,17 @@ export class AncillaryOrderPdfService {
             }
           } else {
             doc
-              .fillColor(C.textDark)
+              .fillColor(DEFAULT_PALETTE.textDark)
               .fontSize(9)
-              .font('Helvetica')
+              .font(fonts.regular)
               .text(
-                `• ${this.san(order.clinicalIndication || 'Bilan Biologique Complet')}`,
+                `• ${san(order.clinicalIndication || 'Bilan Biologique Complet')}`,
                 MARGIN + 12,
                 doc.y,
               );
             doc.y += 4;
           }
 
-          // Specimen or Fasting note
           const specimen =
             detail?.specimenType || (order as any).labDetail?.specimenType;
           const fasting =
@@ -422,9 +292,9 @@ export class AncillaryOrderPdfService {
           if (notesArr.length > 0) {
             doc.y += 4;
             doc
-              .fillColor(C.textMuted)
+              .fillColor(DEFAULT_PALETTE.textMuted)
               .fontSize(8)
-              .font('Helvetica-Oblique')
+              .font(fonts.italic)
               .text(
                 `Consignes prélèvement : ${notesArr.join('  ·  ')}`,
                 MARGIN + 12,
@@ -456,17 +326,17 @@ export class AncillaryOrderPdfService {
             .join(' ');
 
           doc
-            .fillColor(C.textDark)
+            .fillColor(DEFAULT_PALETTE.textDark)
             .fontSize(9.5)
-            .font('Helvetica-Bold')
-            .text(`• ${this.san(examLine)}`, MARGIN + 12, doc.y);
+            .font(fonts.bold)
+            .text(`• ${san(examLine)}`, MARGIN + 12, doc.y);
           doc.y += 6;
 
           if (contrast) {
             doc
               .fillColor('#C2410C')
               .fontSize(8)
-              .font('Helvetica-Bold')
+              .font(fonts.bold)
               .text(
                 '• Injection de produit de contraste requise',
                 MARGIN + 16,
@@ -476,24 +346,24 @@ export class AncillaryOrderPdfService {
           }
         } else {
           doc
-            .fillColor(C.textDark)
+            .fillColor(DEFAULT_PALETTE.textDark)
             .fontSize(9)
-            .font('Helvetica')
+            .font(fonts.regular)
             .text(
-              `• Demande d'examen : ${this.san(order.accessionNumber)}`,
+              `• Demande d'examen : ${san(order.accessionNumber)}`,
               MARGIN + 12,
               doc.y,
             );
           doc.y += 4;
         }
 
-        // ── 5. CLINICAL INDICATION / INSTRUCTIONS ────────────────────────────
+        // ── 5. CLINICAL INDICATION / INSTRUCTIONS ───────────────────────────
         if (order.clinicalIndication) {
           doc.y += 10;
           doc
             .fillColor(theme.accent)
             .fontSize(8.5)
-            .font('Helvetica-Bold')
+            .font(fonts.bold)
             .text(
               'Renseignements cliniques & Renseignements médicaux :',
               MARGIN + 4,
@@ -501,11 +371,11 @@ export class AncillaryOrderPdfService {
             );
           doc.y += 4;
           doc
-            .fillColor(C.textDark)
+            .fillColor(DEFAULT_PALETTE.textDark)
             .fontSize(8.5)
-            .font('Helvetica')
+            .font(fonts.regular)
             .lineGap(3)
-            .text(this.san(order.clinicalIndication), MARGIN + 12, doc.y, {
+            .text(san(order.clinicalIndication), MARGIN + 12, doc.y, {
               width: CONTENT_W - 16,
             });
           doc.y += 6;
@@ -516,80 +386,41 @@ export class AncillaryOrderPdfService {
           doc
             .fillColor('#D97706')
             .fontSize(8)
-            .font('Helvetica-Bold')
+            .font(fonts.bold)
             .text(
-              `Note / Instructions particulières : ${this.san(order.specialInstructions)}`,
+              `Note / Instructions particulières : ${san(order.specialInstructions)}`,
               MARGIN + 12,
               doc.y,
-              {
-                width: CONTENT_W - 16,
-              },
+              { width: CONTENT_W - 16 },
             );
           doc.y += 6;
         }
 
-        // ── 6. BOTTOM STAMP & SIGNATURE BLOCK (Identical to Letter/Prescription) ─
+        // ── 6. STAMP & QR BLOCK ──────────────────────────────────────────────
         if (vis.signature !== false) {
-          const STAMP_W = 150;
           const STAMP_H = 55;
           const stampBoxY = Math.max(
             doc.y + 16,
             PAGE_H - MARGIN - STAMP_H - 12,
           );
-          const stampX = MARGIN + CONTENT_W - STAMP_W;
 
-          // QR Code in bottom-left if enabled
           if (vis.qrCode !== false) {
             const qrContent = `${frontendUrl}/verify/order/${order.qrToken || order.accessionNumber || order.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
-              const qrSize = 48;
-              doc.image(qrBuffer, MARGIN, stampBoxY, {
-                width: qrSize,
-                height: qrSize,
-              });
-              doc
-                .fillColor(C.textLight)
-                .fontSize(6)
-                .font('Helvetica')
-                .text(
-                  'Vérifiable en ligne',
-                  MARGIN - 2,
-                  stampBoxY + qrSize + 2,
-                  {
-                    width: qrSize + 4,
-                    align: 'center',
-                  },
-                );
+              drawQrBlock(doc, layout, qrBuffer, stampBoxY, 'Vérifiable en ligne', 48);
             } catch {
               /* optional fallback */
             }
           }
 
-          // Doctor stamp box on bottom-right
-          doc
-            .roundedRect(stampX, stampBoxY, STAMP_W, STAMP_H, 4)
-            .lineWidth(0.8)
-            .strokeColor(C.stampBorder)
-            .stroke();
-
-          doc
-            .fillColor(C.textLight)
-            .fontSize(7.5)
-            .font('Helvetica')
-            .text('Cachet et signature du médecin', stampX, stampBoxY + 6, {
-              width: STAMP_W,
-              align: 'center',
-            });
-
-          doc
-            .fillColor(theme.accent)
-            .fontSize(8)
-            .font('Helvetica-Bold')
-            .text(doctorName, stampX, stampBoxY + STAMP_H - 16, {
-              width: STAMP_W,
-              align: 'center',
-            });
+          drawStampBlock(doc, layout, theme, {
+            stampBoxY,
+            twoBoxes: false,
+            boxH: STAMP_H,
+            primaryLabel: 'Cachet et signature du médecin',
+            primaryBottomText: doctorName,
+          });
         }
 
         doc.end();

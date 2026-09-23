@@ -292,9 +292,18 @@ export class VisitService {
     });
   }
 
-  async getLetterById(letterId: string): Promise<VisitLetterEntity> {
+  async getLetterById(tokenOrId: string): Promise<VisitLetterEntity> {
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        tokenOrId,
+      );
+
+    const where = isUuid
+      ? [{ qrToken: tokenOrId }, { id: tokenOrId }]
+      : [{ qrToken: tokenOrId }];
+
     const letter = await this.letterRepo.findOne({
-      where: { id: letterId },
+      where,
       relations: [
         'patient',
         'doctor',
@@ -306,7 +315,7 @@ export class VisitService {
       ],
     });
     if (!letter) {
-      throw new NotFoundException(`Letter ${letterId} not found`);
+      throw new NotFoundException(`Letter ${tokenOrId} not found`);
     }
     if (letter.clinicId && !letter.visit?.clinic) {
       try {
@@ -374,6 +383,10 @@ export class VisitService {
   }
 
   async verifyReportPublic(id: string) {
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    if (!isUuid) throw new NotFoundException('Consultation report not found');
+
     const visit = await this.visitRepo.findOne({
       where: { id },
       relations: ['patient', 'doctor', 'doctor.user', 'clinic', 'branch'],
@@ -399,8 +412,17 @@ export class VisitService {
   }
 
   async verifyLetterPublic(tokenOrId: string) {
+    if (!tokenOrId) throw new NotFoundException('Document not found or invalid');
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tokenOrId);
+
+    const where = isUuid
+      ? [{ qrToken: tokenOrId }, { id: tokenOrId }]
+      : [{ qrToken: tokenOrId }];
+
     const letter = await this.letterRepo.findOne({
-      where: [{ qrToken: tokenOrId }, { id: tokenOrId }],
+      where,
       relations: ['patient', 'doctor', 'doctor.user'],
     });
     if (!letter) throw new NotFoundException('Document not found or invalid');

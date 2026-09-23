@@ -111,6 +111,7 @@ export enum prescription_status {
   CANCELLED = 'CANCELLED',
   EXPIRED = 'EXPIRED',
   REFILLED = 'REFILLED',
+  REVOKED = 'REVOKED',
 }
 
 export enum stock_status {

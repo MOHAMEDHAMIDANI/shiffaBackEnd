@@ -29,6 +29,7 @@ import { CancelPrescriptionDto } from './dto/cancel-prescription.dto';
 import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-prescription_item.dto';
 import { UpdatePrescriptionItemDto } from 'src/prescription_item/dto/update-prescription_item.dto';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
+import { PrescriptionSigningService } from './services/prescription-signing.service';
 
 @Controller('prescription')
 @UseGuards(AuthGuard, RolesGuard)
@@ -36,6 +37,7 @@ export class PrescriptionController {
   constructor(
     private readonly prescriptionService: PrescriptionService,
     private readonly prescriptionItemService: PrescriptionItemService,
+    private readonly signingService: PrescriptionSigningService,
   ) {}
 
   @Post()
@@ -364,5 +366,18 @@ export class PrescriptionController {
       'Content-Length': buffer.length,
     });
     res.end(buffer);
+  }
+
+  // ─── Revocation Flow ────────────────────────────────────────
+
+  @Patch(':id/revoke')
+  @Roles(role_type.DOCTOR, role_type.ADMIN)
+  async revoke(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    const doctorId =
+      req.user.role === role_type.DOCTOR ? req.user.sub : undefined;
+    return this.signingService.revokePrescription(id, doctorId);
   }
 }

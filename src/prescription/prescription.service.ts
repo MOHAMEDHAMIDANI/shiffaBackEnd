@@ -31,6 +31,7 @@ import { isPrescriptionDispensable } from './prescription-status.util';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
 import { PrescriptionPrintConfigService } from 'src/prescription_print_config/prescription_print_config.service';
+import { PrescriptionSigningService } from './services/prescription-signing.service';
 
 export interface AuditContext {
   performedBy: string;
@@ -68,6 +69,7 @@ export class PrescriptionService {
     private readonly clinicMemberService: ClinicMemberService,
     private readonly queueRepository: QueueRepository,
     private readonly printConfigService: PrescriptionPrintConfigService,
+    private readonly signingService: PrescriptionSigningService,
   ) {}
 
   // ─── Legal & Safety Guards (Decree 19-379) ────────────────
@@ -463,6 +465,14 @@ export class PrescriptionService {
     prescription.status = prescription_status.FINALIZED;
     prescription.prescriptionDate = new Date();
     await this.prescriptionRepository.save(prescription);
+
+    try {
+      await this.signingService.signPrescription(prescription);
+    } catch (err) {
+      this.logger.error(
+        `Failed to digitally sign prescription ${id}: ${(err as Error).message}`,
+      );
+    }
 
     await this.prescriptionHistoryService.logAction(
       id,
@@ -880,7 +890,21 @@ export class PrescriptionService {
     },
     doctorInfo?: { fullName: string; specialty: string },
   ): Promise<Buffer> {
-    const prescription = await this.prescriptionRepository.findOne(id);
+    let prescription = await this.prescriptionRepository.findOne(id);
+    if (!prescription) {
+      throw new NotFoundException(`Prescription ${id} not found`);
+    }
+
+    // Auto-sign if not signed yet and has a doctorId so verificationToken exists and QR code appears
+    if (!prescription.verificationToken && prescription.doctorId) {
+      try {
+        prescription = await this.signingService.signPrescription(prescription);
+      } catch (err) {
+        this.logger.warn(
+          `Could not auto-sign prescription ${id} before PDF generation: ${(err as Error).message}`,
+        );
+      }
+    }
 
     // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
     const hasPsychotropic = false;

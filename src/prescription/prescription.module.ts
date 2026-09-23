@@ -5,9 +5,13 @@ import { ConfigModule } from '@nestjs/config';
 import { PrescriptionController } from './prescription.controller';
 import { PrescriptionService } from './prescription.service';
 import { PrescriptionEntity } from './entity/prescription.entity';
+import { DoctorSigningKeyEntity } from './entity/doctor-signing-key.entity';
 import { PrescriptionRepository } from './prescription.repository';
 import { PrescriptionExpiryScheduler } from './schedulers/prescription-expiry.scheduler';
 import { PrescriptionPdfService } from './services/prescription-pdf.service';
+import { PrescriptionSigningService } from './services/prescription-signing.service';
+import { PrescriptionVerifyController } from './prescription-verify.controller';
+import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import { StockReservationListener } from './listeners/stock-reservation.listener';
 import { PrescriptionDraftListener } from './listeners/prescription-draft.listener';
 import { UserEntity } from 'src/user/entity/user.entity';
@@ -28,6 +32,7 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
   imports: [
     TypeOrmModule.forFeature([
       PrescriptionEntity,
+      DoctorSigningKeyEntity,
       UserEntity,
       DoctorEntity,
       PatientEntity,
@@ -44,15 +49,17 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
     forwardRef(() => ClinicQueueModule),
     PrescriptionPrintConfigModule,
   ],
-  controllers: [PrescriptionController],
+  controllers: [PrescriptionController, PrescriptionVerifyController],
   providers: [
     PrescriptionService,
+    PrescriptionSigningService,
     PrescriptionRepository,
     PrescriptionExpiryScheduler,
     PrescriptionPdfService,
+    QrBarcodeService,
     StockReservationListener,
     PrescriptionDraftListener,
   ],
-  exports: [PrescriptionService],
+  exports: [PrescriptionService, PrescriptionSigningService],
 })
 export class PrescriptionModule {}
