@@ -243,6 +243,35 @@ export class PrescriptionPdfService {
         // ── Page 1 header ────────────────────────────────────────────────────
         await drawPageHeader();
 
+        const isRevoked =
+          prescription.status === prescription_status.REVOKED ||
+          prescription.status === prescription_status.CANCELLED;
+
+        if (isRevoked) {
+          const bannerH = 22;
+          const bannerY = doc.y;
+          doc.rect(MARGIN, bannerY, CONTENT_W, bannerH).fill('#fef2f2');
+          doc.rect(MARGIN, bannerY, 3, bannerH).fill('#dc2626');
+          doc
+            .rect(MARGIN, bannerY, CONTENT_W, bannerH)
+            .lineWidth(0.5)
+            .strokeColor('#fecaca')
+            .stroke();
+
+          doc
+            .fillColor('#dc2626')
+            .fontSize(8.5)
+            .font(fonts.bold)
+            .text(
+              'ATTENTION : ORDONNANCE RÉVOQUÉE — DOCUMENT SANS VALEUR (NE PAS DÉLIVRER)',
+              MARGIN + 8,
+              bannerY + 7,
+              { width: CONTENT_W - 16, align: 'center' },
+            );
+
+          doc.y = bannerY + bannerH + 8;
+        }
+
         // ── Diagnosis (first page only) ──────────────────────────────────────
         if (vis.diagnosis && hasValue(prescription.diagnosis)) {
           drawSectionTitle(doc, layout, theme, 'DIAGNOSTIC');
@@ -311,11 +340,12 @@ export class PrescriptionPdfService {
           prescription.status !== prescription_status.DRAFT &&
           prescription.verificationToken
         ) {
+          const qrLabel = isRevoked ? 'Statut : RÉVOQUÉE' : 'Vérifiable en ligne';
           const qrContent = `${frontendUrl}/verify/rx/${prescription.verificationToken}`;
           try {
             const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
             const qrAnchorY = effectivePageBottom - 65;
-            drawQrBlock(doc, layout, qrBuffer, qrAnchorY, 'Vérifiable en ligne', 48);
+            drawQrBlock(doc, layout, qrBuffer, qrAnchorY, qrLabel, 48);
           } catch {
             /* optional — QR failure must not break the PDF */
           }
@@ -325,8 +355,9 @@ export class PrescriptionPdfService {
         if (vis.footer) {
           drawFooter(doc, layout, {
             refText: prescription.prescriptionNumber || 'RX-000000',
-            customText:
-              'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
+            customText: isRevoked
+              ? 'ORDONNANCE RÉVOQUÉE — Ce document a été officiellement annulé et ne peut faire l\'objet d\'aucune délivrance en pharmacie.'
+              : 'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
           });
         }
 
@@ -504,11 +535,72 @@ export class PrescriptionPdfService {
 
     doc.y = lineY + 16;
 
-    drawStampBlock(doc, layout, theme, {
-      stampBoxY: doc.y,
-      twoBoxes: true,
-      boxH: 58,
-    });
+    const isRevoked =
+      prescription.status === prescription_status.REVOKED ||
+      prescription.status === prescription_status.CANCELLED;
+
+    if (isRevoked) {
+      const boxW = (CONTENT_W - 12) / 2;
+      const boxH = 58;
+      const boxY = doc.y;
+
+      // Left box: Doctor signature revoked
+      doc.rect(MARGIN, boxY, boxW, boxH).fill('#fef2f2');
+      doc
+        .rect(MARGIN, boxY, boxW, boxH)
+        .lineWidth(0.8)
+        .strokeColor('#dc2626')
+        .stroke();
+      doc
+        .fillColor('#dc2626')
+        .fontSize(8.5)
+        .font(fonts.bold)
+        .text('SIGNATURE RÉVOQUÉE', MARGIN, boxY + 14, {
+          width: boxW,
+          align: 'center',
+        });
+      doc
+        .fillColor('#b91c1c')
+        .fontSize(7.5)
+        .font(fonts.regular)
+        .text('Ordonnance annulée par le médecin', MARGIN, boxY + 28, {
+          width: boxW,
+          align: 'center',
+        });
+
+      // Right box: Pharmacist cannot dispense
+      const rightX = MARGIN + boxW + 12;
+      doc.rect(rightX, boxY, boxW, boxH).fill('#f9fafb');
+      doc
+        .rect(rightX, boxY, boxW, boxH)
+        .lineWidth(0.8)
+        .strokeColor('#e5e7eb')
+        .stroke();
+      doc
+        .fillColor('#9ca3af')
+        .fontSize(8.5)
+        .font(fonts.bold)
+        .text('DISPENSATION INTERDITE', rightX, boxY + 14, {
+          width: boxW,
+          align: 'center',
+        });
+      doc
+        .fillColor('#9ca3af')
+        .fontSize(7.5)
+        .font(fonts.regular)
+        .text('Ne pas délivrer en pharmacie', rightX, boxY + 28, {
+          width: boxW,
+          align: 'center',
+        });
+
+      doc.y = boxY + boxH;
+    } else {
+      drawStampBlock(doc, layout, theme, {
+        stampBoxY: doc.y,
+        twoBoxes: true,
+        boxH: 58,
+      });
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
