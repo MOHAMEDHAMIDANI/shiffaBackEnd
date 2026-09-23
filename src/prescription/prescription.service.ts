@@ -675,7 +675,54 @@ export class PrescriptionService {
       throw new NotFoundException(`Prescription ${id} not found`);
     }
 
-    await this.prescriptionRepository.remove(id);
+    // 1. Guard against cancelling or deleting an already dispensed prescription
+    const isDispensed =
+      prescription.status === prescription_status.FILLED ||
+      prescription.status === prescription_status.PARTIALLY_FILLED ||
+      prescription.dispensingStatus === dispensing_status.DISPENSED ||
+      prescription.dispensingStatus === dispensing_status.PARTIALLY_DISPENSED ||
+      Boolean(prescription.items?.some((i) => i.isDispensed));
+
+    if (isDispensed) {
+      throw new BadRequestException(
+        'Cannot cancel or delete a prescription that has already been dispensed by a pharmacy',
+      );
+    }
+
+    // 2. Draft prescriptions can be permanently removed (never officially issued)
+    if (prescription.status === prescription_status.DRAFT) {
+      await this.prescriptionRepository.remove(id);
+      return prescription;
+    }
+
+    // 3. Finalized / Active prescriptions MUST NOT be deleted from the database!
+    // Instead, they are revoked with full audit preservation for non-repudiation.
+    if (
+      prescription.status === prescription_status.REVOKED ||
+      prescription.status === prescription_status.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Prescription is already cancelled or revoked',
+      );
+    }
+
+    prescription.status = prescription_status.REVOKED;
+    prescription.rxSignature = null as any;
+    await this.prescriptionRepository.save(prescription);
+
+    await this.prescriptionHistoryService.logAction(
+      id,
+      'REVOKED',
+      audit.performedBy,
+      'DOCTOR',
+      {
+        reason: reason || 'Cancelled by doctor',
+        prescriptionNumber: prescription.prescriptionNumber,
+      },
+      undefined,
+      audit.ipAddress,
+      audit.userAgent,
+    );
 
     return prescription;
   }
@@ -895,8 +942,13 @@ export class PrescriptionService {
       throw new NotFoundException(`Prescription ${id} not found`);
     }
 
-    // Auto-sign if not signed yet and has a doctorId so verificationToken exists and QR code appears
-    if (!prescription.verificationToken && prescription.doctorId) {
+    // Only auto-sign if prescription is already finalized/active (not DRAFT), has a doctorId, and is missing a verification token (e.g. legacy records).
+    // DRAFT prescriptions must NEVER be digitally signed!
+    if (
+      !prescription.verificationToken &&
+      prescription.doctorId &&
+      prescription.status !== prescription_status.DRAFT
+    ) {
       try {
         prescription = await this.signingService.signPrescription(prescription);
       } catch (err) {

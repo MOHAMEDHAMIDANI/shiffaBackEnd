@@ -180,4 +180,41 @@ describe('PrescriptionSigningService', () => {
     result = await service.verifyToken(signed.verificationToken);
     expect(result.status).toBe('ALREADY_DISPENSED');
   });
+
+  // ── Test 7: DRAFT status → INVALID ───────────────────────────────────────
+  it('7. should return INVALID if prescription is in DRAFT status', async () => {
+    const rx = createSamplePrescription({
+      status: prescription_status.DRAFT,
+      verificationToken: 'draft-token-999',
+    });
+
+    const result = await service.verifyToken(rx.verificationToken);
+    expect(result.status).toBe('INVALID');
+    expect(result.reason).toContain('unfinalized draft');
+  });
+
+  // ── Test 8: Block revoking already-dispensed prescription ────────────────
+  it('8. should throw BadRequestException when revoking an already-dispensed prescription', async () => {
+    const rx = createSamplePrescription({
+      dispensingStatus: dispensing_status.DISPENSED,
+    });
+
+    await expect(service.revokePrescription(rx.id, rx.doctorId)).rejects.toThrow(
+      'Cannot revoke a prescription that has already been dispensed',
+    );
+  });
+
+  // ── Test 9: Successfully revoke active prescription ───────────────────────
+  it('9. should successfully revoke an active prescription and verify as REVOKED', async () => {
+    const rx = createSamplePrescription();
+    await service.signPrescription(rx);
+
+    const revoked = await service.revokePrescription(rx.id, rx.doctorId);
+    expect(revoked.status).toBe(prescription_status.REVOKED);
+    expect(revoked.rxSignature).toBeNull();
+
+    const result = await service.verifyToken(rx.verificationToken);
+    expect(result.status).toBe('REVOKED');
+    expect(result.reason).toContain('revoked or cancelled');
+  });
 });

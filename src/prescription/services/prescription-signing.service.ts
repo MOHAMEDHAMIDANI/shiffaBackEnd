@@ -330,6 +330,15 @@ export class PrescriptionSigningService {
       };
     }
 
+    // 0b. DRAFT prescriptions are not valid medical documents
+    if (rx.status === prescription_status.DRAFT) {
+      return {
+        status: 'INVALID',
+        reason: 'This prescription is an unfinalized draft and has not been issued',
+        ...baseFields,
+      };
+    }
+
     // ── Must have signature and hash ──────────────────────────────────────────
     if (!rx.rxSignature || !rx.canonicalHash) {
       return { status: 'INVALID', reason: 'Prescription is not digitally signed', ...baseFields };
@@ -427,15 +436,32 @@ export class PrescriptionSigningService {
   ): Promise<PrescriptionEntity> {
     const rx = await this.prescriptionRepo.findOne({
       where: { id },
-      relations: ['items'],
+      relations: ['items', 'doctor'],
     });
 
     if (!rx) {
       throw new NotFoundException(`Prescription ${id} not found`);
     }
 
-    if (doctorId && rx.doctorId !== doctorId) {
+    if (
+      doctorId &&
+      rx.doctorId !== doctorId &&
+      (rx.doctor as any)?.userId !== doctorId
+    ) {
       throw new BadRequestException('Only the issuing doctor can revoke this prescription');
+    }
+
+    const isDispensed =
+      rx.status === prescription_status.FILLED ||
+      rx.status === prescription_status.PARTIALLY_FILLED ||
+      rx.dispensingStatus === dispensing_status.DISPENSED ||
+      rx.dispensingStatus === dispensing_status.PARTIALLY_DISPENSED ||
+      Boolean(rx.items?.some((i) => i.isDispensed));
+
+    if (isDispensed) {
+      throw new BadRequestException(
+        'Cannot revoke a prescription that has already been dispensed by a pharmacy',
+      );
     }
 
     rx.status = prescription_status.REVOKED;

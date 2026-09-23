@@ -11,6 +11,7 @@ import { PrescriptionEntity } from '../entity/prescription.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { prescription_status } from 'src/common/enum/all.enum';
 import { ConfigService } from '@nestjs/config';
 import {
   ResolvedPrintConfig,
@@ -91,15 +92,6 @@ export class PrescriptionPdfService {
     isPsychotropic = false,
     printConfig?: ResolvedPrintConfig,
   ): Promise<Buffer> {
-    if (
-      prescription.status !== 'FINALIZED' &&
-      prescription.status !== 'DRAFT' &&
-      prescription.status !== 'ACTIVE'
-    ) {
-      throw new BadRequestException(
-        'Seules les ordonnances actives, finalisées ou en brouillon peuvent être imprimées.',
-      );
-    }
 
     const config = printConfig ?? DEFAULT_PRINT_CONFIG;
     const vis = config.fieldMap;
@@ -303,8 +295,9 @@ export class PrescriptionPdfService {
         if (vis.signature) totalFooterSpace += 70;
         if (vis.footer) totalFooterSpace += 35;
         const footerY = effectivePageBottom - totalFooterSpace;
-        if (doc.y > footerY) doc.y = footerY;
-        doc.y = footerY;
+        if (doc.y < footerY) {
+          doc.y = footerY;
+        }
 
         // ── Signature block ──────────────────────────────────────────────────
         if (vis.signature) {
@@ -312,9 +305,13 @@ export class PrescriptionPdfService {
         }
 
         // ── QR code (bottom-left) ──────────────────────────────────────────
-        if (vis.qrCode !== false) {
-          const token = prescription.verificationToken || prescription.id;
-          const qrContent = `${frontendUrl}/verify/rx/${token}`;
+        // Only render verification QR code if prescription is finalized and has a verificationToken
+        if (
+          vis.qrCode !== false &&
+          prescription.status !== prescription_status.DRAFT &&
+          prescription.verificationToken
+        ) {
+          const qrContent = `${frontendUrl}/verify/rx/${prescription.verificationToken}`;
           try {
             const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
             const qrAnchorY = effectivePageBottom - 65;
