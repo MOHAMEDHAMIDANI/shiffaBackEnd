@@ -97,4 +97,10 @@ export class CreatePatientDto {
   @IsBoolean()
   @IsOptional()
   documentConsent?: boolean;
+
+  @IsOptional()
+  termsAcceptedAt?: Date;
+
+  @IsOptional()
+  dataConsentExpiresAt?: Date;
 }

@@ -149,6 +149,18 @@ export class PatientEntity {
   @Column({ type: 'boolean', default: false })
   documentConsent: boolean;
 
+  /** Timestamp when the patient accepted the terms of use */
+  @Column({ type: 'timestamptz', nullable: true })
+  termsAcceptedAt: Date;
+
+  /**
+   * The date when the patient's data consent period expires.
+   * Set to 5 years after initial acceptance. Upon expiry, the patient
+   * will be asked to renew consent. If renewed, extended by 5 years each cycle.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  dataConsentExpiresAt: Date;
+
   @Column({ type: 'boolean', default: false })
   @Index()
   isArchived: boolean;

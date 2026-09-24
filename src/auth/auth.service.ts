@@ -338,8 +338,13 @@ export class AuthService {
     req: Request,
     res: Response,
   ): Promise<Response> {
-    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth } =
+    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth, termsAccepted } =
       createUserDto;
+
+    if (!termsAccepted) {
+      throw new BadRequestException('You must accept the terms and conditions to create an account.');
+    }
+
     this.logger.log(`Registration attempt for email: ${email}`);
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
       email,
@@ -367,6 +372,7 @@ export class AuthService {
       phoneNumber,
       bloodType,
       dateOfBirth,
+      termsAccepted: !!termsAccepted,
       role: role_type.PATIENT,
       otpHash: hashedOtp,
       expiresAt: expirationTime.getTime(),
@@ -1079,12 +1085,18 @@ export class AuthService {
 
     if (user.role === role_type.PATIENT) {
       try {
+        const now = new Date();
+        // Initial consent period: 5 years. Renewals add 5 years each time.
+        const consentExpiry = new Date(now);
+        consentExpiry.setFullYear(consentExpiry.getFullYear() + 5);
         await this.patientRepository.createPatient({
           userId: user.id,
           firstName: user.firstName,
           lastName: user.lastName,
           bloodType: pending.bloodType,
           dateOfBirth: pending.dateOfBirth,
+          termsAcceptedAt: pending.termsAccepted ? now : null,
+          dataConsentExpiresAt: pending.termsAccepted ? consentExpiry : null,
         } as any);
       } catch {}
     }

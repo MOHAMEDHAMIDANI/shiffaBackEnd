@@ -1,4 +1,6 @@
 import {
+  Equals,
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
@@ -36,6 +38,10 @@ export class signUpDto {
   @IsOptional()
   @IsDateString()
   dateOfBirth?: string;
+
+  @IsBoolean()
+  @Equals(true, { message: 'You must accept the terms and conditions' })
+  termsAccepted: boolean;
 }
 export class LoginUserDto {
   @IsNotEmpty()
