@@ -67,6 +67,11 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-recurring-appointment-maintenance',
         event: 'cron.appointment.recurring-maintenance',
       },
+      // Annual leave renewal — fires Jan 1st midnight
+      {
+        queue: 'cron-leave-annual-renewal',
+        event: 'cron.leave.annual-renewal',
+      },
     ];
 
     for (const { queue, event } of cronJobs) {

@@ -34,4 +34,9 @@ export class CreateStaffLeaveDto {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  @ApiPropertyOptional({ description: 'Proof or document attachment URL' })
+  @IsOptional()
+  @IsString()
+  attachmentUrl?: string;
 }

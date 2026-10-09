@@ -566,6 +566,84 @@ export class NotificationListener {
     }
   }
 
+  // ==================== Doctor Schedule Changed ====================
+  @OnEvent('doctor.schedule.changed')
+  async handleDoctorScheduleChanged(event: any) {
+    if (!event?.recipientIds?.length) return;
+    this.logger.debug(`[Doctor Schedule Changed] Event received: ${JSON.stringify(event)}`);
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+      if (!user) continue;
+
+      const lang = user.preferredLanguage || 'fr';
+      const { title, body } = this.templateService.render(
+        'doctor.schedule.changed',
+        lang,
+        event.context || {},
+      );
+
+      await this.orchestrator.dispatch({
+        type: 'doctor.schedule.changed',
+        category: notification_category.SCHEDULE_CHANGED,
+        recipientIds: [recipientId],
+        channels: event.channels || [
+          NotificationChannel.IN_APP,
+          NotificationChannel.EMAIL,
+        ],
+        title,
+        message: body,
+        data: {
+          ...event.data,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: `doctor:schedule:${event.doctorId}:${Date.now()}`,
+      });
+    }
+  }
+
+  // ==================== Staff Schedule Changed ====================
+  @OnEvent('staff.schedule.changed')
+  async handleStaffScheduleChanged(event: any) {
+    if (!event?.recipientIds?.length) return;
+    this.logger.debug(`[Staff Schedule Changed] Event received: ${JSON.stringify(event)}`);
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+      if (!user) continue;
+
+      const lang = user.preferredLanguage || 'fr';
+      const { title, body } = this.templateService.render(
+        'staff.schedule.changed',
+        lang,
+        event.context || {},
+      );
+
+      await this.orchestrator.dispatch({
+        type: 'staff.schedule.changed',
+        category: notification_category.SCHEDULE_CHANGED,
+        recipientIds: [recipientId],
+        channels: event.channels || [
+          NotificationChannel.IN_APP,
+          NotificationChannel.EMAIL,
+        ],
+        title,
+        message: body,
+        data: {
+          ...event.data,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: `staff:schedule:${event.staffId}:${Date.now()}`,
+      });
+    }
+  }
+
   // ==================== Video Consultation ====================
 
   @OnEvent('video.*')
@@ -993,6 +1071,132 @@ export class NotificationListener {
         },
         groupKey: event.groupKey || `dispatch:${event.type}:${recipientId}`,
         priority: event.priority || notification_priority.NORMAL,
+      });
+    }
+  }
+
+  // ==================== Doctor Leave ====================
+
+  @OnEvent('doctor.leave.*')
+  async handleDoctorLeaveEvent(event: any) {
+    const eventName: string = event?.eventName;
+    if (!eventName || !event?.recipientIds || event.recipientIds.length === 0) {
+      this.logger.warn(
+        `[DOCTOR-LEAVE] Missing eventName or recipientIds in event: ${JSON.stringify(event)}`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `[DOCTOR-LEAVE] Handling event: ${eventName} for ${event.recipientIds.length} recipient(s)`,
+    );
+
+    const category =
+      EVENT_CATEGORY_MAP[eventName] || notification_category.LEAVE_REQUEST_STATUS;
+
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+
+      if (!user) {
+        this.logger.warn(
+          `[DOCTOR-LEAVE] User ${recipientId} not found, skipping`,
+        );
+        continue;
+      }
+
+      const lang = user.preferredLanguage || 'fr';
+      let title = eventName;
+      let message = '';
+
+      if (this.templateService.hasTemplate(eventName)) {
+        const context = event.context || event.data || {};
+        const rendered = this.templateService.render(eventName, lang, context);
+        title = rendered.title;
+        message = rendered.body;
+      }
+
+      await this.orchestrator.dispatch({
+        type: eventName,
+        category,
+        recipientIds: [recipientId],
+        channels: event.channels || [NotificationChannel.IN_APP],
+        title,
+        message,
+        data: {
+          leaveId: event.leaveId,
+          doctorId: event.doctorId,
+          clinicId: event.clinicId,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: `doctor-leave:${eventName}:${event.leaveId}:${recipientId}`,
+        priority: notification_priority.HIGH,
+      });
+    }
+  }
+
+  // ==================== Staff Leave ====================
+
+  @OnEvent('staff.leave.*')
+  async handleStaffLeaveEvent(event: any) {
+    const eventName: string = event?.eventName;
+    if (!eventName || !event?.recipientIds || event.recipientIds.length === 0) {
+      this.logger.warn(
+        `[STAFF-LEAVE] Missing eventName or recipientIds in event: ${JSON.stringify(event)}`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `[STAFF-LEAVE] Handling event: ${eventName} for ${event.recipientIds.length} recipient(s)`,
+    );
+
+    const category =
+      EVENT_CATEGORY_MAP[eventName] || notification_category.LEAVE_REQUEST_STATUS;
+
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+
+      if (!user) {
+        this.logger.warn(
+          `[STAFF-LEAVE] User ${recipientId} not found, skipping`,
+        );
+        continue;
+      }
+
+      const lang = user.preferredLanguage || 'fr';
+      let title = eventName;
+      let message = '';
+
+      if (this.templateService.hasTemplate(eventName)) {
+        const context = event.context || event.data || {};
+        const rendered = this.templateService.render(eventName, lang, context);
+        title = rendered.title;
+        message = rendered.body;
+      }
+
+      await this.orchestrator.dispatch({
+        type: eventName,
+        category,
+        recipientIds: [recipientId],
+        channels: event.channels || [NotificationChannel.IN_APP],
+        title,
+        message,
+        data: {
+          leaveId: event.leaveId,
+          staffId: event.staffId,
+          clinicId: event.clinicId,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: `staff-leave:${eventName}:${event.leaveId}:${recipientId}`,
+        priority: notification_priority.HIGH,
       });
     }
   }

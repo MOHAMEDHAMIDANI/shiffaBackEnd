@@ -56,6 +56,7 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
       // ── Less Frequent Jobs ─────────────────────────────────────
       { name: 'cron-recurring-appointment-maintenance', cron: '0 */6 * * *' }, // every 6 hours
       { name: 'cron-key-rotation-check', cron: '0 0 1 * *' }, // 1st of month midnight
+      { name: 'cron-leave-annual-renewal', cron: '0 2 * * *' }, // 2 AM daily (anniversary-based renewal for doctors & staff)
     ];
 
     // Create queues and register schedules

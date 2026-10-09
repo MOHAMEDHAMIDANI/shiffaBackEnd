@@ -521,6 +521,66 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'doctor.leave.requested': {
+    ar: {
+      title: 'طلب إجازة جديد',
+      body: 'قدم د. {{doctorName}} طلب إجازة من {{startDate}} إلى {{endDate}} في انتظار موافقتك.',
+    },
+    fr: {
+      title: 'Nouvelle demande de congé',
+      body: 'Dr. {{doctorName}} a soumis une demande de congé du {{startDate}} au {{endDate}} en attente de validation.',
+    },
+    en: {
+      title: 'New Leave Request',
+      body: 'Dr. {{doctorName}} submitted a leave request from {{startDate}} to {{endDate}} awaiting approval.',
+    },
+  },
+
+  'staff.leave.requested': {
+    ar: {
+      title: 'طلب إجازة موظف',
+      body: 'قدم الموظف {{staffName}} طلب إجازة من {{startDate}} إلى {{endDate}} في انتظار موافقتك.',
+    },
+    fr: {
+      title: 'Demande de congé employé',
+      body: '{{staffName}} a soumis une demande de congé du {{startDate}} au {{endDate}} en attente de validation.',
+    },
+    en: {
+      title: 'Staff Leave Request',
+      body: '{{staffName}} submitted a leave request from {{startDate}} to {{endDate}} awaiting approval.',
+    },
+  },
+
+  'staff.leave.approved': {
+    ar: {
+      title: 'تمت الموافقة على الإجازة',
+      body: 'تمت الموافقة على طلب إجازتك من {{startDate}} إلى {{endDate}}',
+    },
+    fr: {
+      title: 'Congé approuvé',
+      body: 'Votre demande de congé du {{startDate}} au {{endDate}} a été approuvée',
+    },
+    en: {
+      title: 'Leave Approved',
+      body: 'Your leave request from {{startDate}} to {{endDate}} has been approved',
+    },
+  },
+
+  'staff.leave.rejected': {
+    ar: {
+      title: 'تم رفض طلب الإجازة',
+      body: 'تم رفض طلب إجازتك. السبب: {{reason}}',
+    },
+    fr: {
+      title: 'Congé refusé',
+      body: 'Votre demande de congé a été refusée. Raison: {{reason}}',
+    },
+    en: {
+      title: 'Leave Rejected',
+      body: 'Your leave request has been rejected. Reason: {{reason}}',
+    },
+  },
+
   // ==================== Video Consultation ====================
   'video.consultation.starting': {
     ar: {
@@ -643,6 +703,36 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     en: {
       title: 'New response to your request',
       body: '{{responderName}} responded to your request "{{requestTitle}}"',
+    },
+  },
+
+  'doctor.schedule.changed': {
+    ar: {
+      title: 'تعديل جدول العمل',
+      body: 'تم تعديل ساعات عملك من قبل إدارة العيادة.',
+    },
+    fr: {
+      title: 'Modification de vos horaires de travail',
+      body: 'Vos horaires de travail ont été mis à jour par l\'administration de la clinique.',
+    },
+    en: {
+      title: 'Working Hours Updated',
+      body: 'Your working hours have been updated by the clinic administration.',
+    },
+  },
+
+  'staff.schedule.changed': {
+    ar: {
+      title: 'تعديل جدول العمل',
+      body: 'تم تعديل جدول عملك من قبل إدارة العيادة.',
+    },
+    fr: {
+      title: 'Modification de vos horaires de travail',
+      body: 'Votre planning de travail a été mis à jour par l\'administration de la clinique.',
+    },
+    en: {
+      title: 'Work Schedule Updated',
+      body: 'Your work schedule has been updated by the clinic administration.',
     },
   },
 };

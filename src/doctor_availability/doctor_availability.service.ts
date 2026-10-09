@@ -15,7 +15,9 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import {
   appointment_status,
   leave_request_status,
+  NotificationChannel,
 } from 'src/common/enum/all.enum';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
 import { DoctorClinicEntity } from 'src/doctor_clinic/entity/doctor_clinic.entity';
@@ -39,6 +41,7 @@ export class DoctorAvailabilityService {
     private readonly appointmentRepository: AppointmentRepository,
     private readonly doctorRepository: DoctorRepository,
     private readonly scheduleResetService: ScheduleResetService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(
@@ -87,6 +90,28 @@ export class DoctorAvailabilityService {
 
     // Auto-reinitialize appointment schedule for affected doctor
     await this.triggerScheduleReset(dto.doctorId, dto.clinicId, dto.branchId);
+
+    // Notify doctor via In-App and Email
+    try {
+      const doctor = await this.doctorRepository.findOne(dto.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.schedule.changed', {
+          doctorId: doctor.id,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            doctorName: `${doctor.user?.firstName || ''} ${doctor.user?.lastName || ''}`.trim() || 'Docteur',
+          },
+          data: {
+            doctorId: doctor.id,
+            branchId: dto.branchId,
+            clinicId: dto.clinicId,
+          },
+        });
+      }
+    } catch (notifErr) {
+      this.logger.warn(`Failed to notify doctor of schedule creation: ${notifErr.message}`);
+    }
 
     return createdSchedules.length === 1
       ? createdSchedules[0]
@@ -178,6 +203,28 @@ export class DoctorAvailabilityService {
       effectiveBranchId,
     );
 
+    // Notify doctor via In-App and Email
+    try {
+      const doctor = await this.doctorRepository.findOne(effectiveDoctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.schedule.changed', {
+          doctorId: doctor.id,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            doctorName: `${doctor.user?.firstName || ''} ${doctor.user?.lastName || ''}`.trim() || 'Docteur',
+          },
+          data: {
+            doctorId: doctor.id,
+            branchId: effectiveBranchId,
+            clinicId: effectiveClinicId,
+          },
+        });
+      }
+    } catch (notifErr) {
+      this.logger.warn(`Failed to notify doctor of schedule update: ${notifErr.message}`);
+    }
+
     return result;
   }
 
@@ -192,6 +239,28 @@ export class DoctorAvailabilityService {
       availability.clinicId,
       availability.branchId,
     );
+
+    // Notify doctor via In-App and Email
+    try {
+      const doctor = await this.doctorRepository.findOne(availability.doctorId);
+      if (doctor?.userId) {
+        this.eventEmitter.emit('doctor.schedule.changed', {
+          doctorId: doctor.id,
+          recipientIds: [doctor.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            doctorName: `${doctor.user?.firstName || ''} ${doctor.user?.lastName || ''}`.trim() || 'Docteur',
+          },
+          data: {
+            doctorId: doctor.id,
+            branchId: availability.branchId,
+            clinicId: availability.clinicId,
+          },
+        });
+      }
+    } catch (notifErr) {
+      this.logger.warn(`Failed to notify doctor of schedule deletion: ${notifErr.message}`);
+    }
   }
 
   async getAvailability(

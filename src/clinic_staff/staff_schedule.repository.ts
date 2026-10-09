@@ -36,7 +36,52 @@ export class StaffScheduleRepository {
   async findByIdWithStaff(id: string): Promise<StaffScheduleEntity | null> {
     return this.repo.findOne({
       where: { id },
-      relations: ['staff'],
+      relations: ['staff', 'staff.user'],
     });
   }
+
+  async findByStaffAndDay(
+    staffId: string,
+    dayOfWeek: any,
+  ): Promise<StaffScheduleEntity | null> {
+    return this.repo.findOne({
+      where: { staffId, dayOfWeek },
+    });
+  }
+
+  async findByClinicId(
+    clinicId: string,
+    branchId?: string,
+  ): Promise<StaffScheduleEntity[]> {
+    const qb = this.repo
+      .createQueryBuilder('schedule')
+      .innerJoinAndSelect('schedule.staff', 'staff')
+      .leftJoinAndSelect('staff.user', 'user')
+      .leftJoinAndSelect('staff.branch', 'branch')
+      .where('staff.clinicId = :clinicId', { clinicId });
+
+    if (branchId) {
+      qb.andWhere(
+        `(
+          staff.branchId = :branchId
+          OR (
+            staff.branchId IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM staff_branch_associations sba
+              WHERE sba.staff_id = staff.id
+            )
+          )
+          OR EXISTS (
+            SELECT 1 FROM staff_branch_associations sba
+            WHERE sba.staff_id = staff.id
+              AND sba.branch_id = :branchId
+          )
+        )`,
+        { branchId },
+      );
+    }
+
+    return qb.orderBy('schedule.dayOfWeek', 'ASC').getMany();
+  }
 }
+

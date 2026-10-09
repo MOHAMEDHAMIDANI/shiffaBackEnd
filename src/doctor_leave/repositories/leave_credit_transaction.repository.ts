@@ -28,9 +28,10 @@ export class LeaveCreditTransactionRepository {
    * Get current balance for a branch association
    */
   async getCurrentBalance(branchAssociationId: string): Promise<number> {
+    // DB column is "createdAt" (camelCase) — no naming strategy was applied at migration time
     const lastTransaction = await this.repository.findOne({
       where: { branchAssociationId },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC' } as any,
     });
     return lastTransaction?.balanceAfter ?? 0;
   }
@@ -39,18 +40,19 @@ export class LeaveCreditTransactionRepository {
    * Get current balance for a doctor across all branches
    */
   async getDoctorTotalBalance(doctorId: string): Promise<number> {
+    // Use entity property names (camelCase) — this DB was created without a naming strategy
     const result = await this.repository
       .createQueryBuilder('txn')
       .select(
-        'DISTINCT ON (txn.branch_association_id) txn.balance_after',
+        'DISTINCT ON (txn.branchAssociationId) txn.balanceAfter',
         'balance',
       )
-      .where('txn.doctor_id = :doctorId', { doctorId })
-      .orderBy('txn.branch_association_id')
-      .addOrderBy('txn.created_at', 'DESC')
+      .where('txn.doctorId = :doctorId', { doctorId })
+      .orderBy('txn.branchAssociationId')
+      .addOrderBy('txn.createdAt', 'DESC')
       .getRawMany();
 
-    return result.reduce((sum, row) => sum + (row.balance ?? 0), 0);
+    return result.reduce((sum, row) => sum + (Number(row.balance) ?? 0), 0);
   }
 
   /**
@@ -62,13 +64,14 @@ export class LeaveCreditTransactionRepository {
     manager: EntityManager,
   ): Promise<LeaveCreditTransactionEntity> {
     // Get the last transaction with lock to prevent concurrent modifications
+    // NOTE: This DB uses camelCase column names (no naming strategy applied at migration time)
     const lastTransaction = await manager
       .getRepository(LeaveCreditTransactionEntity)
       .createQueryBuilder('txn')
-      .where('txn.branch_association_id = :branchAssociationId', {
+      .where('txn.branchAssociationId = :branchAssociationId', {
         branchAssociationId: input.branchAssociationId,
       })
-      .orderBy('txn.created_at', 'DESC')
+      .orderBy('txn.createdAt', 'DESC')
       .setLock('pessimistic_write')
       .getOne();
 
@@ -120,7 +123,8 @@ export class LeaveCreditTransactionRepository {
 
     const [data, total] = await this.repository.findAndCount({
       where: { branchAssociationId },
-      order: { createdAt: 'DESC' },
+      // Use the entity property name that maps to the actual DB column "createdAt"
+      order: { createdAt: 'DESC' } as any,
       skip,
       take,
       relations: ['leaveRequest'],

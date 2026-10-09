@@ -47,6 +47,12 @@ export class DoctorLeaveController {
    * Returns the leave with any detected appointment conflicts (GitHub-style)
    */
   @Post()
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    ...ALL_CLINIC_ROLES,
+  )
   create(@Req() req: Request, @Body() dto: CreateDoctorLeaveRequestDto) {
     return this.service.create(dto, req.user);
   }
@@ -90,6 +96,8 @@ export class DoctorLeaveController {
     status?: leave_request_status,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('branchId') branchId?: string,
+    @Query('clinicId') clinicId?: string,
   ) {
     const parsedPage = page ? parseInt(page, 10) : undefined;
     const parsedLimit = limit ? parseInt(limit, 10) : undefined;
@@ -98,6 +106,8 @@ export class DoctorLeaveController {
       status,
       page: Number.isNaN(parsedPage) ? undefined : parsedPage,
       limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
+      branchId,
+      clinicId,
     });
   }
 
@@ -237,8 +247,9 @@ export class DoctorLeaveController {
   getCreditBalance(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Req() req: Request,
   ) {
-    return this.service.getCreditBalance(doctorId, branchId);
+    return this.service.getCreditBalance(doctorId, branchId, req.user?.sub);
   }
 
   /**
@@ -250,16 +261,22 @@ export class DoctorLeaveController {
   getCreditHistory(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Req() req: Request,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
     const parsedPage = page ? parseInt(page, 10) : undefined;
     const parsedLimit = limit ? parseInt(limit, 10) : undefined;
 
-    return this.service.getCreditHistory(doctorId, branchId, {
-      page: Number.isNaN(parsedPage) ? undefined : parsedPage,
-      limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
-    });
+    return this.service.getCreditHistory(
+      doctorId,
+      branchId,
+      {
+        page: Number.isNaN(parsedPage) ? undefined : parsedPage,
+        limit: Number.isNaN(parsedLimit) ? undefined : parsedLimit,
+      },
+      req.user?.sub,
+    );
   }
 
   /**
@@ -280,6 +297,24 @@ export class DoctorLeaveController {
       body.amount,
       body.reason,
       req.user?.sub,
+    );
+  }
+
+  /**
+   * 📅 ERP: Manually trigger anniversary-based annual leave credit renewal for doctors.
+   * Evaluates doctors whose join/creation anniversary is due as of the target date.
+   * Safe to call multiple times — already-renewed cycles and maxed balances are skipped (idempotent).
+   */
+  @Post('credits/renew-annual')
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  renewAnnualCredits(
+    @Query('clinicId') clinicId?: string,
+    @Query('asOfDate') asOfDate?: string,
+  ) {
+    return this.service.renewAllDoctorAnnualCredits(
+      asOfDate || new Date(),
+      clinicId,
     );
   }
 }

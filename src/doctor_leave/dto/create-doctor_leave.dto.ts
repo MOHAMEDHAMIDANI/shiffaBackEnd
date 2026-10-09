@@ -66,4 +66,8 @@ export class CreateDoctorLeaveRequestDto {
   @IsUUID()
   @IsOptional()
   staffAssignmentId?: string;
+
+  @IsString()
+  @IsOptional()
+  attachmentUrl?: string;
 }
