@@ -126,25 +126,35 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        type: 'postgres',
-        host: configService.get<string>('DB_HOST'),
-        port: configService.get<number>('DB_PORT'),
-        username: configService.get<string>('DB_USERNAME'),
-        password: configService.get<string>('DB_PASSWORD'),
-        database: configService.get<string>('DB_NAME'),
-        ssl: configService.get<boolean>('DB_SSL')
-          ? { rejectUnauthorized: false }
-          : false,
-        autoLoadEntities: true,
-        entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: false,
-        migrations: [__dirname + '/database/migrations/*.{ts,js}'],
-        migrationsRun: configService.get<string>('NODE_ENV') === 'production',
-        logging: false,
-        retryAttempts: 10,
-        retryDelay: 3000,
-      }),
+      useFactory: (configService: ConfigService) => {
+        const getBoolean = (key: string, fallback: boolean): boolean => {
+          const value = configService.get<string | boolean>(key);
+          if (value === undefined) return fallback;
+          return value === true || value === 'true';
+        };
+        const isProduction =
+          configService.get<string>('NODE_ENV') === 'production';
+
+        return {
+          type: 'postgres',
+          host: configService.get<string>('DB_HOST'),
+          port: configService.get<number>('DB_PORT'),
+          username: configService.get<string>('DB_USERNAME'),
+          password: configService.get<string>('DB_PASSWORD'),
+          database: configService.get<string>('DB_NAME'),
+          ssl: configService.get<boolean>('DB_SSL')
+            ? { rejectUnauthorized: false }
+            : false,
+          autoLoadEntities: true,
+          entities: [__dirname + '/**/*.entity{.ts,.js}'],
+          synchronize: getBoolean('DB_SYNCHRONIZE', false),
+          migrations: [__dirname + '/database/migrations/*.{ts,js}'],
+          migrationsRun: getBoolean('DB_MIGRATIONS_RUN', isProduction),
+          logging: false,
+          retryAttempts: 10,
+          retryDelay: 3000,
+        };
+      },
     }),
     SearchModule,
     AuthModule,

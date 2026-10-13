@@ -439,7 +439,7 @@ async function seed() {
   const adminUser = await makeUser({
     firstName: 'Super',
     lastName: 'Admin',
-    email: 'admin@shiffa.dz',
+    email: 'baba066h.s@gmail.com',
     phoneNumber: '213550000099',
     role: role_type.SUPER_ADMIN,
   });
@@ -3707,7 +3707,7 @@ async function seed() {
   console.log('   Doctor:  dr.sarah@shiffa.dz / 213551111001');
   console.log('   Patient: yassine@patient.dz / 213553333001');
   console.log('   Staff:   nadia@shiffa.dz / 213552222001');
-  console.log('   Admin:   admin@shiffa.dz / 213550000099');
+  console.log('   Admin:   baba066h.s@gmail.com / 213550000099');
   console.log('');
 
   try {

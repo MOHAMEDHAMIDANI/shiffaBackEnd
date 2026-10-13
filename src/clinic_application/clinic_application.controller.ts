@@ -1,11 +1,14 @@
 import {
   Body,
   Controller,
+  Get,
   Post,
   UseGuards,
   Patch,
   Param,
-  ParseIntPipe,
+  ParseEnumPipe,
+  ParseUUIDPipe,
+  Query,
 } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ClinicApplicationService } from './clinic_application.service';
@@ -16,6 +19,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { role_type } from '../common/enum/all.enum';
 import { Public } from 'src/common/decorators';
+import { ClinicApplicationStatus } from './entity/clinic_application.entity';
 
 @Controller('clinic-applications')
 @UseGuards(ThrottlerGuard)
@@ -32,11 +36,29 @@ export class ClinicApplicationController {
       data: application,
     };
   }
+
+  @Get()
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
+  async findApplications(
+    @Query(
+      'status',
+      new ParseEnumPipe(ClinicApplicationStatus, { optional: true }),
+    )
+    status?: ClinicApplicationStatus,
+  ) {
+    const applications = await this.service.findApplications(status);
+    return {
+      success: true,
+      data: applications,
+    };
+  }
+
   @Patch(':id/status')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.ADMIN)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async updateStatus(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateClinicApplicationDto,
   ) {
     const application = await this.service.updateApplicationStatus(id, dto);

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "incremental": false,
+    "outDir": "./dist",
+    "rootDir": ".",
+    "sourceMap": false
+  },
+  "include": ["scripts/seed-everything.ts"],
+  "exclude": ["node_modules", "test", "dist", "**/*.spec.ts"]
+}

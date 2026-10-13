@@ -5,7 +5,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ClinicApplication } from './entity/clinic_application.entity';
+import {
+  ClinicApplication,
+  ClinicApplicationStatus,
+} from './entity/clinic_application.entity';
 import { CreateClinicApplicationDto } from './dto/create-clinic-application.dto';
 import { UpdateClinicApplicationDto } from './dto/update-clinic-application.dto';
 
@@ -71,12 +74,21 @@ export class ClinicApplicationService {
     }
   }
 
+  async findApplications(
+    status?: ClinicApplicationStatus,
+  ): Promise<ClinicApplication[]> {
+    return this.applicationRepository.find({
+      where: status ? { status } : {},
+      order: { createdAt: 'DESC' },
+    });
+  }
+
   async updateApplicationStatus(
-    id: number,
+    id: string,
     dto: UpdateClinicApplicationDto,
   ): Promise<ClinicApplication> {
     const application = await this.applicationRepository.findOne({
-      where: { id: id as any },
+      where: { id },
     });
     if (!application) {
       throw new NotFoundException(`Clinic application with ID ${id} not found`);
