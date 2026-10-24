@@ -156,6 +156,37 @@ export class PatientController {
   }
 
   /**
+   * Get complete longitudinal EHR history for a patient across all clinics
+   * Ordered last to first (newest to oldest)
+   * GET /patient/:id/history
+   */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id' })
+  @Get(':id/history')
+  async getPatientHistory(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+    @Query('types') types: string,
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+    @Query('sort') sort: 'ASC' | 'DESC',
+    @Query('source') source: 'all' | 'clinic' | 'external',
+    @Query('searchTerm') searchTerm: string,
+    @Req() req: Request,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : undefined;
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+    return this.patientService.getPatientHistory(patientId, req.user, {
+      types,
+      page: pageNum,
+      limit: limitNum,
+      sort,
+      source,
+      searchTerm,
+    });
+  }
+
+  /**
    * Get patient by ID
    * GET /patient/:id
    */

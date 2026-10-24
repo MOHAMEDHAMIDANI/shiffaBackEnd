@@ -9,7 +9,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, DataSource, In } from 'typeorm';
 import { patientRepository } from './patient.repository';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -21,6 +21,20 @@ import { UserRepository } from 'src/user/user.repository';
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
+import { VisitLetterEntity } from 'src/visit/entity/visit_letter.entity';
+import { NoteEntity } from 'src/note/entity/note.entity';
+import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
+import { InpatientAdmissionEntity } from 'src/inpatient/entity/inpatient_admission.entity';
+import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
+import { DocumentPermissionEntity } from 'src/document_permission/entity/document_permission.entity';
+import { EmergencyAccessEntity } from 'src/document_permission/entity/emergency_access.entity';
+import { RadiologyResultEntity } from 'src/orders/entity/radiology_result.entity';
+import { LabResultEntity } from 'src/orders/entity/lab_result.entity';
+import { RadiologyOrderDetailEntity } from 'src/orders/entity/radiology_order_detail.entity';
+import { LabOrderDetailEntity } from 'src/orders/entity/lab_order_detail.entity';
+import { PatientDocumentRequestEntity } from 'src/orders/entity/patient_document_request.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { role_type, notification_category } from 'src/common/enum/all.enum';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
@@ -44,6 +58,8 @@ export class PatientService {
     private readonly prescriptionRepo: Repository<PrescriptionEntity>,
     @Optional()
     private readonly patientsGateway?: PatientsGateway,
+    @Optional()
+    private readonly dataSource?: DataSource,
   ) {}
 
   /**
@@ -1044,6 +1060,18 @@ export class PatientService {
   }
 
   /**
+   * Helper: Resolves a Branch ID or Clinic ID to a Clinic ID.
+   */
+  private async resolveToClinicId(id: string): Promise<string> {
+    if (!id) return id;
+    try {
+      const branch = await this.clinicBranchRepository.findById(id);
+      if (branch?.clinicId) return branch.clinicId;
+    } catch {}
+    return id;
+  }
+
+  /**
    * Helper: Resolves an ID to all active branch IDs for that clinic.
    * Returns [id] if it's already a branch.
    */
@@ -1063,4 +1091,805 @@ export class PatientService {
 
     return branchIds.length > 0 ? branchIds : [id];
   }
+
+  /**
+   * Get complete cross-facility longitudinal medical history for a patient.
+   * Pulls visits, prescriptions, notes, orders, documents, letters, admissions
+   * across the whole system. Ordered last to first (newest to oldest).
+   */
+  async getPatientHistory(
+    patientId: string,
+    currentUser: any,
+    options: {
+      types?: string;
+      page?: number;
+      limit?: number;
+      sort?: 'ASC' | 'DESC';
+      source?: 'all' | 'clinic' | 'external';
+      searchTerm?: string;
+    } = {},
+  ) {
+    if (!this.dataSource) {
+      throw new BadRequestException('Database connection is unavailable');
+    }
+
+    const patient = await this.getPatientById(patientId);
+    const patientUserId = patient.userId;
+    const currentUserId = currentUser?.sub;
+    const requestedSort = options.sort || 'DESC';
+    const page = Math.max(1, options.page || 1);
+    const limit = Math.max(1, Math.min(100, options.limit || 50));
+    const allowedTypes = options.types
+      ? options.types.toLowerCase().split(',').map((t) => t.trim())
+      : null;
+
+    // 1. Resolve user's affiliated clinic IDs to accurately distinguish own-clinic vs external
+    const userClinicIds = new Set<string>();
+    if (currentUser?.activeFacilityId) {
+      userClinicIds.add(currentUser.activeFacilityId);
+      const res = await this.resolveToClinicId(currentUser.activeFacilityId);
+      if (res) userClinicIds.add(res);
+    }
+    if (currentUserId) {
+      try {
+        const staffClinics = await this.dataSource.query(
+          `SELECT clinic_id FROM clinic_staff WHERE user_id = $1 AND status = 'ACTIVE'
+           UNION
+           SELECT cb.clinic_id FROM doctor_branch_associations dba
+           JOIN clinic_branch cb ON cb.id = dba.branch_id
+           JOIN doctor d ON d.id = dba.doctor_id
+           WHERE d.user_id = $1 AND dba."isActive" = true
+           UNION
+           SELECT id AS clinic_id FROM clinic WHERE owner_id IN (SELECT id FROM clinic_owner WHERE user_id = $1)`,
+          [currentUserId],
+        );
+        staffClinics.forEach((row: any) => {
+          if (row.clinic_id) userClinicIds.add(row.clinic_id);
+        });
+      } catch (e: any) {
+        this.logger.warn(`Could not resolve user clinic affiliations: ${e.message}`);
+      }
+    }
+
+    // 2. Fetch permissions & emergency access grants for document access control
+    const permittedDocIds = new Set<string>();
+    if (currentUserId && this.dataSource) {
+      try {
+        const activePermissions = await this.dataSource.getRepository(DocumentPermissionEntity).find({
+          where: { granteeId: currentUserId, isActive: true },
+          select: ['documentId', 'expiresAt'],
+        });
+        const now = new Date();
+        activePermissions.forEach((p) => {
+          if (!p.expiresAt || p.expiresAt > now) {
+            if (p.documentId) permittedDocIds.add(p.documentId);
+          }
+        });
+
+        const emergencyAccesses = await this.dataSource.getRepository(EmergencyAccessEntity).find({
+          where: { accessedBy: currentUserId },
+          select: ['documentId', 'documentsAccessed', 'accessedAt', 'durationMinutes'],
+        });
+        emergencyAccesses.forEach((ea) => {
+          const accessedTime = ea.accessedAt ? new Date(ea.accessedAt).getTime() : 0;
+          const expiryTime = accessedTime + (ea.durationMinutes || 60) * 60 * 1000;
+          if (expiryTime > now.getTime()) {
+            if (ea.documentId) permittedDocIds.add(ea.documentId);
+            if (Array.isArray(ea.documentsAccessed)) {
+              ea.documentsAccessed.forEach((id: string) => permittedDocIds.add(id));
+            }
+          }
+        });
+      } catch (e: any) {
+        this.logger.warn(`Could not check permissions/emergency access: ${e.message}`);
+      }
+    }
+
+    const items: any[] = [];
+
+    const formatDate = (d: Date | string | null | undefined): string => {
+      if (!d) return '';
+      const dt = typeof d === 'string' ? new Date(d) : d;
+      return dt.toISOString();
+    };
+
+    // 3. Query records in parallel across all medical domains
+    const [visits, prescriptions, notes, orders, documents, letters, admissions] = await Promise.all([
+      // Visits
+      (!allowedTypes || allowedTypes.includes('visits') || allowedTypes.includes('visit'))
+        ? this.dataSource.getRepository(VisitEntity).find({
+            where: { patientId },
+            relations: ['doctor', 'doctor.user', 'clinic', 'branch', 'branch.clinic'],
+            order: { visitDate: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading visits: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Prescriptions
+      (!allowedTypes || allowedTypes.includes('prescriptions') || allowedTypes.includes('prescription'))
+        ? this.dataSource.getRepository(PrescriptionEntity).find({
+            where: patientUserId ? [{ patientId }, { userId: patientUserId }] : [{ patientId }],
+            relations: ['doctor', 'doctor.user', 'clinic', 'branch', 'branch.clinic', 'items'],
+            order: { prescriptionDate: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading prescriptions: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Notes
+      (!allowedTypes || allowedTypes.includes('notes') || allowedTypes.includes('note'))
+        ? this.dataSource.getRepository(NoteEntity).find({
+            where: { patientId },
+            relations: ['doctor', 'doctor.user', 'user', 'branch', 'branch.clinic'],
+            order: { createdAt: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading notes: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Ancillary Orders
+      (!allowedTypes || allowedTypes.includes('orders') || allowedTypes.includes('order'))
+        ? this.dataSource.getRepository(AncillaryOrderEntity).find({
+            where: { patientId },
+            relations: ['requester'],
+            order: { createdAt: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading orders: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Documents
+      (!allowedTypes || allowedTypes.includes('documents') || allowedTypes.includes('document'))
+        ? this.dataSource.getRepository(MedicalDocumentEntity).find({
+            where: patientUserId ? [{ patientId }, { userId: patientUserId }] : [{ patientId }],
+            relations: ['uploader', 'branch', 'branch.clinic'],
+            order: { documentDate: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading documents: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Visit Letters
+      (!allowedTypes || allowedTypes.includes('letters') || allowedTypes.includes('letter'))
+        ? this.dataSource.getRepository(VisitLetterEntity).find({
+            where: { patientId },
+            relations: ['doctor', 'doctor.user', 'visit'],
+            order: { createdAt: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading letters: ${err.message}`);
+            return [];
+          })
+        : [],
+
+      // Inpatient Admissions (no clinic/branch relation in entity, resolved via clinicId)
+      (!allowedTypes || allowedTypes.includes('admissions') || allowedTypes.includes('admission'))
+        ? this.dataSource.getRepository(InpatientAdmissionEntity).find({
+            where: { patientId },
+            order: { admissionDate: 'DESC' },
+          }).catch((err) => {
+            this.logger.warn(`Error loading admissions: ${err.message}`);
+            return [];
+          })
+        : [],
+    ]);
+
+    // 4. Batch load Order details and results so doctors can see them
+    const orderIds = orders.map((o) => o.id).filter(Boolean);
+    const radDetailsMap = new Map<string, RadiologyOrderDetailEntity>();
+    const labDetailsMap = new Map<string, LabOrderDetailEntity>();
+    const radResultsMap = new Map<string, RadiologyResultEntity>();
+    const labResultsMap = new Map<string, LabResultEntity>();
+    const docRequestsMap = new Map<string, PatientDocumentRequestEntity>();
+
+    if (orderIds.length > 0 && this.dataSource) {
+      try {
+        const [radDetails, labDetails, radResults, labResults, docRequests] = await Promise.all([
+          this.dataSource.getRepository(RadiologyOrderDetailEntity).find({ where: { orderId: In(orderIds) } }).catch(() => []),
+          this.dataSource.getRepository(LabOrderDetailEntity).find({ where: { orderId: In(orderIds) } }).catch(() => []),
+          this.dataSource.getRepository(RadiologyResultEntity).find({ where: { orderId: In(orderIds) }, relations: ['radiologist'] }).catch(() => []),
+          this.dataSource.getRepository(LabResultEntity).find({ where: { orderId: In(orderIds) }, relations: ['performedBy'] }).catch(() => []),
+          this.dataSource.getRepository(PatientDocumentRequestEntity).find({ where: { orderId: In(orderIds) } }).catch(() => []),
+        ]);
+        radDetails.forEach((d) => radDetailsMap.set(d.orderId, d));
+        labDetails.forEach((d) => labDetailsMap.set(d.orderId, d));
+        radResults.forEach((r) => radResultsMap.set(r.orderId, r));
+        labResults.forEach((r) => labResultsMap.set(r.orderId, r));
+        docRequests.forEach((dr) => docRequestsMap.set(dr.orderId, dr));
+      } catch (e: any) {
+        this.logger.warn(`Error loading order details/results: ${e.message}`);
+      }
+    }
+
+    // 5. Batch resolve clinic names across all entities
+    const referencedClinicIds = new Set<string>();
+    visits.forEach((v) => { if (v.clinicId) referencedClinicIds.add(v.clinicId); });
+    prescriptions.forEach((p) => { if (p.clinicId) referencedClinicIds.add(p.clinicId); });
+    admissions.forEach((a) => { if (a.clinicId) referencedClinicIds.add(a.clinicId); });
+    orders.forEach((o) => {
+      if (o.clinicId) referencedClinicIds.add(o.clinicId);
+      if (o.destinationClinicId) referencedClinicIds.add(o.destinationClinicId);
+      if (o.orderingClinicId) referencedClinicIds.add(o.orderingClinicId);
+    });
+    documents.forEach((d) => {
+      if (d.branch?.clinicId) referencedClinicIds.add(d.branch.clinicId);
+    });
+
+    const clinicMap = new Map<string, string>();
+    if (referencedClinicIds.size > 0 && this.dataSource) {
+      try {
+        const clinics = await this.dataSource.getRepository(ClinicEntity).find({
+          where: { id: In(Array.from(referencedClinicIds)) },
+          select: ['id', 'name'],
+        });
+        clinics.forEach((c) => {
+          if (c.name) clinicMap.set(c.id, c.name);
+        });
+      } catch (e: any) {
+        this.logger.warn(`Could not load clinic names: ${e.message}`);
+      }
+    }
+
+    const cleanHtml = (raw: string | null | undefined): string => {
+      if (!raw) return '';
+      return raw
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
+
+    // Map Visits (Only External)
+    visits.forEach((visit) => {
+      const isOwn = visit.clinicId ? userClinicIds.has(visit.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+
+      const d = visit.visitDate || (visit as any).createdAt;
+      const doctorName = visit.doctor?.user
+        ? `Dr. ${visit.doctor.user.firstName || ''} ${visit.doctor.user.lastName || ''}`.trim()
+        : 'Médecin traitant';
+      const clinicName = visit.clinic?.name || visit.branch?.clinic?.name || (visit.clinicId ? clinicMap.get(visit.clinicId) : null) || 'Clinique externe';
+      const cleanComplaint = cleanHtml(visit.chiefComplaint);
+      const cleanNotes = cleanHtml(visit.notes);
+
+      items.push({
+        id: visit.id,
+        type: 'VISIT',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: cleanComplaint || `Consultation (${visit.visitType || 'Standard'})`,
+        summary: cleanNotes
+          ? (cleanNotes.length > 180 ? cleanNotes.slice(0, 180) + '...' : cleanNotes)
+          : (cleanComplaint || 'Consultation médicale'),
+        category: visit.visitType,
+        status: visit.status,
+        visibility: 'OPEN',
+        authorName: doctorName,
+        authorSpecialty: visit.doctor?.specialization,
+        clinicName,
+        clinicId: visit.clinicId,
+        branchId: visit.branchId,
+        isOwnClinic: false,
+        payload: {
+          chiefComplaint: cleanComplaint,
+          notes: cleanNotes,
+          rawNotes: visit.notes,
+          diagnosis: visit.diagnosis || [],
+          structuredDiagnosis: visit.structuredDiagnosis || [],
+          chronicConditions: visit.chronicConditions || [],
+          vitals: visit.vitals || null,
+          medications: visit.medications || [],
+          procedures: visit.procedures || [],
+          followUpDate: visit.followUpDate,
+          durationMinutes: visit.durationMinutes,
+          status: visit.status,
+          attachmentUrls: visit.attachmentUrls || [],
+        },
+      });
+    });
+
+    // Map Prescriptions (Only External, active/finalized, no revoked)
+    prescriptions.forEach((rx) => {
+      const isOwn = rx.clinicId ? userClinicIds.has(rx.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+      if (['REVOKED', 'CANCELLED'].includes(rx.status)) return; // Exclude revoked/cancelled
+
+      const d = rx.prescriptionDate || rx.createdAt;
+      const doctorName = rx.doctor?.user
+        ? `Dr. ${rx.doctor.user.firstName || ''} ${rx.doctor.user.lastName || ''}`.trim()
+        : 'Médecin prescripteur';
+      const clinicName = rx.clinic?.name || rx.branch?.name || (rx.clinicId ? clinicMap.get(rx.clinicId) : null) || 'Cabinet médical externe';
+      const itemsList = rx.items || [];
+      const medSummary = itemsList.length > 0
+        ? itemsList.map((i: any) => i.medicationName).filter(Boolean).slice(0, 3).join(', ') +
+          (itemsList.length > 3 ? ` (+${itemsList.length - 3} autres)` : '')
+        : (cleanHtml(rx.diagnosis) || `${itemsList.length} médicament(s)`);
+
+      items.push({
+        id: rx.id,
+        type: 'PRESCRIPTION',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: `Ordonnance #${rx.prescriptionNumber || rx.id.slice(0, 8)}`,
+        summary: medSummary,
+        category: rx.prescriptionType,
+        status: rx.status,
+        visibility: 'OPEN',
+        authorName: doctorName,
+        authorSpecialty: rx.doctor?.specialization,
+        clinicName,
+        clinicId: rx.clinicId,
+        branchId: rx.branchId,
+        isOwnClinic: false,
+        payload: {
+          prescriptionNumber: rx.prescriptionNumber,
+          prescriptionDate: rx.prescriptionDate,
+          expiryDate: rx.expiryDate,
+          status: rx.status,
+          prescriptionType: rx.prescriptionType,
+          diagnosis: cleanHtml(rx.diagnosis),
+          notes: cleanHtml(rx.notes),
+          allergies: rx.allergies,
+          itemsCount: itemsList.length,
+          items: itemsList.map((i: any) => ({
+            id: i.id,
+            medicationName: i.medicationName,
+            dosageForm: i.dosageForm || i.medicationForm,
+            dosage: i.dosage,
+            frequency: i.frequency,
+            duration: i.duration,
+            instructions: i.instructions,
+            quantity: i.quantity,
+          })),
+        },
+      });
+    });
+
+    // Map Notes (Only External, finalized only, no drafts, strip HTML from summary)
+    notes.forEach((note) => {
+      const isOwn = note.branch?.clinicId ? userClinicIds.has(note.branch.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+      if (note.isDraft || note.status === 'DRAFT') return; // Exclude drafts
+
+      const d = note.createdAt;
+      const authorName = note.doctor?.user
+        ? `Dr. ${note.doctor.user.firstName || ''} ${note.doctor.user.lastName || ''}`.trim()
+        : (note.user ? `${note.user.firstName || ''} ${note.user.lastName || ''}`.trim() : 'Praticien tiers');
+      const clinicName = note.branch?.clinic?.name || (note.branch?.clinicId ? clinicMap.get(note.branch.clinicId) : null) || (note.branchId ? 'Cabinet médical externe' : 'Pratique médicale libérale');
+      const cleanSummary = cleanHtml(note.summary || note.content);
+      const cleanContent = cleanHtml(note.content);
+
+      items.push({
+        id: note.id,
+        type: 'NOTE',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: note.title || `Note clinique (${note.noteType || 'Consultation'})`,
+        summary: cleanSummary ? (cleanSummary.length > 180 ? cleanSummary.slice(0, 180) + '...' : cleanSummary) : 'Observation clinique',
+        category: note.noteType,
+        status: note.status,
+        visibility: 'OPEN',
+        authorName,
+        authorSpecialty: note.doctor?.specialization,
+        clinicName,
+        branchId: note.branchId,
+        isOwnClinic: false,
+        payload: {
+          title: note.title,
+          content: cleanContent,
+          rawContent: note.content,
+          noteType: note.noteType,
+          summary: cleanSummary,
+          followUpInstructions: cleanHtml(note.followUpInstructions),
+          diagnosisCodes: note.diagnosisCodes || [],
+          nextAppointmentDate: note.nextAppointmentDate,
+          status: note.status,
+        },
+      });
+    });
+
+    // Map Ancillary Orders (Only External, ONLY with results)
+    orders.forEach((ord) => {
+      const isOwn = ord.clinicId ? userClinicIds.has(ord.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+
+      const radResult = radResultsMap.get(ord.id);
+      const labResult = labResultsMap.get(ord.id);
+      const radDetail = radDetailsMap.get(ord.id);
+      const labDetail = labDetailsMap.get(ord.id);
+
+      const docRequest = docRequestsMap.get(ord.id);
+
+      const hasResults =
+        ['RESULT_READY', 'COMPLETED'].includes(ord.status) ||
+        Boolean(radResult && (radResult.findings || radResult.impression || radResult.reportPdfUrl)) ||
+        Boolean(labResult && ((labResult.resultsData && labResult.resultsData.length > 0) || labResult.notes || labResult.pdfUrl)) ||
+        Boolean(docRequest?.uploadedFileUrl);
+
+      if (!hasResults) return; // Exclude orders without results!
+
+      const d = ord.scheduledFor || ord.createdAt;
+      const requesterName = ord.requester
+        ? `${ord.requester.firstName || ''} ${ord.requester.lastName || ''}`.trim()
+        : 'Médecin demandeur';
+
+      const clinicName =
+        ord.externalDestinationName ||
+        ord.externalReferringClinicName ||
+        (ord.destinationClinicId ? clinicMap.get(ord.destinationClinicId) : null) ||
+        (ord.clinicId ? clinicMap.get(ord.clinicId) : null) ||
+        (ord.type === 'LAB' ? 'Laboratoire d\'analyses médicales' : 'Centre d\'imagerie médicale');
+
+      items.push({
+        id: ord.id,
+        type: 'ORDER',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: radDetail?.bodyRegion
+          ? `${radDetail.modality || ord.type} - ${radDetail.bodyRegion}`
+          : (labDetail?.requestedTests?.length
+              ? labDetail.requestedTests.map((t: any) => t.testName || t.name || t).filter(Boolean).slice(0, 2).join(', ')
+              : `Résultat ${ord.type} (${ord.accessionNumber || ord.id.slice(0, 8)})`),
+        summary: cleanHtml(ord.clinicalIndication) || (radResult?.impression ? cleanHtml(radResult.impression) : `Résultats d'examen ${ord.type} disponibles`),
+        category: ord.type,
+        status: ord.status,
+        visibility: 'OPEN',
+        authorName: requesterName,
+        clinicName,
+        clinicId: ord.clinicId,
+        branchId: ord.branchId,
+        isOwnClinic: false,
+        payload: {
+          accessionNumber: ord.accessionNumber,
+          type: ord.type,
+          status: ord.status,
+          priority: ord.priority,
+          clinicalIndication: cleanHtml(ord.clinicalIndication),
+          specialInstructions: cleanHtml(ord.specialInstructions),
+          destinationMode: ord.destinationMode,
+          isStat: ord.isStat,
+          radiologyDetail: radDetail ? {
+            modality: radDetail.modality,
+            bodyRegion: radDetail.bodyRegion,
+            laterality: radDetail.laterality,
+            contrastRequired: radDetail.contrastRequired,
+            contrastAgent: radDetail.contrastAgent,
+          } : null,
+          labDetail: labDetail ? {
+            requestedTests: labDetail.requestedTests || [],
+            specimenType: labDetail.specimenType,
+            collectionMethod: labDetail.collectionMethod,
+            fastingRequired: labDetail.fastingRequired,
+          } : null,
+          radiologyResult: radResult ? {
+            findings: cleanHtml(radResult.findings),
+            impression: cleanHtml(radResult.impression),
+            recommendations: cleanHtml(radResult.recommendations),
+            reportPdfUrl: radResult.reportPdfUrl,
+            reportStatus: radResult.reportStatus,
+            isCritical: radResult.isCritical,
+            criticalFindingNote: radResult.criticalFindingNote,
+            radiologistName: radResult.radiologist ? `Dr. ${radResult.radiologist.firstName || ''} ${radResult.radiologist.lastName || ''}`.trim() : null,
+            finalizedAt: radResult.finalizedAt,
+          } : null,
+          labResult: labResult ? {
+            resultsData: labResult.resultsData || [],
+            pdfUrl: labResult.pdfUrl,
+            notes: cleanHtml(labResult.notes),
+            hasCriticalValues: labResult.hasCriticalValues,
+            performedByName: labResult.performedBy ? `${labResult.performedBy.firstName || ''} ${labResult.performedBy.lastName || ''}`.trim() : null,
+            interpretedAt: labResult.interpretedAt,
+          } : null,
+          // PATIENT_DOCUMENT_REQUEST result: the uploaded file URL
+          documentRequestUrl: docRequest?.uploadedFileUrl || null,
+          documentRequestTitle: docRequest?.requestTitle || null,
+          documentRequestUploadedAt: docRequest?.uploadedAt || null,
+        },
+      });
+    });
+
+    // Map Documents (Only External, with server-enforced access control)
+    documents.forEach((doc) => {
+      const isOwn = doc.branch?.clinicId ? userClinicIds.has(doc.branch.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+
+      const d = doc.documentDate || doc.createdAt;
+
+      let authorName = 'Non spécifié';
+      if (doc.uploader) {
+        const fullName = `${doc.uploader.firstName || ''} ${doc.uploader.lastName || ''}`.trim();
+        if (doc.uploaderType === 'DOCTOR' || doc.uploader.role === 'DOCTOR') {
+          authorName = `Dr. ${fullName}`;
+        } else if (doc.uploaderType === 'PATIENT' || doc.userId === doc.uploaderId || doc.uploader.role === 'PATIENT') {
+          authorName = fullName ? `${fullName} (Patient)` : 'Patient';
+        } else {
+          authorName = fullName;
+        }
+      } else if (doc.uploaderType === 'PATIENT' || doc.userId === doc.uploaderId) {
+        authorName = 'Patient (Import direct)';
+      }
+
+      let clinicName = doc.branch?.clinic?.name;
+      if (!clinicName && doc.branch?.clinicId) {
+        clinicName = clinicMap.get(doc.branch.clinicId);
+      }
+      if (!clinicName) {
+        if (doc.uploaderType === 'PATIENT' || doc.userId === doc.uploaderId || doc.uploader?.role === 'PATIENT') {
+          clinicName = 'Dossier Personnel du Patient';
+        } else if (doc.uploaderType === 'DOCTOR' || doc.uploader?.role === 'DOCTOR') {
+          clinicName = doc.uploader ? `Cabinet Dr. ${doc.uploader.lastName || doc.uploader.firstName}` : 'Cabinet Médical';
+        } else if (doc.uploaderType === 'LAB') {
+          clinicName = 'Laboratoire d\'analyses médicales';
+        } else if (doc.uploaderType === 'CLINIC') {
+          clinicName = 'Clinique externe';
+        } else {
+          clinicName = 'Dossier Médical Externe';
+        }
+      }
+
+      const isOwner = (doc.uploaderId && doc.uploaderId === currentUserId) || (doc.userId && doc.userId === currentUserId);
+      const isPermitted = permittedDocIds.has(doc.id);
+      const isPublic = doc.securityLevel === 'PUBLIC';
+
+      // LOCKED: Any non-public document where user is NOT owner and NOT permitted
+      const isLocked = !isPublic && !isOwner && !isPermitted;
+
+      if (isLocked) {
+        // LOCKED STUB — Zero sensitive data/URLs, but clear metadata for clinical awareness
+        items.push({
+          id: doc.id,
+          type: 'DOCUMENT',
+          date: formatDate(d),
+          timestamp: d ? new Date(d).getTime() : 0,
+          title: doc.title || 'Document médical externe protégé',
+          summary: cleanHtml(doc.description) || 'Document confidentiel protégé — demande d’accès ou accès d’urgence requis',
+          category: doc.documentType,
+          status: 'LOCKED',
+          visibility: 'LOCKED',
+          isConfidential: true,
+          authorName,
+          clinicName,
+          clinicId: doc.branch?.clinicId,
+          branchId: doc.branchId,
+          isOwnClinic: false,
+          payload: {
+            documentId: doc.id,
+            documentType: doc.documentType,
+            securityLevel: doc.securityLevel,
+            fileExtension: doc.fileExtension,
+            fileSize: doc.fileSize,
+            description: cleanHtml(doc.description),
+            tags: doc.tags || [],
+            isLocked: true,
+          },
+        });
+      } else {
+        // OPEN document
+        items.push({
+          id: doc.id,
+          type: 'DOCUMENT',
+          date: formatDate(d),
+          timestamp: d ? new Date(d).getTime() : 0,
+          title: doc.title || `Document ${doc.documentType}`,
+          summary: cleanHtml(doc.description) || `${doc.documentType} (${doc.fileExtension?.toUpperCase() || 'Fichier'})`,
+          category: doc.documentType,
+          status: 'OPEN',
+          visibility: 'OPEN',
+          isConfidential: doc.securityLevel !== 'PUBLIC',
+          authorName,
+          clinicName,
+          clinicId: doc.branch?.clinicId,
+          branchId: doc.branchId,
+          isOwnClinic: false,
+          payload: {
+            documentId: doc.id,
+            documentType: doc.documentType,
+            fileUrl: doc.fileUrl,
+            thumbnailUrl: doc.thumbnailUrl,
+            fileSize: doc.fileSize,
+            fileExtension: doc.fileExtension,
+            securityLevel: doc.securityLevel,
+            isVerified: doc.isVerified,
+            description: cleanHtml(doc.description),
+            tags: doc.tags || [],
+            isLocked: false,
+          },
+        });
+      }
+    });
+
+    // Map Visit Letters (Only External)
+    letters.forEach((ltr) => {
+      const isOwn = ltr.clinicId ? userClinicIds.has(ltr.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+
+      const d = ltr.createdAt;
+      const authorName = ltr.doctor?.user
+        ? `Dr. ${ltr.doctor.user.firstName || ''} ${ltr.doctor.user.lastName || ''}`.trim()
+        : 'Médecin traitant';
+      const clinicName = ltr.visit?.clinic?.name || (ltr.clinicId ? clinicMap.get(ltr.clinicId) : null) || 'Établissement médical externe';
+      const cleanBody = cleanHtml(ltr.body);
+
+      items.push({
+        id: ltr.id,
+        type: 'LETTER',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: ltr.title || `Courrier médical (${ltr.category || 'Général'})`,
+        summary: cleanBody ? (cleanBody.length > 180 ? cleanBody.slice(0, 180) + '...' : cleanBody) : 'Courrier médical émis',
+        category: ltr.category,
+        status: 'ISSUED',
+        visibility: 'OPEN',
+        authorName,
+        clinicName,
+        clinicId: ltr.clinicId,
+        isOwnClinic: false,
+        payload: {
+          category: ltr.category,
+          title: ltr.title,
+          body: cleanBody,
+          rawBody: ltr.body,
+          variables: ltr.variables || {},
+        },
+      });
+    });
+
+    // Map Inpatient Admissions (Only External)
+    admissions.forEach((adm) => {
+      const isOwn = adm.clinicId ? userClinicIds.has(adm.clinicId) : false;
+      if (isOwn) return; // Only external facilities
+
+      const d = adm.admissionDate;
+      const clinicName = (adm.clinicId ? clinicMap.get(adm.clinicId) : null) || 'Établissement Hospitalier externe';
+
+      items.push({
+        id: adm.id,
+        type: 'ADMISSION',
+        date: formatDate(d),
+        timestamp: d ? new Date(d).getTime() : 0,
+        title: `Hospitalisation ${adm.roomNumber ? `(Chambre ${adm.roomNumber})` : ''}`,
+        summary: cleanHtml(adm.treatmentPlan) || `Séjour hospitalier (${adm.status})`,
+        category: 'HOSPITALISATION',
+        status: adm.status,
+        visibility: 'OPEN',
+        authorName: 'Équipe hospitalière externe',
+        clinicName,
+        clinicId: adm.clinicId,
+        branchId: adm.branchId,
+        isOwnClinic: false,
+        payload: {
+          roomNumber: adm.roomNumber,
+          bedNumber: adm.bedNumber,
+          admissionDate: adm.admissionDate,
+          dischargeDate: adm.dischargeDate,
+          treatmentPlan: cleanHtml(adm.treatmentPlan),
+          status: adm.status,
+        },
+      });
+    });
+
+    // Sort: Default DESC (last to first / newest first)
+    items.sort((a, b) => {
+      if (requestedSort === 'ASC') {
+        return a.timestamp - b.timestamp;
+      }
+      return b.timestamp - a.timestamp;
+    });
+
+    // Clinical Summary at a glance (computed before filtering so doctor always sees full picture)
+    const latestVisit = visits[0];
+    const latestVisitWithVitals = visits.find((v) => v.vitals && Object.keys(v.vitals).length > 0);
+    const activeMeds = new Map<string, any>();
+    prescriptions
+      .filter((rx) => rx.status === 'ACTIVE')
+      .forEach((rx) => {
+        (rx.items || []).forEach((item: any) => {
+          if (item.medicationName && !activeMeds.has(item.medicationName.toLowerCase())) {
+            activeMeds.set(item.medicationName.toLowerCase(), {
+              name: item.medicationName,
+              dosage: item.dosage,
+              form: item.dosageForm || item.medicationForm,
+              prescribedAt: rx.prescriptionDate || rx.createdAt,
+              doctor: rx.doctor?.user ? `Dr. ${rx.doctor.user.lastName || ''}`.trim() : '',
+            });
+          }
+        });
+      });
+
+    const summary = {
+      bloodType: patient.bloodType,
+      allergies: patient.allergies || [],
+      chronicConditions: patient.chronicConditions || [],
+      totalEncounters: items.length,
+      counts: {
+        all: items.length,
+        visits: visits.length,
+        prescriptions: prescriptions.length,
+        notes: notes.length,
+        orders: orders.length,
+        documents: documents.length,
+        letters: letters.length,
+        admissions: admissions.length,
+        external: items.filter((i) => !i.isOwnClinic).length,
+        ownClinic: items.filter((i) => i.isOwnClinic).length,
+      },
+      lastVisit: latestVisit
+        ? {
+            date: latestVisit.visitDate || (latestVisit as any).createdAt,
+            doctorName: latestVisit.doctor?.user
+              ? `Dr. ${latestVisit.doctor.user.firstName || ''} ${latestVisit.doctor.user.lastName || ''}`.trim()
+              : null,
+            clinicName: latestVisit.clinic?.name || latestVisit.branch?.name || null,
+            chiefComplaint: latestVisit.chiefComplaint || null,
+          }
+        : null,
+      recentVitals: latestVisitWithVitals?.vitals || null,
+      activeMedications: Array.from(activeMeds.values()),
+      clinicsInvolved: Array.from(new Set(items.map((i) => i.clinicName).filter(Boolean))),
+    };
+
+    // Filter by source: 'all' | 'clinic' | 'external'
+    let filtered = items;
+    if (options.source === 'clinic') {
+      filtered = filtered.filter((i) => i.isOwnClinic);
+    } else if (options.source === 'external') {
+      filtered = filtered.filter((i) => !i.isOwnClinic);
+    }
+
+    // Filter by searchTerm if provided
+    if (options.searchTerm?.trim()) {
+      const q = options.searchTerm.trim().toLowerCase();
+      filtered = filtered.filter(
+        (i) =>
+          i.title?.toLowerCase().includes(q) ||
+          i.summary?.toLowerCase().includes(q) ||
+          i.authorName?.toLowerCase().includes(q) ||
+          i.clinicName?.toLowerCase().includes(q) ||
+          i.category?.toLowerCase().includes(q) ||
+          (i.payload?.diagnosis && JSON.stringify(i.payload.diagnosis).toLowerCase().includes(q)),
+      );
+    }
+
+    // Paginate
+    const total = filtered.length;
+    const startIndex = (page - 1) * limit;
+    const paginated = filtered.slice(startIndex, startIndex + limit);
+
+    // Audit log
+    if (currentUserId) {
+      try {
+        this.dataSource.query(
+          `INSERT INTO permission_audit_log (id, action, changed_by, "changedAt", "newValues")
+           VALUES (gen_random_uuid(), 'EHR_HISTORY_VIEW', $1, NOW(), $2)`,
+          [
+            currentUserId,
+            JSON.stringify({
+              patientId,
+              itemsCount: paginated.length,
+              total,
+              source: options.source || 'all',
+            }),
+          ],
+        ).catch(() => {});
+      } catch {}
+    }
+
+    return {
+      data: paginated,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+      summary,
+    };
+  }
 }
+

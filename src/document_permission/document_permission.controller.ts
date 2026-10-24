@@ -29,9 +29,12 @@ import { GrantPermissionDto } from './dto/grant-permission.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { RequestPermissionDto } from './dto/request-permission.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
 
 @Controller('permissions')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
 export class DocumentPermissionController {
   constructor(
     private readonly permissionService: DocumentPermissionService,
@@ -175,7 +178,27 @@ export class DocumentPermissionController {
   }
 
   @Post('emergency-access/initiate')
-  async initiateEmergencyAccess(@Body() body: EmergencyAccessDto) {
+  @Roles(
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.CLINIC_ADMIN,
+    role_type.ADMIN,
+    role_type.SUPER_ADMIN,
+  )
+  async initiateEmergencyAccess(
+    @Req() req: Request,
+    @Body() body: EmergencyAccessDto,
+  ) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientIp =
+      (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : null) ||
+      req.socket?.remoteAddress ||
+      req.ip ||
+      '127.0.0.1';
+
+    if (!body.ipAddress || body.ipAddress === '0.0.0.0') {
+      body.ipAddress = clientIp;
+    }
     return this.emergencyAccessService.initiateEmergencyAccess(body);
   }
 
