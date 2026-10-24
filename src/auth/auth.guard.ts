@@ -73,14 +73,22 @@ export class AuthGuard implements CanActivate {
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
     if (type === 'Bearer' && token) return token;
 
-    // 2. Fallback to query string (for SSE/EventSource)
-    if (request.query?.token) {
-      return request.query.token;
-    }
-
-    // 3. Fallback to httpOnly cookie
+    // 2. Fallback to httpOnly cookie
     if (request.cookies?.access_token) {
       return request.cookies.access_token;
+    }
+
+    // 3. Fallback to query string ONLY for SSE / EventSource endpoints
+    // Restricting query tokens prevents leaking JWTs via URLs, access logs, and referers
+    if (request.query?.token) {
+      const isSseRequest =
+        request.headers.accept?.includes('text/event-stream') ||
+        request.path?.includes('/sse') ||
+        request.path?.includes('/events') ||
+        request.path?.includes('/stream');
+      if (isSseRequest) {
+        return request.query.token;
+      }
     }
 
     return null;

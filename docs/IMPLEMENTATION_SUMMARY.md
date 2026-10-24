@@ -53,6 +53,26 @@ POST   /patient/:id/restore               - Restore patient
 - ✅ Archive clinic record after merge
 - ✅ Unlink patient from user (keeps clinic record)
 - ✅ Prevent duplicate patient records
+- ✅ Migrate `medical_document` userId during all account-linking paths
+- ✅ Migrate `medical_record` userId during all account-linking paths
+- ✅ Migrate `prescription` userId during all account-linking paths (backfills so patient sees old Rx in their app)
+- ✅ `mergeClinicPatientWithUser` now also migrates docs, records, and prescriptions (previously skipped)
+
+**Data migrated when no-account patient → gets account**:
+
+| Entity | FK | Migrated? | Notes |
+|--------|-----|-----------|-------|
+| `medical_document` | `userId` | ✅ Yes | Backfilled on all 3 paths |
+| `medical_record` | `userId` | ✅ Yes | Backfilled on all 3 paths |
+| `prescription` | `userId` | ✅ Yes | Backfilled on all 3 paths |
+| `note` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `visit` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `vitals_log` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `billing_invoice` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `ancillary_order` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `service_request` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `queue_ticket` | `patientId` | ✅ Auto | FK is `patientId` which stays the same |
+| `clinic associations` | junction | ✅ Yes | Migrated via `addClinicAssociation` |
 
 **Process Flow**:
 ```

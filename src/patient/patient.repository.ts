@@ -628,6 +628,17 @@ export class patientRepository {
   }
 
   /**
+   * Get all active doctor IDs for a patient
+   */
+  async getDoctorIdsForPatient(patientId: string): Promise<string[]> {
+    const associations = await this.patientDoctorRepository.find({
+      where: { patientId, isActive: true },
+      select: ['doctorId'],
+    });
+    return associations.map((a) => a.doctorId);
+  }
+
+  /**
    * Check if a specific clinic has access to a patient via junction table
    */
   async hasClinicAccess(patientId: string, clinicId: string): Promise<boolean> {

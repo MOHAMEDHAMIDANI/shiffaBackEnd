@@ -4,7 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as crypto from 'crypto';
 import { VisitEntity } from './entity/visit.entity';
@@ -358,6 +358,64 @@ export class VisitService {
     await this.letterRepo.delete(letterId);
   }
 
+  /**
+   * Create a letter directly linked to a patient (no visit required).
+   * The visitId will be null on the record.
+   */
+  async createStandaloneLetter(
+    clinicId: string,
+    userId: string,
+    dto: CreateVisitLetterDto & { doctorId?: string },
+  ): Promise<VisitLetterEntity> {
+    const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const qrToken = `LET-${Date.now().toString(36).toUpperCase()}-${randomHex}`;
+
+    const letter = this.letterRepo.create({
+      ...dto,
+      clinicId,
+      patientId: dto.patientId,
+      visitId: null as any,
+      doctorId: dto.doctorId || undefined,
+      createdById: userId,
+      updatedById: userId,
+      qrToken,
+      includeInReport: dto.includeInReport ?? false,
+    });
+    return this.letterRepo.save(letter);
+  }
+
+  /** All letters for a given patient (across all visits + standalone) */
+  async getLettersByPatient(
+    clinicId?: string,
+    patientId?: string,
+    branchId?: string,
+  ): Promise<VisitLetterEntity[]> {
+    const qb = this.letterRepo
+      .createQueryBuilder('letter')
+      .leftJoinAndSelect('letter.visit', 'visit')
+      .leftJoinAndSelect('letter.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'doctorUser')
+      .where('(letter.patientId = :patientId OR visit.patientId = :patientId)', {
+        patientId,
+      });
+
+    if (branchId) {
+      qb.andWhere('(visit.branchId = :branchId OR visit.branchId IS NULL)', {
+        branchId,
+      });
+    }
+
+    if (clinicId) {
+      qb.andWhere(
+        '(letter.clinicId = :clinicId OR visit.clinicId = :clinicId OR letter.clinicId IS NULL)',
+        { clinicId },
+      );
+    }
+
+    qb.orderBy('letter.createdAt', 'DESC');
+    return qb.getMany();
+  }
+
   async getVisitReportData(clinicId: string, id: string) {
     const visit = await this.findOne(clinicId, id);
     const [letters, medicalDocuments, note] = await Promise.all([
@@ -443,5 +501,87 @@ export class VisitService {
       issuedAt: letter.createdAt,
       verifiedAt: new Date().toISOString(),
     };
+  }
+
+  /** Patient portal: completed visits visible to the patient, scoped by branch */
+  async getVisitsForPatientPortal(patientId: string, branchId?: string) {
+    const qb = this.visitRepo
+      .createQueryBuilder('v')
+      .leftJoinAndSelect('v.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .where('v.patientId = :patientId', { patientId })
+      .andWhere('v.status = :status', { status: visit_status.COMPLETED });
+
+    if (branchId) {
+      qb.andWhere('v.branchId = :branchId', { branchId });
+    }
+
+    qb.orderBy('v.visitDate', 'DESC').take(50);
+
+    const visits = await qb.getMany();
+    const visitIds = visits.map((v) => v.id);
+    const lettersByVisit: Record<string, any[]> = {};
+    const docsByVisit: Record<string, any[]> = {};
+    if (visitIds.length > 0) {
+      const letters = await this.letterRepo.find({
+        where: { visitId: In(visitIds) },
+        order: { createdAt: 'ASC' },
+      });
+      letters.forEach((l) => {
+        if (!lettersByVisit[l.visitId]) lettersByVisit[l.visitId] = [];
+        lettersByVisit[l.visitId].push({
+          id: l.id,
+          title: l.title,
+          category: l.category,
+          body: l.body,
+          createdAt: l.createdAt,
+        });
+      });
+
+      const docs = await this.medicalDocRepo.find({
+        where: { visitId: In(visitIds), isArchived: false },
+        order: { createdAt: 'ASC' },
+      });
+      docs.forEach((d) => {
+        if (!docsByVisit[d.visitId]) docsByVisit[d.visitId] = [];
+        docsByVisit[d.visitId].push({
+          id: d.id,
+          title: d.title,
+          documentType: d.documentType,
+          fileUrl: d.fileUrl,
+          fileExtension: d.fileExtension,
+          createdAt: d.createdAt,
+        });
+      });
+    }
+
+    return visits.map((v) => ({
+      id: v.id,
+      visitDate: v.visitDate,
+      visitType: v.visitType,
+      status: v.status,
+      chiefComplaint: v.chiefComplaint,
+      notes: v.notes,
+      diagnosis: v.diagnosis ?? [],
+      structuredDiagnosis: v.structuredDiagnosis ?? [],
+      chronicConditions: v.chronicConditions ?? [],
+      vitals: v.vitals,
+      medications: v.medications ?? [],
+      procedures: v.procedures ?? [],
+      referrals: v.referrals ?? [],
+      attachmentUrls: v.attachmentUrls ?? [],
+      letters: lettersByVisit[v.id] ?? [],
+      documents: docsByVisit[v.id] ?? [],
+      followUpDate: v.followUpDate,
+      durationMinutes: v.durationMinutes,
+      doctor: v.doctor?.user
+        ? {
+            firstName: v.doctor.user.firstName,
+            lastName: v.doctor.user.lastName,
+          }
+        : null,
+      branchId: v.branchId,
+      createdAt: v.createdAt,
+    }));
   }
 }

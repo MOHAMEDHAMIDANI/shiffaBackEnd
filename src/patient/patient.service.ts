@@ -4,9 +4,12 @@ import {
   NotFoundException,
   ConflictException,
   Inject,
+  Optional,
   forwardRef,
   Logger,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { patientRepository } from './patient.repository';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -17,8 +20,11 @@ import { PatientEntity } from './entity/patient.entity';
 import { UserRepository } from 'src/user/user.repository';
 import { MedicalDocumentRepository } from 'src/medical_document/medical_document.repository';
 import { MedicalRecordRepository } from 'src/medical_record/medical_record.repository';
+import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
 import { role_type, notification_category } from 'src/common/enum/all.enum';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+
+import { PatientsGateway } from './patients.gateway';
 
 import { EmailChannel } from 'src/notification/channels/email.channel';
 
@@ -34,6 +40,10 @@ export class PatientService {
     private readonly recordRepository: MedicalRecordRepository,
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly emailChannel: EmailChannel,
+    @InjectRepository(PrescriptionEntity)
+    private readonly prescriptionRepo: Repository<PrescriptionEntity>,
+    @Optional()
+    private readonly patientsGateway?: PatientsGateway,
   ) {}
 
   /**
@@ -71,6 +81,7 @@ export class PatientService {
    */
   async createClinicPatient(
     createClinicPatientDto: CreateClinicPatientDto,
+    actorUserId?: string,
   ): Promise<PatientEntity> {
     if (!createClinicPatientDto.clinicId) {
       throw new BadRequestException(
@@ -98,6 +109,17 @@ export class PatientService {
         branchId,
       );
     }
+
+    // Emit real-time event AFTER successful DB commit
+    this.patientsGateway?.emitPatientEvent('patient:created', {
+      patientId: patient.id,
+      clinicId: createClinicPatientDto.clinicId,
+      branchId: branchId || undefined,
+      doctorId: createClinicPatientDto.doctorId,
+      patientName: `${patient.firstName} ${patient.lastName}`.trim(),
+      hasAccount: false,
+      actorUserId,
+    });
 
     return patient;
   }
@@ -160,6 +182,7 @@ export class PatientService {
   async updatePatient(
     patientId: string,
     updatePatientDto: UpdatePatientDto,
+    actorUserId?: string,
   ): Promise<PatientEntity> {
     const patient = await this.getPatientById(patientId);
 
@@ -170,7 +193,70 @@ export class PatientService {
       );
     }
 
-    return this.patientRepository.updatePatient(patientId, updatePatientDto);
+    const updated = await this.patientRepository.updatePatient(patientId, updatePatientDto);
+
+    // Gather all linked clinics, branches, and doctors for full broadcast coverage
+    const branchIds = new Set<string>();
+    const clinicIds = new Set<string>();
+
+    if (updated.branchId) {
+      branchIds.add(updated.branchId);
+    }
+
+    try {
+      const associatedBranchIds = await this.patientRepository.getClinicIdsForPatient(updated.id);
+      associatedBranchIds.forEach((bId) => branchIds.add(bId));
+
+      for (const bId of branchIds) {
+        const branch = await this.clinicBranchRepository.findById(bId);
+        if (branch?.clinicId) clinicIds.add(branch.clinicId);
+      }
+    } catch (e: any) {
+      this.logger.warn(`Failed resolving branches/clinics for patient update event: ${e.message}`);
+    }
+
+    let doctorIds: string[] = [];
+    try {
+      doctorIds = await this.patientRepository.getDoctorIdsForPatient(updated.id);
+    } catch (e: any) {
+      this.logger.warn(`Failed resolving doctors for patient update event: ${e.message}`);
+    }
+
+    const payloadBase = {
+      patientId: updated.id,
+      patientName: `${updated.firstName} ${updated.lastName}`.trim(),
+      hasAccount: !!updated.userId,
+      actorUserId,
+    };
+
+    // Emit to patient's own room
+    this.patientsGateway?.emitPatientEvent('patient:updated', payloadBase);
+
+    // Emit to all affiliated clinics
+    for (const cId of clinicIds) {
+      this.patientsGateway?.emitPatientEvent('patient:updated', {
+        ...payloadBase,
+        clinicId: cId,
+      });
+    }
+
+    // Emit to all affiliated branches
+    for (const bId of branchIds) {
+      this.patientsGateway?.emitPatientEvent('patient:updated', {
+        ...payloadBase,
+        branchId: bId,
+      });
+    }
+
+    // Emit to all assigned doctors
+    for (const docId of doctorIds) {
+      this.patientsGateway?.emitPatientEvent('patient:updated', {
+        ...payloadBase,
+        doctorId: docId,
+      });
+    }
+
+    return updated;
   }
 
   /**
@@ -253,7 +339,7 @@ export class PatientService {
       };
       await this.patientRepository.updatePatient(existingPatient.id, updateDto);
 
-      // Migrate documents & records from clinic patient to the user
+      // Migrate documents, records & prescriptions from clinic patient to the user
       try {
         const migratedDocs =
           await this.documentRepository.migrateDocumentsToUser(
@@ -262,8 +348,12 @@ export class PatientService {
           );
         const migratedRecords =
           await this.recordRepository.migrateRecordsToUser(patientId, userId);
+        const migratedRx = await this.prescriptionRepo.update(
+          { patientId, userId: null as any },
+          { userId },
+        );
         this.logger.log(
-          `Migrated ${migratedDocs} documents and ${migratedRecords} records from clinic patient ${patientId} to user ${userId}`,
+          `Migrated ${migratedDocs} documents, ${migratedRecords} records and ${migratedRx.affected ?? 0} prescriptions from clinic patient ${patientId} to user ${userId}`,
         );
       } catch (error: any) {
         this.logger.error(
@@ -322,7 +412,7 @@ export class PatientService {
       );
     }
 
-    // Migrate documents and records from patientId to the new userId
+    // Migrate documents, records & prescriptions from patientId to the new userId
     try {
       const migratedDocs = await this.documentRepository.migrateDocumentsToUser(
         patientId,
@@ -332,8 +422,12 @@ export class PatientService {
         patientId,
         userId,
       );
+      const migratedRx = await this.prescriptionRepo.update(
+        { patientId, userId: null as any },
+        { userId },
+      );
       this.logger.log(
-        `Migrated ${migratedDocs} documents and ${migratedRecords} records from patient ${patientId} to user ${userId}`,
+        `Migrated ${migratedDocs} documents, ${migratedRecords} records and ${migratedRx.affected ?? 0} prescriptions from patient ${patientId} to user ${userId}`,
       );
     } catch (error: any) {
       this.logger.error(
@@ -418,6 +512,30 @@ export class PatientService {
       );
     }
 
+    // Migrate documents, records & prescriptions from clinic patient to the user
+    // (mergeClinicPatientWithUser previously skipped this step)
+    try {
+      const migratedDocs = await this.documentRepository.migrateDocumentsToUser(
+        clinicPatientId,
+        userId,
+      );
+      const migratedRecords = await this.recordRepository.migrateRecordsToUser(
+        clinicPatientId,
+        userId,
+      );
+      const migratedRx = await this.prescriptionRepo.update(
+        { patientId: clinicPatientId, userId: null as any },
+        { userId },
+      );
+      this.logger.log(
+        `mergeClinicPatientWithUser: Migrated ${migratedDocs} docs, ${migratedRecords} records and ${migratedRx.affected ?? 0} prescriptions for patient ${clinicPatientId}`,
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to migrate data during mergeClinicPatientWithUser for patient ${clinicPatientId}: ${error.message}`,
+      );
+    }
+
     // Archive the clinic patient record
     await this.patientRepository.archivePatient(clinicPatientId);
 
@@ -480,6 +598,7 @@ export class PatientService {
    */
   async createPatientWithUser(
     dto: CreatePatientWithUserDto,
+    actorUserId?: string,
   ): Promise<{ user: any; patient: PatientEntity }> {
     // 1 – Validate no duplicate user
     const existingUser = await this.userRepository.findOneByEmailOrPhone(
@@ -572,6 +691,17 @@ export class PatientService {
         );
     }
 
+    // Emit real-time event AFTER successful DB commit
+    this.patientsGateway?.emitPatientEvent('patient:created', {
+      patientId: patient.id,
+      clinicId: dto.clinicId,
+      branchId: branchId || undefined,
+      doctorId: dto.doctorId,
+      patientName: `${patient.firstName} ${patient.lastName}`.trim(),
+      hasAccount: true,
+      actorUserId,
+    });
+
     return { user: newUser, patient };
   }
 
@@ -584,6 +714,7 @@ export class PatientService {
     clinicId?: string,
     branchId?: string,
     doctorId?: string,
+    actorUserId?: string,
   ): Promise<PatientEntity> {
     const user = await this.userRepository.findOneById(userId);
     if (!user) {
@@ -622,7 +753,20 @@ export class PatientService {
       await this.patientRepository.addDoctorAssociation(patient.id, doctorId);
     }
 
-    return this.patientRepository.findPatientById(patient.id);
+    const finalPatient = await this.patientRepository.findPatientById(patient.id);
+
+    // Emit real-time event AFTER successful DB commit
+    this.patientsGateway?.emitPatientEvent('patient:created', {
+      patientId: finalPatient.id,
+      clinicId: clinicId || undefined,
+      branchId: branchId || undefined,
+      doctorId: doctorId,
+      patientName: `${finalPatient.firstName} ${finalPatient.lastName}`.trim(),
+      hasAccount: true,
+      actorUserId,
+    });
+
+    return finalPatient;
   }
 
   /**
@@ -678,7 +822,7 @@ export class PatientService {
       );
     }
 
-    // 5 – Migrate documents & records
+    // 5 – Migrate documents, records & prescriptions
     try {
       const migratedDocs = await this.documentRepository.migrateDocumentsToUser(
         patientId,
@@ -688,8 +832,12 @@ export class PatientService {
         patientId,
         newUser.id,
       );
+      const migratedRx = await this.prescriptionRepo.update(
+        { patientId, userId: null as any },
+        { userId: newUser.id },
+      );
       this.logger.log(
-        `createAccountForPatient: Migrated ${migratedDocs} docs and ${migratedRecords} records for patient ${patientId}`,
+        `createAccountForPatient: Migrated ${migratedDocs} docs, ${migratedRecords} records and ${migratedRx.affected ?? 0} prescriptions for patient ${patientId}`,
       );
     } catch (error: any) {
       this.logger.error(

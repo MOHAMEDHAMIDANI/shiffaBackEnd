@@ -8,6 +8,7 @@ import {
   Param,
   Query,
   BadRequestException,
+  ForbiddenException,
   ParseIntPipe,
   DefaultValuePipe,
   UseGuards,
@@ -20,6 +21,7 @@ import { CreateMedicalRecordDto } from './dto/create-medical_record.dto';
 import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
 import { MedicalRecordEntity } from './entity/medical_record.entity';
 import { PatientService } from '../patient/patient.service';
+import { PatientAccessGuard, PatientAccess } from '../patient/patient-access.guard';
 
 @Controller('medical-records')
 @UseGuards(AuthGuard)
@@ -29,10 +31,16 @@ export class MedicalRecordController {
     private readonly patientService: PatientService,
   ) {}
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'body', paramName: 'patientId' })
   @Post()
   async createRecord(
     @Body() createDto: CreateMedicalRecordDto,
+    @Req() req: Request,
   ): Promise<MedicalRecordEntity> {
+    if (req.user?.sub) {
+      createDto.createdBy = req.user.sub;
+    }
     return this.recordService.createRecord(createDto);
   }
 
@@ -53,11 +61,6 @@ export class MedicalRecordController {
       return { data: [], total: 0 };
     }
 
-    // Attempt to get patient profile if available, otherwise just query by userId
-    // Note: To match EXACTLY what store does, we just need the backend to return records
-    // where either the `userId` matches, OR the `patientId` matches.
-    // Let's rely on the service to lookup the user.
-    // Pass both patient profile ID and user ID to ensure all records (shared or own) are found
     return this.recordService.getPatientRecords(
       patient.id,
       userId,
@@ -67,6 +70,8 @@ export class MedicalRecordController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'record' })
   @Get(':id')
   async getRecord(@Param('id') recordId: string): Promise<MedicalRecordEntity> {
     if (!recordId) {
@@ -75,6 +80,8 @@ export class MedicalRecordController {
     return this.recordService.getRecordById(recordId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId')
   async getUserRecords(
     @Param('userId') userId: string,
@@ -87,6 +94,8 @@ export class MedicalRecordController {
     return this.recordService.getUserRecords(userId, page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   @Get('patient/:patientId')
   async getPatientRecords(
     @Param('patientId') patientId: string,
@@ -106,6 +115,8 @@ export class MedicalRecordController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/timeline')
   async getRecordTimeline(
     @Param('userId') userId: string,
@@ -118,6 +129,8 @@ export class MedicalRecordController {
     return this.recordService.getRecordTimeline(userId, page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/type/:recordType')
   async getRecordsByType(
     @Param('userId') userId: string,
@@ -131,6 +144,8 @@ export class MedicalRecordController {
     return this.recordService.getRecordsByType(userId, recordType, page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/date-range')
   async getRecordsByDateRange(
     @Param('userId') userId: string,
@@ -151,6 +166,8 @@ export class MedicalRecordController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/search')
   async searchRecords(
     @Param('userId') userId: string,
@@ -171,6 +188,8 @@ export class MedicalRecordController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/types')
   async getRecordTypes(@Param('userId') userId: string): Promise<string[]> {
     return this.recordService.getRecordTypes(userId);
@@ -179,15 +198,23 @@ export class MedicalRecordController {
   @Get('creator/:createdBy')
   async getRecordsByCreator(
     @Param('createdBy') createdBy: string,
+    @Req() req: Request,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalRecordEntity[]; total: number }> {
+    const isSelf = req.user?.sub === createdBy;
+    const isPlatformAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role ?? '');
+    if (!isSelf && !isPlatformAdmin) {
+      throw new ForbiddenException('You do not have permission to access these records');
+    }
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
     return this.recordService.getRecordsByCreator(createdBy, page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'record' })
   @Patch(':id')
   async updateRecord(
     @Req() req: Request,
@@ -201,6 +228,8 @@ export class MedicalRecordController {
     return this.recordService.updateRecord(recordId, updateDto, userId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'id', via: 'record' })
   @Delete(':id')
   async deleteRecord(
     @Req() req: Request,
@@ -214,15 +243,13 @@ export class MedicalRecordController {
     return { message: 'Record deleted successfully' };
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/type/:recordType/count')
   async getRecordCountByType(
     @Param('userId') userId: string,
     @Param('recordType') recordType: string,
   ): Promise<{ count: number }> {
-    const count = await this.recordService.getRecordCountByType(
-      userId,
-      recordType,
-    );
-    return { count };
+    return { count: await this.recordService.getRecordCountByType(userId, recordType) };
   }
 }

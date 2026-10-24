@@ -360,6 +360,45 @@ export class BillingService {
     return invoice;
   }
 
+  async findInvoiceById(id: string): Promise<InvoiceEntity> {
+    const invoice = await this.invoiceRepo.findOne({
+      where: { id },
+      relations: ['items', 'patient', 'doctor', 'doctor.user', 'clinic'],
+    });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    return invoice;
+  }
+
+  async findInvoicesForPatient(
+    patientId: string,
+    branchId?: string,
+    clinicId?: string,
+  ): Promise<InvoiceEntity[]> {
+    const qb = this.invoiceRepo
+      .createQueryBuilder('invoice')
+      .leftJoinAndSelect('invoice.items', 'items')
+      .leftJoinAndSelect('invoice.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'doctorUser')
+      .leftJoinAndSelect('invoice.clinic', 'clinic')
+      .where('invoice.patientId = :patientId', { patientId })
+      .andWhere('invoice.status != :draftStatus', {
+        draftStatus: invoice_status.DRAFT,
+      });
+
+    if (branchId) {
+      qb.andWhere('(invoice.branchId = :branchId OR invoice.branchId IS NULL)', {
+        branchId,
+      });
+    }
+
+    if (clinicId) {
+      qb.andWhere('invoice.clinicId = :clinicId', { clinicId });
+    }
+
+    qb.orderBy('invoice.createdAt', 'DESC');
+    return qb.getMany();
+  }
+
   async addItem(
     clinicId: string,
     invoiceId: string,

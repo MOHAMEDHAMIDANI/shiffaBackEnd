@@ -69,8 +69,45 @@ export class SubscriptionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const userRole = request?.user?.role;
 
-    // All roles (including PHARMACY_OWNER, LAB_OWNER, RADIOLOGY_OWNER) now go through
-    // the subscription resolution. Each facility type has its own plan with feature flags.
+    // Patients, regular users, and platform admins do not pay clinic SaaS subscriptions.
+    const isExemptRole =
+      userRole === role_type.PATIENT ||
+      userRole === role_type.USER ||
+      userRole === role_type.ADMIN ||
+      userRole === role_type.SUPER_ADMIN ||
+      userRole === 'PATIENT' ||
+      userRole === 'USER' ||
+      userRole === 'ADMIN' ||
+      userRole === 'SUPER_ADMIN';
+
+    if (isExemptRole) {
+      // Optionally resolve subscription and clinicId for context without blocking
+      try {
+        const {
+          clinicId: providedClinicId,
+          branchId: providedBranchId,
+          doctorId: providedDoctorId,
+        } = this.resolveIds(request);
+
+        const { clinicId, subscription } =
+          await this.lifecycleService.resolveClinicIdAndSubscription(
+            providedClinicId,
+            providedBranchId,
+            providedDoctorId,
+            request.user,
+          );
+        if (clinicId) {
+          request.clinicId = clinicId;
+          request.subscription = subscription;
+        }
+      } catch (_) {
+        // Non-blocking for exempt roles
+      }
+      return true;
+    }
+
+    // All clinic facility staff roles (including PHARMACY_OWNER, LAB_OWNER, RADIOLOGY_OWNER)
+    // now go through subscription resolution. Each facility type has its own plan.
 
     const {
       clinicId: providedClinicId,

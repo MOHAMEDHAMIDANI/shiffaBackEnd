@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, SelectQueryBuilder, Between } from 'typeorm';
+import { Repository, SelectQueryBuilder, Between, IsNull } from 'typeorm';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
 
@@ -63,25 +63,29 @@ export class MedicalDocumentRepository {
     limit: number = 10,
     branchId?: string,
     visitId?: string,
+    includeGeneral: boolean = false,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
-    let whereConditions: any[] = [{ patientId }];
-    if (userId) whereConditions.push({ userId });
+    let whereConditions: any[] = [];
+    if (patientId) whereConditions.push({ patientId, isArchived: false });
+    if (userId) whereConditions.push({ userId, isArchived: false });
 
-    // If branchId is provided, add branch filter to each condition
+    if (whereConditions.length === 0) {
+      return { data: [], total: 0 };
+    }
+
+    // If branchId is provided, filter strictly by that branch
     if (branchId) {
-      const branchFiltered: any[] = whereConditions.map((c) => ({
+      whereConditions = whereConditions.map((c) => ({
         ...c,
         branchId,
       }));
-      whereConditions = branchFiltered;
     }
 
     if (visitId) {
-      const visitFiltered: any[] = whereConditions.map((c) => ({
+      whereConditions = whereConditions.map((c) => ({
         ...c,
         visitId,
       }));
-      whereConditions = visitFiltered;
     }
 
     const [data, total] = await this.medicalDocumentRepository.findAndCount({

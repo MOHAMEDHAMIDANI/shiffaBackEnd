@@ -1,0 +1,84 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
+import { PATIENT_ACCESS_KEY } from 'src/patient/patient-access.guard';
+import { CLINIC_ACCESS_KEY } from 'src/patient/clinic-access.guard';
+import { ROLES_KEY } from 'src/common/decorators/roles.decorator';
+
+/**
+ * Report-only security audit guard.
+ * Inspects all executed routes and logs a warning for any endpoint that
+ * lacks explicit domain-level authorization metadata (@PatientAccess, @ClinicAccess, @Roles, @Action, @Public).
+ * Never blocks requests (always returns true).
+ */
+@Injectable()
+export class SecurityAuditGuard implements CanActivate {
+  private readonly logger = new Logger('SecurityAudit');
+  private readonly warnedRoutes = new Set<string>();
+
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const handler = context.getHandler();
+    const controller = context.getClass();
+
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      handler,
+      controller,
+    ]);
+    if (isPublic) return true;
+
+    // Skip personal self-scoped user-level controllers (e.g. personal profile, notifications, chat)
+    const selfScopedControllers = [
+      'UserController',
+      'NotificationController',
+      'ConversationController',
+      'AuthController',
+      'CsrfController',
+    ];
+    if (selfScopedControllers.includes(controller.name)) {
+      return true;
+    }
+
+    const patientAccess = this.reflector.getAllAndOverride(PATIENT_ACCESS_KEY, [
+      handler,
+      controller,
+    ]);
+    const clinicAccess = this.reflector.getAllAndOverride(CLINIC_ACCESS_KEY, [
+      handler,
+      controller,
+    ]);
+    const roles = this.reflector.getAllAndOverride(ROLES_KEY, [
+      handler,
+      controller,
+    ]);
+    const action = this.reflector.getAllAndOverride('action', [
+      handler,
+      controller,
+    ]);
+
+    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action);
+
+    if (!hasExplicitAuth) {
+      const request = context.switchToHttp().getRequest();
+      const method = request?.method ?? 'UNKNOWN';
+      const path = request?.route?.path ?? request?.url ?? 'UNKNOWN';
+      const routeKey = `${method} ${path}`;
+
+      // Deduplicate warnings in memory so console isn't flooded
+      if (!this.warnedRoutes.has(routeKey)) {
+        this.warnedRoutes.add(routeKey);
+        this.logger.warn(
+          `[AUDIT] Route '${routeKey}' (${controller.name}.${handler.name}) has no domain authorization decorator (@PatientAccess, @ClinicAccess, @Roles, @Action, @Public). Ensure route performs authoritative checks.`,
+        );
+      }
+    }
+
+    return true; // Always allow in report-only mode
+  }
+}

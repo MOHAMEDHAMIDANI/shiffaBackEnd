@@ -12,6 +12,7 @@ import { CorporateAccountEntity } from './entity/corporate_account.entity';
 import { InvoiceSequenceEntity } from './entity/invoice_sequence.entity';
 import { RefundEntity } from './entity/refund.entity';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { BillingService } from './billing.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
@@ -19,6 +20,8 @@ import { OverdueTrackingJob } from './overdue-tracking.job';
 import { BillingController } from './billing.controller';
 // StorageModule is @Global() — no need to import it explicitly here
 import { ConfigModule } from '@nestjs/config';
+import { PatientModule } from 'src/patient/patient.module';
+import { forwardRef } from '@nestjs/common';
 
 @Module({
   imports: [
@@ -34,9 +37,11 @@ import { ConfigModule } from '@nestjs/config';
       InvoiceSequenceEntity,
       RefundEntity,
       AncillaryOrderEntity,
+      PatientEntity,
     ]),
     JwtModule,
     ConfigModule,
+    forwardRef(() => PatientModule),
   ],
   controllers: [BillingController],
   providers: [

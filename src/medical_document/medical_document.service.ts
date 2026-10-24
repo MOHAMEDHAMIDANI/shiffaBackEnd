@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   ConflictException,
   StreamableFile,
+  Optional,
 } from '@nestjs/common';
 import { MedicalDocumentRepository } from './medical_document.repository';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
@@ -25,6 +26,7 @@ import * as crypto from 'crypto';
 import { Readable } from 'stream';
 import { StorageService } from 'src/storage/storage.service';
 import axios from 'axios';
+import { PatientsGateway } from 'src/patient/patients.gateway';
 
 @Injectable()
 export class MedicalDocumentService {
@@ -51,6 +53,8 @@ export class MedicalDocumentService {
     private readonly userRepository: UserRepository,
     private readonly doctorRepository: DoctorRepository,
     private readonly storageService: StorageService,
+    @Optional()
+    private readonly patientsGateway?: PatientsGateway,
   ) {}
 
   async uploadFileLocally(
@@ -238,6 +242,14 @@ export class MedicalDocumentService {
         `Failed to auto-grant permissions for document ${document.id}: ${error.message}`,
       );
     }
+
+    // Emit real-time event AFTER successful save + permission grants
+    this.patientsGateway?.emitPatientEvent('patient:document_uploaded', {
+      patientId: metadata.patientId,
+      documentId: document.id,
+      branchId: metadata.branchId,
+      actorUserId: metadata.uploaderId,
+    });
 
     return document;
   }
@@ -453,6 +465,14 @@ export class MedicalDocumentService {
           `Failed to auto-grant permissions for document ${document.id}: ${error.message}`,
         );
       }
+
+      // Emit real-time event AFTER successful save + permission grants
+      this.patientsGateway?.emitPatientEvent('patient:document_uploaded', {
+        patientId: metadata.patientId,
+        documentId: document.id,
+        branchId: metadata.branchId,
+        actorUserId: metadata.uploaderId,
+      });
 
       return document;
     } catch (e) {
@@ -932,6 +952,24 @@ export class MedicalDocumentService {
       throw new BadRequestException('User ID is required');
     }
     return this.documentRepository.findDocumentsByUserId(userId, page, limit);
+  }
+
+  async getMyDocuments(
+    patientId?: string,
+    userId?: string,
+    page: number = 1,
+    limit: number = 50,
+    branchId?: string,
+  ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    return this.documentRepository.findDocumentsByPatientOrUser(
+      patientId || '',
+      userId,
+      page,
+      limit,
+      branchId,
+      undefined,
+      false,
+    );
   }
 
   async getPatientDocuments(

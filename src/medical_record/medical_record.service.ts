@@ -56,13 +56,21 @@ export class MedicalRecordService {
     // Validate data structure based on record type
     this.validateRecordData(createDto.recordType, createDto.data);
 
-    // If userId is missing but patientId is provided, attempt to find userId from patient
-    if (!createDto.userId && createDto.patientId) {
+    // Authoritatively derive userId from the database patient record.
+    // If patientId is provided, ignore and overwrite any client-supplied userId.
+    // If patient has no user account (clinic-only patient), userId is set to null.
+    if (createDto.patientId) {
       const patient = await this.recordRepository.findPatientById(
         createDto.patientId,
       );
-      if (patient?.userId) {
-        createDto.userId = patient.userId;
+      createDto.userId = patient?.userId || null;
+    } else if (createDto.userId) {
+      // If only userId is provided, resolve patientId from patient table
+      const patient = await this.recordRepository.findPatientByUserId(
+        createDto.userId,
+      );
+      if (patient) {
+        createDto.patientId = patient.id;
       }
     }
 

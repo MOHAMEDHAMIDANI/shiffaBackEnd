@@ -12,12 +12,19 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
   Res,
+  Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { BillingService } from './billing.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { InvoiceEntity } from './entity/invoice.entity';
 import {
   CreateInvoiceDto,
   UpdateInvoiceDto,
@@ -45,18 +52,38 @@ export class BillingController {
     private readonly billingService: BillingService,
     private readonly pdfService: InvoicePdfService,
     private readonly reportsService: BillingReportsService,
+    @InjectRepository(PatientEntity)
+    private readonly patientRepo: Repository<PatientEntity>,
+    private readonly patientAccessService: PatientAccessService,
   ) {}
+
+  private async verifyClinicAccess(user: any, clinicId: string) {
+    if (!clinicId || clinicId === 'undefined' || clinicId === 'null') {
+      throw new BadRequestException('clinicId is required');
+    }
+    const allowed = await this.patientAccessService.canAccessClinic(
+      user,
+      clinicId,
+    );
+    if (!allowed) {
+      throw new ForbiddenException(
+        'You do not have permission to access this resource',
+      );
+    }
+  }
 
   // ─── Reports ──────────────────────────────────────────────────────────────
 
   @Get('reports/revenue')
   async getRevenueReport(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.reportsService.getRevenueReport(
       clinicId,
       new Date(start),
@@ -69,20 +96,24 @@ export class BillingController {
   @Get('reports/aging')
   async getAgingReport(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.reportsService.getAgingReport(clinicId, branchId, doctorId);
   }
 
   @Get('reports/collections')
   async getCollectionsReport(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.reportsService.getCollectionsSummary(
       clinicId,
       new Date(start),
@@ -95,9 +126,11 @@ export class BillingController {
   @Get('reports/date-range')
   async getInvoiceDateRange(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.reportsService.getInvoiceDateRange(
       clinicId,
       branchId,
@@ -108,11 +141,13 @@ export class BillingController {
   @Get('reports/doctors')
   async getDoctorPerformanceReport(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     const start = startDate ? new Date(startDate) : undefined;
     const end = endDate ? new Date(endDate) : undefined;
     return this.reportsService.getDoctorPerformanceReport(
@@ -127,9 +162,11 @@ export class BillingController {
   @Get('reports/patients')
   async getPatientBalanceReport(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.reportsService.getPatientBalanceReport(
       clinicId,
       branchId,
@@ -139,23 +176,61 @@ export class BillingController {
 
   // ─── Invoices ─────────────────────────────────────────────────────────────
 
+  @Get('my-invoices')
+  async getMyInvoices(
+    @GetUserId() userId: string,
+    @Query('branchId') branchId?: string,
+    @Query('clinicId') clinicId?: string,
+  ) {
+    if (!userId) return [];
+    const patient = await this.patientRepo.findOne({
+      where: { userId },
+      select: ['id'],
+    });
+    if (!patient) return [];
+    return this.billingService.findInvoicesForPatient(
+      patient.id,
+      branchId,
+      clinicId,
+    );
+  }
+
   @Get('invoices/:id/pdf')
   async getInvoicePdf(
     @GetUserClinicId() clinicId: string,
+    @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Res() res,
   ) {
-    const invoice = await this.billingService.findInvoice(clinicId, id);
+    let invoice: InvoiceEntity;
+    if (clinicId) {
+      invoice = await this.billingService.findInvoice(clinicId, id);
+    } else {
+      invoice = await this.billingService.findInvoiceById(id);
+      // Verify patient access
+      const patient = await this.patientRepo.findOne({
+        where: { userId },
+        select: ['id'],
+      });
+      if (!patient || invoice.patientId !== patient.id) {
+        throw new ForbiddenException('Access to invoice denied');
+      }
+    }
+
     if (!invoice.pdfUrl) {
       const pdfUrl = await this.pdfService.generateAndUpload(invoice);
       invoice.pdfUrl = pdfUrl;
-      await this.billingService.updateInvoicePdfUrl(clinicId, id, pdfUrl);
+      await this.billingService.updateInvoicePdfUrl(
+        invoice.clinicId,
+        id,
+        pdfUrl,
+      );
     }
 
     const buffer = await this.pdfService.downloadAndDecrypt(invoice.pdfUrl);
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename=invoice-${invoice.invoiceNumber}.pdf`,
+      'Content-Disposition': `attachment; filename=invoice-${invoice.invoiceNumber || id}.pdf`,
       'Content-Length': buffer.length,
     });
     res.end(buffer);
@@ -173,23 +248,32 @@ export class BillingController {
   }
 
   @Post('invoices')
-  createInvoice(
+  async createInvoice(
     @GetUserClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Body() dto: CreateInvoiceDto,
+    @Req() req: any,
   ) {
     const cid = clinicId || dto.clinicId;
-    if (!cid || cid === 'undefined' || cid === 'null') {
-      throw new BadRequestException(
-        'clinicId is required to create an invoice',
+    await this.verifyClinicAccess(req.user, cid);
+    if (dto.patientId) {
+      const canAccess = await this.patientAccessService.canClinicalPatient(
+        req.user,
+        dto.patientId,
       );
+      if (!canAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to access this resource',
+        );
+      }
     }
     return this.billingService.createInvoice(cid, userId, dto);
   }
 
   @Get('invoices')
-  findInvoices(
+  async findInvoices(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('patientId') patientId?: string,
     @Query('doctorId') doctorId?: string,
     @Query('visitId') visitId?: string,
@@ -197,7 +281,18 @@ export class BillingController {
     @Query('clinicId') queryClinicId?: string,
   ) {
     const cid = clinicId || queryClinicId;
-    if (!cid) throw new BadRequestException('clinicId is required');
+    await this.verifyClinicAccess(req.user, cid);
+    if (patientId) {
+      const canAccess = await this.patientAccessService.canReadPatient(
+        req.user,
+        patientId,
+      );
+      if (!canAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to access this resource',
+        );
+      }
+    }
     return this.billingService.findInvoices(
       cid,
       patientId,
@@ -208,10 +303,12 @@ export class BillingController {
   }
 
   @Get('invoices/:id')
-  findInvoice(
+  async findInvoice(
     @GetUserClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
   ) {
+    await this.verifyClinicAccess(req.user, clinicId);
     return this.billingService.findInvoice(clinicId, id);
   }
 

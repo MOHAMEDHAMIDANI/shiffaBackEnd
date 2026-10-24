@@ -311,19 +311,56 @@ export class OrdersService implements OnModuleInit {
   }
 
   async getOrdersForPatient(
-    patientId: string,
+    patientId?: string,
     type?: ancillary_order_type,
+    branchId?: string,
+    clinicId?: string,
+    userId?: string,
   ): Promise<AncillaryOrderEntity[]> {
-    const where: any = { patientId };
-    if (type) where.type = type;
+    const qb = this.orderRepo
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.requester', 'requester')
+      .leftJoinAndSelect('order.serviceUnit', 'serviceUnit')
+      .leftJoinAndSelect('order.visit', 'visit');
 
-    const orders = await this.orderRepo.find({
-      where,
-      relations: ['requester', 'serviceUnit'],
-      order: { createdAt: 'DESC' },
-    });
+    if (patientId && userId) {
+      qb.where(
+        '(order.patientId = :patientId OR visit.patientId = :patientId OR order.patientId = :userId)',
+        { patientId, userId },
+      );
+    } else if (patientId) {
+      qb.where(
+        '(order.patientId = :patientId OR visit.patientId = :patientId)',
+        { patientId },
+      );
+    } else if (userId) {
+      qb.where('order.patientId = :userId', { userId });
+    }
 
-    // Populate details for PATIENT_DOCUMENT_REQUEST, RADIOLOGY, and LAB
+    if (type) {
+      qb.andWhere('order.type = :type', { type });
+    }
+
+    if (branchId && clinicId) {
+      qb.andWhere(
+        '(order.branchId = :branchId OR visit.branchId = :branchId OR (order.clinicId = :clinicId AND order.branchId IS NULL))',
+        { branchId, clinicId },
+      );
+    } else if (branchId) {
+      qb.andWhere(
+        '(order.branchId = :branchId OR visit.branchId = :branchId OR order.branchId IS NULL)',
+        { branchId },
+      );
+    } else if (clinicId) {
+      qb.andWhere('(order.clinicId = :clinicId OR visit.clinicId = :clinicId)', {
+        clinicId,
+      });
+    }
+
+    qb.orderBy('order.createdAt', 'DESC');
+    const orders = await qb.getMany();
+
+    // Populate details for PATIENT_DOCUMENT_REQUEST, RADIOLOGY, LAB, and PHARMACY
     for (const order of orders) {
       if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
         order['detail'] = await this.patientDocRepo.findOne({
@@ -337,6 +374,10 @@ export class OrdersService implements OnModuleInit {
         order['detail'] = await this.labDetailRepo.findOne({
           where: { orderId: order.id },
         });
+      } else if (order.type === ancillary_order_type.PHARMACY) {
+        order['detail'] = await this.pharmacyDetailRepo.findOne({
+          where: { orderId: order.id },
+        });
       }
     }
     return orders;
@@ -345,14 +386,21 @@ export class OrdersService implements OnModuleInit {
   async getOrdersForUserPatient(
     userId: string,
     type?: ancillary_order_type,
+    branchId?: string,
+    clinicId?: string,
   ): Promise<AncillaryOrderEntity[]> {
     // Resolve the patient entity from the user ID
     const patient = await this.patientRepo.findOne({
       where: { userId },
       select: ['id', 'userId'],
     });
-    if (!patient) return [];
-    return this.getOrdersForPatient(patient.id, type);
+    return this.getOrdersForPatient(
+      patient?.id,
+      type,
+      branchId,
+      clinicId,
+      userId,
+    );
   }
 
   async getOrdersForserviceUnit(

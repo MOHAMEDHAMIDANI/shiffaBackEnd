@@ -21,6 +21,11 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
 import { PatientDoctorEntity } from './entity/patient-doctor.entity';
 import { VisitEntity } from 'src/visit/entity/visit.entity';
 import { NoteEntity } from 'src/note/entity/note.entity';
+import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
+import { PatientsGateway } from './patients.gateway';
+import { PatientAccessService } from './patient-access.service';
+import { PatientAccessGuard } from './patient-access.guard';
+import { ClinicAccessGuard } from './clinic-access.guard';
 
 @Module({
   imports: [
@@ -33,6 +38,7 @@ import { NoteEntity } from 'src/note/entity/note.entity';
       ClinicEntity,
       VisitEntity,
       NoteEntity,
+      PrescriptionEntity,
     ]),
     JwtModule.register({}),
     ConfigModule,
@@ -48,7 +54,11 @@ import { NoteEntity } from 'src/note/entity/note.entity';
     MedicalDocumentRepository,
     MedicalRecordRepository,
     PatientClinicRepository,
+    PatientsGateway,
+    PatientAccessService,
+    PatientAccessGuard,
+    ClinicAccessGuard,
   ],
-  exports: [PatientService, patientRepository, TypeOrmModule],
+  exports: [PatientService, patientRepository, TypeOrmModule, PatientsGateway, PatientAccessService, PatientAccessGuard, ClinicAccessGuard],
 })
 export class PatientModule {}

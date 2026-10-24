@@ -1,5 +1,7 @@
 import {
   Controller,
+  Inject,
+  forwardRef,
   Post,
   Get,
   Patch,
@@ -10,6 +12,7 @@ import {
   UseGuards,
   UseInterceptors,
   BadRequestException,
+  ForbiddenException,
   ParseIntPipe,
   DefaultValuePipe,
   Res,
@@ -22,6 +25,7 @@ import { Request, Response } from 'express';
 import { Public } from 'src/common/decorators/public.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MedicalDocumentService } from './medical_document.service';
+import { PatientService } from 'src/patient/patient.service';
 import { CreateMedicalDocumentDto } from './dto/create-medical_document.dto';
 import { UpdateMedicalDocumentDto } from './dto/update-medical_document.dto';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
@@ -32,12 +36,21 @@ import {
 } from 'src/document_permission/guards/document-access.guard';
 import { AuditInterceptor } from 'src/document_permission/interceptors/audit.interceptor';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @Controller('medical-documents')
 @UseGuards(AuthGuard)
 export class MedicalDocumentController {
-  constructor(private readonly documentService: MedicalDocumentService) {}
+  constructor(
+    private readonly documentService: MedicalDocumentService,
+    @Inject(forwardRef(() => PatientService))
+    private readonly patientService: PatientService,
+    private readonly patientAccessService: PatientAccessService,
+  ) {}
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('contribute', { source: 'body', paramName: 'patientId' })
   @Post('upload')
   async uploadDocument(
     @Body() createDto: CreateMedicalDocumentDto,
@@ -55,6 +68,8 @@ export class MedicalDocumentController {
    * Accepts multipart/form-data with a single file field plus metadata fields.
    * TODO: Replace local storage with S3 when ready.
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('contribute', { source: 'body', paramName: 'patientId' })
   @Post('upload-file')
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
@@ -142,22 +157,38 @@ export class MedicalDocumentController {
         }
       });
 
-      bb.on('file', (name: string, file: any, info: any) => {
+      bb.on('file', async (name: string, file: any, info: any) => {
         if (name !== 'file') {
           // Drain any unexpected file fields so busboy doesn't stall
           file.resume();
           return;
         }
 
-        // In streaming uploads, the file MUST be appended last in FormData
-        // so that metadata fields are populated before the file stream starts.
+        // Force uploaderId strictly from authenticated JWT context
+        metadata.uploaderId = req.user?.sub;
         if (!metadata.uploaderId || (!metadata.userId && !metadata.patientId)) {
           file.resume(); // drain to prevent stall
           return reject(
             new BadRequestException(
-              'Metadata (uploaderId, userId/patientId) must be sent before the file in FormData',
+              'Metadata (userId or patientId) must be sent before the file in FormData',
             ),
           );
+        }
+
+        // Authorize contribute access to the target patient/user before processing file
+        let targetPatientId = metadata.patientId;
+        if (!targetPatientId && metadata.userId) {
+          if (metadata.userId !== req.user?.sub) {
+            targetPatientId = await this.patientAccessService.resolvePatientFromUser(metadata.userId);
+          }
+        }
+
+        if (targetPatientId) {
+          const canContribute = await this.patientAccessService.canContributePatient(req.user, targetPatientId);
+          if (!canContribute) {
+            file.resume();
+            return reject(new ForbiddenException('You do not have permission to access this resource'));
+          }
         }
 
         try {
@@ -256,9 +287,11 @@ export class MedicalDocumentController {
     return this.documentService.streamPublicDocument(token, range, res);
   }
 
-  @Public()
   @Get('test-crypto')
   async testCrypto() {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Endpoint disabled in production');
+    }
     const manifest = {
       version: 2,
       chunkSize: 1048576,
@@ -301,6 +334,38 @@ export class MedicalDocumentController {
         origLen: encrypted.length,
       };
     }
+  }
+
+  /**
+   * Patient portal: returns documents for the authenticated user, optionally scoped to a branch.
+   */
+  @Get('my-documents')
+  async getMyDocuments(
+    @Req() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number = 50,
+  ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    const userId = req.user?.sub || req.user?.id;
+    if (!userId) {
+      throw new BadRequestException('User ID not found in token');
+    }
+
+    let patientId: string | undefined;
+    try {
+      const patient = await this.patientService.getPatientByUserId(userId);
+      patientId = patient?.id;
+    } catch {
+      // User may not have a patient record yet
+    }
+
+    return this.documentService.getMyDocuments(
+      patientId,
+      userId,
+      page,
+      limit,
+      branchId,
+    );
   }
 
   /**
@@ -366,6 +431,8 @@ export class MedicalDocumentController {
     return this.documentService.getDocumentById(documentId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId')
   async getUserDocuments(
     @Param('userId') userId: string,
@@ -378,6 +445,8 @@ export class MedicalDocumentController {
     return this.documentService.getUserDocuments(userId, page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   @Get('patient/:patientId')
   async getPatientDocuments(
     @Param('patientId') patientId: string,
@@ -398,6 +467,8 @@ export class MedicalDocumentController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/search')
   async searchDocuments(
     @Param('userId') userId: string,
@@ -471,6 +542,8 @@ export class MedicalDocumentController {
     return { message: 'Document archived successfully' };
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/appointment/:appointmentId')
   async getDocumentsByAppointment(
     @Param('appointmentId') appointmentId: string,
@@ -478,6 +551,8 @@ export class MedicalDocumentController {
     return this.documentService.getDocumentsByAppointment(appointmentId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/date-range')
   async getDocumentsByDateRange(
     @Param('userId') userId: string,
@@ -498,6 +573,8 @@ export class MedicalDocumentController {
     );
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/tags')
   async getDocumentsByTags(
     @Param('userId') userId: string,
@@ -513,15 +590,22 @@ export class MedicalDocumentController {
 
   @Get('unverified/list')
   async getUnverifiedDocuments(
+    @Req() req: any,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    const isPlatformAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role ?? '');
+    if (!isPlatformAdmin && !req.user?.activeFacilityId) {
+      throw new ForbiddenException('You do not have permission to access unverified documents');
+    }
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
     return this.documentService.getUnverifiedDocuments(page, limit);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/count')
   async getUserDocumentCount(
     @Param('userId') userId: string,

@@ -183,7 +183,7 @@ export class ClinicBranchRepository {
   /** Find a branch with its parent clinic for the public portfolio page. */
   async findPublicBranchById(id: string): Promise<ClinicBranchEntity | null> {
     return this.clinicBranchRepository.findOne({
-      where: { id, isActive: true },
+      where: { id },
       relations: ['clinic'],
     });
   }

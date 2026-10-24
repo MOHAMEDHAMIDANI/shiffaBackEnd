@@ -20,6 +20,7 @@ import {
   AcknowledgeNoteDto,
 } from './dto/note-visibility.dto';
 import { NoteEntity } from './entity/note.entity';
+import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
 
 @Controller('note')
 @UseGuards(AuthGuard)
@@ -29,23 +30,15 @@ export class NoteController {
   /**
    * Create a new clinical note
    * POST /note
-   *
-   * Doctors can create notes attached to patient records containing:
-   * - Clinical observations
-   * - Treatment plans
-   * - Important information for the patient
-   * - Communication for other doctors
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('contribute', { source: 'body', paramName: 'patientId' })
   @Post()
   async createNote(
     @Body() createNoteDto: CreateNoteDto,
     @Req() req: any,
   ): Promise<NoteEntity> {
-    // Fall back to JWT user if userId not explicitly provided
-    if (!createNoteDto.userId) {
-      createNoteDto.userId =
-        req.user?.id || req.user?.sub || createNoteDto.doctorId;
-    }
+    createNoteDto.userId = req.user?.sub || req.user?.id || createNoteDto.doctorId;
     return this.noteService.createNote(createNoteDto);
   }
 
@@ -53,6 +46,8 @@ export class NoteController {
    * Get note by ID
    * GET /note/:id
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'note' })
   @Get(':id')
   async getNoteById(@Param('id') noteId: string): Promise<NoteEntity> {
     return this.noteService.getNoteById(noteId);
@@ -62,6 +57,8 @@ export class NoteController {
    * Get all notes for a patient
    * GET /note/patient/:patientId?page=1&limit=10
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   @Get('patient/:patientId')
   async getNotesByPatientId(
     @Param('patientId') patientId: string,
@@ -91,6 +88,8 @@ export class NoteController {
    * Get notes visible to patient (patient's own view)
    * GET /note/patient/:patientId/visible
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   @Get('patient/:patientId/visible')
   async getPatientVisibleNotes(
     @Param('patientId') patientId: string,
@@ -161,20 +160,23 @@ export class NoteController {
   /**
    * Update a note
    * PUT /note/:id
-   * Only the creator can update the note
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'note' })
   @Put(':id')
   async updateNote(
     @Param('id') noteId: string,
     @Body() updateNoteDto: UpdateNoteDto,
+    @Req() req: any,
   ): Promise<NoteEntity> {
-    if (!updateNoteDto.userId) {
-      throw new BadRequestException('userId is required in the request body');
+    const userId = req.user?.sub || req.user?.id || updateNoteDto.userId;
+    if (!userId) {
+      throw new BadRequestException('User ID required');
     }
     return this.noteService.updateNote(
       noteId,
       updateNoteDto,
-      updateNoteDto.userId,
+      userId,
     );
   }
 
@@ -182,21 +184,27 @@ export class NoteController {
    * Update note visibility to patient
    * PUT /note/:id/visibility
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'note' })
   @Put(':id/visibility')
   async updateNoteVisibility(
     @Param('id') noteId: string,
     @Body() body: UpdateNoteVisibilityDto & { userId?: string },
+    @Req() req: any,
   ): Promise<NoteEntity> {
-    if (!body.userId) {
-      throw new BadRequestException('userId is required in the request body');
+    const userId = req.user?.sub || req.user?.id || body.userId;
+    if (!userId) {
+      throw new BadRequestException('User ID required');
     }
-    return this.noteService.updateNoteVisibility(noteId, body, body.userId);
+    return this.noteService.updateNoteVisibility(noteId, body, userId);
   }
 
   /**
    * Patient acknowledges a note
    * POST /note/:id/acknowledge
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'note' })
   @Post(':id/acknowledge')
   async acknowledgeNote(
     @Param('id') noteId: string,
@@ -213,17 +221,20 @@ export class NoteController {
   /**
    * Delete a note
    * DELETE /note/:id
-   * Only the creator can delete
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'id', via: 'note' })
   @Delete(':id')
   async deleteNote(
     @Param('id') noteId: string,
     @Body() body: { userId?: string },
+    @Req() req: any,
   ): Promise<{ message: string }> {
-    if (!body?.userId) {
-      throw new BadRequestException('userId is required in the request body');
+    const userId = req.user?.sub || req.user?.id || body?.userId;
+    if (!userId) {
+      throw new BadRequestException('User ID required');
     }
-    await this.noteService.deleteNote(noteId, body.userId);
+    await this.noteService.deleteNote(noteId, userId);
     return { message: 'Note deleted successfully' };
   }
 }
