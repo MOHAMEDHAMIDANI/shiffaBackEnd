@@ -35,7 +35,7 @@ import { RadiologyOrderDetailEntity } from 'src/orders/entity/radiology_order_de
 import { LabOrderDetailEntity } from 'src/orders/entity/lab_order_detail.entity';
 import { PatientDocumentRequestEntity } from 'src/orders/entity/patient_document_request.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
-import { role_type, notification_category } from 'src/common/enum/all.enum';
+import { role_type, notification_category, document_status } from 'src/common/enum/all.enum';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 
 import { PatientsGateway } from './patients.gateway';
@@ -1457,7 +1457,7 @@ export class PatientService {
     notes.forEach((note) => {
       const isOwn = note.branch?.clinicId ? userClinicIds.has(note.branch.clinicId) : false;
       if (isOwn) return; // Only external facilities
-      if (note.isDraft || note.status === 'DRAFT') return; // Exclude drafts
+      if (note.status === document_status.DRAFT) return; // Exclude drafts
 
       const d = note.createdAt;
       const authorName = note.doctor?.user
