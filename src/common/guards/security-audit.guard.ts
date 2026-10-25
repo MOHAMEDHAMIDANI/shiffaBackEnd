@@ -40,6 +40,7 @@ export class SecurityAuditGuard implements CanActivate {
       'ConversationController',
       'AuthController',
       'CsrfController',
+      'CommunityRequestController', // user-self-scoped: users manage their own requests
     ];
     if (selfScopedControllers.includes(controller.name)) {
       return true;

@@ -61,6 +61,10 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-queue-schedule-auto-open',
         event: 'cron.queue.schedule-auto-open',
       },
+      {
+        queue: 'cron-community-request-expiry',
+        event: 'cron.community-request.expiry',
+      },
 
       // Less Frequent
       {

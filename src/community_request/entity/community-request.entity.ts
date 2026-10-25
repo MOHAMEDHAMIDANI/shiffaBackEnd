@@ -73,6 +73,14 @@ export class CommunityRequestEntity {
   @Column({ type: 'jsonb', nullable: true })
   metadata: Record<string, any>;
 
+  /**
+   * Storage object keys (not URLs) for uploaded photos.
+   * Max 4. Not allowed for BLOOD_DONATION.
+   * Deleted when the request is resolved (FULFILLED/CANCELLED/CLOSED/EXPIRED).
+   */
+  @Column({ type: 'jsonb', default: [] })
+  photos: string[];
+
   @Column({ type: 'int', default: 0 })
   responseCount: number;
 

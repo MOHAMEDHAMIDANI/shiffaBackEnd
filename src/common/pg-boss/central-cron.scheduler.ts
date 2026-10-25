@@ -52,6 +52,7 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
       { name: 'cron-queue-noshow-expiry', cron: '*/5 * * * *' }, // every 5 min
       { name: 'cron-queue-wait-time-recalc', cron: '* * * * *' }, // every minute
       { name: 'cron-queue-schedule-auto-open', cron: '* * * * *' }, // every minute
+      { name: 'cron-community-request-expiry', cron: '0 0 * * *' }, // midnight — community request expiry & photo cleanup
 
       // ── Less Frequent Jobs ─────────────────────────────────────
       { name: 'cron-recurring-appointment-maintenance', cron: '0 */6 * * *' }, // every 6 hours
