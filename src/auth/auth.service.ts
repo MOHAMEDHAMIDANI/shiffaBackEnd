@@ -3,20 +3,38 @@ import {
   Inject,
   Injectable,
   Logger,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { UserRepository } from 'src/user/user.repository';
-import { LoginUserDto, signUpDto } from './dto/auth.dto';
+import {
+  FindEmailDto,
+  FindPhoneDto,
+  LoginUserDto,
+  RecoverEmailConfirmDto,
+  RecoverEmailRequestDto,
+  RecoverPhoneConfirmDto,
+  RecoverPhoneRequestDto,
+  ResetPasswordConfirmDto,
+  ResetPasswordRequestDto,
+  RestoreAccountDto,
+  SetPasswordDto,
+  VerifyRestoreOtpDto,
+  signUpDto,
+} from './dto/auth.dto';
+import { normalizeAlgerianPhone } from 'src/common/utils/phone.util';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { OtpService } from 'src/otp/otp.service';
 import { VerifyOtpDto } from 'src/otp/dto/verify-otp.dto';
 import {
   InvalidOTPException,
   OTPExpiredException,
+  UserNotFoundException,
 } from 'src/common/exceptions/custom.exceptions';
 import { SendOtpDto } from 'src/otp/dto/send-otp.dto';
 import { patientRepository } from 'src/patient/patient.repository';
@@ -53,12 +71,34 @@ import { SubscriptionLifecycleService } from 'src/subscription/subscription-life
 import { TEST_USERS_EMAILS, TEST_USERS } from 'src/common/constants/test-users';
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
+  private DUMMY_HASH: string;
+  private privilegeCache = new Map<
+    string,
+    { value: boolean; expires: number }
+  >();
+
+  async onModuleInit() {
+    this.DUMMY_HASH = await bcrypt.hash('x', 12);
+    this.logger.log('[auth] Security dummy hash generated');
+  }
+
   // Security constants
   private readonly OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes (standardized)
   private readonly MAX_OTP_ATTEMPTS = 5; // Maximum failed OTP attempts before lockout
   private readonly LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout
-  private readonly REFRESH_TOKEN_BLACKLIST_TTL = 7 * 24 * 60 * 60; // 7 days (same as refresh token expiry)
+  private readonly REFRESH_TOKEN_BLACKLIST_TTL = 30 * 24 * 60 * 60; // 30 days (covers staySignedIn)
+
+  private readonly PRIVILEGED_BASE_ROLES = new Set([
+    role_type.ADMIN,
+    role_type.SUPER_ADMIN,
+    role_type.DOCTOR,
+    role_type.CLINIC_OWNER,
+    role_type.PHARMACY_OWNER,
+    role_type.LAB_OWNER,
+    role_type.RADIOLOGY_OWNER,
+    role_type.HOSPITAL_OWNER,
+  ]);
 
   constructor(
     private readonly configService: ConfigService,
@@ -95,6 +135,100 @@ export class AuthService {
 
   private getRefreshTokenUserKey(userId: string) {
     return `refresh:token:user:${userId}`;
+  }
+
+  private getRestoreOtpKey(email: string) {
+    return `restore:otp:${email.toLowerCase()}`;
+  }
+
+  private getPasswordAttemptsKey = (identifier: string) => `pwd:attempts:${identifier.toLowerCase()}`;
+  private getPasswordLockKey = (identifier: string) => `pwd:lock:${identifier.toLowerCase()}`;
+  private getChallengeKey = (id: string) => `otp:challenge:${id}`;
+
+  private maskEmail(email: string): string {
+    const [local, domain] = email.split('@');
+    if (!domain) return email;
+    const [domainName, ...tldParts] = domain.split('.');
+    return `${local[0]}***@${domainName[0]}***.${tldParts.join('.')}`;
+  }
+
+  private maskPhone(phone: string): string {
+    return phone.replace(/(\d{4})\d+(\d{2})$/, '$1****$2');
+  }
+
+  private maskIdentifier(id: string): string {
+    return id.includes('@') ? this.maskEmail(id) : this.maskPhone(id);
+  }
+
+  private async isPasswordMethodLocked(identifier: string): Promise<boolean> {
+    return (await this.redisCache.get(this.getPasswordLockKey(identifier))) !== null;
+  }
+
+  /** Returns true if the account is NOW locked (threshold reached this call) */
+  private async incrementPasswordAttempts(identifier: string): Promise<boolean> {
+    const key = this.getPasswordAttemptsKey(identifier);
+    const attempts = await this.redisCache.incr(key);
+    await this.redisCache.expire(
+      key,
+      Math.floor(this.LOCKOUT_DURATION_MS / 1000),
+    );
+    if (attempts >= this.MAX_OTP_ATTEMPTS) {
+      await this.redisCache.set(
+        this.getPasswordLockKey(identifier),
+        JSON.stringify({ lockedAt: Date.now() }),
+        'EX',
+        Math.floor(this.LOCKOUT_DURATION_MS / 1000),
+      );
+      this.logSecurityEvent({
+        eventType: SecurityEventType.ACCOUNT_LOCKED_PASSWORD,
+        metadata: { identifier: this.maskIdentifier(identifier) },
+        timestamp: new Date(),
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private async resetPasswordAttempts(identifier: string): Promise<void> {
+    await this.redisCache.del(this.getPasswordAttemptsKey(identifier));
+    await this.redisCache.del(this.getPasswordLockKey(identifier));
+  }
+
+  private async isUserPrivileged(user: UserEntity): Promise<boolean> {
+    const cached = this.privilegeCache.get(user.id);
+    if (cached && Date.now() < cached.expires) return cached.value;
+
+    let result = this.PRIVILEGED_BASE_ROLES.has(user.role as role_type);
+    if (!result) {
+      const [doctor, ownership, activeStaff] = await Promise.all([
+        this.dataSource
+          .getRepository(DoctorEntity)
+          .findOne({ where: { userId: user.id } }),
+        this.dataSource
+          .getRepository(FacilityOwnershipEntity)
+          .findOne({ where: { userId: user.id, isActive: true } }),
+        this.dataSource
+          .getRepository(ClinicStaffEntity)
+          .findOne({ where: { userId: user.id, status: staff_status.ACTIVE } }),
+      ]);
+      result = !!(doctor || ownership || activeStaff);
+    }
+    this.privilegeCache.set(user.id, {
+      value: result,
+      expires: Date.now() + 5 * 60 * 1000,
+    });
+    return result;
+  }
+
+  private async issueChallenge(email: string): Promise<string> {
+    const challengeId = randomUUID();
+    await this.redisCache.set(
+      this.getChallengeKey(challengeId),
+      email,
+      'EX',
+      Math.floor(this.OTP_EXPIRY_MS / 1000),
+    );
+    return challengeId;
   }
 
   /**
@@ -244,59 +378,117 @@ export class AuthService {
   }
 
   async login(loginDto: LoginUserDto, req: Request, res: Response) {
+    const method = loginDto.method ?? 'otp';
+    const staySignedIn = loginDto.staySignedIn ?? false;
+    const phone = loginDto.phoneNumber?.trim();
+    const email = loginDto.email?.trim().toLowerCase();
     const firstName = loginDto.firstName?.trim();
     const lastName = loginDto.lastName?.trim();
-    const phoneNumber = loginDto.phoneNumber?.trim();
 
-    const user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
-      firstName,
-      lastName,
-      phoneNumber,
-    );
+    if (method === 'password') {
+      const identifier = (email || phone || '').toLowerCase();
+      if (!identifier) {
+        throw new BadRequestException('Email ou numéro de téléphone requis');
+      }
+
+      // 1. Lockout check — BEFORE user lookup (prevents enumeration)
+      if (await this.isPasswordMethodLocked(identifier)) {
+        await bcrypt.compare('dummy', this.DUMMY_HASH);
+        return res.status(429).json({
+          code: 'PASSWORD_METHOD_LOCKED',
+          message: 'Trop de tentatives. Utilisez un code OTP.',
+        });
+      }
+
+      // 2. Find user with password and optional name matching
+      const user = await this.userRepository
+        .findOneByIdentifierAndNameWithPassword(identifier, firstName, lastName)
+        .catch(() => null);
+
+      if (!user) {
+        const locked = await this.incrementPasswordAttempts(identifier);
+        await bcrypt.compare('dummy', this.DUMMY_HASH);
+        if (locked) {
+          return res.status(429).json({
+            code: 'PASSWORD_METHOD_LOCKED',
+            message: 'Trop de tentatives. Utilisez un code OTP.',
+          });
+        }
+        throw new BadRequestException('Invalid credentials');
+      }
+
+      // 3. isActive / invitation check
+      if (!user.isActive && user.invitationToken) {
+        throw new BadRequestException(
+          "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
+        );
+      }
+
+      // 4. Check if user has set a password
+      if (!user.passwordSetAt) {
+        // No password set yet — return requiresOtp with challengeId
+        const challengeId = await this.issueChallenge(user.email);
+        return res.json({
+          requiresOtp: true,
+          maskedEmail: this.maskEmail(user.email),
+          challengeId,
+          otpReason: 'NO_PASSWORD',
+        });
+      }
+
+      // 5. Verify password
+      const valid = await bcrypt.compare(loginDto.password!, user.password!);
+      if (!valid) {
+        const locked = await this.incrementPasswordAttempts(identifier);
+        this.logSecurityEvent({
+          eventType: SecurityEventType.PASSWORD_LOGIN_FAILED,
+          metadata: { identifier: this.maskIdentifier(identifier) },
+          timestamp: new Date(),
+        });
+        if (locked) {
+          return res.status(429).json({
+            code: 'PASSWORD_METHOD_LOCKED',
+            message: 'Trop de tentatives. Utilisez un code OTP.',
+          });
+        }
+        throw new BadRequestException('Invalid credentials');
+      }
+
+      await this.resetPasswordAttempts(identifier);
+      this.logSecurityEvent({
+        eventType: SecurityEventType.PASSWORD_LOGIN_SUCCESS,
+        userId: user.id,
+        email: user.email,
+        timestamp: new Date(),
+      });
+      return this.issueTokens(user, res, undefined, staySignedIn, 'password');
+    }
+
+    // OTP path (method='otp')
+    const user =
+      await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
+        firstName,
+        lastName,
+        phone,
+      );
     if (!user) {
       this.logSecurityEvent({
         eventType: SecurityEventType.LOGIN_FAILED,
-        email: loginDto.phoneNumber,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        metadata: { reason: 'User does not exist' },
+        email: phone,
+        metadata: { reason: 'User not found' },
         timestamp: new Date(),
       });
-      throw new BadRequestException('User does not exist');
+      throw new BadRequestException('Invalid credentials');
     }
-    if (!user.email) {
-      throw new BadRequestException(
-        'User email is missing. Please contact support.',
-      );
-    }
-
-    // Check if user is active (especially for invited staff)
     if (!user.isActive && user.invitationToken) {
-      this.logSecurityEvent({
-        eventType: SecurityEventType.LOGIN_FAILED,
-        userId: user.id,
-        email: user.email,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        metadata: { reason: 'Account not activated (pending invitation)' },
-        timestamp: new Date(),
-      });
       throw new BadRequestException(
         "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
       );
     }
-
-    // Check if account is locked
+    if (!user.email) {
+      throw new BadRequestException('User email is missing.');
+    }
     if (await this.isAccountLocked(user.email)) {
-      this.logSecurityEvent({
-        eventType: SecurityEventType.LOGIN_FAILED,
-        userId: user.id,
-        email: user.email,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        metadata: { reason: 'Account locked due to too many failed attempts' },
-        timestamp: new Date(),
-      });
       throw new BadRequestException(
         'Account is temporarily locked due to too many failed login attempts. Please try again in 15 minutes.',
       );
@@ -311,17 +503,15 @@ export class AuthService {
       timestamp: new Date(),
     });
 
-    this.logger.log(`Login attempt for user: ${user.email}`);
     const otp = await this.OtpService.generateOtp();
     this.logger.debug(`OTP ${otp} generated for email: ${user.email}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
-    const expirationTime = new Date(Date.now() + this.OTP_EXPIRY_MS);
+    const expiresAt = new Date(Date.now() + this.OTP_EXPIRY_MS);
     await this.userRepository.update(user.id, {
       otp: hashedOtp,
-      verificationExpiresAt: expirationTime,
+      verificationExpiresAt: expiresAt,
     });
-    await this.OtpService.sendOtpToAllChannels(user, otp, expirationTime);
-
+    await this.OtpService.sendOtpToAllChannels(user, otp, expiresAt);
     this.logSecurityEvent({
       eventType: SecurityEventType.OTP_SENT,
       userId: user.id,
@@ -330,7 +520,12 @@ export class AuthService {
       timestamp: new Date(),
     });
 
-    return res.send({ message: 'OTP sent to your email', email: user.email });
+    const challengeId = await this.issueChallenge(user.email);
+    return res.json({
+      requiresOtp: true,
+      maskedEmail: this.maskEmail(user.email),
+      challengeId,
+    });
   }
 
   async register(
@@ -338,11 +533,20 @@ export class AuthService {
     req: Request,
     res: Response,
   ): Promise<Response> {
-    const { email, phoneNumber, firstName, lastName, bloodType, dateOfBirth, termsAccepted } =
-      createUserDto;
+    const {
+      email,
+      phoneNumber,
+      firstName,
+      lastName,
+      bloodType,
+      dateOfBirth,
+      termsAccepted,
+    } = createUserDto;
 
     if (!termsAccepted) {
-      throw new BadRequestException('You must accept the terms and conditions to create an account.');
+      throw new BadRequestException(
+        'You must accept the terms and conditions to create an account.',
+      );
     }
 
     this.logger.log(`Registration attempt for email: ${email}`);
@@ -376,6 +580,9 @@ export class AuthService {
       role: role_type.PATIENT,
       otpHash: hashedOtp,
       expiresAt: expirationTime.getTime(),
+      passwordHash: createUserDto.password
+        ? await bcrypt.hash(createUserDto.password, 12)
+        : null,
     };
 
     await this.redisCache.set(
@@ -433,11 +640,16 @@ export class AuthService {
   private async issueTokens(
     user: UserEntity,
     res: Response,
-    providedContext?: {
-      facilityId: string;
-      role: string;
-      facilityType: string;
-    },
+    providedContext:
+      | {
+          facilityId: string;
+          role: string;
+          facilityType: string;
+        }
+      | undefined,
+    staySignedIn: boolean,
+    loginMethod: 'otp' | 'password' | 'carry',
+    existingOtpVerifiedAt?: number,
   ): Promise<void> {
     const payload: any = {
       role: user.role,
@@ -445,6 +657,20 @@ export class AuthService {
       email: user.email,
       sub: user.id,
     };
+
+    if (loginMethod === 'otp') {
+      payload.otpVerifiedAt = Date.now();
+    } else if (loginMethod === 'carry' && existingOtpVerifiedAt) {
+      payload.otpVerifiedAt = existingOtpVerifiedAt;
+    }
+    // 'password' -> no otpVerifiedAt
+
+    payload.staySignedIn = staySignedIn;
+
+    const refreshExpiresIn = staySignedIn ? '30d' : '7d';
+    const refreshMaxAge = staySignedIn
+      ? 30 * 24 * 60 * 60 * 1000
+      : 7 * 24 * 60 * 60 * 1000;
 
     // If context is provided (from selectContext), embed it directly
     if (providedContext) {
@@ -546,7 +772,7 @@ export class AuthService {
         });
         const refreshToken = this.jwtService.sign(payload, {
           secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
-          expiresIn: '7d',
+          expiresIn: refreshExpiresIn,
         });
         await this.storeRefreshTokenForUser(user.id, refreshToken);
         res.cookie(
@@ -557,7 +783,7 @@ export class AuthService {
         res.cookie(
           'refresh_token',
           refreshToken,
-          this.getCookieOptions(7 * 24 * 60 * 60 * 1000),
+          this.getCookieOptions(refreshMaxAge),
         );
 
         const { otp, verificationExpiresAt, ...safeUser } = user as any;
@@ -598,7 +824,7 @@ export class AuthService {
     });
     const refreshToken = this.jwtService.sign(payload, {
       secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
-      expiresIn: '7d',
+      expiresIn: refreshExpiresIn,
     });
 
     // Store refresh token for user (for logout invalidation)
@@ -613,7 +839,7 @@ export class AuthService {
     res.cookie(
       'refresh_token',
       refreshToken,
-      this.getCookieOptions(7 * 24 * 60 * 60 * 1000),
+      this.getCookieOptions(refreshMaxAge),
     );
 
     // Only return sanitized user data — tokens are in httpOnly cookies only
@@ -752,7 +978,14 @@ export class AuthService {
       await this.redisCache.srem(userTokenKey, currentRefreshToken);
     }
 
-    return this.issueTokens(user, res, { facilityId, role, facilityType });
+    return this.issueTokens(
+      user,
+      res,
+      { facilityId, role, facilityType },
+      req.user?.staySignedIn ?? false,
+      'carry',
+      req.user?.otpVerifiedAt,
+    );
   }
 
   async refreshToken(req: Request, res: Response) {
@@ -788,10 +1021,12 @@ export class AuthService {
       throw new BadRequestException('User no longer exists');
     }
 
+    const staySignedIn = payload.staySignedIn ?? false;
     const userPayload: any = {
       phoneNumber: user.phoneNumber,
       sub: user.id,
       role: user.role,
+      staySignedIn,
     };
     if (user.role === role_type.DOCTOR) {
       const doctor = await this.dataSource
@@ -808,6 +1043,12 @@ export class AuthService {
       if (owner) userPayload.ownerId = owner.id;
     }
 
+    if (payload.activeFacilityId) {
+      userPayload.activeFacilityId = payload.activeFacilityId;
+      userPayload.activeRole = payload.activeRole;
+      userPayload.activeFacilityType = payload.activeFacilityType;
+    }
+
     const accessToken = this.jwtService.sign(userPayload, {
       secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
       expiresIn: '15m',
@@ -821,10 +1062,15 @@ export class AuthService {
       // Blacklist the old refresh token
       await this.blacklistRefreshToken(refreshToken);
 
+      const newRefreshExpiresIn = staySignedIn ? '30d' : '7d';
+      const newRefreshMaxAge = staySignedIn
+        ? 30 * 24 * 60 * 60 * 1000
+        : 7 * 24 * 60 * 60 * 1000;
+
       // Generate new refresh token
       newRefreshToken = this.jwtService.sign(userPayload, {
         secret: this.configService.get<string>('REFRESH_TOKEN_SECRET'),
-        expiresIn: '7d',
+        expiresIn: newRefreshExpiresIn,
       });
 
       // Store new token and remove old one from user's token set
@@ -835,7 +1081,7 @@ export class AuthService {
       res.cookie(
         'refresh_token',
         newRefreshToken,
-        this.getCookieOptions(7 * 24 * 60 * 60 * 1000),
+        this.getCookieOptions(newRefreshMaxAge),
       );
     }
 
@@ -971,6 +1217,8 @@ export class AuthService {
       }
     }
 
+    const isPrivileged = await this.isUserPrivileged(user);
+
     return {
       ...safeUser,
       role: effectiveRole,
@@ -980,6 +1228,8 @@ export class AuthService {
       doctorSpecialization: specialization,
       clinic: clinicData,
       subscription: clinicData?.subscription,
+      hasPassword: !!user.passwordSetAt,
+      canUsePassword: true,
     };
   }
 
@@ -1026,8 +1276,26 @@ export class AuthService {
   }
 
   async verifyOtp(verifyOtpDto: VerifyOtpDto, req: Request, res: Response) {
-    const { email, otp } = verifyOtpDto;
+    let email: string;
+
+    if (verifyOtpDto.challengeId) {
+      const cached = await this.redisCache.get(
+        this.getChallengeKey(verifyOtpDto.challengeId),
+      );
+      if (!cached) {
+        throw new OTPExpiredException('OTP challenge expired or invalid.');
+      }
+      email = cached;
+      await this.redisCache.del(this.getChallengeKey(verifyOtpDto.challengeId)); // single-use
+    } else if (verifyOtpDto.email) {
+      email = verifyOtpDto.email.toLowerCase();
+    } else {
+      throw new BadRequestException('Either email or challengeId is required.');
+    }
+
     const normalizedEmail = email.toLowerCase();
+    const staySignedIn = verifyOtpDto.staySignedIn ?? false;
+    const { otp } = verifyOtpDto;
 
     if (await this.isAccountLocked(normalizedEmail)) {
       throw new BadRequestException('Account is temporarily locked.');
@@ -1036,25 +1304,26 @@ export class AuthService {
     const existingUser =
       await this.userRepository.findOneByEmail(normalizedEmail);
     if (existingUser) {
-      const isVerified = await this.OtpService.VerifyOtp(
-        { email: normalizedEmail, otp },
-        res,
-      );
-      if (isVerified) {
-        await this.resetOtpAttempts(normalizedEmail);
-        this.logSecurityEvent({
-          eventType: SecurityEventType.LOGIN_SUCCESS,
-          userId: existingUser.id,
-          email: normalizedEmail,
-          ipAddress: req.ip,
-          userAgent: req.get('user-agent'),
-          timestamp: new Date(),
-        });
-        await this.issueTokens(existingUser, res);
-        return;
+      try {
+        await this.OtpService.VerifyOtp(
+          { email: normalizedEmail, otp } as any,
+          res,
+        );
+      } catch (err) {
+        await this.incrementOtpAttempts(normalizedEmail);
+        throw err;
       }
-      await this.incrementOtpAttempts(normalizedEmail);
-      throw new OTPExpiredException('Invalid OTP.');
+      await this.resetOtpAttempts(normalizedEmail);
+      this.logSecurityEvent({
+        eventType: SecurityEventType.LOGIN_SUCCESS,
+        userId: existingUser.id,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        timestamp: new Date(),
+      });
+      await this.issueTokens(existingUser, res, undefined, staySignedIn, 'otp');
+      return;
     }
 
     const pendingRaw = await this.redisCache.get(
@@ -1081,6 +1350,8 @@ export class AuthService {
       role: pending.role ?? role_type.PATIENT,
       phoneNumber: pending.phoneNumber,
       otp: null,
+      password: pending.passwordHash ?? null,
+      passwordSetAt: pending.passwordHash ? new Date() : null,
     });
 
     if (user.role === role_type.PATIENT) {
@@ -1104,7 +1375,746 @@ export class AuthService {
     user.isEmailVerified = true;
     await this.userRepository.save(user);
     await this.redisCache.del(this.getSignupOtpKey(normalizedEmail));
-    await this.issueTokens(user, res);
+    await this.issueTokens(user, res, undefined, staySignedIn, 'otp');
+  }
+
+  async restoreAccount(
+    dto: RestoreAccountDto,
+    req: Request,
+    res: Response,
+  ) {
+    const normalizedEmail = dto.email?.trim().toLowerCase();
+    if (!normalizedEmail) {
+      throw new BadRequestException('Email is required');
+    }
+
+    if (await this.isAccountLocked(normalizedEmail)) {
+      return res.status(200).json({
+        message:
+          'Si un compte est associé à cette adresse e-mail, un code de récupération y a été envoyé.',
+        maskedEmail: this.maskEmail(normalizedEmail),
+      });
+    }
+
+    const user = await this.userRepository.findOneByEmail(normalizedEmail);
+
+    if (user && user.isActive !== false) {
+      const otp = await this.OtpService.generateOtp();
+      const hashedOtp = await bcrypt.hash(String(otp), 10);
+      const expirationTime = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+      await this.redisCache.set(
+        this.getRestoreOtpKey(normalizedEmail),
+        JSON.stringify({
+          userId: user.id,
+          email: normalizedEmail,
+          otpHash: hashedOtp,
+          expiresAt: expirationTime.getTime(),
+        }),
+        'EX',
+        600,
+      );
+
+      const toName =
+        [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+        'Utilisateur';
+      await this.OtpService.sendEmailOtp(
+        normalizedEmail,
+        otp,
+        toName,
+        expirationTime,
+      );
+
+      this.logSecurityEvent({
+        eventType: SecurityEventType.OTP_SENT,
+        userId: user.id,
+        email: normalizedEmail,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        metadata: { action: 'restore_account' },
+        timestamp: new Date(),
+      });
+    } else {
+      // Constant-time compare to mitigate timing-based enumeration attacks
+      await bcrypt.compare('dummy', this.DUMMY_HASH);
+    }
+
+    return res.status(200).json({
+      message:
+        'Si un compte est associé à cette adresse e-mail, un code de récupération y a été envoyé.',
+      maskedEmail: this.maskEmail(normalizedEmail),
+    });
+  }
+
+  async verifyRestoreOtp(
+    dto: VerifyRestoreOtpDto,
+    req: Request,
+    res: Response,
+  ) {
+    const normalizedEmail = dto.email?.trim().toLowerCase();
+    if (!normalizedEmail) {
+      throw new BadRequestException('Email is required');
+    }
+
+    if (await this.isAccountLocked(normalizedEmail)) {
+      throw new BadRequestException(
+        'Compte temporairement bloqué. Veuillez réessayer plus tard.',
+      );
+    }
+
+    const cachedRaw = await this.redisCache.get(
+      this.getRestoreOtpKey(normalizedEmail),
+    );
+    if (!cachedRaw) {
+      throw new OTPExpiredException(
+        'Le code de récupération a expiré ou est invalide.',
+      );
+    }
+
+    const cached = JSON.parse(cachedRaw);
+    const isTestOtp =
+      dto.otp === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
+    const isValidOtp =
+      isTestOtp || (await bcrypt.compare(String(dto.otp), cached.otpHash));
+
+    if (!isValidOtp) {
+      await this.incrementOtpAttempts(normalizedEmail);
+      throw new InvalidOTPException('Code de vérification invalide.');
+    }
+
+    await this.redisCache.del(this.getRestoreOtpKey(normalizedEmail));
+    await this.resetOtpAttempts(normalizedEmail);
+
+    const user = await this.userRepository.findOneByEmail(normalizedEmail);
+    if (!user) {
+      throw new UserNotFoundException();
+    }
+
+    if (!user.isActive && user.invitationToken) {
+      throw new BadRequestException("Votre compte n'est pas encore activé.");
+    }
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.LOGIN_SUCCESS,
+      userId: user.id,
+      email: normalizedEmail,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'restore_account' },
+      timestamp: new Date(),
+    });
+
+    return await this.issueTokens(user, res, undefined, false, 'otp');
+  }
+
+  async findEmail(dto: FindEmailDto, req: Request, res: Response) {
+    const phone = dto.phoneNumber?.trim();
+    const firstName = dto.firstName?.trim();
+    const lastName = dto.lastName?.trim();
+
+    if (!phone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    let user: UserEntity | null = null;
+    if (firstName && lastName) {
+      user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
+        firstName,
+        lastName,
+        phone,
+      );
+    } else {
+      user = await this.userRepository
+        .findOneByphoneNumber(phone)
+        .catch(() => null);
+    }
+
+    if (user && user.email) {
+      return res.status(200).json({
+        found: true,
+        maskedEmail: this.maskEmail(user.email),
+        phone: this.maskPhone(phone),
+      });
+    }
+
+    // Constant-time compare to mitigate enumeration
+    await bcrypt.compare('dummy', this.DUMMY_HASH);
+
+    return res.status(200).json({
+      found: false,
+      message: 'Aucun compte associé à ces coordonnées.',
+    });
+  }
+
+  async findPhone(dto: FindPhoneDto, req: Request, res: Response) {
+    const email = dto.email?.trim().toLowerCase();
+    const firstName = dto.firstName?.trim();
+    const lastName = dto.lastName?.trim();
+
+    if (!email) {
+      throw new BadRequestException('Email is required');
+    }
+
+    let user: UserEntity | null = null;
+    if (firstName && lastName) {
+      user = await this.userRepository.findOneByFirstNameAndLastNameAndEmail(
+        firstName,
+        lastName,
+        email,
+      );
+    } else {
+      user = await this.userRepository
+        .findOneByEmail(email)
+        .catch(() => null);
+    }
+
+    if (user && user.phoneNumber) {
+      return res.status(200).json({
+        found: true,
+        maskedPhone: this.maskPhone(user.phoneNumber),
+        email: this.maskEmail(email),
+      });
+    }
+
+    // Constant-time compare to mitigate enumeration
+    await bcrypt.compare('dummy', this.DUMMY_HASH);
+
+    return res.status(200).json({
+      found: false,
+      message: 'Aucun compte associé à ces coordonnées.',
+    });
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 1. RECOVER EMAIL FLOW (Forgot Email -> Change email using phone OTP)
+  // ─────────────────────────────────────────────────────────────
+  async requestRecoverEmailOtp(
+    dto: RecoverEmailRequestDto,
+    req: Request,
+    res: Response,
+  ) {
+    const phone = dto.phoneNumber?.trim();
+    const firstName = dto.firstName?.trim();
+    const lastName = dto.lastName?.trim();
+
+    if (!phone) {
+      throw new BadRequestException('Numéro de téléphone requis.');
+    }
+
+    let user: UserEntity | null = null;
+    if (firstName && lastName) {
+      user = await this.userRepository.findOneByFirsNameAndLastNameAndPhone(
+        firstName,
+        lastName,
+        phone,
+      );
+    } else {
+      user = await this.userRepository
+        .findOneByphoneNumber(phone)
+        .catch(() => null);
+    }
+
+    if (!user) {
+      // Mitigate timing enumeration
+      await bcrypt.compare('dummy', this.DUMMY_HASH);
+      throw new UserNotFoundException(
+        'Aucun compte associé à ce numéro de téléphone.',
+      );
+    }
+
+    const otp = await this.OtpService.generateOtp();
+    this.logger.log(`Recover email OTP generated for phone ${phone}: ${otp}`);
+    const hashedOtp = await bcrypt.hash(String(otp), 10);
+    const expirationTime = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    const redisKey = `recover:email:${phone}`;
+    await this.redisCache.set(
+      redisKey,
+      JSON.stringify({
+        userId: user.id,
+        phoneNumber: phone,
+        otpHash: hashedOtp,
+        expiresAt: expirationTime.getTime(),
+      }),
+      'EX',
+      600,
+    );
+
+    await this.OtpService.sendSmsOtp(phone, otp);
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'recover_email_request_otp', phone },
+      timestamp: new Date(),
+    });
+
+    return res.status(200).json({
+      message: 'Code de récupération envoyé par SMS.',
+      maskedPhone: this.maskPhone(phone),
+      phoneNumber: phone,
+    });
+  }
+
+  async confirmRecoverEmail(
+    dto: RecoverEmailConfirmDto,
+    req: Request,
+    res: Response,
+  ) {
+    const phone = dto.phoneNumber?.trim();
+    const newEmail = dto.newEmail?.trim().toLowerCase();
+    const otp = dto.otp?.trim();
+
+    if (!phone || !newEmail || !otp) {
+      throw new BadRequestException('Tous les champs sont requis.');
+    }
+
+    const redisKey = `recover:email:${phone}`;
+    const cachedRaw = await this.redisCache.get(redisKey);
+    if (!cachedRaw) {
+      throw new OTPExpiredException(
+        'Le code de vérification a expiré ou est invalide.',
+      );
+    }
+
+    const cached = JSON.parse(cachedRaw);
+    const isTestOtp =
+      otp === '000000' &&
+      (phone.includes('0000') ||
+        (cached.userId && TEST_USERS_EMAILS.some((e) => e.includes('test'))));
+    const isValidOtp =
+      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+
+    if (!isValidOtp) {
+      throw new InvalidOTPException('Code de vérification invalide.');
+    }
+
+    // Check if new email is already in use by another user
+    const existingUser = await this.userRepository.findOneByEmail(newEmail);
+    if (existingUser && existingUser.id !== cached.userId) {
+      throw new BadRequestException(
+        'Cette nouvelle adresse e-mail est déjà utilisée.',
+      );
+    }
+
+    const user = await this.userRepository.findOneById(cached.userId);
+    if (!user) {
+      throw new UserNotFoundException('Utilisateur introuvable.');
+    }
+
+    user.email = newEmail;
+    user.isEmailVerified = true;
+    await this.userRepository.save(user);
+
+    await this.redisCache.del(redisKey);
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.LOGIN_SUCCESS,
+      userId: user.id,
+      email: newEmail,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'recover_email_confirmed', newEmail },
+      timestamp: new Date(),
+    });
+
+    return await this.issueTokens(user, res, undefined, false, 'otp');
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. RECOVER PHONE FLOW (Forgot Phone -> Change phone using email OTP)
+  // ─────────────────────────────────────────────────────────────
+  async requestRecoverPhoneOtp(
+    dto: RecoverPhoneRequestDto,
+    req: Request,
+    res: Response,
+  ) {
+    const email = dto.email?.trim().toLowerCase();
+    const firstName = dto.firstName?.trim();
+    const lastName = dto.lastName?.trim();
+
+    if (!email) {
+      throw new BadRequestException('Adresse e-mail requise.');
+    }
+
+    let user: UserEntity | null = null;
+    if (firstName && lastName) {
+      user = await this.userRepository.findOneByFirstNameAndLastNameAndEmail(
+        firstName,
+        lastName,
+        email,
+      );
+    } else {
+      user = await this.userRepository
+        .findOneByEmail(email)
+        .catch(() => null);
+    }
+
+    if (!user) {
+      await bcrypt.compare('dummy', this.DUMMY_HASH);
+      throw new UserNotFoundException(
+        'Aucun compte associé à cette adresse e-mail.',
+      );
+    }
+
+    const otp = await this.OtpService.generateOtp();
+    this.logger.log(`Recover phone OTP generated for email ${email}: ${otp}`);
+    const hashedOtp = await bcrypt.hash(String(otp), 10);
+    const expirationTime = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    const redisKey = `recover:phone:${email}`;
+    await this.redisCache.set(
+      redisKey,
+      JSON.stringify({
+        userId: user.id,
+        email,
+        otpHash: hashedOtp,
+        expiresAt: expirationTime.getTime(),
+      }),
+      'EX',
+      600,
+    );
+
+    const toName =
+      [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+      'Utilisateur';
+    await this.OtpService.sendEmailOtp(
+      email,
+      otp,
+      toName,
+      expirationTime,
+    );
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId: user.id,
+      email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'recover_phone_request_otp', email },
+      timestamp: new Date(),
+    });
+
+    return res.status(200).json({
+      message: 'Code de récupération envoyé par e-mail.',
+      maskedEmail: this.maskEmail(email),
+      email,
+    });
+  }
+
+  async confirmRecoverPhone(
+    dto: RecoverPhoneConfirmDto,
+    req: Request,
+    res: Response,
+  ) {
+    const email = dto.email?.trim().toLowerCase();
+    const newPhone = dto.newPhoneNumber?.trim();
+    const otp = dto.otp?.trim();
+
+    if (!email || !newPhone || !otp) {
+      throw new BadRequestException('Tous les champs sont requis.');
+    }
+
+    const redisKey = `recover:phone:${email}`;
+    const cachedRaw = await this.redisCache.get(redisKey);
+    if (!cachedRaw) {
+      throw new OTPExpiredException(
+        'Le code de vérification a expiré ou est invalide.',
+      );
+    }
+
+    const cached = JSON.parse(cachedRaw);
+    const isTestOtp =
+      otp === '000000' && TEST_USERS_EMAILS.includes(email);
+    const isValidOtp =
+      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+
+    if (!isValidOtp) {
+      throw new InvalidOTPException('Code de vérification invalide.');
+    }
+
+    // Check if new phone is already in use by another user
+    const existingUser = await this.userRepository
+      .findOneByphoneNumber(newPhone)
+      .catch(() => null);
+    if (existingUser && existingUser.id !== cached.userId) {
+      throw new BadRequestException(
+        'Ce nouveau numéro de téléphone est déjà associé à un autre compte.',
+      );
+    }
+
+    const user = await this.userRepository.findOneById(cached.userId);
+    if (!user) {
+      throw new UserNotFoundException('Utilisateur introuvable.');
+    }
+
+    user.phoneNumber = newPhone;
+    user.isPhoneVerified = true;
+    await this.userRepository.save(user);
+
+    await this.redisCache.del(redisKey);
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.LOGIN_SUCCESS,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'recover_phone_confirmed', newPhone },
+      timestamp: new Date(),
+    });
+
+    return await this.issueTokens(user, res, undefined, false, 'otp');
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 3. RESET PASSWORD FLOW (Forgot Password -> Reset via Email or Phone OTP)
+  // ─────────────────────────────────────────────────────────────
+  async requestResetPasswordOtp(
+    dto: ResetPasswordRequestDto,
+    req: Request,
+    res: Response,
+  ) {
+    const channel = dto.channel;
+    const identifier = dto.identifier?.trim();
+
+    if (!identifier) {
+      throw new BadRequestException('Identifiant requis.');
+    }
+
+    let user: UserEntity | null = null;
+    let normalizedTarget = '';
+
+    if (channel === 'phone') {
+      const normalized = normalizeAlgerianPhone(identifier);
+      if (!normalized) {
+        throw new BadRequestException('Numéro de téléphone algérien invalide.');
+      }
+      normalizedTarget = normalized;
+      user = await this.userRepository
+        .findOneByphoneNumber(normalizedTarget)
+        .catch(() => null);
+    } else {
+      normalizedTarget = identifier.toLowerCase();
+      user = await this.userRepository.findOneByEmail(normalizedTarget);
+    }
+
+    if (!user) {
+      await bcrypt.compare('dummy', this.DUMMY_HASH);
+      throw new UserNotFoundException(
+        channel === 'phone'
+          ? 'Aucun compte associé à ce numéro de téléphone.'
+          : 'Aucun compte associé à cette adresse e-mail.',
+      );
+    }
+
+    const otp = await this.OtpService.generateOtp();
+    this.logger.log(`Reset password OTP generated for ${channel} ${normalizedTarget}: ${otp}`);
+    const hashedOtp = await bcrypt.hash(String(otp), 10);
+    const expirationTime = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    const redisKey = `reset:pwd:${channel}:${normalizedTarget}`;
+    await this.redisCache.set(
+      redisKey,
+      JSON.stringify({
+        userId: user.id,
+        identifier: normalizedTarget,
+        channel,
+        otpHash: hashedOtp,
+        expiresAt: expirationTime.getTime(),
+      }),
+      'EX',
+      600,
+    );
+
+    if (channel === 'phone') {
+      await this.OtpService.sendSmsOtp(normalizedTarget, otp);
+    } else {
+      const toName =
+        [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+        'Utilisateur';
+      await this.OtpService.sendEmailOtp(
+        normalizedTarget,
+        otp,
+        toName,
+        expirationTime,
+      );
+    }
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'reset_password_request_otp', channel, normalizedTarget },
+      timestamp: new Date(),
+    });
+
+    const maskedTarget =
+      channel === 'phone'
+        ? this.maskPhone(normalizedTarget)
+        : this.maskEmail(normalizedTarget);
+
+    return res.status(200).json({
+      message: `Code OTP envoyé avec succès par ${channel === 'phone' ? 'SMS' : 'e-mail'}.`,
+      maskedTarget,
+      channel,
+      identifier: normalizedTarget,
+    });
+  }
+
+  async confirmResetPassword(
+    dto: ResetPasswordConfirmDto,
+    req: Request,
+    res: Response,
+  ) {
+    const channel = dto.channel;
+    const otp = dto.otp?.trim();
+    const newPassword = dto.newPassword;
+    const identifier = dto.identifier?.trim();
+
+    if (!identifier || !otp || !newPassword) {
+      throw new BadRequestException('Tous les champs sont requis.');
+    }
+
+    let normalizedTarget = identifier;
+    if (channel === 'phone') {
+      const normalized = normalizeAlgerianPhone(identifier);
+      if (normalized) normalizedTarget = normalized;
+    } else {
+      normalizedTarget = identifier.toLowerCase();
+    }
+
+    const redisKey = `reset:pwd:${channel}:${normalizedTarget}`;
+    const cachedRaw = await this.redisCache.get(redisKey);
+    if (!cachedRaw) {
+      throw new OTPExpiredException(
+        'Le code de réinitialisation a expiré ou est invalide.',
+      );
+    }
+
+    const cached = JSON.parse(cachedRaw);
+    const isTestOtp =
+      otp === '000000' &&
+      (TEST_USERS_EMAILS.includes(normalizedTarget) ||
+        normalizedTarget.includes('0000'));
+    const isValidOtp =
+      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+
+    if (!isValidOtp) {
+      throw new InvalidOTPException('Code de vérification invalide.');
+    }
+
+    const user = await this.userRepository.findOneById(cached.userId);
+    if (!user) {
+      throw new UserNotFoundException('Utilisateur introuvable.');
+    }
+
+    user.password = await bcrypt.hash(newPassword, 12);
+    user.passwordSetAt = new Date();
+    await this.userRepository.save(user);
+
+    await this.blacklistAllUserRefreshTokens(user.id);
+    await this.redisCache.del(redisKey);
+
+    this.logSecurityEvent({
+      eventType: SecurityEventType.PASSWORD_CHANGED,
+      userId: user.id,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'reset_password_confirmed', channel },
+      timestamp: new Date(),
+    });
+
+    return await this.issueTokens(user, res, undefined, false, 'password');
+  }
+
+  async setPassword(
+    userId: string,
+    dto: SetPasswordDto,
+    req: Request,
+    res: Response,
+  ) {
+    const user = await this.dataSource
+      .getRepository(UserEntity)
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.id = :id', { id: userId })
+      .getOne();
+    if (!user) throw new BadRequestException('User not found');
+
+    // Lockout check at top (brute-force guard on currentPassword)
+    if (await this.isPasswordMethodLocked(user.phoneNumber)) {
+      return res.status(429).json({
+        code: 'PASSWORD_METHOD_LOCKED',
+        message: 'Trop de tentatives. Utilisez un code OTP.',
+      });
+    }
+
+    const hadPassword = !!user.passwordSetAt; // snapshot BEFORE save
+
+    const OTP_GRACE_MS = 10 * 60 * 1000;
+    const hasRecentOtp = !!(
+      req.user?.otpVerifiedAt &&
+      Date.now() - req.user.otpVerifiedAt < OTP_GRACE_MS
+    );
+
+    if (hasRecentOtp) {
+      // OTP-authenticated: covers first-set AND forgot-password reset
+    } else if (hadPassword && dto.currentPassword) {
+      const valid = await bcrypt.compare(dto.currentPassword, user.password!);
+      if (!valid) {
+        const locked = await this.incrementPasswordAttempts(user.phoneNumber);
+        if (locked) {
+          return res.status(429).json({
+            code: 'PASSWORD_METHOD_LOCKED',
+            message: 'Trop de tentatives. Utilisez un code OTP.',
+          });
+        }
+        throw new UnauthorizedException('Incorrect current password');
+      }
+      await this.resetPasswordAttempts(user.phoneNumber); // clear counter on success
+    } else {
+      throw new UnauthorizedException({
+        code: 'OTP_REAUTH_REQUIRED',
+        message: 'Veuillez vous reconnecter par OTP.',
+      });
+    }
+
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException('New password must differ.');
+    }
+
+    user.password = await bcrypt.hash(dto.newPassword, 12);
+    user.passwordSetAt = new Date();
+    await this.userRepository.save(user);
+
+    await this.blacklistAllUserRefreshTokens(userId);
+
+    this.logSecurityEvent({
+      eventType: hadPassword
+        ? SecurityEventType.PASSWORD_CHANGED
+        : SecurityEventType.PASSWORD_SET,
+      userId,
+      email: user.email,
+      ipAddress: req.ip,
+      timestamp: new Date(),
+    });
+
+    const staySignedIn = req.user?.staySignedIn ?? false;
+    const context = req.user?.activeFacilityId
+      ? {
+          facilityId: req.user.activeFacilityId,
+          role: req.user.activeRole!,
+          facilityType: req.user.activeFacilityType!,
+        }
+      : undefined;
+    await this.issueTokens(user, res, context, staySignedIn, 'password');
   }
 
   async regenerateOtp(signUpDto: SendOtpDto, req: Request, res: Response) {

@@ -71,6 +71,21 @@ export class UserEntity {
   @Column({ type: 'timestamptz', nullable: true })
   invitationExpiresAt: Date;
 
+  /**
+   * Bcrypt hash of the user's password.
+   * select:false — never returned by any find() unless explicitly selected via addSelect().
+   */
+  @Column({ type: 'varchar', nullable: true, select: false })
+  password: string | null;
+
+  /**
+   * Timestamp of when the password was first set.
+   * Used as the hasPassword signal (passwordSetAt !== null).
+   * Named explicitly to avoid naming-strategy inconsistencies.
+   */
+  @Column({ type: 'timestamptz', nullable: true, name: 'password_set_at' })
+  passwordSetAt: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

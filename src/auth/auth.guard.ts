@@ -21,6 +21,8 @@ declare global {
         activeRole?: string;
         activeFacilityId?: string;
         activeFacilityType?: string;
+        otpVerifiedAt?: number;
+        staySignedIn?: boolean;
       };
     }
   }
@@ -60,6 +62,8 @@ export class AuthGuard implements CanActivate {
         activeRole: payload.activeRole,
         activeFacilityId: payload.activeFacilityId,
         activeFacilityType: payload.activeFacilityType,
+        otpVerifiedAt: payload.otpVerifiedAt,
+        staySignedIn: payload.staySignedIn,
       };
     } catch (err) {
       throw new UnauthorizedException('Invalid token');

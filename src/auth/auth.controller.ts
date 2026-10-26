@@ -9,7 +9,21 @@ import {
   Query,
   SetMetadata,
 } from '@nestjs/common';
-import { LoginUserDto, signUpDto } from './dto/auth.dto';
+import {
+  FindEmailDto,
+  FindPhoneDto,
+  LoginUserDto,
+  RecoverEmailConfirmDto,
+  RecoverEmailRequestDto,
+  RecoverPhoneConfirmDto,
+  RecoverPhoneRequestDto,
+  ResetPasswordConfirmDto,
+  ResetPasswordRequestDto,
+  RestoreAccountDto,
+  SetPasswordDto,
+  VerifyRestoreOtpDto,
+  signUpDto,
+} from './dto/auth.dto';
 import { AuthService } from './auth.service';
 import { Request, Response, response } from 'express';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
@@ -27,9 +41,8 @@ import { Public } from 'src/common/decorators/public.decorator';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  // Stricter rate limiting for auth endpoints: 5 requests per 15 minutes
   @Public()
-  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
   @Post('/signup')
   async signup(
     @Body() signUpDto: signUpDto,
@@ -39,9 +52,8 @@ export class AuthController {
     return await this.authService.register(signUpDto, request, response);
   }
 
-  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
   @Public()
-  // @Throttle({ default: { limit: 5, ttl: 900000 } }) // 5 requests per 15 minutes
+  @Throttle({ default: { limit: 20, ttl: 900000 } }) // 20 requests per 15 minutes
   @Post('/login')
   async login(
     @Body() LoginUserDto: LoginUserDto,
@@ -51,9 +63,8 @@ export class AuthController {
     return await this.authService.login(LoginUserDto, request, response);
   }
 
-  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
   @Public()
-  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
+  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 OTP verifications per 15 minutes
   @Post('/verifyOtp')
   async verifyOtp(
     @Body() verifyOtpDto: VerifyOtpDto,
@@ -63,8 +74,8 @@ export class AuthController {
     return await this.authService.verifyOtp(verifyOtpDto, request, response);
   }
 
-  // @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
   @Public()
+  @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
   @Post('/regenerateOtp')
   async regenerateOtp(
     @Body() sendOtpDto: SendOtpDto,
@@ -74,6 +85,160 @@ export class AuthController {
     return await this.authService.regenerateOtp(sendOtpDto, request, response);
   }
 
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/restore-account')
+  async restoreAccount(
+    @Body() restoreAccountDto: RestoreAccountDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.restoreAccount(
+      restoreAccountDto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/verify-restore-otp')
+  async verifyRestoreOtp(
+    @Body() verifyRestoreOtpDto: VerifyRestoreOtpDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.verifyRestoreOtp(
+      verifyRestoreOtpDto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/find-email')
+  async findEmail(
+    @Body() findEmailDto: FindEmailDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.findEmail(findEmailDto, request, response);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/find-phone')
+  async findPhone(
+    @Body() findPhoneDto: FindPhoneDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.findPhone(findPhoneDto, request, response);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/recover-email/request-otp')
+  async requestRecoverEmailOtp(
+    @Body() dto: RecoverEmailRequestDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.requestRecoverEmailOtp(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/recover-email/confirm')
+  async confirmRecoverEmail(
+    @Body() dto: RecoverEmailConfirmDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.confirmRecoverEmail(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/recover-phone/request-otp')
+  async requestRecoverPhoneOtp(
+    @Body() dto: RecoverPhoneRequestDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.requestRecoverPhoneOtp(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/recover-phone/confirm')
+  async confirmRecoverPhone(
+    @Body() dto: RecoverPhoneConfirmDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.confirmRecoverPhone(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/reset-password/request-otp')
+  async requestResetPasswordOtp(
+    @Body() dto: ResetPasswordRequestDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.requestResetPasswordOtp(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Post('/reset-password/confirm')
+  async confirmResetPassword(
+    @Body() dto: ResetPasswordConfirmDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.confirmResetPassword(
+      dto,
+      request,
+      response,
+    );
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/set-password')
+  async setPassword(
+    @Body() dto: SetPasswordDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return await this.authService.setPassword(req.user.sub, dto, req, res);
+  }
+
   @UseGuards(AuthGuard)
   @Post('/logout')
   async logout(@Req() request: Request, @Res() response: Response) {
@@ -81,7 +246,7 @@ export class AuthController {
   }
 
   @Public()
-  // @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
+  @Throttle({ default: { limit: 10, ttl: 900000 } }) // 10 refreshes per 15 minutes
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Post('/refreshToken')
   async refreshToken(@Res() response: Response, @Req() request: Request) {
