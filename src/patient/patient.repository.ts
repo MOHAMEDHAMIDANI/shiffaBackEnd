@@ -63,7 +63,7 @@ export class patientRepository {
   async findPatientByUserId(userId: string): Promise<PatientEntity | null> {
     return this.patientRepository.findOne({
       where: { userId, isArchived: false },
-      relations: ['user', 'branch'],
+      relations: ['user', 'branch', 'branch.clinic'],
     });
   }
 

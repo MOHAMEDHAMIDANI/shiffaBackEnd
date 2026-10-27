@@ -4,7 +4,7 @@ import {
 } from 'src/common/enum/all.enum';
 
 export interface ChannelPayload {
-  notificationId: string;
+  notificationId?: string;
   userId: string;
   title: string;
   message: string;

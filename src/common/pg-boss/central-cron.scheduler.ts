@@ -44,6 +44,7 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
 
       // ── Early Morning Jobs ─────────────────────────────────────
       { name: 'cron-staff-leave-reset', cron: '0 1 * * *' }, // 1 AM
+      { name: 'cron-health-article-freshness', cron: '0 1 * * *' }, // 1 AM
       { name: 'cron-queue-morning-auto-open', cron: '0 7 * * *' }, // 7 AM
 
       // ── Periodic Jobs ──────────────────────────────────────────
@@ -52,6 +53,7 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
       { name: 'cron-queue-noshow-expiry', cron: '*/5 * * * *' }, // every 5 min
       { name: 'cron-queue-wait-time-recalc', cron: '* * * * *' }, // every minute
       { name: 'cron-queue-schedule-auto-open', cron: '* * * * *' }, // every minute
+      { name: 'cron-medication-dose-reminder', cron: '* * * * *' }, // every minute 5-min advance dose reminder
       { name: 'cron-community-request-expiry', cron: '0 0 * * *' }, // midnight — community request expiry & photo cleanup
 
       // ── Less Frequent Jobs ─────────────────────────────────────

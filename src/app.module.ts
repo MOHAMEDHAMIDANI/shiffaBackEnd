@@ -90,6 +90,8 @@ import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
 import { CommunityRequestModule } from './community_request/community-request.module';
+import { HealthArticleModule } from './health_article/health-article.module';
+import { MedicationReminderModule } from './medication_reminder/medication-reminder.module';
 
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
@@ -193,6 +195,8 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     VitalsModule,
     CommunityRequestModule,
     SpecialtyModule,
+    HealthArticleModule,
+    MedicationReminderModule,
 
     ThrottlerModule.forRoot({
       throttlers: [
