@@ -215,11 +215,11 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: UserThrottlerGuard,
+      useClass: AuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: AuthGuard,
+      useClass: UserThrottlerGuard,
     },
     {
       provide: APP_GUARD,
