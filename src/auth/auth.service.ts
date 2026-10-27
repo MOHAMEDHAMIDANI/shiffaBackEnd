@@ -485,10 +485,13 @@ export class AuthService implements OnModuleInit {
         "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
       );
     }
-    if (!user.email) {
-      throw new BadRequestException('User email is missing.');
-    }
-    if (await this.isAccountLocked(user.email)) {
+    const userIdentifier = (
+      user.email ||
+      user.phoneNumber ||
+      user.id
+    ).toLowerCase();
+
+    if (await this.isAccountLocked(userIdentifier)) {
       throw new BadRequestException(
         'Account is temporarily locked due to too many failed login attempts. Please try again in 15 minutes.',
       );
@@ -497,14 +500,14 @@ export class AuthService implements OnModuleInit {
     this.logSecurityEvent({
       eventType: SecurityEventType.LOGIN_ATTEMPT,
       userId: user.id,
-      email: user.email,
+      email: user.email || user.phoneNumber || phone,
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
       timestamp: new Date(),
     });
 
     const otp = await this.OtpService.generateOtp();
-    this.logger.debug(`OTP ${otp} generated for email: ${user.email}`);
+    this.logger.debug(`OTP ${otp} generated for user: ${userIdentifier}`);
     const hashedOtp = await bcrypt.hash(String(otp), 10);
     const expiresAt = new Date(Date.now() + this.OTP_EXPIRY_MS);
     await this.userRepository.update(user.id, {
@@ -515,15 +518,19 @@ export class AuthService implements OnModuleInit {
     this.logSecurityEvent({
       eventType: SecurityEventType.OTP_SENT,
       userId: user.id,
-      email: user.email,
+      email: user.email || user.phoneNumber || phone,
       ipAddress: req.ip,
       timestamp: new Date(),
     });
 
-    const challengeId = await this.issueChallenge(user.email);
+    const challengeId = await this.issueChallenge(userIdentifier);
     return res.json({
       requiresOtp: true,
-      maskedEmail: this.maskEmail(user.email),
+      maskedEmail: user.email
+        ? this.maskEmail(user.email)
+        : user.phoneNumber
+          ? this.maskPhone(user.phoneNumber)
+          : '',
       challengeId,
     });
   }
@@ -1301,8 +1308,11 @@ export class AuthService implements OnModuleInit {
       throw new BadRequestException('Account is temporarily locked.');
     }
 
-    const existingUser =
-      await this.userRepository.findOneByEmail(normalizedEmail);
+    let existingUser =
+      await this.userRepository.findByEmailOrPhone(normalizedEmail);
+    if (!existingUser && normalizedEmail.length === 36) {
+      existingUser = await this.userRepository.findOneById(normalizedEmail);
+    }
     if (existingUser) {
       try {
         await this.OtpService.VerifyOtp(
