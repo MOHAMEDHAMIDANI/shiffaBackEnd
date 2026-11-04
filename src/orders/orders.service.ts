@@ -994,28 +994,40 @@ export class OrdersService implements OnModuleInit {
     }
 
     if (order.destinationMode === destination_mode.PATIENT) {
-      // Resolve the patient's userId so the notification goes to the right user
+      // Resolve the patient and check if they have an active user account
       const patient = await this.patientRepo.findOne({
         where: { id: order.patientId },
-        select: ['id', 'userId'],
+        relations: ['user'],
       });
+
+      const hasActiveUser = Boolean(
+        patient?.userId && patient?.user && patient.user.isActive,
+      );
       const patientUserId = patient?.userId || order.patientId;
 
       // Fetch doctor name
-      let doctorName = 'Your doctor';
+      let doctorName = 'Votre médecin';
       if (order.requesterId) {
         const doctorUser = await this.userRepo.findOne({
           where: { id: order.requesterId },
           select: ['firstName', 'lastName'],
         });
-        if (doctorUser) doctorName = `Dr. ${doctorUser.lastName}`;
+        if (doctorUser) {
+          doctorName =
+            `Dr. ${doctorUser.firstName || ''} ${doctorUser.lastName || ''}`.trim();
+        }
       }
 
       // Fetch request details
       const detail = await this.patientDocRepo.findOne({
         where: { orderId: order.id },
       });
-      const requestedDocName = detail?.requestTitle || 'a document';
+      const requestedDocName = detail?.requestTitle || 'un document';
+
+      // EMAIL ONLY if the patient has an active portal user account
+      const channels: NotificationChannel[] = hasActiveUser
+        ? [NotificationChannel.IN_APP, NotificationChannel.EMAIL]
+        : [NotificationChannel.IN_APP];
 
       this.eventEmitter.emit(NOTIFICATION_EVENTS.PATIENT_UPLOAD_REQUESTED, {
         eventName: NOTIFICATION_EVENTS.PATIENT_UPLOAD_REQUESTED,
@@ -1025,11 +1037,19 @@ export class OrdersService implements OnModuleInit {
         patientId: order.patientId,
         requesterId: order.requesterId,
         recipientIds: [patientUserId],
-        channels: [NotificationChannel.IN_APP],
+        channels,
         context: {
-          orderDescription: `${doctorName} has requested you to upload: ${requestedDocName}`,
+          doctorName,
+          documentName: requestedDocName,
+          instructions: detail?.instructions || '',
+          orderDescription: `${doctorName} vous demande de lui envoyer le document : ${requestedDocName}`,
         },
-        data: { orderId: order.id },
+        data: {
+          orderId: order.id,
+          doctorName,
+          documentName: requestedDocName,
+          instructions: detail?.instructions || '',
+        },
       });
     } else if (
       order.destinationMode === destination_mode.INTERNAL ||

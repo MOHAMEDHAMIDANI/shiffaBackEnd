@@ -1243,7 +1243,7 @@ export class NotificationListener {
         const rendered = this.templateService.render(
           event.eventName,
           lang,
-          event.context || event.data || {},
+          { ...event.data, ...event.context },
         );
         title = rendered.title;
         message = rendered.body;
@@ -1256,7 +1256,12 @@ export class NotificationListener {
         channels: event.channels || [NotificationChannel.IN_APP],
         title,
         message,
-        data: event.data || {},
+        data: {
+          ...event.data,
+          ...event.context,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
         groupKey: `order:${event.orderId}:${recipientId}`,
         priority: notification_priority.HIGH,
       });

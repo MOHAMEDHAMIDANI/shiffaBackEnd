@@ -735,4 +735,19 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       body: 'Your work schedule has been updated by the clinic administration.',
     },
   },
+
+  'order.patient_upload_requested': {
+    ar: {
+      title: 'طلب مستند طبي من الطبيب',
+      body: 'يطلب منك {{doctorName}} إرسال المستند: {{documentName}}',
+    },
+    fr: {
+      title: 'Demande de document médical',
+      body: '{{doctorName}} vous demande de lui envoyer le document : {{documentName}}',
+    },
+    en: {
+      title: 'Medical Document Request',
+      body: '{{doctorName}} needs you to send the document: {{documentName}}',
+    },
+  },
 };
