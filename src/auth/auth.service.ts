@@ -26,6 +26,7 @@ import {
   SetPasswordDto,
   VerifyRestoreOtpDto,
   signUpDto,
+  AdminSignUpDto,
 } from './dto/auth.dto';
 import { normalizeAlgerianPhone } from 'src/common/utils/phone.util';
 import { UserEntity } from 'src/user/entity/user.entity';
@@ -2167,7 +2168,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async createAdminUser(
-    createUserDto: signUpDto,
+    createUserDto: AdminSignUpDto,
     req: Request,
     res: Response,
   ): Promise<Response> {
@@ -2219,7 +2220,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async createOwnerUser(
-    signUpDto: signUpDto,
+    signUpDto: AdminSignUpDto,
     role: role_type,
     res: Response,
   ): Promise<Response> {
