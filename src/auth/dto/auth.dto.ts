@@ -47,14 +47,48 @@ export class signUpDto {
   termsAccepted: boolean;
 
   /**
-   * Optional password set at signup. Must be 8–72 bytes (byte-safe for Arabic).
+   * Required password set at signup. Must be 8–72 bytes (byte-safe for Arabic).
    * confirmPassword is validated client-side only; not sent to the server.
    */
-  @IsOptional()
+  @IsNotEmpty({ message: 'Password is required' })
   @IsString()
-  @MinLength(8)
+  @MinLength(8, { message: 'Password must be at least 8 characters' })
   @IsMaxByteLength(72)
-  password?: string;
+  password: string;
+}
+
+/**
+ * DTO used by admin-only endpoints that create owner/admin accounts.
+ * Password is optional here because admin-created users set their password
+ * later via the set-password flow.
+ */
+export class AdminSignUpDto {
+  @IsNotEmpty()
+  firstName: string;
+
+  @IsNotEmpty()
+  lastName: string;
+
+  @IsNotEmpty()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  phoneNumber: string;
+
+  @IsNotEmpty()
+  @IsEmail()
+  email: string;
+
+  @IsOptional()
+  @IsEnum(blood_type)
+  bloodType?: blood_type;
+
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
+
+  @IsBoolean()
+  @Equals(true, { message: 'You must accept the terms and conditions' })
+  termsAccepted: boolean;
 }
 
 export class LoginUserDto {

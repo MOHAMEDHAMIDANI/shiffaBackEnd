@@ -587,9 +587,7 @@ export class AuthService implements OnModuleInit {
       role: role_type.PATIENT,
       otpHash: hashedOtp,
       expiresAt: expirationTime.getTime(),
-      passwordHash: createUserDto.password
-        ? await bcrypt.hash(createUserDto.password, 12)
-        : null,
+      passwordHash: await bcrypt.hash(createUserDto.password, 12),
     };
 
     await this.redisCache.set(

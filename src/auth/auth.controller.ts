@@ -10,6 +10,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import {
+  AdminSignUpDto,
   FindEmailDto,
   FindPhoneDto,
   LoginUserDto,
@@ -289,7 +290,7 @@ export class AuthController {
   @Roles(role_type.ADMIN)
   @Post('/createAdminUser')
   async createAdminUser(
-    @Body() signUpDto: signUpDto,
+    @Body() signUpDto: AdminSignUpDto,
     @Req() request: Request,
     @Res() response: Response,
   ) {
@@ -313,7 +314,7 @@ export class AuthController {
   @Roles(role_type.ADMIN)
   @Post('/createPharmacyOwnerUser')
   async createPharmacyOwnerUser(
-    @Body() signUpDto: signUpDto,
+    @Body() signUpDto: AdminSignUpDto,
     @Res() response: Response,
   ) {
     return await this.authService.createOwnerUser(
@@ -327,7 +328,7 @@ export class AuthController {
   @Roles(role_type.ADMIN)
   @Post('/createLabOwnerUser')
   async createLabOwnerUser(
-    @Body() signUpDto: signUpDto,
+    @Body() signUpDto: AdminSignUpDto,
     @Res() response: Response,
   ) {
     return await this.authService.createOwnerUser(
@@ -346,7 +347,7 @@ export class AuthController {
   @Roles(role_type.ADMIN)
   @Post('/createHospitalOwnerUser')
   async createHospitalOwnerUser(
-    @Body() signUpDto: signUpDto,
+    @Body() signUpDto: AdminSignUpDto,
     @Res() response: Response,
   ) {
     return await this.authService.createOwnerUser(
@@ -363,7 +364,7 @@ export class AuthController {
   @Roles(role_type.ADMIN)
   @Post('/createRadiologyOwnerUser')
   async createRadiologyOwnerUser(
-    @Body() signUpDto: signUpDto,
+    @Body() signUpDto: AdminSignUpDto,
     @Res() response: Response,
   ) {
     return await this.authService.createOwnerUser(
