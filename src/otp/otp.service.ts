@@ -206,7 +206,7 @@ export class OtpService {
   ): Promise<{ msg: string }> {
     const { email, otp } = VerifyOtpDto;
     try {
-      const user = await this.userRepository.findByEmailOrPhone(email);
+      const user = await this.userRepository.findByEmailOrPhoneWithOtp(email);
       if (!user) throw new UserNotFoundException();
       if (user.verificationExpiresAt < new Date()) {
         throw new OTPExpiredException();

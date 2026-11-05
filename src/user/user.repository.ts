@@ -98,6 +98,7 @@ export class UserRepository {
     const qb = this.repository
       .createQueryBuilder('user')
       .addSelect('user.password')
+      .addSelect('user.invitationToken')
       .where(
         '(LOWER(user.email) = LOWER(:identifier) OR user.phoneNumber = :identifier)',
         { identifier },
@@ -147,6 +148,7 @@ export class UserRepository {
     return this.repository
       .createQueryBuilder('user')
       .addSelect('user.password')
+      .addSelect('user.invitationToken')
       .where('user.phoneNumber = :phoneNumber', { phoneNumber })
       .getOne();
   }
@@ -176,7 +178,25 @@ export class UserRepository {
     });
   }
 
+  async findByEmailOrPhoneWithOtp(
+    emailOrPhone: string,
+  ): Promise<UserEntity | null> {
+    const normalized = emailOrPhone.toLowerCase().trim();
+    return this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.otp')
+      .where(
+        '(LOWER(user.email) = :identifier OR user.phoneNumber = :identifier)',
+        { identifier: normalized },
+      )
+      .getOne();
+  }
+
   async findByInvitationToken(token: string): Promise<UserEntity | null> {
-    return this.repository.findOne({ where: { invitationToken: token } });
+    return this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.invitationToken')
+      .where('user.invitationToken = :token', { token })
+      .getOne();
   }
 }

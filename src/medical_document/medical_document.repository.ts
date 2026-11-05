@@ -26,6 +26,26 @@ export class MedicalDocumentRepository {
     });
   }
 
+  async findDocumentByIdWithCrypto(
+    documentId: string,
+  ): Promise<MedicalDocumentEntity | null> {
+    return this.medicalDocumentRepository
+      .createQueryBuilder('doc')
+      .addSelect([
+        'doc.storagePath',
+        'doc.manifestIv',
+        'doc.manifestTag',
+        'doc.manifestKeyVersion',
+        'doc.encryptionMetadata',
+      ])
+      .leftJoinAndSelect('doc.user', 'user')
+      .leftJoinAndSelect('doc.appointment', 'appointment')
+      .leftJoinAndSelect('doc.verifiedBy', 'verifiedBy')
+      .leftJoinAndSelect('doc.uploader', 'uploader')
+      .where('doc.id = :documentId', { documentId })
+      .getOne();
+  }
+
   async findDocumentsByUserId(
     userId: string,
     page: number = 1,

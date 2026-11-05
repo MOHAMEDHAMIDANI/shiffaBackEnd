@@ -419,7 +419,7 @@ export class AuthService implements OnModuleInit {
       }
 
       // 3. isActive / invitation check
-      if (!user.isActive && user.invitationToken) {
+      if (!user.isActive && (user.invitationToken || user.invitationExpiresAt)) {
         throw new BadRequestException(
           "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
         );
@@ -481,7 +481,7 @@ export class AuthService implements OnModuleInit {
       });
       throw new BadRequestException('Invalid credentials');
     }
-    if (!user.isActive && user.invitationToken) {
+    if (!user.isActive && (user.invitationToken || user.invitationExpiresAt)) {
       throw new BadRequestException(
         "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
       );
@@ -1499,7 +1499,7 @@ export class AuthService implements OnModuleInit {
       throw new UserNotFoundException();
     }
 
-    if (!user.isActive && user.invitationToken) {
+    if (!user.isActive && (user.invitationToken || user.invitationExpiresAt)) {
       throw new BadRequestException("Votre compte n'est pas encore activé.");
     }
 

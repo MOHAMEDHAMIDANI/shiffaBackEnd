@@ -542,7 +542,7 @@ export class MedicalDocumentService {
     res: any,
     requestingUserId?: string,
   ): Promise<StreamableFile> {
-    const document = await this.getDocumentById(documentId);
+    const document = await this.getDocumentByIdWithCrypto(documentId);
 
     // ── v2 chunked documents ───────────────────────────────────────────────
     // fileUrl is '' for v2; use the chunked streaming path instead.
@@ -681,7 +681,7 @@ export class MedicalDocumentService {
     rangeHeader: string | undefined,
     res: any,
   ): Promise<void> {
-    const doc = await this.getDocumentById(documentId);
+    const doc = await this.getDocumentByIdWithCrypto(documentId);
 
     if (doc.formatVersion !== 2) {
       // Legacy v1 path. We must decrypt the whole thing to serve ANY range.
@@ -943,6 +943,17 @@ export class MedicalDocumentService {
     return document;
   }
 
+  async getDocumentByIdWithCrypto(
+    documentId: string,
+  ): Promise<MedicalDocumentEntity> {
+    const document =
+      await this.documentRepository.findDocumentByIdWithCrypto(documentId);
+    if (!document) {
+      throw new NotFoundException(`Document with ID ${documentId} not found`);
+    }
+    return document;
+  }
+
   async getUserDocuments(
     userId: string,
     page: number = 1,
@@ -1176,7 +1187,7 @@ export class MedicalDocumentService {
     documentId: string,
     outputPath: string,
   ): Promise<void> {
-    const document = await this.getDocumentById(documentId);
+    const document = await this.getDocumentByIdWithCrypto(documentId);
 
     if (!document.encryptionMetadata) {
       return;
