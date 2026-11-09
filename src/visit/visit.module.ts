@@ -18,6 +18,7 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { PatientModule } from 'src/patient/patient.module';
 import { PatientAccessService } from 'src/patient/patient-access.service';
 import { PatientAccessGuard } from 'src/patient/patient-access.guard';
+import { SigningModule } from 'src/common/signing/signing.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { PatientAccessGuard } from 'src/patient/patient-access.guard';
     ConfigModule,
     PrescriptionPrintConfigModule,
     forwardRef(() => PatientModule),
+    SigningModule,
   ],
   controllers: [VisitController, VisitVerifyController],
   providers: [

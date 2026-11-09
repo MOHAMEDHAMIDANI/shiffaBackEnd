@@ -125,6 +125,23 @@ export class VisitEntity extends BaseClinicScopedEntity {
   @Column({ type: 'enum', enum: visit_status, default: visit_status.DRAFT })
   status: visit_status;
 
+  // ── Digital signature (see DocumentSigningService) ─────────────────────────
+  @Column({ type: 'timestamptz', name: 'signed_at', nullable: true })
+  signedAt: Date | null;
+
+  @Column({ type: 'uuid', name: 'signed_by_doctor_id', nullable: true })
+  signedByDoctorId: string | null;
+
+  @Column({ type: 'varchar', length: 64, name: 'canonical_hash', nullable: true })
+  canonicalHash: string | null;
+
+  @Column({ type: 'text', name: 'doc_signature', nullable: true })
+  docSignature: string | null;
+
+  /** Issued before digital signing existed: keeps its QR, verifies as legacy. */
+  @Column({ type: 'boolean', name: 'signature_legacy', default: false })
+  signatureLegacy: boolean;
+
   @Column({ type: 'int', name: 'duration_minutes', nullable: true })
   durationMinutes: number | null;
 

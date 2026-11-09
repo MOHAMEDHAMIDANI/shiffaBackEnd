@@ -39,6 +39,31 @@ export class OrdersController {
     private readonly patientAccessService: PatientAccessService,
   ) {}
 
+  // --- Live preview & digital signature ---------------------------------
+
+  /** Live PDF preview of an order being written. Nothing is saved. */
+  @Post('preview')
+  async previewOrder(@Body() body: any, @Req() req: any, @Res() res: Response) {
+    const patientId = body?.orderId
+      ? (await this.ordersService.findOrderWithDetail(body.orderId)).order.patientId
+      : body?.patientId;
+    if (!patientId) throw new BadRequestException('patientId is required');
+    if (!(await this.patientAccessService.canClinicalPatient(req.user, patientId))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+    const { order, detail } = await this.ordersService.buildOrderPreview(body, req.user.sub);
+    const printConfig =
+      body?.printConfig && typeof body.printConfig === 'object' ? body.printConfig : null;
+    const pdf = await this.ancillaryOrderPdfService.generatePdf(order, detail, { printConfig });
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'inline; filename="apercu-demande.pdf"',
+      'Content-Length': pdf.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(pdf);
+  }
+
   // ─── Create Order ──────────────────────────────────────────
 
   @Post()
@@ -138,7 +163,12 @@ export class OrdersController {
   @Public()
   async getPublicOrderTrack(@Param('id') id: string) {
     const { order, detail } = await this.ordersService.findOrderWithDetail(id);
+    const signatureStatus = await this.ordersService.verifyOrderSignature(order, detail);
     return {
+      signature: {
+        status: signatureStatus,
+        signedAt: order.signedAt ?? null,
+      },
       order: {
         id: order.id,
         accessionNumber: order.accessionNumber,
@@ -285,6 +315,16 @@ export class OrdersController {
       );
     }
     return this.ordersService.findOrderById(id);
+  }
+
+  /** Digitally sign an order (requesting doctor only). */
+  @Patch(':id/sign')
+  async signOrder(@Param('id') id: string, @Req() req: any) {
+    const canAccess = await this.patientAccessService.canAccessOrder(req.user, id, 'clinical');
+    if (!canAccess) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+    return this.ordersService.signOrder(id, req.user.sub);
   }
 
   @Put(':id')

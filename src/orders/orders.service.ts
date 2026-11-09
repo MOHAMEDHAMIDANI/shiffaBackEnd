@@ -32,6 +32,13 @@ import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ConversationService } from 'src/chat_message/conversation.service';
 import { MessageService } from 'src/chat_message/message.service';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
+import { DocumentSigningService } from 'src/common/signing/document-signing.service';
+import {
+  computeCanonicalHash,
+  orderCanonical,
+  signatureState,
+} from 'src/common/signing/canonical';
 
 @Injectable()
 export class OrdersService implements OnModuleInit {
@@ -61,6 +68,7 @@ export class OrdersService implements OnModuleInit {
     private readonly conversationService: ConversationService,
     private readonly messageService: MessageService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly signing: DocumentSigningService,
   ) {}
 
   async onModuleInit() {
@@ -236,8 +244,14 @@ export class OrdersService implements OnModuleInit {
     orderData: any,
     detailData?: any,
   ): Promise<AncillaryOrderEntity> {
+    const before = await this.findOrderWithDetail(id);
+    const hashBefore = computeCanonicalHash(orderCanonical(before.order, before.detail));
     const order = await this.orderRepo.findOne({ where: { id } });
     if (!order) throw new NotFoundException(`Order ${id} not found`);
+    // Signature fields can only change through signOrder().
+    for (const k of ['signedAt', 'signedByDoctorId', 'canonicalHash', 'docSignature', 'signatureLegacy']) {
+      delete orderData?.[k];
+    }
     Object.assign(order, orderData);
     await this.orderRepo.save(order);
 
@@ -268,7 +282,110 @@ export class OrdersService implements OnModuleInit {
         }
       }
     }
+
+    // Edited after signing -> drop the stale signature (and its QR).
+    if (order.signedAt || order.signatureLegacy) {
+      const after = await this.findOrderWithDetail(id);
+      const payload = orderCanonical(after.order, after.detail);
+      const sig = {
+        signedAt: order.signedAt,
+        signedByDoctorId: order.signedByDoctorId,
+        canonicalHash: order.canonicalHash,
+        docSignature: order.docSignature,
+        signatureLegacy: order.signatureLegacy,
+      };
+      if (this.signing.invalidateIfChanged(sig, payload, hashBefore !== computeCanonicalHash(payload))) {
+        await this.orderRepo.update(id, sig);
+        Object.assign(order, sig);
+      }
+    }
     return order;
+  }
+
+  // --- Digital signature -----------------------------------------------
+
+  /** Sign an order. Only the requesting doctor can sign it. */
+  async signOrder(id: string, userId: string): Promise<AncillaryOrderEntity> {
+    const { order, detail } = await this.findOrderWithDetail(id);
+    if (order.requesterId !== userId) {
+      throw new ForbiddenException('Only the requesting doctor can sign this order');
+    }
+    if (order.status === ancillary_order_status.CANCELLED) {
+      throw new BadRequestException('Cannot sign a cancelled order');
+    }
+    if (order.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST) {
+      throw new BadRequestException('Document requests are not signed');
+    }
+    const payload = orderCanonical(order, detail);
+    if (signatureState(order, payload) === 'SIGNED') {
+      throw new BadRequestException('Order is already signed');
+    }
+    const doctorId = await this.signing.resolveDoctorIdForUser(userId);
+    if (!doctorId) throw new ForbiddenException('Only a doctor can sign this order');
+    const fields = await this.signing.sign(doctorId, payload);
+    await this.orderRepo.update(order.id, fields);
+    return Object.assign(order, fields, { detail });
+  }
+
+  /** Signature check for the public verify page. */
+  async verifyOrderSignature(order: AncillaryOrderEntity, detail: any) {
+    return this.signing.verify(order, orderCanonical(order, detail));
+  }
+
+  // --- Live preview (nothing is saved) ---------------------------------
+
+  /**
+   * In-memory order (+ detail) for the live preview of the order form.
+   * With `orderId`, starts from the saved order and applies the edits.
+   */
+  async buildOrderPreview(
+    body: any,
+    userId: string,
+  ): Promise<{ order: AncillaryOrderEntity; detail: any }> {
+    const pick = (o: any, keys: string[]) =>
+      Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+    const orderFields = pick(body, ['priority', 'clinicalIndication', 'specialInstructions', 'isStat', 'scheduledFor']);
+    const detailFields = pick(body?.detail || {}, [
+      'modality', 'bodyRegion', 'clinicalHistorySummary', 'contrastAllergiesChecked',
+      'pregnancyChecked', 'requestedTests', 'requestTitle', 'instructions', 'dueDate',
+    ]);
+
+    if (body?.orderId) {
+      const saved = await this.findOrderWithDetail(body.orderId);
+      Object.assign(saved.order, orderFields);
+      return { order: saved.order, detail: { ...(saved.detail || {}), ...detailFields } };
+    }
+
+    if (!body?.patientId) throw new BadRequestException('patientId is required');
+    const type = body.type as ancillary_order_type;
+    if (!Object.values(ancillary_order_type).includes(type)) {
+      throw new BadRequestException('Invalid order type');
+    }
+    const [patient, requester, visit] = await Promise.all([
+      this.patientRepo.findOne({ where: { id: body.patientId } }),
+      this.userRepo.findOne({ where: { id: userId } }),
+      body.visitId
+        ? this.orderRepo.manager.getRepository(VisitEntity).findOne({
+            where: { id: body.visitId },
+            relations: ['clinic', 'branch'],
+          })
+        : null,
+    ]);
+    const order = this.orderRepo.create({
+      type,
+      patientId: body.patientId,
+      visitId: body.visitId ?? null,
+      requesterId: userId,
+      accessionNumber: 'APERÇU',
+      ...orderFields,
+    });
+    Object.assign(order, {
+      patient: patient ?? undefined,
+      requester: requester ?? undefined,
+      visit: visit ?? undefined,
+      createdAt: new Date(),
+    });
+    return { order, detail: detailFields };
   }
 
   async deleteOrder(id: string): Promise<void> {

@@ -740,6 +740,7 @@ export class PrescriptionPdfService {
       doc.y = boxY + boxH;
     } else {
       drawStampBlock(doc, { ...layout, margin: startX, contentW: rowW }, theme, {
+            signature: prescription.rxSignature && prescription.signedAt ? { signedAt: prescription.signedAt } : null,
         stampBoxY: doc.y,
         twoBoxes: true,
         boxH: 58,

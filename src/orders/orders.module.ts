@@ -23,6 +23,8 @@ import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
+import { SigningModule } from 'src/common/signing/signing.module';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 
 @Module({
   imports: [
@@ -38,11 +40,13 @@ import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service
       PatientDocumentRequestEntity,
       PatientEntity,
       UserEntity,
+      VisitEntity,
     ]),
     forwardRef(() => PatientModule),
     ChatSystemModule,
     PrescriptionPrintConfigModule,
     ConfigModule,
+    SigningModule,
   ],
   providers: [
     OrdersService,

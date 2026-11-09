@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -14,7 +15,18 @@ import {
   CreateVisitLetterDto,
   UpdateVisitDto,
   VisitFilterDto,
+  LetterPreviewDto,
+  ReportPreviewDto,
 } from './dto/visit.dto';
+import { DocumentSigningService } from 'src/common/signing/document-signing.service';
+import {
+  computeCanonicalHash,
+  letterCanonical,
+  reportCanonical,
+  signatureState,
+} from 'src/common/signing/canonical';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { visit_status } from 'src/common/enum/all.enum';
 
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
@@ -32,6 +44,7 @@ export class VisitService {
     @InjectRepository(NoteEntity)
     private readonly noteRepo: Repository<NoteEntity>,
     private readonly eventEmitter: EventEmitter2,
+    private readonly signing: DocumentSigningService,
   ) {}
 
   async create(
@@ -200,7 +213,15 @@ export class VisitService {
     if (visit.status === visit_status.CANCELLED) {
       throw new ForbiddenException('Cannot update a cancelled visit');
     }
+    const hashBefore = computeCanonicalHash(reportCanonical(visit));
     Object.assign(visit, dto, { updatedById: userId });
+    // Content edited after signing -> the report signature (and its QR) no
+    // longer applies; the doctor must sign again.
+    this.signing.invalidateIfChanged(
+      visit,
+      reportCanonical(visit),
+      hashBefore !== computeCanonicalHash(reportCanonical(visit)),
+    );
     const saved = await this.visitRepo.save(visit);
 
     // When visit is completed, emit event for billing auto-draft
@@ -345,12 +366,18 @@ export class VisitService {
     if (!letter) {
       throw new NotFoundException(`Letter ${letterId} not found`);
     }
+    const hashBefore = computeCanonicalHash(letterCanonical(letter));
     if (dto.title !== undefined) letter.title = dto.title;
     if (dto.body !== undefined) letter.body = dto.body;
     if (dto.category !== undefined) letter.category = dto.category;
     if (dto.variables !== undefined) letter.variables = dto.variables;
     if (dto.includeInReport !== undefined)
       letter.includeInReport = dto.includeInReport;
+    this.signing.invalidateIfChanged(
+      letter,
+      letterCanonical(letter),
+      hashBefore !== computeCanonicalHash(letterCanonical(letter)),
+    );
     return this.letterRepo.save(letter);
   }
 
@@ -416,6 +443,132 @@ export class VisitService {
     return qb.getMany();
   }
 
+  // --- Digital signatures ------------------------------------------------
+
+  /** Sign a letter. Only the letter's doctor can sign it. */
+  async signLetter(letterId: string, userId: string): Promise<VisitLetterEntity> {
+    const letter = await this.letterRepo.findOne({ where: { id: letterId } });
+    if (!letter) throw new NotFoundException(`Letter ${letterId} not found`);
+
+    // Standalone letters may have been saved without a doctor: the signer
+    // becomes the issuing doctor.
+    if (!letter.doctorId) {
+      const doctorId = await this.signing.resolveDoctorIdForUser(userId);
+      if (!doctorId) throw new ForbiddenException('Only a doctor can sign this document');
+      letter.doctorId = doctorId;
+    } else if (!(await this.signing.isUserDoctor(userId, letter.doctorId))) {
+      throw new ForbiddenException('Only the issuing doctor can sign this document');
+    }
+
+    if (signatureState(letter, letterCanonical(letter)) === 'SIGNED') {
+      throw new BadRequestException('Document is already signed');
+    }
+    Object.assign(letter, await this.signing.sign(letter.doctorId, letterCanonical(letter)));
+    return this.letterRepo.save(letter);
+  }
+
+  /** Sign the consultation report of a visit. Only the visit's doctor can sign. */
+  async signReport(clinicId: string, visitId: string, userId: string): Promise<VisitEntity> {
+    const visit = await this.findOne(clinicId, visitId);
+    if (visit.status === visit_status.CANCELLED) {
+      throw new BadRequestException('Cannot sign the report of a cancelled visit');
+    }
+    if (!(await this.signing.isUserDoctor(userId, visit.doctorId))) {
+      throw new ForbiddenException('Only the visit doctor can sign this report');
+    }
+    if (signatureState(visit, reportCanonical(visit)) === 'SIGNED') {
+      throw new BadRequestException('Report is already signed');
+    }
+    const fields = await this.signing.sign(visit.doctorId, reportCanonical(visit));
+    await this.visitRepo.update(visit.id, fields);
+    return Object.assign(visit, fields);
+  }
+
+  // --- Live previews (nothing is saved) ---------------------------------
+
+  /** In-memory letter for the live preview, with every relation the PDF needs. */
+  async buildLetterPreview(
+    clinicId: string,
+    userId: string,
+    dto: LetterPreviewDto,
+  ): Promise<VisitLetterEntity> {
+    let letter: VisitLetterEntity;
+    if (dto.letterId) {
+      letter = await this.getLetterById(dto.letterId);
+    } else {
+      if (!dto.patientId) throw new BadRequestException('patientId is required');
+      const visit = dto.visitId
+        ? await this.visitRepo.findOne({
+            where: { id: dto.visitId },
+            relations: ['clinic', 'branch'],
+          })
+        : null;
+      // Same precedence as createLetter: a visit letter belongs to the visit's doctor.
+      const doctorId =
+        visit?.doctorId ||
+        dto.doctorId ||
+        (await this.signing.resolveDoctorIdForUser(userId)) ||
+        null;
+      const manager = this.visitRepo.manager;
+      const [patient, doctor] = await Promise.all([
+        manager.getRepository(PatientEntity).findOne({ where: { id: dto.patientId } }),
+        doctorId
+          ? manager.getRepository(DoctorEntity).findOne({
+              where: { id: doctorId },
+              relations: ['user', 'primaryBranch'],
+            })
+          : null,
+      ]);
+      letter = this.letterRepo.create({
+        clinicId: clinicId || visit?.clinicId,
+        patientId: dto.patientId,
+        visitId: dto.visitId ?? null,
+        doctorId: doctorId as any,
+        qrToken: null,
+      });
+      Object.assign(letter, {
+        patient: patient ?? undefined,
+        doctor: doctor ?? undefined,
+        visit: visit ?? undefined,
+        createdAt: new Date(),
+      });
+    }
+    if (dto.title !== undefined) letter.title = dto.title;
+    if (dto.body !== undefined) letter.body = dto.body;
+    if (dto.category !== undefined) letter.category = dto.category;
+    return letter;
+  }
+
+  /** Report data with the doctor's unsaved edits applied (live preview). */
+  async buildReportPreview(clinicId: string, id: string, dto: ReportPreviewDto) {
+    const data = await this.getVisitReportData(clinicId, id);
+    const v = data.visit;
+    if (dto.visitType !== undefined) v.visitType = dto.visitType;
+    if (dto.chiefComplaint !== undefined) v.chiefComplaint = dto.chiefComplaint;
+    if (dto.vitals !== undefined) v.vitals = dto.vitals;
+    if (dto.structuredDiagnosis !== undefined) v.structuredDiagnosis = dto.structuredDiagnosis as any;
+    if (dto.chronicConditions !== undefined) v.chronicConditions = dto.chronicConditions as any;
+    if (dto.diagnosis !== undefined) v.diagnosis = dto.diagnosis;
+
+    const n = dto.note;
+    if (n && typeof n === 'object') {
+      if (typeof n.content === 'string') v.notes = n.content;
+      const fields = ['title', 'content', 'summary', 'followUpInstructions', 'prescriptionDetails', 'nextAppointmentDate'];
+      if (data.note) {
+        for (const f of fields) if (n[f] !== undefined) (data.note as any)[f] = n[f];
+      } else {
+        (data as any).extraData = {
+          noteContent: n.content,
+          summary: n.summary,
+          followUpInstructions: n.followUpInstructions,
+          prescriptionDetails: n.prescriptionDetails,
+          nextAppointmentDate: n.nextAppointmentDate,
+        };
+      }
+    }
+    return data;
+  }
+
   async getVisitReportData(clinicId: string, id: string) {
     const visit = await this.findOne(clinicId, id);
     const [letters, medicalDocuments, note] = await Promise.all([
@@ -457,8 +610,11 @@ export class VisitService {
       ? `${visit.patient.firstName?.[0] || ''}.${visit.patient.lastName?.[0] || ''}.`
       : 'P.';
 
+    const signature = await this.signing.verify(visit, reportCanonical(visit));
     return {
-      status: 'VERIFIED',
+      status: signature === 'VALID' || signature === 'LEGACY' ? 'VERIFIED' : 'NOT_VERIFIED',
+      signatureStatus: signature,
+      signedAt: visit.signedAt ?? null,
       documentType: 'CONSULTATION_REPORT',
       id: visit.id,
       clinicName: visit.clinic?.name || 'Cabinet Médical',
@@ -491,8 +647,11 @@ export class VisitService {
       ? `${letter.patient.firstName?.[0] || ''}.${letter.patient.lastName?.[0] || ''}.`
       : 'P.';
 
+    const signature = await this.signing.verify(letter, letterCanonical(letter));
     return {
-      status: 'VERIFIED',
+      status: signature === 'VALID' || signature === 'LEGACY' ? 'VERIFIED' : 'NOT_VERIFIED',
+      signatureStatus: signature,
+      signedAt: letter.signedAt ?? null,
       documentType: 'MEDICAL_CERTIFICATE',
       title: letter.title,
       qrToken: letter.qrToken,

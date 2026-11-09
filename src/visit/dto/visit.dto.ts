@@ -7,6 +7,7 @@ import {
   IsDateString,
   IsInt,
   Min,
+  IsObject,
 } from 'class-validator';
 import { visit_type, visit_status } from 'src/common/enum/all.enum';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
@@ -171,4 +172,83 @@ export class CreateVisitLetterDto {
   @ApiPropertyOptional()
   @IsOptional()
   includeInReport?: boolean;
+}
+
+/**
+ * Live preview of a letter that is being written (nothing is saved).
+ * Either `letterId` (editing an existing letter) or `patientId` is required.
+ */
+export class LetterPreviewDto {
+  @IsOptional()
+  @IsUUID()
+  letterId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  visitId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  patientId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  doctorId?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  body?: string;
+
+  /** Unsaved print settings (sanitised server-side). */
+  @IsOptional()
+  @IsObject()
+  printConfig?: Record<string, any>;
+}
+
+/**
+ * Live preview of the consultation report with the doctor's unsaved edits
+ * (nothing is saved). Mirrors the fields the consultation page edits.
+ */
+export class ReportPreviewDto {
+  @IsOptional()
+  @IsEnum(visit_type)
+  visitType?: visit_type;
+
+  @IsOptional()
+  @IsString()
+  chiefComplaint?: string;
+
+  @IsOptional()
+  @IsObject()
+  vitals?: Record<string, any>;
+
+  @IsOptional()
+  @IsArray()
+  diagnosis?: any[];
+
+  @IsOptional()
+  @IsArray()
+  structuredDiagnosis?: any[];
+
+  @IsOptional()
+  @IsArray()
+  chronicConditions?: any[];
+
+  /** Clinical note being written: title, content, summary, followUpInstructions, prescriptionDetails, nextAppointmentDate. */
+  @IsOptional()
+  @IsObject()
+  note?: Record<string, any>;
+
+  /** Unsaved print settings (sanitised server-side). */
+  @IsOptional()
+  @IsObject()
+  printConfig?: Record<string, any>;
 }
