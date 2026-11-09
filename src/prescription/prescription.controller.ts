@@ -30,6 +30,7 @@ import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-pres
 import { UpdatePrescriptionItemDto } from 'src/prescription_item/dto/update-prescription_item.dto';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { PrescriptionSigningService } from './services/prescription-signing.service';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
 import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
 import { ClinicAccessGuard, ClinicAccess } from 'src/patient/clinic-access.guard';
 import { PatientAccessService } from 'src/patient/patient-access.service';
@@ -301,6 +302,19 @@ export class PrescriptionController {
     });
   }
 
+  @Patch(':id/sign')
+  @Roles(role_type.DOCTOR)
+  sign(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.prescriptionService.signPrescription(id, {
+      performedBy: req.user.sub,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
   @Get(':id/history')
   getHistory(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.prescriptionService.getHistory(id);
@@ -401,6 +415,62 @@ export class PrescriptionController {
     @Query('doctorName') doctorName?: string,
     @Query('doctorSpecialty') doctorSpecialty?: string,
   ) {
+    await this.assertCanReadPrescription(req, id);
+    const clinicInfo = clinicName
+      ? {
+          name: clinicName,
+          specialty: clinicSpecialty,
+          address: clinicAddress,
+          phone: clinicPhone,
+        }
+      : undefined;
+
+    const doctorInfo =
+      doctorName && doctorSpecialty
+        ? { fullName: doctorName, specialty: doctorSpecialty }
+        : undefined;
+
+    const buffer = await this.prescriptionService.generatePdf(
+      id,
+      clinicInfo,
+      doctorInfo,
+    );
+    this.sendPdf(res, id, buffer);
+  }
+
+  /**
+   * Live preview used by the prescription editor: renders the PDF with
+   * unsaved print-settings overrides from the request body. Nothing is saved.
+   */
+  @Post(':id/pdf/preview')
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
+  async previewPdf(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() config: UpdatePrescriptionPrintConfigDto,
+    @Res() res: Response,
+  ) {
+    await this.assertCanReadPrescription(req, id);
+    const buffer = await this.prescriptionService.generatePdf(
+      id,
+      undefined,
+      undefined,
+      config,
+    );
+    this.sendPdf(res, id, buffer);
+  }
+
+  private sendPdf(res: Response, id: string, buffer: Buffer) {
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="ordonnance-${id.slice(0, 8)}.pdf"`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(buffer);
+  }
+
+  private async assertCanReadPrescription(req: Request, id: string) {
     const prescription = await this.prescriptionService.getPrescription(id);
     if (!prescription) {
       throw new ForbiddenException(
@@ -429,32 +499,6 @@ export class PrescriptionController {
         'You do not have permission to access this resource',
       );
     }
-    const clinicInfo = clinicName
-      ? {
-          name: clinicName,
-          specialty: clinicSpecialty,
-          address: clinicAddress,
-          phone: clinicPhone,
-        }
-      : undefined;
-
-    const doctorInfo =
-      doctorName && doctorSpecialty
-        ? { fullName: doctorName, specialty: doctorSpecialty }
-        : undefined;
-
-    const buffer = await this.prescriptionService.generatePdf(
-      id,
-      clinicInfo,
-      doctorInfo,
-    );
-
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="ordonnance-${id.slice(0, 8)}.pdf"`,
-      'Content-Length': buffer.length,
-    });
-    res.end(buffer);
   }
 
   // ─── Revocation Flow ────────────────────────────────────────

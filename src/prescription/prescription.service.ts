@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -30,7 +31,11 @@ import {
 import { isPrescriptionDispensable } from './prescription-status.util';
 import { ClinicMemberService } from 'src/clinic_member/clinic_member.service';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
-import { PrescriptionPrintConfigService } from 'src/prescription_print_config/prescription_print_config.service';
+import {
+  PrescriptionPrintConfigService,
+  ResolvedPrintConfig,
+} from 'src/prescription_print_config/prescription_print_config.service';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
 import { PrescriptionSigningService } from './services/prescription-signing.service';
 
 export interface AuditContext {
@@ -466,13 +471,8 @@ export class PrescriptionService {
     prescription.prescriptionDate = new Date();
     await this.prescriptionRepository.save(prescription);
 
-    try {
-      await this.signingService.signPrescription(prescription);
-    } catch (err) {
-      this.logger.error(
-        `Failed to digitally sign prescription ${id}: ${(err as Error).message}`,
-      );
-    }
+    // Digital signing is no longer automatic: the doctor signs explicitly
+    // via PATCH /prescription/:id/sign (see signPrescription below).
 
     await this.prescriptionHistoryService.logAction(
       id,
@@ -498,6 +498,54 @@ export class PrescriptionService {
       },
       data: { prescriptionId: prescription.id },
     });
+
+    return this.prescriptionRepository.findOne(id);
+  }
+
+  // ─── Manual Digital Signature ──────────────────────────────
+
+  async signPrescription(
+    id: string,
+    audit: AuditContext,
+  ): Promise<PrescriptionEntity> {
+    const prescription = await this.prescriptionRepository.findOne(id);
+
+    const signableStatuses = [
+      prescription_status.FINALIZED,
+      prescription_status.ACTIVE,
+      prescription_status.REFILLED,
+    ];
+    if (!signableStatuses.includes(prescription.status)) {
+      throw new BadRequestException(
+        'Only finalized prescriptions can be signed',
+      );
+    }
+
+    if (prescription.rxSignature) {
+      throw new BadRequestException('Prescription is already signed');
+    }
+
+    const isIssuingDoctor =
+      prescription.doctorId === audit.performedBy ||
+      (prescription.doctor as any)?.userId === audit.performedBy;
+    if (!isIssuingDoctor) {
+      throw new ForbiddenException(
+        'Only the issuing doctor can sign this prescription',
+      );
+    }
+
+    await this.signingService.signPrescription(prescription);
+
+    await this.prescriptionHistoryService.logAction(
+      id,
+      'SIGNED',
+      audit.performedBy,
+      'DOCTOR',
+      { prescriptionNumber: prescription.prescriptionNumber },
+      undefined,
+      audit.ipAddress,
+      audit.userAgent,
+    );
 
     return this.prescriptionRepository.findOne(id);
   }
@@ -917,6 +965,28 @@ export class PrescriptionService {
     return expired.length;
   }
 
+  private applyPrintConfigOverride(
+    base: ResolvedPrintConfig,
+    o: UpdatePrescriptionPrintConfigDto,
+  ): ResolvedPrintConfig {
+    const fieldMap = { ...base.fieldMap };
+    for (const f of o.fields ?? []) fieldMap[f.fieldKey] = f.isVisible;
+    const pick = <T>(v: T | null | undefined, fallback: T) =>
+      v === undefined ? fallback : (v ?? fallback);
+    return {
+      ...base,
+      fieldMap,
+      primaryColor: pick(o.primaryColor, base.primaryColor),
+      secondaryColor: pick(o.secondaryColor, base.secondaryColor),
+      showLogo: pick(o.showLogo, base.showLogo),
+      fontFamily: pick(o.fontFamily, base.fontFamily),
+      headerLayout: pick(o.headerLayout, base.headerLayout),
+      footerText: o.footerText === undefined ? base.footerText : o.footerText || undefined,
+      headerMarginTop: pick(o.headerMarginTop, base.headerMarginTop),
+      footerMarginBottom: pick(o.footerMarginBottom, base.footerMarginBottom),
+    };
+  }
+
   private generatePrescriptionNumber(): string {
     const now = new Date();
     const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
@@ -936,27 +1006,15 @@ export class PrescriptionService {
       logoImageUrl?: string;
     },
     doctorInfo?: { fullName: string; specialty: string },
+    configOverride?: UpdatePrescriptionPrintConfigDto,
   ): Promise<Buffer> {
-    let prescription = await this.prescriptionRepository.findOne(id);
+    const prescription = await this.prescriptionRepository.findOne(id);
     if (!prescription) {
       throw new NotFoundException(`Prescription ${id} not found`);
     }
 
-    // Only auto-sign if prescription is already finalized/active (not DRAFT), has a doctorId, and is missing a verification token (e.g. legacy records).
-    // DRAFT prescriptions must NEVER be digitally signed!
-    if (
-      !prescription.verificationToken &&
-      prescription.doctorId &&
-      prescription.status !== prescription_status.DRAFT
-    ) {
-      try {
-        prescription = await this.signingService.signPrescription(prescription);
-      } catch (err) {
-        this.logger.warn(
-          `Could not auto-sign prescription ${id} before PDF generation: ${(err as Error).message}`,
-        );
-      }
-    }
+    // No auto-signing here: unsigned prescriptions render without the
+    // verification QR code. Signing is an explicit doctor action.
 
     // Resolve psychotropic flag (Currently disabled as nomenclature lacks this field)
     const hasPsychotropic = false;
@@ -1006,9 +1064,14 @@ export class PrescriptionService {
     };
 
     // Load doctor's print config (falls back to system defaults if not set)
-    const printConfig = await this.printConfigService.findEffectiveConfig(
+    const savedConfig = await this.printConfigService.findEffectiveConfig(
       prescription.doctorId,
     );
+    // Unsaved settings from the editor's settings pane (live preview only —
+    // nothing is persisted here).
+    const printConfig = configOverride
+      ? this.applyPrintConfigOverride(savedConfig, configOverride)
+      : savedConfig;
 
     return this.pdfService.generatePdf(
       prescription,
