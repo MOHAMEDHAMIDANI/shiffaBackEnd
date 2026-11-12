@@ -64,6 +64,10 @@ export class ConversationEntity {
   @Column({ type: 'uuid', nullable: true })
   appointmentId: string;
 
+  /** PHARMACY_DOCTOR threads are scoped to one prescription. */
+  @Column({ name: 'prescription_id', type: 'uuid', nullable: true })
+  prescriptionId: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   createdBy: string;
 

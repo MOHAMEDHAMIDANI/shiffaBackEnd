@@ -13,7 +13,7 @@ import {
   SetMetadata,
   UseGuards,
 } from '@nestjs/common';
-import { ParseUUIDPipe } from '@nestjs/common';
+import { ConflictException, ParseUUIDPipe } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -262,6 +262,12 @@ export class PrescriptionController {
     });
   }
 
+  /**
+   * @deprecated Legacy dispense (prescriber clinic stock, all-or-nothing).
+   * Pharmacies dispense through POST /pharmacy/dispensing (their own lots, partial
+   * dispensing, controlled-drug register); this route refuses them so stock and
+   * the register cannot be bypassed. Kept for old clinic integrations.
+   */
   @Patch(':id/dispense')
   @Roles(role_type.PHARMACIST, role_type.ADMIN)
   dispense(
@@ -269,6 +275,15 @@ export class PrescriptionController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: DispensePrescriptionDto,
   ) {
+    const user: any = (req as any).user;
+    if (user?.activeFacilityType === 'PHARMACY') {
+      throw new ConflictException({
+        code: 'USE_PHARMACY_DISPENSING',
+        message: 'Pharmacies dispense from the Dispensing page (POST /pharmacy/dispensing)',
+      });
+    }
+    (req as any).res?.setHeader?.('Deprecation', 'true');
+    (req as any).res?.setHeader?.('Link', '</pharmacy/dispensing>; rel="successor-version"');
     return this.prescriptionService.dispensePrescription(id, dto.dispensedBy, {
       performedBy: req.user.sub,
       ipAddress: req.ip,

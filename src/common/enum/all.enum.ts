@@ -385,6 +385,8 @@ export enum ConversationType {
   CLINIC_DOCTOR = 'CLINIC_DOCTOR', // One-on-one clinic manager-doctor chat
   CLINIC_PATIENT = 'CLINIC_PATIENT', // One-on-one clinic-patient chat
   APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
+  PHARMACY_DOCTOR = 'PHARMACY_DOCTOR', // Pharmacist ↔ prescriber about a prescription
+  PHARMACY_PATIENT = 'PHARMACY_PATIENT', // Pharmacy ↔ patient (requests, delivery)
 }
 export enum ParticipantType {
   PATIENT = 'PATIENT',
@@ -562,6 +564,16 @@ export enum staff_permission {
   MANAGE_PHARMACY_STOCK = 'MANAGE_PHARMACY_STOCK',
   MANAGE_IMAGING_ORDERS = 'MANAGE_IMAGING_ORDERS',
   UPLOAD_IMAGING_RESULTS = 'UPLOAD_IMAGING_RESULTS',
+  // Pharmacy module (XpertPharm plan, step 01)
+  PHARMACY_POS = 'PHARMACY_POS',
+  PHARMACY_CASH = 'PHARMACY_CASH',
+  PHARMACY_PURCHASING = 'PHARMACY_PURCHASING',
+  PHARMACY_PRICING = 'PHARMACY_PRICING',
+  PHARMACY_CHIFA = 'PHARMACY_CHIFA',
+  PHARMACY_CREDITS = 'PHARMACY_CREDITS',
+  PHARMACY_INVENTORY = 'PHARMACY_INVENTORY',
+  PHARMACY_REPORTS = 'PHARMACY_REPORTS',
+  PHARMACY_IMPORT = 'PHARMACY_IMPORT',
 }
 
 export enum staff_status {

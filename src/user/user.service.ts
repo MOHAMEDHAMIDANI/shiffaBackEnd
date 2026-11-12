@@ -334,9 +334,18 @@ export class UserService {
   async updateOwnerProfile(userId: string, dto: UpdateOwnerProfileDto) {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
-    if (user.role !== role_type.CLINIC_OWNER) {
+    // Every facility type (clinic, pharmacy, lab, radiology, hospital) is owned
+    // through the same clinic_owner record, looked up below.
+    const ownerRoles: string[] = [
+      role_type.CLINIC_OWNER,
+      role_type.PHARMACY_OWNER,
+      role_type.LAB_OWNER,
+      role_type.RADIOLOGY_OWNER,
+      role_type.HOSPITAL_OWNER,
+    ];
+    if (!ownerRoles.includes(user.role)) {
       throw new BadRequestException(
-        'Only clinic owners can update owner profile fields.',
+        'Only facility owners can update owner profile fields.',
       );
     }
 

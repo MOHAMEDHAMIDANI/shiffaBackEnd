@@ -84,6 +84,21 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-leave-annual-renewal',
         event: 'cron.leave.annual-renewal',
       },
+      // Pharmacy — expired lots + expiry digest (XpertPharm plan step 02 §7)
+      {
+        queue: 'cron-pharmacy-expiry-scan',
+        event: 'cron.pharmacy.expiry-scan',
+      },
+      // Pharmacy — patient requests past their answer / pickup time (plan step 08 §4)
+      {
+        queue: 'cron-pharmacy-rx-request-expiry',
+        event: 'cron.pharmacy.rx-request-expiry',
+      },
+      // Pharmacy — SMS reminders for customer credit (plan step 13)
+      {
+        queue: 'cron-pharmacy-credit-reminders',
+        event: 'cron.pharmacy.credit-reminders',
+      },
     ];
 
     for (const { queue, event } of cronJobs) {

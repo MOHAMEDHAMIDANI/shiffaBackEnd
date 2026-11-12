@@ -23,6 +23,7 @@ import { PermissionAuditLogModule } from './permission_audit_log/permission_audi
 import { CategoryModule } from './category/category.module';
 import { ClinicStockModule } from './clinic_stock/clinic_stock.module';
 import { ClinicMedicationStockModule } from './clinic_medication_stock/clinic_medication_stock.module';
+import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { DoctorLeaveModule } from './doctor_leave/doctor_leave.module';
 import { ChatSystemModule } from './chat_message/chat_system.module';
 import { DoctorAvailabilityModule } from './doctor_availability/doctor_availability.module';
@@ -83,8 +84,8 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
 import { PdfThemeModule } from './common/pdf/pdf-theme.module';
 
 // Healthcare Ecosystem Modules
-// PharmacyModule, LaboratoryModule deprecated — unified into ClinicEntity with facilityType
-// import { PharmacyModule } from './pharmacy/pharmacy.module';
+// LaboratoryModule deprecated — unified into ClinicEntity with facilityType.
+// (The old PharmacyModule was removed; the new ./pharmacy module is the XpertPharm-style back office.)
 // import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
@@ -163,6 +164,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     CategoryModule,
     ClinicStockModule,
     ClinicMedicationStockModule,
+    PharmacyModule,
     DoctorLeaveModule,
     ChatSystemModule,
     DoctorAvailabilityModule,
@@ -187,8 +189,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
-    // PharmacyModule, LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
-    // PharmacyModule,
+    // LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
     // LaboratoryModule,
     HospitalModule,
     ServiceRequestModule,

@@ -102,6 +102,51 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
     requiredFeature: null,
     labelKey: 'upload_imaging_results',
   },
+  {
+    permission: staff_permission.PHARMACY_POS,
+    requiredFeature: null,
+    labelKey: 'pharmacy_pos',
+  },
+  {
+    permission: staff_permission.PHARMACY_CASH,
+    requiredFeature: null,
+    labelKey: 'pharmacy_cash',
+  },
+  {
+    permission: staff_permission.PHARMACY_PURCHASING,
+    requiredFeature: null,
+    labelKey: 'pharmacy_purchasing',
+  },
+  {
+    permission: staff_permission.PHARMACY_PRICING,
+    requiredFeature: null,
+    labelKey: 'pharmacy_pricing',
+  },
+  {
+    permission: staff_permission.PHARMACY_CHIFA,
+    requiredFeature: null,
+    labelKey: 'pharmacy_chifa',
+  },
+  {
+    permission: staff_permission.PHARMACY_CREDITS,
+    requiredFeature: null,
+    labelKey: 'pharmacy_credits',
+  },
+  {
+    permission: staff_permission.PHARMACY_INVENTORY,
+    requiredFeature: null,
+    labelKey: 'pharmacy_inventory',
+  },
+  {
+    permission: staff_permission.PHARMACY_REPORTS,
+    requiredFeature: null,
+    labelKey: 'pharmacy_reports',
+  },
+  {
+    permission: staff_permission.PHARMACY_IMPORT,
+    requiredFeature: null,
+    labelKey: 'pharmacy_import',
+  },
 ];
 
 /** Granted to every clinic staff member regardless of role template. */
@@ -182,6 +227,27 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, staff_permission[]> = {
     staff_permission.MANAGE_BILLING,
     staff_permission.VIEW_MEDICAL_RECORDS,
     staff_permission.EDIT_MEDICAL_RECORDS,
+    staff_permission.MANAGE_PRESCRIPTIONS,
+    staff_permission.DISPENSE_MEDICATION,
+    staff_permission.MANAGE_PHARMACY_STOCK,
+    staff_permission.PHARMACY_POS,
+    staff_permission.PHARMACY_CASH,
+    staff_permission.PHARMACY_PURCHASING,
+    staff_permission.PHARMACY_PRICING,
+    staff_permission.PHARMACY_CHIFA,
+    staff_permission.PHARMACY_CREDITS,
+    staff_permission.PHARMACY_INVENTORY,
+    staff_permission.PHARMACY_REPORTS,
+  ],
+  // Technicians: counter work only — no purchasing, pricing, Chifa, credits or reports.
+  // Psychotrope dispensing is additionally restricted to PHARMACIST in the service layer.
+  [staff_role_type.PHARMACY_TECHNICIAN]: [
+    staff_permission.MANAGE_PRESCRIPTIONS,
+    staff_permission.DISPENSE_MEDICATION,
+    staff_permission.MANAGE_PHARMACY_STOCK,
+    staff_permission.PHARMACY_POS,
+    staff_permission.PHARMACY_CASH,
+    staff_permission.PHARMACY_INVENTORY,
   ],
   [staff_role_type.OTHER]: [],
 };

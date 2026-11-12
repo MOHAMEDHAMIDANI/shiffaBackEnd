@@ -51,6 +51,34 @@ export class MedicationCatalogEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  // ── Pharmacy module (XpertPharm plan step 02) ─────────────
+  // Psychotrope status is derived from `liste_toxico`.
+
+  /** Barcode on the box (EAN-13 / GTIN-14) */
+  @Index()
+  @Column({ type: 'varchar', length: 14, nullable: true })
+  gtin: string | null;
+
+  /** N° de décision d'enregistrement */
+  @Column({ type: 'varchar', length: 50, name: 'registration_number', nullable: true })
+  registrationNumber: string | null;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, name: 'ppa_reference', nullable: true })
+  ppaReference: string | null;
+
+  /** CNAS reimbursement base price */
+  @Column({ type: 'decimal', precision: 12, scale: 2, name: 'tarif_reference', nullable: true })
+  tarifReference: string | null;
+
+  @Column({ type: 'boolean', name: 'is_reimbursable', default: false })
+  isReimbursable: boolean;
+
+  @Column({ type: 'smallint', name: 'reimbursement_rate', nullable: true })
+  reimbursementRate: number | null;
+
+  @Column({ type: 'varchar', length: 150, name: 'therapeutic_class', nullable: true })
+  therapeuticClass: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

@@ -48,6 +48,17 @@ export class PublicBranchClinicDto {
   biography: string | null;
   isVerified: boolean;
   subdomain: string;
+  /** CLINIC | HOSPITAL | PHARMACY | LABORATORY | RADIOLOGY — picks the public page layout */
+  facilityType?: string;
+}
+
+/** Public services of a pharmacy (only for facilityType PHARMACY). */
+export class PublicPharmacyInfoDto {
+  acceptsRequests: boolean;
+  deliveryEnabled: boolean;
+  deliveryRadiusKm: number | null;
+  deliveryFee: number | null;
+  chifaEnabled: boolean;
 }
 
 export class PublicBranchProfileDto {
@@ -76,4 +87,8 @@ export class PublicBranchProfileDto {
   reviews?: any[];
   faqs?: ClinicFAQ[];
   avgTime: string | null;
+  pharmacy?: PublicPharmacyInfoDto | null;
+  /** Public position of the branch (map + directions on the public page) */
+  latitude?: number | null;
+  longitude?: number | null;
 }

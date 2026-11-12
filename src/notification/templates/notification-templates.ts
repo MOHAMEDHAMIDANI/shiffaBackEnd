@@ -298,6 +298,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'prescription.finalized': {
+    ar: {
+      title: 'وصفتك الطبية جاهزة',
+      body: 'أكمل د. {{doctorName}} وصفتك الطبية. يمكنك الآن صرفها من صيدلية قريبة',
+    },
+    fr: {
+      title: 'Votre ordonnance est prête',
+      body: 'Dr. {{doctorName}} a finalisé votre ordonnance. Vous pouvez la faire délivrer dans une pharmacie proche',
+    },
+    en: {
+      title: 'Your prescription is ready',
+      body: 'Dr. {{doctorName}} finalized your prescription. You can get it dispensed at a nearby pharmacy',
+    },
+  },
+
   'prescription.dispensed': {
     ar: {
       title: 'تم صرف الوصفة',
@@ -625,6 +640,102 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     en: {
       title: 'Stock Alert',
       body: '{{medicationName}} stock is low ({{currentStock}} remaining)',
+    },
+  },
+
+  'stock.out': {
+    ar: {
+      title: 'نفاد المخزون',
+      body: 'نفد مخزون {{medicationName}}',
+    },
+    fr: {
+      title: 'Rupture de stock',
+      body: '{{medicationName}} est en rupture de stock',
+    },
+    en: {
+      title: 'Out of stock',
+      body: '{{medicationName}} is out of stock',
+    },
+  },
+
+  'stock.expiring': {
+    ar: {
+      title: 'منتجات قريبة من انتهاء الصلاحية',
+      body: '{{count}} دفعة تنتهي صلاحيتها خلال {{days}} يومًا',
+    },
+    fr: {
+      title: 'Péremptions proches',
+      body: '{{count}} lot(s) arrivent à péremption dans les {{days}} prochains jours',
+    },
+    en: {
+      title: 'Products expiring soon',
+      body: '{{count}} batch(es) expire within the next {{days}} days',
+    },
+  },
+
+  'rx_journey.request_new': {
+    ar: { title: 'وصفة جديدة من مريض', body: 'طلب جديد {{number}} في انتظار ردكم' },
+    fr: { title: 'Nouvelle ordonnance patient', body: 'La demande {{number}} attend votre réponse' },
+    en: { title: 'New patient prescription', body: 'Request {{number}} is waiting for your answer' },
+  },
+  'rx_journey.request_cancelled': {
+    ar: { title: 'طلب ملغى', body: 'ألغى المريض الطلب {{number}}' },
+    fr: { title: 'Demande annulée', body: 'Le patient a annulé la demande {{number}}' },
+    en: { title: 'Request cancelled', body: 'The patient cancelled request {{number}}' },
+  },
+  'rx_journey.request_accepted': {
+    ar: { title: 'تم قبول وصفتك', body: 'قبلت صيدلية {{pharmacyName}} وصفتك. الأدوية محجوزة لك' },
+    fr: { title: 'Ordonnance acceptée', body: '{{pharmacyName}} a accepté votre ordonnance. Vos médicaments sont réservés' },
+    en: { title: 'Prescription accepted', body: '{{pharmacyName}} accepted your prescription. Your medications are on hold' },
+  },
+  'rx_journey.request_rejected': {
+    ar: { title: 'تعذر تلبية طلبك', body: 'لم تتمكن صيدلية {{pharmacyName}} من تلبية طلبك. اختر صيدلية أخرى' },
+    fr: { title: 'Demande refusée', body: "{{pharmacyName}} ne peut pas servir votre ordonnance. Choisissez une autre pharmacie" },
+    en: { title: 'Request declined', body: '{{pharmacyName}} cannot fill your prescription. Choose another pharmacy' },
+  },
+  'rx_journey.request_ready': {
+    ar: { title: 'طلبك جاهز', body: 'أدويتك جاهزة في صيدلية {{pharmacyName}}' },
+    fr: { title: 'Votre commande est prête', body: 'Vos médicaments sont prêts chez {{pharmacyName}}' },
+    en: { title: 'Your order is ready', body: 'Your medications are ready at {{pharmacyName}}' },
+  },
+  'rx_journey.request_expired': {
+    ar: { title: 'انتهت صلاحية الطلب', body: 'انتهت صلاحية طلبك {{number}} لدى {{pharmacyName}}. يمكنك اختيار صيدلية أخرى' },
+    fr: { title: 'Demande expirée', body: 'Votre demande {{number}} chez {{pharmacyName}} a expiré. Vous pouvez choisir une autre pharmacie' },
+    en: { title: 'Request expired', body: 'Your request {{number}} at {{pharmacyName}} expired. You can choose another pharmacy' },
+  },
+  'rx_journey.out_for_delivery': {
+    ar: { title: 'طلبك في الطريق', body: 'غادر طلبك صيدلية {{pharmacyName}}. جهّز رمز التسليم' },
+    fr: { title: 'Votre commande est en route', body: 'Votre commande a quitté {{pharmacyName}}. Préparez votre code de remise' },
+    en: { title: 'Your order is on its way', body: 'Your order has left {{pharmacyName}}. Have your handover code ready' },
+  },
+  'rx_journey.delivered': {
+    ar: { title: 'تم التسليم', body: 'تم تسليم طلبك {{number}}' },
+    fr: { title: 'Commande livrée', body: 'Votre commande {{number}} a été livrée' },
+    en: { title: 'Order delivered', body: 'Your order {{number}} was delivered' },
+  },
+  'rx_journey.delivery_failed': {
+    ar: { title: 'تعذر التسليم', body: 'تعذر تسليم طلبك {{number}}. ستتصل بك صيدلية {{pharmacyName}}' },
+    fr: { title: 'Livraison impossible', body: "Votre commande {{number}} n'a pas pu être livrée. {{pharmacyName}} va vous contacter" },
+    en: { title: 'Delivery failed', body: 'Your order {{number}} could not be delivered. {{pharmacyName}} will contact you' },
+  },
+  'rx_journey.reminders_created': {
+    ar: { title: 'تم إنشاء تذكيرات الأدوية', body: 'أنشأنا {{count}} تذكير لأدويتك. يرجى التحقق منها' },
+    fr: { title: 'Rappels de médicaments créés', body: '{{count}} rappel(s) créé(s) pour vos médicaments. Vérifiez-les' },
+    en: { title: 'Medication reminders created', body: '{{count}} reminder(s) were created for your medications. Please check them' },
+  },
+
+  'cash.variance': {
+    ar: {
+      title: 'فارق في الصندوق',
+      body: 'تم إغلاق الصندوق {{sessionNumber}} بفارق قدره {{variance}} دج',
+    },
+    fr: {
+      title: 'Écart de caisse',
+      body: 'La caisse {{sessionNumber}} a été clôturée avec un écart de {{variance}} DA',
+    },
+    en: {
+      title: 'Cash difference',
+      body: 'Cash session {{sessionNumber}} was closed with a difference of {{variance}} DA',
     },
   },
 

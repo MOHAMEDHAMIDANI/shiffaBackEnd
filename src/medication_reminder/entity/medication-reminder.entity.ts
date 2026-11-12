@@ -92,6 +92,17 @@ export class MedicationReminderEntity {
   @Column({ type: 'text', nullable: true })
   notes: string;
 
+  /** Set for reminders created automatically after a pharmacy dispense */
+  @Column({ type: 'uuid', nullable: true })
+  prescriptionId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  prescriptionItemId: string | null;
+
+  /** The posology could not be read with confidence: the patient should check it */
+  @Column({ type: 'boolean', default: false })
+  needsReview: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

@@ -726,6 +726,65 @@ export class NotificationListener {
     }
   }
 
+  // ==================== Pharmacy cash register ====================
+
+  @OnEvent('cash.*')
+  async handleCashEvent(event: StockNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(
+        event.eventName,
+        user.preferredLanguage || 'ar',
+        event.context,
+      );
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: notification_category.GENERAL_ALERT,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: { ...event.data },
+        groupKey: `cash:${event.clinicId}:${(event.data as any)?.sessionId ?? ''}`,
+      });
+    }
+  }
+
+  // ==================== Pharmacy: patient requests (plan step 08) ====================
+
+  @OnEvent('rx_journey.*')
+  async handleRxJourneyEvent(event: StockNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    const toPatient = event.eventName !== 'rx_journey.request_new' && event.eventName !== 'rx_journey.request_cancelled';
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(
+        event.eventName,
+        user.preferredLanguage || 'ar',
+        event.context,
+      );
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: toPatient ? notification_category.PRESCRIPTION_READY : notification_category.GENERAL_ALERT,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: { ...event.data },
+        groupKey: `rx_journey:${(event.data as any)?.requestId ?? (event.data as any)?.prescriptionId ?? ''}:${event.eventName}`,
+      });
+    }
+  }
+
   // ==================== Security ====================
 
   @OnEvent('security.*')

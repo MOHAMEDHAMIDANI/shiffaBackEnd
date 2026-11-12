@@ -9,11 +9,12 @@ import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
 import { PATIENT_ACCESS_KEY } from 'src/patient/patient-access.guard';
 import { CLINIC_ACCESS_KEY } from 'src/patient/clinic-access.guard';
 import { ROLES_KEY } from 'src/common/decorators/roles.decorator';
+import { PHARMACY_PERMISSIONS_KEY } from 'src/pharmacy/common/pharmacy-access.guard';
 
 /**
  * Report-only security audit guard.
  * Inspects all executed routes and logs a warning for any endpoint that
- * lacks explicit domain-level authorization metadata (@PatientAccess, @ClinicAccess, @Roles, @Action, @Public).
+ * lacks explicit domain-level authorization metadata (@PatientAccess, @ClinicAccess, @Roles, @Action, @PharmacyPermission, @Public).
  * Never blocks requests (always returns true).
  */
 @Injectable()
@@ -62,8 +63,14 @@ export class SecurityAuditGuard implements CanActivate {
       handler,
       controller,
     ]);
+    // Pharmacy routes: PharmacyAccessGuard checks membership of the active
+    // pharmacy + the declared staff permission(s) (an empty list = any member).
+    const pharmacyPermissions = this.reflector.getAllAndOverride(PHARMACY_PERMISSIONS_KEY, [
+      handler,
+      controller,
+    ]);
 
-    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action);
+    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action || pharmacyPermissions);
 
     if (!hasExplicitAuth) {
       const request = context.switchToHttp().getRequest();

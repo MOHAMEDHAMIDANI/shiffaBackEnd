@@ -554,6 +554,8 @@ export class SearchService {
       id: b.id,
       pharmacyId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
+      // Public page /<subdomain>/branches/<id> (internal hospital pharmacies have none)
+      clinicSubdomain: b.clinic?.subdomain && !b.clinic.subdomain.startsWith('internal-') ? b.clinic.subdomain : null,
       type: 'pharmacy',
       name: b.clinic.name,
       address: b.address,
