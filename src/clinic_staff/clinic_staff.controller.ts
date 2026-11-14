@@ -246,6 +246,16 @@ export class ClinicStaffController {
     return this.staffService.createSchedule(dto, adminId);
   }
 
+  @Get('schedules/clinic/:clinicId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @ApiOperation({ summary: 'Get schedules for all staff members in a clinic' })
+  async getClinicSchedules(
+    @Param('clinicId') clinicId: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.staffService.getClinicSchedules(clinicId, branchId);
+  }
+
   @Get('schedule/:staffId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   // No explicit granular permission here because users can view their own schedule.
@@ -254,6 +264,7 @@ export class ClinicStaffController {
   async getStaffSchedule(@Param('staffId') staffId: string) {
     return this.staffService.getStaffSchedule(staffId);
   }
+
 
   @Put('schedule/:id')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
@@ -284,24 +295,95 @@ export class ClinicStaffController {
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   // No strict granular permission required to apply for one's own leave.
   @ApiOperation({ summary: 'Apply for leave' })
-  async applyForLeave(@Body() dto: CreateStaffLeaveDto) {
-    return this.staffService.applyForLeave(dto);
+  async applyForLeave(@Body() dto: CreateStaffLeaveDto, @Req() req: Request) {
+    const userId = (req as any).user.sub;
+    return this.staffService.applyForLeave(dto, userId);
+  }
+
+  // Leave Credits
+  @Post('leave/credits/renew-annual')
+  @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({ summary: 'Run or test anniversary-based leave credits renewal for staff' })
+  async renewAnnualStaffCredits(
+    @Query('clinicId') clinicId?: string,
+    @Query('asOfDate') asOfDate?: string,
+  ) {
+    return this.staffService.renewAllStaffAnnualCredits(
+      asOfDate || new Date(),
+      clinicId,
+    );
+  }
+
+  @Get('leave/credits/:staffId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @ApiOperation({ summary: 'Get leave credit balance for a staff member' })
+  async getLeaveBalance(@Param('staffId') staffId: string, @Req() req: Request) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getLeaveBalance(staffId, userId);
+  }
+
+  @Post('leave/credits/:staffId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({ summary: 'Grant or deduct leave credits for a staff member' })
+  async addLeaveCredits(
+    @Param('staffId') staffId: string,
+    @Body() body: { amount: number; reason?: string },
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.addLeaveCredits(
+      staffId,
+      body.amount,
+      body.reason,
+      userId,
+    );
+  }
+
+  @Get('leave/credits/:staffId/history')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @ApiOperation({ summary: 'Get leave credit history for a staff member' })
+  async getLeaveCreditsHistory(@Param('staffId') staffId: string, @Req() req: Request) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getLeaveCreditsHistory(staffId, userId);
   }
 
   @Get('leave/:staffId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @ApiOperation({ summary: 'Get leave requests for a staff member' })
-  async getStaffLeaves(@Param('staffId') staffId: string) {
-    return this.staffService.getStaffLeaves(staffId);
+  async getStaffLeaves(@Param('staffId') staffId: string, @Req() req: Request) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getStaffLeaves(staffId, userId);
   }
 
   @Get('leave/pending/:clinicId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
   @ApiOperation({ summary: 'Get all pending leave requests for a clinic' })
-  async getPendingLeaves(@Param('clinicId') clinicId: string) {
-    return this.staffService.getPendingLeaves(clinicId);
+  async getPendingLeaves(
+    @Param('clinicId') clinicId: string,
+    @Query('branchId') branchId: string | undefined,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getPendingLeaves(clinicId, userId, branchId);
   }
+
+  @Get('leaves/clinic/:clinicId')
+  @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  @ApiOperation({ summary: 'Get all leave requests for a clinic' })
+  async getAllClinicLeaves(
+    @Param('clinicId') clinicId: string,
+    @Query('status') status: string | undefined,
+    @Query('branchId') branchId: string | undefined,
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user.sub;
+    return this.staffService.getAllClinicLeaves(clinicId, status, userId, branchId);
+  }
+
 
   @Put('leave/:id/approve')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)

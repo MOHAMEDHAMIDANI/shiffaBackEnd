@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DentalController } from './dental.controller';
 import { DentalService } from './dental.service';
@@ -8,6 +8,8 @@ import { PerioChartEntity } from './entity/perio-chart.entity';
 import { DentalScanEntity } from './entity/dental-scan.entity';
 import { ImplantRegistryEntity } from './entity/implant-registry.entity';
 import { EndoTreatmentEntity } from './entity/endo-treatment.entity';
+import { PatientEntity } from '../../patient/entity/patient.entity';
+import { PatientModule } from '../../patient/patient.module';
 
 /**
  * Dental specialty module.
@@ -24,7 +26,9 @@ import { EndoTreatmentEntity } from './entity/endo-treatment.entity';
       DentalScanEntity,
       ImplantRegistryEntity,
       EndoTreatmentEntity,
+      PatientEntity,
     ]),
+    forwardRef(() => PatientModule),
   ],
   controllers: [DentalController],
   providers: [DentalService],

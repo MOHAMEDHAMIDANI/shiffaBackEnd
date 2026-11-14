@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule } from '@nestjs/config';
@@ -10,6 +10,9 @@ import { MedicalDocumentController } from './medical_document.controller';
 import { MedicalDocumentService } from './medical_document.service';
 import { MedicalDocumentRepository } from './medical_document.repository';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
+import { PatientModule } from 'src/patient/patient.module';
+import { PatientAccessService } from 'src/patient/patient-access.service';
+import { PatientAccessGuard } from 'src/patient/patient-access.guard';
 
 @Module({
   imports: [
@@ -22,9 +25,10 @@ import { MedicalDocumentEntity } from './entity/medical_document.entity';
     MulterModule.register({
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
     }),
+    forwardRef(() => PatientModule),
   ],
   controllers: [MedicalDocumentController],
-  providers: [MedicalDocumentService, MedicalDocumentRepository],
+  providers: [MedicalDocumentService, MedicalDocumentRepository, PatientAccessService, PatientAccessGuard],
   exports: [MedicalDocumentService, MedicalDocumentRepository],
 })
 export class MedicalDocumentModule {}

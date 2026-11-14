@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { REQUIRE_FEATURE_KEY } from '../decorators/require-feature.decorator';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
+import { role_type } from 'src/common/enum/all.enum';
 
 /**
  * SubscriptionPlanGuard — Feature-Flag Based Gate
@@ -43,6 +44,20 @@ export class SubscriptionPlanGuard implements CanActivate {
     if (!requiredFeature) return true;
 
     const request = context.switchToHttp().getRequest();
+    const userRole = request?.user?.role;
+    if (
+      userRole === role_type.PATIENT ||
+      userRole === role_type.USER ||
+      userRole === role_type.ADMIN ||
+      userRole === role_type.SUPER_ADMIN ||
+      userRole === 'PATIENT' ||
+      userRole === 'USER' ||
+      userRole === 'ADMIN' ||
+      userRole === 'SUPER_ADMIN'
+    ) {
+      return true;
+    }
+
     const subscription = request.subscription;
 
     // Block if no subscription is resolved at all

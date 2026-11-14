@@ -137,6 +137,23 @@ export class PrescriptionRepository {
     return this.repository.save(entity);
   }
 
+  /**
+   * Migrate prescriptions created for a no-account patient to a newly linked user.
+   * Sets userId on all prescriptions where patientId matches and userId is still null.
+   * Called during patient → account migration so the patient can see their prescriptions
+   * via GET /prescription/my-prescriptions.
+   */
+  async migratePrescriptionsToUser(
+    patientId: string,
+    userId: string,
+  ): Promise<number> {
+    const result = await this.repository.update(
+      { patientId, userId: null as any },
+      { userId },
+    );
+    return result.affected || 0;
+  }
+
   async findExpired(): Promise<PrescriptionEntity[]> {
     return this.repository.find({
       where: {

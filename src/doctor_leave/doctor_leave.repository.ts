@@ -65,10 +65,76 @@ export class DoctorLeaveRepository {
     const query = this.repository
       .createQueryBuilder('leave')
       .leftJoinAndSelect('leave.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('leave.clinic', 'clinic')
       .leftJoinAndSelect('leave.branches', 'leaveBranch')
       .leftJoinAndSelect('leaveBranch.clinicBranch', 'clinicBranch')
       .where('leave.doctorId IN (:...doctorIds)', { doctorIds });
+
+    if (status) {
+      query.andWhere('leave.status = :status', { status });
+    }
+
+    query
+      .orderBy('leave.startDate', 'DESC')
+      .addOrderBy('leave.createdAt', 'DESC')
+      .skip(skip)
+      .take(take);
+
+    const [data, total] = await query.getManyAndCount();
+    return { data, total };
+  }
+
+  async findByOwnerClinicsOrDoctorsPaginated(
+    clinicIds: string[],
+    doctorIds: string[],
+    status: leave_request_status | undefined,
+    skip: number,
+    take: number,
+    branchId?: string,
+  ): Promise<{ data: DoctorLeaveRequestEntity[]; total: number }> {
+    if (!clinicIds.length && !doctorIds.length) {
+      return { data: [], total: 0 };
+    }
+
+    const query = this.repository
+      .createQueryBuilder('leave')
+      .leftJoinAndSelect('leave.doctor', 'doctor')
+      .leftJoinAndSelect('doctor.user', 'user')
+      .leftJoinAndSelect('leave.clinic', 'clinic')
+      .leftJoinAndSelect('leave.branches', 'leaveBranch')
+      .leftJoinAndSelect('leaveBranch.clinicBranch', 'clinicBranch');
+
+    if (clinicIds.length && doctorIds.length) {
+      query.where(
+        '(leave.clinicId IN (:...clinicIds) OR leave.doctorId IN (:...doctorIds))',
+        { clinicIds, doctorIds },
+      );
+    } else if (clinicIds.length) {
+      query.where('leave.clinicId IN (:...clinicIds)', { clinicIds });
+    } else {
+      query.where('leave.doctorId IN (:...doctorIds)', { doctorIds });
+    }
+
+    if (branchId) {
+      query.andWhere(
+        `(
+          leave.branchId = :branchId
+          OR EXISTS (
+            SELECT 1 FROM doctor_leave_branch dlb
+            WHERE dlb.leave_id = leave.id AND dlb.clinic_branch_id = :branchId
+          )
+          OR (
+            leave.branchId IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM doctor_leave_branch dlb2
+              WHERE dlb2.leave_id = leave.id
+            )
+          )
+        )`,
+        { branchId },
+      );
+    }
 
     if (status) {
       query.andWhere('leave.status = :status', { status });

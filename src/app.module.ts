@@ -76,6 +76,7 @@ import { StorageModule } from './storage/storage.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
 import { AuthGuard } from './auth/auth.guard';
+import { SecurityAuditGuard } from './common/guards/security-audit.guard';
 // import Redis from 'ioredis'; // COMMENTED OUT
 import { MemoryCacheModule } from './cache/memory-cache.module';
 import { PgBossModule } from './common/pg-boss/pg-boss.module';
@@ -89,6 +90,8 @@ import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
 import { CommunityRequestModule } from './community_request/community-request.module';
+import { HealthArticleModule } from './health_article/health-article.module';
+import { MedicationReminderModule } from './medication_reminder/medication-reminder.module';
 
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
@@ -202,6 +205,8 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     VitalsModule,
     CommunityRequestModule,
     SpecialtyModule,
+    HealthArticleModule,
+    MedicationReminderModule,
 
     ThrottlerModule.forRoot({
       throttlers: [
@@ -220,11 +225,11 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: UserThrottlerGuard,
+      useClass: AuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: AuthGuard,
+      useClass: UserThrottlerGuard,
     },
     {
       provide: APP_GUARD,
@@ -233,6 +238,10 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     {
       provide: APP_GUARD,
       useClass: SubscriptionPlanGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: SecurityAuditGuard,
     },
     DatabaseInitializerService,
   ],

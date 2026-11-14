@@ -17,7 +17,11 @@ export class StaffLeaveRepository {
   }
 
   async findByStaffId(staffId: string): Promise<StaffLeaveEntity[]> {
-    return this.repo.find({ where: { staffId }, order: { startDate: 'DESC' } });
+    return this.repo.find({
+      where: { staffId },
+      relations: ['staff', 'staff.user', 'branch'],
+      order: { startDate: 'DESC' },
+    });
   }
 
   async updateStatus(
@@ -36,16 +40,108 @@ export class StaffLeaveRepository {
   async findById(id: string): Promise<StaffLeaveEntity> {
     return this.repo.findOne({
       where: { id },
-      relations: ['staff', 'staff.user'],
+      relations: ['staff', 'staff.user', 'branch'],
     });
   }
 
-  async findPendingByClinic(clinicId: string): Promise<StaffLeaveEntity[]> {
-    return this.repo.find({
-      where: { staff: { clinicId }, status: leave_request_status.PENDING },
-      relations: ['staff', 'staff.user'],
-      order: { createdAt: 'DESC' },
-    });
+  async findPendingByClinic(
+    clinicId: string,
+    branchId?: string,
+  ): Promise<StaffLeaveEntity[]> {
+    const qb = this.repo
+      .createQueryBuilder('leave')
+      .innerJoinAndSelect('leave.staff', 'staff')
+      .leftJoinAndSelect('staff.user', 'user')
+      .leftJoinAndSelect('leave.branch', 'branch')
+      .leftJoin('branch.clinic', 'branchClinic')
+      .leftJoin('staff.clinic', 'staffClinic')
+      .where(
+        '(staff.clinicId = :clinicId OR branch.clinicId = :clinicId OR branchClinic.id = :clinicId OR staffClinic.parentClinicId = :clinicId)',
+        { clinicId },
+      )
+      .andWhere('leave.status = :status', {
+        status: leave_request_status.PENDING,
+      });
+
+    if (branchId) {
+      qb.andWhere(
+        `(
+          leave.branchId = :branchId
+          OR (
+            leave.branchId IS NULL
+            AND (
+              staff.branchId = :branchId
+              OR (
+                staff.branchId IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM staff_branch_associations sba
+                  WHERE sba.staff_id = staff.id
+                )
+              )
+              OR EXISTS (
+                SELECT 1 FROM staff_branch_associations sba
+                WHERE sba.staff_id = staff.id
+                  AND sba.branch_id = :branchId
+              )
+            )
+          )
+        )`,
+        { branchId },
+      );
+    }
+
+    return qb.orderBy('leave.createdAt', 'DESC').getMany();
+  }
+
+  async findAllByClinic(
+    clinicId: string,
+    status?: string,
+    branchId?: string,
+  ): Promise<StaffLeaveEntity[]> {
+    const qb = this.repo
+      .createQueryBuilder('leave')
+      .innerJoinAndSelect('leave.staff', 'staff')
+      .leftJoinAndSelect('staff.user', 'user')
+      .leftJoinAndSelect('leave.branch', 'branch')
+      .leftJoin('branch.clinic', 'branchClinic')
+      .leftJoin('staff.clinic', 'staffClinic')
+      .where(
+        '(staff.clinicId = :clinicId OR branch.clinicId = :clinicId OR branchClinic.id = :clinicId OR staffClinic.parentClinicId = :clinicId)',
+        { clinicId },
+      );
+
+    if (status) {
+      qb.andWhere('leave.status = :status', { status });
+    }
+
+    if (branchId) {
+      qb.andWhere(
+        `(
+          leave.branchId = :branchId
+          OR (
+            leave.branchId IS NULL
+            AND (
+              staff.branchId = :branchId
+              OR (
+                staff.branchId IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM staff_branch_associations sba
+                  WHERE sba.staff_id = staff.id
+                )
+              )
+              OR EXISTS (
+                SELECT 1 FROM staff_branch_associations sba
+                WHERE sba.staff_id = staff.id
+                  AND sba.branch_id = :branchId
+              )
+            )
+          )
+        )`,
+        { branchId },
+      );
+    }
+
+    return qb.orderBy('leave.createdAt', 'DESC').getMany();
   }
 
   async update(
@@ -56,3 +152,4 @@ export class StaffLeaveRepository {
     return this.findById(id);
   }
 }
+

@@ -53,12 +53,69 @@ export class UserRepository {
     phoneNumber: string,
   ): Promise<UserEntity | null> {
     return this.repository.findOne({
-      where: {
-        firstName: ILike(firstName),
-        lastName: ILike(lastName),
-        phoneNumber,
-      },
+      where: [
+        {
+          firstName: ILike(firstName),
+          lastName: ILike(lastName),
+          phoneNumber,
+        },
+        {
+          firstName: ILike(lastName),
+          lastName: ILike(firstName),
+          phoneNumber,
+        },
+      ],
     });
+  }
+
+  async findOneByFirstNameAndLastNameAndEmail(
+    firstName: string,
+    lastName: string,
+    email: string,
+  ): Promise<UserEntity | null> {
+    const normalizedEmail = email.toLowerCase().trim();
+    return this.repository.findOne({
+      where: [
+        {
+          firstName: ILike(firstName),
+          lastName: ILike(lastName),
+          email: normalizedEmail,
+        },
+        {
+          firstName: ILike(lastName),
+          lastName: ILike(firstName),
+          email: normalizedEmail,
+        },
+      ],
+    });
+  }
+
+  async findOneByIdentifierAndNameWithPassword(
+    identifier: string,
+    firstName?: string,
+    lastName?: string,
+  ): Promise<UserEntity | null> {
+    const qb = this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .addSelect('user.invitationToken')
+      .where(
+        '(LOWER(user.email) = LOWER(:identifier) OR user.phoneNumber = :identifier)',
+        { identifier },
+      );
+
+    if (firstName && lastName && firstName.trim() && lastName.trim()) {
+      qb.andWhere(
+        '((user.firstName ILIKE :fn AND user.lastName ILIKE :ln) OR (user.firstName ILIKE :ln AND user.lastName ILIKE :fn))',
+        { fn: firstName.trim(), ln: lastName.trim() },
+      );
+    } else if (firstName && firstName.trim()) {
+      qb.andWhere('(user.firstName ILIKE :name OR user.lastName ILIKE :name)', {
+        name: firstName.trim(),
+      });
+    }
+
+    return qb.getOne();
   }
 
   async create(createUserDto: createUserDto): Promise<UserEntity> {
@@ -77,10 +134,23 @@ export class UserRepository {
         createUserDto.isActive !== undefined ? createUserDto.isActive : true,
       invitationToken: createUserDto.invitationToken,
       invitationExpiresAt: createUserDto.invitationExpiresAt,
+      password: createUserDto.password ?? null,
+      passwordSetAt: createUserDto.passwordSetAt ?? null,
       verificationExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
     const savedUser = await this.repository.save(user);
     return savedUser;
+  }
+
+  async findOneByPhoneWithPassword(
+    phoneNumber: string,
+  ): Promise<UserEntity | null> {
+    return this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .addSelect('user.invitationToken')
+      .where('user.phoneNumber = :phoneNumber', { phoneNumber })
+      .getOne();
   }
   async update(id: string, attrs: Partial<UserEntity>): Promise<UserEntity> {
     const user = await this.findOneById(id);
@@ -108,7 +178,25 @@ export class UserRepository {
     });
   }
 
+  async findByEmailOrPhoneWithOtp(
+    emailOrPhone: string,
+  ): Promise<UserEntity | null> {
+    const normalized = emailOrPhone.toLowerCase().trim();
+    return this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.otp')
+      .where(
+        '(LOWER(user.email) = :identifier OR user.phoneNumber = :identifier)',
+        { identifier: normalized },
+      )
+      .getOne();
+  }
+
   async findByInvitationToken(token: string): Promise<UserEntity | null> {
-    return this.repository.findOne({ where: { invitationToken: token } });
+    return this.repository
+      .createQueryBuilder('user')
+      .addSelect('user.invitationToken')
+      .where('user.invitationToken = :token', { token })
+      .getOne();
   }
 }

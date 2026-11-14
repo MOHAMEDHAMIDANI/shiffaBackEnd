@@ -12,7 +12,8 @@ import * as Sentry from '@sentry/node';
 import { ConfiguredIoAdapter } from './common/adapters/configured-io.adapter';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.set('trust proxy', 1); // Trust the reverse proxy to get real IPs
+  // Trust all reverse proxy hops on private networks (Docker, Nginx, Cloudflare)
+  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
   app.enableShutdownHooks();
   app.useWebSocketAdapter(new ConfiguredIoAdapter(app));
   app.useGlobalPipes(

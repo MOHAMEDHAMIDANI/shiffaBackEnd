@@ -9,11 +9,13 @@ import {
   Query,
   UseGuards,
   BadRequestException,
+  ForbiddenException,
   Req,
   ParseUUIDPipe,
   SetMetadata,
 } from '@nestjs/common';
 import { PatientService } from './patient.service';
+import { PatientAccessService } from './patient-access.service';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -23,11 +25,16 @@ import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
 import { PatientEntity } from './entity/patient.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Request } from 'express';
+import { PatientAccessGuard, PatientAccess } from './patient-access.guard';
+import { ClinicAccessGuard, ClinicAccess } from './clinic-access.guard';
 
 @Controller('patient')
 @UseGuards(AuthGuard)
 export class PatientController {
-  constructor(private readonly patientService: PatientService) {}
+  constructor(
+    private readonly patientService: PatientService,
+    private readonly patientAccessService: PatientAccessService,
+  ) {}
 
   /**
    * Create a patient record linked to a user
@@ -36,7 +43,11 @@ export class PatientController {
   @Post()
   async createPatient(
     @Body() createPatientDto: CreatePatientDto,
+    @Req() req: Request,
   ): Promise<PatientEntity> {
+    if (!createPatientDto.userId && req.user?.sub) {
+      createPatientDto.userId = req.user.sub;
+    }
     return this.patientService.createPatient(createPatientDto);
   }
 
@@ -48,8 +59,16 @@ export class PatientController {
   @Post('clinic')
   async createClinicPatient(
     @Body() createClinicPatientDto: CreateClinicPatientDto,
+    @Req() req: Request,
   ): Promise<PatientEntity> {
-    return this.patientService.createClinicPatient(createClinicPatientDto);
+    const target = createClinicPatientDto.clinicId || (createClinicPatientDto as any).branchId;
+    if (target) {
+      const allowed = await this.patientAccessService.canAccessClinic(req.user, target);
+      if (!allowed) {
+        throw new ForbiddenException('You do not have permission to add patients to this clinic');
+      }
+    }
+    return this.patientService.createClinicPatient(createClinicPatientDto, req.user?.sub);
   }
 
   /**
@@ -60,8 +79,16 @@ export class PatientController {
   @Post('clinic/with-user')
   async createPatientWithUser(
     @Body() createPatientWithUserDto: CreatePatientWithUserDto,
+    @Req() req: Request,
   ): Promise<{ user: any; patient: PatientEntity }> {
-    return this.patientService.createPatientWithUser(createPatientWithUserDto);
+    const target = createPatientWithUserDto.clinicId || (createPatientWithUserDto as any).branchId;
+    if (target) {
+      const allowed = await this.patientAccessService.canAccessClinic(req.user, target);
+      if (!allowed) {
+        throw new ForbiddenException('You do not have permission to add patients to this clinic');
+      }
+    }
+    return this.patientService.createPatientWithUser(createPatientWithUserDto, req.user?.sub);
   }
 
   /**
@@ -78,26 +105,43 @@ export class PatientController {
       branchId?: string;
       doctorId?: string;
     },
+    @Req() req: Request,
   ): Promise<PatientEntity> {
     if (!body.userId) {
       throw new BadRequestException('userId is required');
+    }
+    const target = body.clinicId || body.branchId;
+    if (target) {
+      const allowed = await this.patientAccessService.canAccessClinic(req.user, target);
+      if (!allowed) {
+        throw new ForbiddenException('You do not have permission to link patients to this clinic');
+      }
     }
     return this.patientService.linkExistingUserToClinic(
       body.userId,
       body.clinicId,
       body.branchId,
       body.doctorId,
+      req.user?.sub,
     );
   }
 
   /**
-   * Find a user by phone number or email (USER role only)
+   * Find a user by phone number or email (restricted to authenticated clinical staff / doctors)
    * GET /patient/find-user-by-contact?contact=...
    */
   @Get('find-user-by-contact')
-  async findUserByContact(@Query('contact') contact: string) {
-    if (!contact)
+  async findUserByContact(
+    @Query('contact') contact: string,
+    @Req() req: Request,
+  ) {
+    if (!contact) {
       throw new BadRequestException('contact query param is required');
+    }
+    const allowedRoles = ['ADMIN', 'SUPER_ADMIN', 'DOCTOR', 'CLINIC_OWNER', 'CLINIC_ADMIN', 'NURSE', 'RECEPTIONIST'];
+    if (!allowedRoles.includes(req.user?.role ?? '') && !req.user?.activeFacilityId) {
+      throw new ForbiddenException('Access denied');
+    }
     return this.patientService.findUserByContact(contact);
   }
 
@@ -105,7 +149,6 @@ export class PatientController {
    * Get patient by user ID
    * GET /patient/user
    */
-  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
   @Get('user')
   async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
     const userId = req.user?.sub;
@@ -113,10 +156,43 @@ export class PatientController {
   }
 
   /**
+   * Get complete longitudinal EHR history for a patient across all clinics
+   * Ordered last to first (newest to oldest)
+   * GET /patient/:id/history
+   */
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id' })
+  @Get(':id/history')
+  async getPatientHistory(
+    @Param('id', new ParseUUIDPipe()) patientId: string,
+    @Query('types') types: string,
+    @Query('page') page: string,
+    @Query('limit') limit: string,
+    @Query('sort') sort: 'ASC' | 'DESC',
+    @Query('source') source: 'all' | 'clinic' | 'external',
+    @Query('searchTerm') searchTerm: string,
+    @Req() req: Request,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : undefined;
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+    return this.patientService.getPatientHistory(patientId, req.user, {
+      types,
+      page: pageNum,
+      limit: limitNum,
+      sort,
+      source,
+      searchTerm,
+    });
+  }
+
+  /**
    * Get patient by ID
    * GET /patient/:id
    */
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id' })
   @Get(':id')
   async getPatientById(
     @Param('id', new ParseUUIDPipe()) patientId: string,
@@ -129,7 +205,8 @@ export class PatientController {
    * GET /patient/clinic/:clinicId?page=1&limit=10
    */
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
-  @UseGuards(AuthGuard) // Ensure only authenticated users can access this endpoint
+  @UseGuards(ClinicAccessGuard)
+  @ClinicAccess('access', { source: 'param', paramName: 'clinicId' })
   @Get('clinic/:clinicId')
   async getClinicPatients(
     @Param('clinicId') clinicId: string,
@@ -156,21 +233,24 @@ export class PatientController {
    * Update patient information
    * PUT /patient/:id
    */
+  @UseGuards(AuthGuard, PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'param', paramName: 'id' })
   @Put(':id')
-  @UseGuards(AuthGuard)
   async updatePatient(
     @Param('id', new ParseUUIDPipe()) patientId: string,
     @Body() updatePatientDto: UpdatePatientDto,
+    @Req() req: Request,
   ): Promise<PatientEntity> {
-    return this.patientService.updatePatient(patientId, updatePatientDto);
+    return this.patientService.updatePatient(patientId, updatePatientDto, req.user?.sub);
   }
 
   /**
    * Archive (soft delete) a patient record
    * DELETE /patient/:id
    */
+  @UseGuards(AuthGuard, PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'id' })
   @Delete(':id')
-  @UseGuards(AuthGuard)
   async archivePatient(
     @Param('id', new ParseUUIDPipe()) patientId: string,
   ): Promise<{ message: string }> {
@@ -182,8 +262,9 @@ export class PatientController {
    * Restore an archived patient record
    * POST /patient/:id/restore
    */
+  @UseGuards(AuthGuard, PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'id' })
   @Post(':id/restore')
-  @UseGuards(AuthGuard)
   async restorePatient(
     @Param('id', new ParseUUIDPipe()) patientId: string,
   ): Promise<{ message: string }> {
@@ -194,17 +275,16 @@ export class PatientController {
   /**
    * Link a clinic patient record to an existing user account
    * POST /patient/link-to-user
-   *
-   * Process:
-   * 1. Validates clinic patient exists
-   * 2. Checks user exists
-   * 3. Ensures user doesn't already have a patient record
-   * 4. Links clinic patient to user
    */
   @Post('link-to-user')
   async linkPatientToUser(
     @Body() linkPatientToUserDto: LinkPatientToUserDto,
+    @Req() req: Request,
   ): Promise<PatientEntity> {
+    const allowed = await this.patientAccessService.canManagePatient(req.user, linkPatientToUserDto.patientId);
+    if (!allowed) {
+      throw new ForbiddenException('You do not have permission to link this patient record');
+    }
     return this.patientService.linkPatientToUser(linkPatientToUserDto);
   }
 
@@ -212,6 +292,8 @@ export class PatientController {
    * Create a new user account for an existing clinic patient and link them
    * POST /patient/:patientId/create-account
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'patientId' })
   @Post(':patientId/create-account')
   async createAccountForPatient(
     @Param('patientId', new ParseUUIDPipe()) patientId: string,
@@ -226,16 +308,24 @@ export class PatientController {
 
   /**
    * Merge a clinic patient with an existing user's patient record
-   * POST /patient/:clinicPatientId/merge-with-user
-   *
-   * This merges clinic patient data with the user's existing patient record
-   * and archives the clinic patient record
+   * POST /patient/:clinicPatientId/merge-with-user/:userId
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'clinicPatientId' })
   @Post(':clinicPatientId/merge-with-user/:userId')
   async mergeClinicPatientWithUser(
     @Param('clinicPatientId', new ParseUUIDPipe()) clinicPatientId: string,
     @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Req() req: Request,
   ): Promise<PatientEntity> {
+    const isSelf = req.user?.sub === userId;
+    const isPlatformAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role ?? '');
+    if (!isSelf && !isPlatformAdmin) {
+      const canManage = await this.patientAccessService.canManagePatient(req.user, clinicPatientId);
+      if (!canManage) {
+        throw new ForbiddenException('You do not have permission to merge this patient record');
+      }
+    }
     return this.patientService.mergeClinicPatientWithUser(
       clinicPatientId,
       userId,
@@ -246,6 +336,8 @@ export class PatientController {
    * Unlink a patient from a user
    * POST /patient/:id/unlink-from-user
    */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('manage', { source: 'param', paramName: 'id' })
   @Post(':id/unlink-from-user')
   async unlinkPatientFromUser(
     @Param('id', new ParseUUIDPipe()) patientId: string,
@@ -258,6 +350,8 @@ export class PatientController {
    * GET /patient/clinic/:clinicId/search?searchTerm=john&limit=20
    */
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @UseGuards(ClinicAccessGuard)
+  @ClinicAccess('access', { source: 'param', paramName: 'clinicId' })
   @Get('clinic/:clinicId/search')
   async searchClinicPatients(
     @Param('clinicId') clinicId: string,
@@ -279,17 +373,29 @@ export class PatientController {
 
   /**
    * Link a patient to a doctor + branch (cross-clinic/cross-branch connection).
-   * Creates both a patient_clinic and patient_doctor association.
-   * Safe to call multiple times (idempotent).
-   * Used when a patient books an appointment or starts a chat with a doctor
-   * outside their currently registered branch.
+   * Verified by canLinkPatientWithDoctor (patient, doctor, or branch clinic affiliate).
    * POST /patient/:patientId/link-with-doctor
    */
   @Post(':patientId/link-with-doctor')
   async linkPatientWithDoctor(
     @Param('patientId', new ParseUUIDPipe()) patientId: string,
     @Body() body: { doctorId: string; branchId: string; relationship?: string },
+    @Req() req: Request,
   ) {
+    if (!body.doctorId || !body.branchId) {
+      throw new BadRequestException('doctorId and branchId are required');
+    }
+    const allowed = await this.patientAccessService.canLinkPatientWithDoctor(
+      req.user,
+      patientId,
+      body.doctorId,
+      body.branchId,
+    );
+    if (!allowed) {
+      throw new ForbiddenException(
+        'You do not have permission to link this patient with this doctor at this branch',
+      );
+    }
     return this.patientService.linkPatientWithDoctor(
       patientId,
       body.doctorId,
@@ -304,8 +410,16 @@ export class PatientController {
    */
   @Get('doctor/:doctorId')
   async getDoctorPatients(
-    @Param('doctorId') doctorId: string,
+    @Param('doctorId', new ParseUUIDPipe()) doctorId: string,
+    @Req() req: Request,
   ): Promise<PatientEntity[]> {
+    const allowed = await this.patientAccessService.canAccessDoctorPatients(
+      req.user,
+      doctorId,
+    );
+    if (!allowed) {
+      throw new ForbiddenException('You do not have permission to access this doctor\'s patients');
+    }
     return this.patientService.getDoctorPatients(doctorId);
   }
 }

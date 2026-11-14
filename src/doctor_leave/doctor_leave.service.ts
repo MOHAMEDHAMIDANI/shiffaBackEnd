@@ -18,7 +18,12 @@ import {
   appointment_status,
   NotificationChannel,
 } from 'src/common/enum/all.enum';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import {
+  DEFAULT_ANNUAL_LEAVE_DAYS,
+  MAX_LEAVE_CREDIT_BALANCE,
+  getAnniversaryRenewalCycle,
+} from 'src/common/constants/leave.constants';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
@@ -28,7 +33,10 @@ import { AppointmentRepository } from 'src/appointment/repositories/appointment.
 import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association/doctor_branch_association.repository';
 import { LeaveCreditTransactionRepository } from './repositories/leave_credit_transaction.repository';
 import { LeaveConflictRepository } from './repositories/leave_conflict.repository';
-import { LeaveCreditTransactionType } from './entity/leave_credit_transaction.entity';
+import {
+  LeaveCreditTransactionType,
+  LeaveCreditTransactionEntity,
+} from './entity/leave_credit_transaction.entity';
 import {
   LeaveAppointmentConflictEntity,
   ConflictResolutionStatus,
@@ -113,6 +121,8 @@ export interface DoctorLeaveSummary {
   updatedAt: string | null;
   approvedAt: string | null;
   rejectionReason: string | null;
+  reason?: string | null;
+  attachmentUrl?: string | null;
   // 🆕 NEW: Conflict information
   conflicts?: AppointmentConflictSummary[];
   conflictSummary?: ConflictSummaryStats;
@@ -171,6 +181,20 @@ export class DoctorLeaveService {
       dto.endDate,
     );
     const doctor = await this.doctorRepository.findOne(dto.doctorId);
+    if (!doctor) {
+      throw new NotFoundException('Doctor not found');
+    }
+
+    // Multi-tenant check: doctors can only request leave for themselves
+    if (
+      requester?.role === role_type.DOCTOR &&
+      requester?.sub &&
+      doctor.userId !== requester.sub
+    ) {
+      throw new ForbiddenException(
+        'Doctors can only submit leave requests for themselves',
+      );
+    }
 
     // Get doctor's branch associations
     const branchAssociations =
@@ -214,7 +238,8 @@ export class DoctorLeaveService {
     let clinicId = dto.clinicId ?? doctor.primaryBranch?.clinicId ?? null;
     let ownerContext: OwnerContext | null = null;
 
-    if (requester?.role === role_type.CLINIC_OWNER) {
+    // If requester is not the doctor themselves, verify manager/owner context
+    if (requester?.role !== role_type.DOCTOR && requester?.sub) {
       ownerContext = await this.resolveOwnerContext(requester.sub);
       const ownership = await this.assertDoctorOwnership(
         dto.doctorId,
@@ -223,7 +248,9 @@ export class DoctorLeaveService {
       );
 
       if (clinicId && !ownerContext.clinicIds.has(clinicId)) {
-        throw new ForbiddenException('Clinic not owned by this clinic owner');
+        throw new ForbiddenException(
+          'Clinic not managed by this user',
+        );
       }
 
       clinicId = clinicId ?? ownership.defaultClinicId;
@@ -231,7 +258,7 @@ export class DoctorLeaveService {
       uniqueBranchIds.forEach((branchId) => {
         if (!ownerContext?.branchToClinic.has(branchId)) {
           throw new ForbiddenException(
-            'Clinic branch not owned by this clinic owner',
+            'Clinic branch not managed by this user',
           );
         }
       });
@@ -305,6 +332,7 @@ export class DoctorLeaveService {
       approvedById: null,
       approvedAt: null,
       rejectionReason: null,
+      attachmentUrl: dto.attachmentUrl ?? null,
       staffAssignmentId: dto.isGlobal ? null : (dto.staffAssignmentId ?? null),
     });
 
@@ -336,8 +364,8 @@ export class DoctorLeaveService {
       const ownerUserId = (clinic as any)?.owner?.userId;
 
       if (ownerUserId) {
-        this.eventEmitter.emit('doctor.leave.created', {
-          eventName: 'doctor.leave.created',
+        this.eventEmitter.emit('doctor.leave.requested', {
+          eventName: 'doctor.leave.requested',
           leaveId: created.id,
           doctorId: created.doctorId,
           clinicId: created.clinicId,
@@ -452,9 +480,17 @@ export class DoctorLeaveService {
       status?: leave_request_status;
       page?: number;
       limit?: number;
+      branchId?: string;
+      clinicId?: string;
     } = {},
   ): Promise<PaginatedDoctorLeaveResponse> {
-    const { status, page: rawPage = 1, limit: rawLimit = 20 } = options;
+    const {
+      status,
+      page: rawPage = 1,
+      limit: rawLimit = 20,
+      branchId,
+      clinicId,
+    } = options;
     const safePage =
       Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
     const safeLimit =
@@ -463,10 +499,13 @@ export class DoctorLeaveService {
         : 20;
 
     const ownerContext = await this.resolveOwnerContext(ownerId);
-    const clinicIds = [...ownerContext.clinicIds];
+    let clinicIds = [...ownerContext.clinicIds];
+    if (clinicId && clinicIds.includes(clinicId)) {
+      clinicIds = [clinicId];
+    }
     const doctorIds = await this.doctorRepository.findIdsByClinicIds(clinicIds);
 
-    if (!doctorIds.length) {
+    if (!clinicIds.length && !doctorIds.length) {
       return {
         page: safePage,
         limit: safeLimit,
@@ -477,12 +516,15 @@ export class DoctorLeaveService {
     }
 
     const skip = (safePage - 1) * safeLimit;
-    const { data, total } = await this.repository.findByDoctorIdsPaginated(
-      doctorIds,
-      status,
-      skip,
-      safeLimit,
-    );
+    const { data, total } =
+      await this.repository.findByOwnerClinicsOrDoctorsPaginated(
+        clinicIds,
+        doctorIds,
+        status,
+        skip,
+        safeLimit,
+        branchId,
+      );
 
     // Include conflict summary for each leave
     const dataWithConflicts = await Promise.all(
@@ -646,6 +688,7 @@ export class DoctorLeaveService {
             endDate: leave.endDate,
             leaveType: leave.leaveType,
             status: 'REJECTED',
+            reason: dto.rejectionReason || 'No reason provided',
             rejectionReason: dto.rejectionReason || 'No reason provided',
           },
           data: { leaveId: leave.id },
@@ -669,6 +712,21 @@ export class DoctorLeaveService {
     userId: string,
   ): Promise<LeaveWithConflictsResponse> {
     const leave = await this.repository.findOneWithRelations(leaveId);
+    if (!leave) {
+      throw new NotFoundException('Leave request not found');
+    }
+
+    // Multi-tenant check: user must be either the doctor or an authorized clinic manager
+    const doctor = await this.doctorRepository.findOne(leave.doctorId);
+    const isSelfDoctor = doctor?.userId === userId;
+    if (!isSelfDoctor) {
+      const ownerContext = await this.resolveOwnerContext(userId);
+      if (!ownerContext.clinicIds.has(leave.clinicId)) {
+        throw new ForbiddenException(
+          'You do not have permission to cancel this leave request',
+        );
+      }
+    }
 
     // Only PENDING or APPROVED leaves can be cancelled
     if (
@@ -730,6 +788,17 @@ export class DoctorLeaveService {
     dto: ResolveConflictDto,
     userId: string,
   ): Promise<AppointmentConflictSummary> {
+    const leave = await this.repository.findOne(leaveId);
+    if (!leave) {
+      throw new NotFoundException('Leave request not found');
+    }
+    const ownerContext = await this.resolveOwnerContext(userId);
+    if (!ownerContext.clinicIds.has(leave.clinicId)) {
+      throw new ForbiddenException(
+        'You do not have permission to manage conflicts for this clinic',
+      );
+    }
+
     const conflict = await this.conflictRepository.findOne(conflictId);
     if (!conflict || conflict.leaveRequestId !== leaveId) {
       throw new NotFoundException('Conflict not found for this leave request');
@@ -833,6 +902,17 @@ export class DoctorLeaveService {
     dto: CancelAllConflictsDto,
     userId: string,
   ): Promise<{ cancelled: number; summary: ConflictSummaryStats }> {
+    const leave = await this.repository.findOne(leaveId);
+    if (!leave) {
+      throw new NotFoundException('Leave request not found');
+    }
+    const ownerContext = await this.resolveOwnerContext(userId);
+    if (!ownerContext.clinicIds.has(leave.clinicId)) {
+      throw new ForbiddenException(
+        'You do not have permission to cancel conflicts for this clinic',
+      );
+    }
+
     const pendingConflicts =
       await this.conflictRepository.getPendingConflicts(leaveId);
 
@@ -901,10 +981,22 @@ export class DoctorLeaveService {
   async getCreditBalance(
     doctorId: string,
     branchId: string,
+    callerUserId?: string,
   ): Promise<{
     balance: number;
     branchAssociationId: string;
   }> {
+    if (callerUserId) {
+      const doctor = await this.doctorRepository.findOne(doctorId);
+      const isSelfDoctor = doctor?.userId === callerUserId;
+      if (!isSelfDoctor) {
+        const ownerContext = await this.resolveOwnerContext(callerUserId);
+        if (!ownerContext.branchToClinic.has(branchId)) {
+          throw new ForbiddenException('Branch not managed by this user');
+        }
+      }
+    }
+
     const association =
       await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
         doctorId,
@@ -927,7 +1019,19 @@ export class DoctorLeaveService {
     doctorId: string,
     branchId: string,
     options: { page?: number; limit?: number } = {},
+    callerUserId?: string,
   ) {
+    if (callerUserId) {
+      const doctor = await this.doctorRepository.findOne(doctorId);
+      const isSelfDoctor = doctor?.userId === callerUserId;
+      if (!isSelfDoctor) {
+        const ownerContext = await this.resolveOwnerContext(callerUserId);
+        if (!ownerContext.branchToClinic.has(branchId)) {
+          throw new ForbiddenException('Branch not managed by this user');
+        }
+      }
+    }
+
     const association =
       await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
         doctorId,
@@ -957,6 +1061,13 @@ export class DoctorLeaveService {
     createdBy: string,
     type: LeaveCreditTransactionType = LeaveCreditTransactionType.ACCRUAL,
   ): Promise<{ newBalance: number }> {
+    if (createdBy) {
+      const ownerContext = await this.resolveOwnerContext(createdBy);
+      if (!ownerContext.branchToClinic.has(branchId)) {
+        throw new ForbiddenException('Branch not managed by this user');
+      }
+    }
+
     const association =
       await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
         doctorId,
@@ -964,6 +1075,21 @@ export class DoctorLeaveService {
       );
     if (!association) {
       throw new NotFoundException('Doctor is not associated with this branch');
+    }
+
+    const currentBalance =
+      await this.creditTransactionRepository.getCurrentBalance(association.id);
+
+    if (amount > 0 && currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
+      throw new BadRequestException(
+        `Le solde de congés est déjà au plafond maximal (${MAX_LEAVE_CREDIT_BALANCE} jours). Impossible d'ajouter des crédits.`,
+      );
+    }
+
+    if (amount > 0 && currentBalance + amount > MAX_LEAVE_CREDIT_BALANCE) {
+      throw new BadRequestException(
+        `L'ajout de ${amount} jour(s) dépasserait le plafond maximal autorisé (${MAX_LEAVE_CREDIT_BALANCE} jours). Solde actuel : ${currentBalance} jours. Maximum possible à ajouter : ${MAX_LEAVE_CREDIT_BALANCE - currentBalance} jour(s).`,
+      );
     }
 
     const transaction = await this.entityManager.transaction(
@@ -1374,6 +1500,8 @@ export class DoctorLeaveService {
       updatedAt: this.toIsoString(leave.updatedAt),
       approvedAt: this.toIsoString(leave.approvedAt),
       rejectionReason: leave.rejectionReason ?? null,
+      reason: leave.reason ?? null,
+      attachmentUrl: (leave as any).attachmentUrl ?? null,
     };
   }
 
@@ -1409,4 +1537,159 @@ export class DoctorLeaveService {
     const parsed = new Date(value);
     return Number.isNaN(parsed.valueOf()) ? value : parsed.toISOString();
   }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 📅 ERP: ANNIVERSARY-BASED ANNUAL LEAVE CREDIT RENEWAL
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Renew annual leave credits for doctors based on their join/creation anniversary.
+   *
+   * Rules:
+   * 1. Join date = assoc.contractStartDate || assoc.createdAt.
+   * 2. Onboarding (Year 0): Doctor already received 30 days initial credit on creation.
+   * 3. Anniversaries occur every full year (Year 1, 2, 3...) on the anniversary of joinDate.
+   * 4. If doctor has not completed 1 full year, renewal is skipped (not due).
+   * 5. CAP RULE: If balance is already >= MAX_LEAVE_CREDIT_BALANCE (30), NO credits are added.
+   *    A ledger entry with change = 0 is recorded to mark this anniversary evaluated.
+   * 6. If balance < 30, it is topped up to max 30 (never exceeds 30).
+   * 7. Idempotent: Skips if this anniversary cycle is already recorded in the ledger.
+   */
+  async renewAllDoctorAnnualCredits(
+    asOfDate: Date | string = new Date(),
+    clinicId?: string,
+  ): Promise<{
+    evaluatedCount: number;
+    renewedCount: number;
+    skippedAlreadyRenewed: number;
+    skippedMaxed: number;
+    notDueCount: number;
+    asOfDate: string;
+  }> {
+    const targetDate =
+      typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
+    const assocRepo = this.entityManager.getRepository(
+      DoctorBranchAssociationEntity,
+    );
+    const txnRepo = this.entityManager.getRepository(
+      LeaveCreditTransactionEntity,
+    );
+
+    let associations: DoctorBranchAssociationEntity[];
+    if (clinicId) {
+      associations = await assocRepo
+        .createQueryBuilder('a')
+        .leftJoin('a.branch', 'b')
+        .where('a.isActive = true')
+        .andWhere('b.clinicId = :clinicId', { clinicId })
+        .getMany();
+    } else {
+      associations = await assocRepo.find({ where: { isActive: true } });
+    }
+
+    let renewedCount = 0;
+    let skippedAlreadyRenewed = 0;
+    let skippedMaxed = 0;
+    let notDueCount = 0;
+
+    for (const assoc of associations) {
+      const joinDate = assoc.contractStartDate
+        ? new Date(assoc.contractStartDate)
+        : new Date(assoc.createdAt);
+
+      const cycle = getAnniversaryRenewalCycle(joinDate, targetDate);
+
+      if (!cycle || !cycle.isDue) {
+        notDueCount++;
+        continue;
+      }
+
+      const renewalReasonPrefix = `Renouvellement annuel (${cycle.cycleKey})`;
+
+      // Check if this specific anniversary cycle was already processed
+      const existingTxn = await txnRepo
+        .createQueryBuilder('txn')
+        .where('txn.branchAssociationId = :branchAssociationId', {
+          branchAssociationId: assoc.id,
+        })
+        .andWhere('txn.reason LIKE :reason', {
+          reason: `%${cycle.cycleKey}%`,
+        })
+        .getOne();
+
+      if (existingTxn) {
+        skippedAlreadyRenewed++;
+        continue;
+      }
+
+      // Check current balance with locking
+      const currentBalance =
+        await this.creditTransactionRepository.getCurrentBalance(assoc.id);
+
+      // CAP ENFORCEMENT: If already maxed (>= 30), do NOT add credits!
+      if (currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
+        await this.entityManager.transaction(async (manager) => {
+          await manager.save(LeaveCreditTransactionEntity, {
+            doctorId: assoc.doctorId,
+            branchAssociationId: assoc.id,
+            change: 0,
+            balanceAfter: currentBalance,
+            transactionType: LeaveCreditTransactionType.ACCRUAL,
+            reason: `${renewalReasonPrefix} - Solde déjà au plafond maximal (${currentBalance}/${MAX_LEAVE_CREDIT_BALANCE} j)`,
+          });
+        });
+        skippedMaxed++;
+        continue;
+      }
+
+      // Top up to MAX_LEAVE_CREDIT_BALANCE (max 30 days)
+      const change = Math.min(
+        DEFAULT_ANNUAL_LEAVE_DAYS,
+        MAX_LEAVE_CREDIT_BALANCE - currentBalance,
+      );
+
+      await this.entityManager.transaction(async (manager) => {
+        const txn =
+          await this.creditTransactionRepository.createTransactionWithLock(
+            {
+              doctorId: assoc.doctorId,
+              branchAssociationId: assoc.id,
+              change,
+              transactionType: LeaveCreditTransactionType.ACCRUAL,
+              reason: renewalReasonPrefix,
+            },
+            manager,
+          );
+
+        await manager.update(DoctorBranchAssociationEntity, assoc.id, {
+          leaveCredits: txn.balanceAfter,
+        });
+      });
+
+      renewedCount++;
+    }
+
+    this.logger.log(
+      `[ERP] Anniversary doctor leave renewal as of ${targetDate.toISOString().slice(0, 10)}: ` +
+        `evaluated=${associations.length}, renewed=${renewedCount}, maxed=${skippedMaxed}, alreadyRenewed=${skippedAlreadyRenewed}, notDue=${notDueCount}`,
+    );
+
+    return {
+      evaluatedCount: associations.length,
+      renewedCount,
+      skippedAlreadyRenewed,
+      skippedMaxed,
+      notDueCount,
+      asOfDate: targetDate.toISOString().slice(0, 10),
+    };
+  }
+
+  @OnEvent('cron.leave.annual-renewal')
+  async handleDoctorAnnualLeaveRenewalCron(payload?: { asOfDate?: string }) {
+    const targetDate = payload?.asOfDate ? new Date(payload.asOfDate) : new Date();
+    this.logger.log(`[CRON] Triggered daily anniversary leave renewal check for doctors`);
+    return this.renewAllDoctorAnnualCredits(targetDate);
+  }
 }
+

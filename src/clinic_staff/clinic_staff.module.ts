@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicStaffEntity } from './entity/clinic_staff.entity';
 import { StaffScheduleEntity } from './entity/staff_schedule.entity';
 import { StaffLeaveEntity } from './entity/staff_leave.entity';
+import { StaffLeaveCreditTransactionEntity } from './entity/staff_leave_credit.entity';
 import { ClinicRoleEntity } from './entity/clinic_role.entity';
 import { ClinicStaffAuditLogEntity } from './entity/clinic_staff_audit_log.entity';
 import { StaffBranchAssociationEntity } from './entity/staff_branch_association.entity';
@@ -12,6 +13,7 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 import { StaffScheduleRepository } from './staff_schedule.repository';
 import { StaffLeaveRepository } from './staff_leave.repository';
+import { StaffLeaveCreditRepository } from './staff_leave_credit.repository';
 import { ClinicRoleRepository } from './clinic_role.repository';
 import { ClinicStaffAuditLogRepository } from './clinic_staff_audit_log.repository';
 import { ClinicStaffService } from './clinic_staff.service';
@@ -32,6 +34,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
       ClinicStaffEntity,
       StaffScheduleEntity,
       StaffLeaveEntity,
+      StaffLeaveCreditTransactionEntity,
       ClinicRoleEntity,
       ClinicStaffAuditLogEntity,
       StaffBranchAssociationEntity,
@@ -53,6 +56,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
     ClinicStaffRepository,
     StaffScheduleRepository,
     StaffLeaveRepository,
+    StaffLeaveCreditRepository,
     ClinicRoleRepository,
     ClinicStaffAuditLogRepository,
     StaffBranchAssociationRepository,
@@ -61,6 +65,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
   exports: [
     ClinicStaffService,
     ClinicStaffRepository,
+    StaffLeaveCreditRepository,
     StaffBranchAssociationRepository,
     StaffScheduleRepository,
     ClinicRoleRepository,

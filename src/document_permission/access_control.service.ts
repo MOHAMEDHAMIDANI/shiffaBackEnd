@@ -135,9 +135,48 @@ export class AccessControlService {
               }
             }
           } else {
-            this.logger.warn(
-              `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader`,
-            );
+            // No branchId: check if the user (doctor) has an active patient relationship
+            // with the document's owner patient — valid for EHR external history access
+            try {
+              const hasPatientRelation = await this.medicalDocumentRepository.manager.query(
+                `SELECT 1 FROM patient_doctor pd
+                 JOIN patient p ON p.id = pd.patient_id
+                 WHERE p.user_id = $1 AND pd.doctor_id IN (
+                   SELECT id FROM doctor WHERE user_id = $2
+                 )
+                 AND pd.status = 'ACTIVE'
+                 LIMIT 1`,
+                [doc.userId, params.userId],
+              );
+              if (hasPatientRelation.length > 0) {
+                hasFallbackAccess = true;
+                this.logger.debug(`[fallback] GRANTED via active patient-doctor relationship (no branchId)`);
+              } else {
+                // Also check via visit: doctor requested EHR for this patient
+                const hasVisitRelation = await this.medicalDocumentRepository.manager.query(
+                  `SELECT 1 FROM visit v
+                   JOIN doctor d ON d.id = v.doctor_id
+                   WHERE d.user_id = $1 AND v.patient_id IN (
+                     SELECT id FROM patient WHERE user_id = $2
+                   )
+                   LIMIT 1`,
+                  [params.userId, doc.userId],
+                );
+                if (hasVisitRelation.length > 0) {
+                  hasFallbackAccess = true;
+                  this.logger.debug(`[fallback] GRANTED via visit relationship (no branchId)`);
+                } else {
+                  this.logger.warn(
+                    `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader or patient-related`,
+                  );
+                }
+              }
+            } catch (relErr) {
+              this.logger.warn(`[fallback] patient-relation check error: ${relErr.message}`);
+              this.logger.warn(
+                `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader`,
+              );
+            }
           }
 
           if (hasFallbackAccess) {

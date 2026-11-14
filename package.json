@@ -34,6 +34,7 @@
     "seed:radiology": "node scripts/seed-radiology-catalog.js",
     "seed:letters": "node scripts/seed-letter-catalog.js",
     "seed:chronic": "node scripts/seed-chronic-conditions-catalog.js",
+    "seed:health-articles": "node scripts/seed-health-articles.js",
     "seed:medical-catalog": "node scripts/seed-diagnosis-catalog.js && node scripts/seed-lab-catalog.js && node scripts/seed-radiology-catalog.js && node scripts/seed-letter-catalog.js && node scripts/seed-chronic-conditions-catalog.js"
   },
   "dependencies": {

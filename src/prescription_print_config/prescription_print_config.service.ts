@@ -62,6 +62,61 @@ export class PrescriptionPrintConfigService {
     return this.repository.findByDoctor(doctorId);
   }
 
+  /**
+   * Doctor's saved config with optional unsaved overrides applied on top.
+   * Used by live PDF previews while the doctor edits print settings —
+   * nothing is persisted.
+   */
+  async findEffectiveConfigWithOverride(
+    doctorId: string | null | undefined,
+    override?: Partial<UpdatePrescriptionPrintConfigDto> | null,
+  ): Promise<ResolvedPrintConfig> {
+    const base = doctorId
+      ? await this.findEffectiveConfig(doctorId)
+      : DEFAULT_PRINT_CONFIG;
+    return override ? this.applyOverride(base, override) : base;
+  }
+
+  /**
+   * Merge unsaved print-setting overrides onto a resolved config.
+   * Inputs are sanitised here because some preview endpoints accept untyped
+   * bodies: only known keys are read and invalid values are ignored.
+   */
+  applyOverride(
+    base: ResolvedPrintConfig,
+    o: Partial<UpdatePrescriptionPrintConfigDto>,
+  ): ResolvedPrintConfig {
+    const HEX = /^#[0-9A-Fa-f]{6}$/;
+    const FONTS = ['Helvetica', 'Times-Roman', 'Courier'];
+    const LAYOUTS = ['logo-right', 'logo-left', 'logo-center', 'no-logo'];
+    const mm = (v: unknown, max: number, fallback?: number) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : fallback;
+
+    const fieldMap = { ...base.fieldMap };
+    for (const f of Array.isArray(o.fields) ? o.fields : []) {
+      if (f && (ALL_PRINT_FIELDS as string[]).includes(f.fieldKey) && typeof f.isVisible === 'boolean') {
+        fieldMap[f.fieldKey] = f.isVisible;
+      }
+    }
+    return {
+      ...base,
+      fieldMap,
+      primaryColor: typeof o.primaryColor === 'string' && HEX.test(o.primaryColor) ? o.primaryColor : base.primaryColor,
+      secondaryColor: typeof o.secondaryColor === 'string' && HEX.test(o.secondaryColor) ? o.secondaryColor : base.secondaryColor,
+      showLogo: typeof o.showLogo === 'boolean' ? o.showLogo : base.showLogo,
+      fontFamily: typeof o.fontFamily === 'string' && FONTS.includes(o.fontFamily) ? o.fontFamily : base.fontFamily,
+      headerLayout: typeof o.headerLayout === 'string' && LAYOUTS.includes(o.headerLayout) ? o.headerLayout : base.headerLayout,
+      footerText:
+        o.footerText === undefined
+          ? base.footerText
+          : typeof o.footerText === 'string' && o.footerText.trim()
+            ? o.footerText.slice(0, 200)
+            : undefined,
+      headerMarginTop: mm(o.headerMarginTop, 80, base.headerMarginTop),
+      footerMarginBottom: mm(o.footerMarginBottom, 60, base.footerMarginBottom),
+    };
+  }
+
   async update(id: string, dto: UpdatePrescriptionPrintConfigDto) {
     return this.repository.update(id, dto);
   }

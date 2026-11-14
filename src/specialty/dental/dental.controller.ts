@@ -12,25 +12,39 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { AuthGuard } from '../../auth/auth.guard';
 import { DentalService } from './dental.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { role_type } from '../../common/enum/all.enum';
 import { Public } from '../../common/decorators/public.decorator';
+import { GetUserId } from '../../common/decorators';
+import { PatientEntity } from '../../patient/entity/patient.entity';
+import {
+  PatientAccessGuard,
+  PatientAccess,
+} from '../../patient/patient-access.guard';
+import {
+  ClinicAccessGuard,
+  ClinicAccess,
+} from '../../patient/clinic-access.guard';
 
 /**
  * Dental specialty REST controller.
  *
  * All endpoints are branch-scoped — branchId comes from query param
- * (validated against the user's JWT in production via BranchGuard).
- *
  * Pattern: /specialty/dental/patient/:patientId/{resource}
  */
 @Controller('specialty/dental')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, PatientAccessGuard)
 export class DentalController {
-  constructor(private readonly dentalService: DentalService) {}
+  constructor(
+    private readonly dentalService: DentalService,
+    @InjectRepository(PatientEntity)
+    private readonly patientRepo: Repository<PatientEntity>,
+  ) {}
 
   // ─── Helpers ────────────────────────────────────────────────────
 
@@ -50,6 +64,21 @@ export class DentalController {
   //  TOOTH MAP
   // ════════════════════════════════════════════════════════════════
 
+  /** Patient portal: read-only access to their own tooth chart */
+  @Get('my-teeth')
+  async getMyTeeth(
+    @GetUserId() userId: string,
+    @Query('branchId') branchId: string,
+  ) {
+    if (!userId) return [];
+    const patient = await this.patientRepo.findOne({
+      where: { userId },
+      select: ['id'],
+    });
+    if (!patient) return [];
+    return this.dentalService.getTeeth(patient.id, this.requireBranch(branchId));
+  }
+
   @Get('patient/:patientId/teeth')
   @Roles(
     role_type.DOCTOR,
@@ -57,6 +86,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getTeeth(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -66,6 +96,7 @@ export class DentalController {
 
   @Post('patient/:patientId/teeth/:toothNumber')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async upsertToothStatus(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -98,6 +129,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getToothHistory(
     @Param('patientId') patientId: string,
     @Param('toothNumber') toothNumber: string,
@@ -119,6 +151,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getPlans(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -128,6 +161,7 @@ export class DentalController {
 
   @Post('patient/:patientId/treatment-plans')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async createPlan(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -144,6 +178,7 @@ export class DentalController {
 
   @Patch('patient/:patientId/treatment-plans/:planId')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async updatePlan(
     @Param('planId') planId: string,
     @Query('branchId') branchId: string,
@@ -163,6 +198,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getPlan(
     @Param('planId') planId: string,
     @Query('branchId') branchId: string,
@@ -181,6 +217,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getPerioCharts(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -193,6 +230,7 @@ export class DentalController {
 
   @Post('patient/:patientId/perio-charts')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async createPerioChart(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -218,6 +256,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getScans(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -232,6 +271,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getScan(
     @Param('scanId') scanId: string,
     @Query('branchId') branchId: string,
@@ -241,6 +281,7 @@ export class DentalController {
 
   @Post('patient/:patientId/scans')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('contribute', { source: 'param', paramName: 'patientId' })
   async createScan(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -257,6 +298,7 @@ export class DentalController {
 
   @Delete('patient/:patientId/scans/:scanId')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async deleteScan(
     @Param('scanId') scanId: string,
     @Query('branchId') branchId: string,
@@ -267,6 +309,7 @@ export class DentalController {
 
   @Patch('patient/:patientId/scans/:scanId/annotate')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async updateAnnotations(
     @Param('scanId') scanId: string,
     @Query('branchId') branchId: string,
@@ -281,6 +324,7 @@ export class DentalController {
 
   @Post('patient/:patientId/scans/:scanId/share')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async generateShareLink(
     @Param('scanId') scanId: string,
     @Query('branchId') branchId: string,
@@ -311,6 +355,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getImplants(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -323,6 +368,7 @@ export class DentalController {
 
   @Post('patient/:patientId/implants')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async createImplant(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -339,6 +385,7 @@ export class DentalController {
 
   @Patch('patient/:patientId/implants/:implantId')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async updateImplant(
     @Param('implantId') implantId: string,
     @Query('branchId') branchId: string,
@@ -362,6 +409,7 @@ export class DentalController {
     role_type.NURSE,
     role_type.CLINIC_ADMIN,
   )
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   async getEndoTreatments(
     @Param('patientId') patientId: string,
     @Query('branchId') branchId: string,
@@ -374,6 +422,7 @@ export class DentalController {
 
   @Post('patient/:patientId/endo-treatments')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async createEndoTreatment(
     @Req() req: Request,
     @Param('patientId') patientId: string,
@@ -390,6 +439,7 @@ export class DentalController {
 
   @Patch('patient/:patientId/endo-treatments/:treatmentId')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER)
+  @PatientAccess('clinical', { source: 'param', paramName: 'patientId' })
   async updateEndoTreatment(
     @Param('treatmentId') treatmentId: string,
     @Query('branchId') branchId: string,
@@ -408,6 +458,8 @@ export class DentalController {
 
   @Get('analytics')
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
+  @UseGuards(ClinicAccessGuard)
+  @ClinicAccess('access', { source: 'query', paramName: 'branchId' })
   async getAnalytics(@Query('branchId') branchId: string) {
     return this.dentalService.getAnalytics(this.requireBranch(branchId));
   }

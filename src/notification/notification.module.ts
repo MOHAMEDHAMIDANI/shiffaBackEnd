@@ -106,6 +106,8 @@ import { NotificationListener } from './listeners/notification.listener';
     NotificationService,
     NotificationOrchestrator,
     NotificationPreferenceService,
+    InAppChannel,
+    NotificationGateway,
     EmailChannel,
     SmsChannel,
   ],

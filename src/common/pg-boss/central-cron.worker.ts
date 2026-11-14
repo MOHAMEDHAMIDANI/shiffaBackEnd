@@ -42,6 +42,10 @@ export class CentralCronWorker implements OnApplicationBootstrap {
       // Early Morning
       { queue: 'cron-staff-leave-reset', event: 'cron.staff.leave-reset' },
       {
+        queue: 'cron-health-article-freshness',
+        event: 'cron.health-article.freshness',
+      },
+      {
         queue: 'cron-queue-morning-auto-open',
         event: 'cron.queue.morning-auto-open',
       },
@@ -61,11 +65,24 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-queue-schedule-auto-open',
         event: 'cron.queue.schedule-auto-open',
       },
+      {
+        queue: 'cron-community-request-expiry',
+        event: 'cron.community-request.expiry',
+      },
+      {
+        queue: 'cron-medication-dose-reminder',
+        event: 'cron.medication.dose-reminder',
+      },
 
       // Less Frequent
       {
         queue: 'cron-recurring-appointment-maintenance',
         event: 'cron.appointment.recurring-maintenance',
+      },
+      // Annual leave renewal — fires Jan 1st midnight
+      {
+        queue: 'cron-leave-annual-renewal',
+        event: 'cron.leave.annual-renewal',
       },
     ];
 

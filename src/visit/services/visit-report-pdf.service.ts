@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
 import { VisitEntity } from '../entity/visit.entity';
 import { VisitLetterEntity } from '../entity/visit_letter.entity';
+import { renderRichText, hasRichContent } from 'src/common/pdf/rich-text';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
+import { letterCanonical, reportCanonical, shouldPrintQr, signatureState } from 'src/common/signing/canonical';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { NoteEntity } from 'src/note/entity/note.entity';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
@@ -19,6 +22,7 @@ import {
   resolveLogoBuffer,
   resolveFontSet,
   san,
+  hasValue,
   calcAge,
   drawLetterhead,
   drawHeader,
@@ -71,9 +75,13 @@ export class VisitReportPdfService {
     }
   }
 
+  /**
+   * @param opts.printConfig  unsaved print settings to apply (live preview)
+   */
   async generatePdf(
     visitOrData: VisitEntity | VisitReportData,
     extraData?: any,
+    opts: { printConfig?: Partial<UpdatePrescriptionPrintConfigDto> | null } = {},
   ): Promise<Buffer> {
     const isDataObj = 'visit' in visitOrData;
     const visit = isDataObj
@@ -158,9 +166,11 @@ export class VisitReportPdfService {
 
         // ── Resolve doctor's print config ────────────────────────────────────
         const doctorId = visit.doctorId || visit.doctor?.id;
-        const config = doctorId
-          ? await this.printConfigService.findEffectiveConfig(doctorId)
-          : DEFAULT_PRINT_CONFIG;
+        const config =
+          await this.printConfigService.findEffectiveConfigWithOverride(
+            doctorId,
+            opts.printConfig,
+          );
 
         const vis = config.fieldMap;
         const theme = buildThemeFromConfig(config);
@@ -245,7 +255,10 @@ export class VisitReportPdfService {
         }
 
         // ── Helper: Section Title ─────────────────────────────────────────────
-        const renderSectionTitle = (title: string) => {
+        let sectionNo = 0;
+        const renderSectionTitle = (rawTitle: string) => {
+          // Number only the sections that are printed (no gaps like 1, 3, 4).
+          const title = `${++sectionNo}. ${rawTitle.replace(/^\d+\.\s*/, '')}`;
           doc.rect(MARGIN_X, currentY + 1, 2, 11).fill(theme.accent);
           doc
             .font(fonts.bold)
@@ -374,26 +387,27 @@ export class VisitReportPdfService {
         }
 
         // ── 6. OBSERVATION MÉDICALE & EXAMEN CLINIQUE ──────────────────────────
+        // Rendered as rich text: everything the note editor can produce
+        // (tables, lists, headings, checkboxes…). The motif / diagnoses block
+        // the consultation page can insert into the note is dropped here —
+        // those already have their own sections above.
         const rawNote =
           finalExtra?.noteContent || note?.content || visit.notes || '';
-        const cleanNote = rawNote
-          .replace(/<[^>]*>/g, ' ')
-          .replace(/&nbsp;/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
 
-        if (cleanNote) {
-          renderSectionTitle('4. Observation médicale & Examen clinique');
-          doc
-            .font('Helvetica')
-            .fontSize(9)
-            .fillColor('#1E293B')
-            .lineGap(3)
-            .text(this.san(cleanNote), MARGIN_X + 8, currentY, {
-              width: CONTENT_W - 16,
-              align: 'justify',
-            });
-          currentY = doc.y + 10;
+        if (hasRichContent(rawNote, true)) {
+          renderSectionTitle('Observation médicale & Examen clinique');
+          currentY = renderRichText(doc, rawNote, currentY, {
+            x: MARGIN_X + 8,
+            width: CONTENT_W - 16,
+            fonts,
+            accent: theme.accent,
+            accentLight: theme.accentLight,
+            fontSize: 9,
+            top: 32,
+            bottom: PAGE_H - 28 - 40,
+            dropAutoSummary: true,
+          });
+          currentY += 6;
         }
 
         // ── 7. PLAN & SUIVI (From Note Form) ──────────────────────────────────
@@ -528,9 +542,12 @@ export class VisitReportPdfService {
               .fillColor('#64748B')
               .text(refText, MARGIN_X + 14, itemY + 24, { width: textW });
 
-            // Document QR code
+            // Document QR code (only for signed / legacy letters)
             const letQrUrl = `${frontendUrl}/verify/letter/${letItem.qrToken || letItem.id}`;
             try {
+              if (!shouldPrintQr(letItem, letterCanonical(letItem))) {
+                throw new Error('unsigned letter: no QR');
+              }
               const qrBuf = await this.qrService.generateQrBuffer(letQrUrl);
               const qrX = MARGIN_X + CONTENT_W - 18 - qrSize;
               doc.image(qrBuf, qrX, itemY + 4, {
@@ -624,7 +641,12 @@ export class VisitReportPdfService {
           const blockY = Math.max(currentY + 10, bottomAnchorY);
           const stampX = PAGE_W - MARGIN_X - STAMP_BOX_W;
 
-          if (vis.qrCode !== false) {
+          // Verification QR only on a signed (or pre-signing legacy) report.
+          if (
+            vis.qrCode !== false &&
+            visit.id &&
+            shouldPrintQr(visit, reportCanonical(visit))
+          ) {
             const qrContent = `${frontendUrl}/verify/report/${visit.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
@@ -641,6 +663,7 @@ export class VisitReportPdfService {
             .text('Signature et cachet du médecin :', stampX, blockY - 14);
 
           drawStampBlock(doc, layout, theme, {
+            signature: visit.id && signatureState(visit, reportCanonical(visit)) === 'SIGNED' ? { signedAt: visit.signedAt! } : null,
             stampBoxY: blockY,
             twoBoxes: false,
             boxH: STAMP_BOX_H,
@@ -658,7 +681,9 @@ export class VisitReportPdfService {
           doc.y = PAGE_H - 28 - 32;
           drawFooter(doc, layout, {
             refText: `Rapport de consultation · ID: ${visit.id}`,
-            customText: 'Shiffa Medical Intelligence',
+            customText: hasValue(config.footerText)
+              ? san(config.footerText!)
+              : 'Shiffa Medical Intelligence',
           });
         }
 

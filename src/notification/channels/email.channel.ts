@@ -149,10 +149,20 @@ export class EmailChannel implements INotificationChannel {
       const template = this.loadTemplate(templateName);
 
       if (template) {
+        const frontendUrl =
+          this.configService.get<string>('FRONTEND_URL') ||
+          'https://shiffa.online';
+        const orderId = payload.data?.orderId;
+        const uploadUrl = orderId
+          ? `${frontendUrl}/User/MyRequests?orderId=${orderId}`
+          : `${frontendUrl}/User/MyRequests`;
         return template({
           title: payload.title,
           message: payload.message,
           category: payload.category,
+          frontendUrl,
+          uploadUrl,
+          year: new Date().getFullYear(),
           ...payload.data,
         });
       }
@@ -188,6 +198,7 @@ export class EmailChannel implements INotificationChannel {
       PRESCRIPTION_READY: 'prescription-expiry',
       PRESCRIPTION_UPDATED: 'prescription-expiry',
       DOCUMENT_SHARED: 'document-shared',
+      PATIENT_UPLOAD_REQUESTED: 'document-request',
       LOGIN_ALERT: 'security-alert',
       PASSWORD_CHANGED: 'security-alert',
       SECURITY_ALERT: 'security-alert',

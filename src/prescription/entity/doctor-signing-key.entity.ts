@@ -24,6 +24,7 @@ export class DoctorSigningKeyEntity {
   @Column({
     type: 'text',
     transformer: getEncryptionTransformer(),
+    select: false,
   })
   privateKey: string;
 

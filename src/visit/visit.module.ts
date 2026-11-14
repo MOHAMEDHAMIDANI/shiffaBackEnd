@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { VisitEntity } from './entity/visit.entity';
@@ -14,6 +14,11 @@ import { ConfigModule } from '@nestjs/config';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { NoteEntity } from 'src/note/entity/note.entity';
 import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { PatientModule } from 'src/patient/patient.module';
+import { PatientAccessService } from 'src/patient/patient-access.service';
+import { PatientAccessGuard } from 'src/patient/patient-access.guard';
+import { SigningModule } from 'src/common/signing/signing.module';
 
 @Module({
   imports: [
@@ -22,10 +27,13 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
       VisitLetterEntity,
       MedicalDocumentEntity,
       NoteEntity,
+      PatientEntity,
     ]),
     JwtModule,
     ConfigModule,
     PrescriptionPrintConfigModule,
+    forwardRef(() => PatientModule),
+    SigningModule,
   ],
   controllers: [VisitController, VisitVerifyController],
   providers: [
@@ -33,6 +41,8 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
     QrBarcodeService,
     VisitLetterPdfService,
     VisitReportPdfService,
+    PatientAccessService,
+    PatientAccessGuard,
   ],
   exports: [VisitService, VisitLetterPdfService, VisitReportPdfService],
 })

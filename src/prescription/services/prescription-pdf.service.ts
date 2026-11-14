@@ -34,7 +34,6 @@ import {
   drawSectionTitle,
   drawBodyText,
   drawStampBlock,
-  drawQrBlock,
   drawFooter,
   LayoutCtx,
   HeaderContext,
@@ -278,6 +277,60 @@ export class PrescriptionPdfService {
           drawBodyText(doc, layout, prescription.diagnosis, fonts.italic, 10);
         }
 
+        // ── Measured heights of everything drawn after the medication list ──
+        // (used so pagination never pushes the footer onto an empty page)
+        const footerText = isRevoked
+          ? 'ORDONNANCE RÉVOQUÉE — Ce document a été officiellement annulé et ne peut faire l\'objet d\'aucune délivrance en pharmacie.'
+          : [
+              hasValue(config.footerText) ? san(config.footerText!) : '',
+              'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
+            ]
+              .filter(Boolean)
+              .join('\n');
+        const footerH = vis.footer
+          ? 5 + textH(doc, footerText, CONTENT_W, 6.5, fonts.italic) + 8 + 10
+          : 0;
+        // ── Verification QR (signed prescriptions only) ─────────────────────
+        // Generated up-front so its space is known before pagination. It is
+        // drawn inside the stamp row (left of the stamp boxes), never floating
+        // over the page bottom where it used to overlap the stamps and push
+        // the footer onto an extra page.
+        let qr: { buffer: Buffer; label: string } | null = null;
+        if (
+          vis.qrCode !== false &&
+          prescription.status !== prescription_status.DRAFT &&
+          prescription.verificationToken
+        ) {
+          try {
+            qr = {
+              buffer: await this.qrService.generateQrBuffer(
+                `${frontendUrl}/verify/rx/${prescription.verificationToken}`,
+              ),
+              label: isRevoked ? 'RÉVOQUÉE' : 'Vérifiable en ligne',
+            };
+          } catch {
+            /* optional — QR failure must not break the PDF */
+          }
+        }
+
+        // Stamp row = "Fait à" line (16) + 58pt boxes (+4 gap). Without a stamp
+        // row, a lone QR still needs QR_ROW_H.
+        const signatureH = vis.signature
+          ? 16 + 58 + 4
+          : qr
+            ? PrescriptionPdfService.QR_ROW_H
+            : 0;
+        const sectionH = (text: string, font: string, size: number) =>
+          2.5 + textH(doc, 'X', CONTENT_W, 8.5, fonts.bold) + 8 +
+          textH(doc, san(text), CONTENT_W, size, font) + 10;
+        const tailH =
+          (vis.notes && hasValue(prescription.notes)
+            ? sectionH(prescription.notes, fonts.regular, 10)
+            : 0) +
+          (vis.allergies && hasValue(prescription.allergies)
+            ? sectionH(prescription.allergies, fonts.regular, 10)
+            : 0);
+
         // ── Medications — paginate across pages ──────────────────────────────
         drawSectionTitle(doc, layout, theme, 'MÉDICAMENTS');
 
@@ -292,18 +345,37 @@ export class PrescriptionPdfService {
           }
           isFirstMedPage = false;
 
-          let footerSpace = 0;
-          if (vis.signature) footerSpace += 70;
-          if (vis.footer) footerSpace += 35;
-          const availableBottom = effectivePageBottom - footerSpace;
+          const footerReserve = footerH;
+          const signatureReserve = signatureH + tailH;
 
-          const { itemsFit, itemsToRender } = this.partitionItems(
+          // 1) Try to fit every remaining item on this page together with the
+          //    notes/allergies + signature block (which only appear on the last page).
+          let { itemsFit } = this.partitionItems(
             doc,
+            fonts,
             remainingItems,
-            availableBottom,
+            effectivePageBottom - footerReserve - signatureReserve,
           );
 
-          this.drawMedications(theme, fonts, doc, itemsToRender);
+          if (itemsFit < remainingItems.length) {
+            // 2) Not the last page: no signature here, so use that space too,
+            //    but keep at least one item for the page that holds the signature.
+            itemsFit = this.partitionItems(
+              doc,
+              fonts,
+              remainingItems,
+              effectivePageBottom - footerReserve,
+            ).itemsFit;
+            itemsFit = Math.max(1, Math.min(itemsFit, remainingItems.length - 1));
+          }
+
+          this.drawMedications(
+            theme,
+            fonts,
+            doc,
+            remainingItems.slice(0, itemsFit),
+            sortedItems.length - remainingItems.length,
+          );
           remainingItems = remainingItems.slice(itemsFit);
         }
 
@@ -320,44 +392,25 @@ export class PrescriptionPdfService {
         }
 
         // ── Push cursor to bottom reserved zone ──────────────────────────────
-        let totalFooterSpace = 0;
-        if (vis.signature) totalFooterSpace += 70;
-        if (vis.footer) totalFooterSpace += 35;
-        const footerY = effectivePageBottom - totalFooterSpace;
+        const footerY = effectivePageBottom - signatureH - footerH;
         if (doc.y < footerY) {
           doc.y = footerY;
         }
 
         // ── Signature block ──────────────────────────────────────────────────
         if (vis.signature) {
-          this.drawSignatureBlock(doc, layout, theme, clinicInfo, doctorInfo, prescription, faitA);
-        }
-
-        // ── QR code (bottom-left) ──────────────────────────────────────────
-        // Only render verification QR code if prescription is finalized and has a verificationToken
-        if (
-          vis.qrCode !== false &&
-          prescription.status !== prescription_status.DRAFT &&
-          prescription.verificationToken
-        ) {
-          const qrLabel = isRevoked ? 'Statut : RÉVOQUÉE' : 'Vérifiable en ligne';
-          const qrContent = `${frontendUrl}/verify/rx/${prescription.verificationToken}`;
-          try {
-            const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
-            const qrAnchorY = effectivePageBottom - 65;
-            drawQrBlock(doc, layout, qrBuffer, qrAnchorY, qrLabel, 48);
-          } catch {
-            /* optional — QR failure must not break the PDF */
-          }
+          this.drawSignatureBlock(doc, layout, theme, clinicInfo, doctorInfo, prescription, faitA, qr);
+        } else if (qr) {
+          const y = doc.y;
+          this.drawQr(doc, qr, MARGIN, y);
+          doc.y = y + PrescriptionPdfService.QR_ROW_H;
         }
 
         // ── Footer ───────────────────────────────────────────────────────────
         if (vis.footer) {
           drawFooter(doc, layout, {
             refText: prescription.prescriptionNumber || 'RX-000000',
-            customText: isRevoked
-              ? 'ORDONNANCE RÉVOQUÉE — Ce document a été officiellement annulé et ne peut faire l\'objet d\'aucune délivrance en pharmacie.'
-              : 'Note : Shiffa fournit un catalogue basé sur la Nomenclature Nationale. La conformité aux réglementations ALD et le remboursement CNAS/CASNOS relèvent de la seule responsabilité du médecin prescripteur.',
+            customText: footerText,
           });
         }
 
@@ -374,31 +427,111 @@ export class PrescriptionPdfService {
   // ═══════════════════════════════════════════════════════════════════════════
   private partitionItems(
     doc: PDFKit.PDFDocument,
+    fonts: ReturnType<typeof resolveFontSet>,
     items: any[],
     availableBottom: number,
-  ): { itemsFit: number; itemsToRender: any[] } {
+  ): { itemsFit: number } {
     let cursor = doc.y;
     let count = 0;
 
-    for (const item of items) {
-      const dciLine = san(
-        [item.dci, item.medicationName ? `(${item.medicationName})` : '', item.dosage]
-          .filter(Boolean)
-          .join(' '),
-      );
-      const detailLine = san(this.buildDetails(item));
-      const itemH =
-        textH(doc, dciLine, CONTENT_W - 36, 11, 'Helvetica-Bold') +
-        textH(doc, detailLine, CONTENT_W - 36, 8.5, 'Helvetica') +
-        20 + 8 + 7;
-
+    for (let i = 0; i < items.length; i++) {
+      const itemH = this.measureItem(doc, fonts, items[i], i < items.length - 1);
       if (cursor + itemH > availableBottom && count > 0) break;
       cursor += itemH;
       count++;
     }
 
+    // Trailing gap added after the list by drawMedications.
     if (count === 0 && items.length > 0) count = 1;
-    return { itemsFit: count, itemsToRender: items.slice(0, count) };
+    return { itemsFit: count };
+  }
+
+  /** Verification QR: 48pt code + caption = 58pt, the stamp-box height. */
+  private static readonly QR_SIZE = 48;
+  private static readonly QR_ROW_H = 62;
+
+  private drawQr(
+    doc: PDFKit.PDFDocument,
+    qr: { buffer: Buffer; label: string },
+    x: number,
+    y: number,
+  ): void {
+    const size = PrescriptionPdfService.QR_SIZE;
+    const savedY = doc.y;
+    doc.image(qr.buffer, x, y, { width: size, height: size });
+    doc
+      .fillColor(DEFAULT_PALETTE.textLight)
+      .fontSize(5.5)
+      .font('Helvetica')
+      .text(qr.label, x - 4, y + size + 1, {
+        width: size + 8,
+        align: 'center',
+        lineBreak: false,
+      });
+    // Captions must never move the layout cursor (that is what used to push
+    // the footer onto a new page).
+    doc.y = savedY;
+  }
+
+  // Layout constants shared by measureItem() and drawMedications() so the
+  // pagination estimate always matches what is actually drawn.
+  private static readonly MED = {
+    titleSize: 10,
+    dosageSize: 9,
+    detailSize: 8.5,
+    gapAfterTitle: 1.5,
+    gapAfterDetail: 4,
+    gapAfterSeparator: 5,
+    textIndent: 24,
+  };
+
+  private itemTitle(item: any): string {
+    const name = san(item.medicationName || '');
+    const dci = san(item.dci || '');
+    if (dci && name && !name.toLowerCase().includes(dci.toLowerCase())) {
+      return `${dci} (${name})`;
+    }
+    return name || dci || 'MÉDICAMENT';
+  }
+
+  private itemDetail(item: any): string {
+    const parts: string[] = [];
+    if (hasValue(item.frequency)) parts.push(san(String(item.frequency).trim()));
+    if (item.durationDays != null) parts.push(`${item.durationDays} j`);
+    if (item.quantity != null) {
+      parts.push(`Qté : ${Math.floor(item.quantity)} ${item.quantityUnit ?? 'boîte'}`);
+    }
+    return parts.join('  ·  ');
+  }
+
+  private itemInstructions(item: any): string {
+    return hasValue(item.instructions) ? san(String(item.instructions).trim()) : '';
+  }
+
+  private measureItem(
+    doc: PDFKit.PDFDocument,
+    fonts: ReturnType<typeof resolveFontSet>,
+    item: any,
+    hasSeparator: boolean,
+  ): number {
+    const M = PrescriptionPdfService.MED;
+    const textW = CONTENT_W - M.textIndent;
+    const dosage = hasValue(item.dosage) ? `  ${san(item.dosage)}` : '';
+
+    // Title + dosage measured in bold (slightly wider than the regular dosage
+    // run) so the estimate is never smaller than the drawn height.
+    let h = textH(doc, this.itemTitle(item) + dosage, textW, M.titleSize, fonts.bold);
+
+    const detail = this.itemDetail(item);
+    const instr = this.itemInstructions(item);
+    const detailLine = [detail, instr].filter(Boolean).join('  —  ');
+    if (detailLine) {
+      h += M.gapAfterTitle + textH(doc, detailLine, textW, M.detailSize, fonts.regular);
+    }
+
+    h += M.gapAfterDetail;
+    if (hasSeparator) h += M.gapAfterSeparator;
+    return h;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -409,69 +542,70 @@ export class PrescriptionPdfService {
     fonts: ReturnType<typeof resolveFontSet>,
     doc: PDFKit.PDFDocument,
     items: any[],
+    startIndex = 0,
   ): void {
+    const M = PrescriptionPdfService.MED;
     items.forEach((item, idx) => {
       const itemY = doc.y;
-      const circleX = MARGIN + 9;
-      const textX = MARGIN + 26;
-      const textW = CONTENT_W - 28;
+      const circleX = MARGIN + 8;
+      const textX = MARGIN + M.textIndent;
+      const textW = CONTENT_W - M.textIndent;
+      const number = startIndex + idx + 1;
 
       // Number circle
       doc
-        .circle(circleX, itemY + 8, 8)
+        .circle(circleX, itemY + 6, 7)
         .lineWidth(1)
         .strokeColor(theme.accent)
         .fillAndStroke(theme.accentLight, theme.accent);
 
       doc
         .fillColor(theme.accent)
-        .fontSize(8)
+        .fontSize(7.5)
         .font(fonts.bold)
-        .text(String(idx + 1), circleX - 4, itemY + 4, {
-          width: 8,
+        .text(String(number), circleX - 6, itemY + 2.5, {
+          width: 12,
           align: 'center',
           lineBreak: false,
         });
 
-      // DCI
+      // Title (DCI / brand) + dosage on the same run
+      const hasDosage = hasValue(item.dosage);
       doc
         .fillColor(DEFAULT_PALETTE.textDark)
-        .fontSize(11)
+        .fontSize(M.titleSize)
         .font(fonts.bold)
-        .text(san(item.dci || 'MÉDICAMENT'), textX, itemY, {
+        .text(this.itemTitle(item), textX, itemY, {
           width: textW,
-          continued: !!(item.medicationName || item.dosage),
+          continued: hasDosage,
         });
-
-      if (item.medicationName) {
+      if (hasDosage) {
         doc
           .font(fonts.regular)
-          .fontSize(10)
+          .fontSize(M.dosageSize)
           .fillColor(DEFAULT_PALETTE.textMuted)
-          .text(` (${san(item.medicationName)})`, {
-            continued: !!item.dosage,
-          });
-      }
-
-      if (item.dosage) {
-        doc
-          .font(fonts.regular)
-          .fontSize(10)
-          .fillColor(DEFAULT_PALETTE.textDark)
           .text(`  ${san(item.dosage)}`);
-      } else if (item.medicationName) {
-        doc.text('');
       }
 
-      // Detail line
-      doc.y += 2;
-      doc
-        .fillColor(DEFAULT_PALETTE.textMuted)
-        .fontSize(8.5)
-        .font(fonts.regular)
-        .text(san(this.buildDetails(item)), textX, doc.y, { width: textW });
+      // Detail line: frequency · duration · qty  —  instructions (italic accent)
+      const detail = this.itemDetail(item);
+      const instr = this.itemInstructions(item);
+      if (detail || instr) {
+        doc.y += M.gapAfterTitle;
+        doc
+          .fillColor(DEFAULT_PALETTE.textMuted)
+          .fontSize(M.detailSize)
+          .font(fonts.regular)
+          .text(detail + (detail && instr ? '  —  ' : ''), textX, doc.y, {
+            width: textW,
+            continued: !!instr,
+          });
+        if (instr) {
+          doc.font(fonts.italic).fillColor(theme.accent).text(instr);
+        }
+      }
 
-      doc.y += 8;
+      doc.y += M.gapAfterDetail;
 
       // Dashed separator
       if (idx < items.length - 1) {
@@ -483,11 +617,11 @@ export class PrescriptionPdfService {
           .strokeColor(DEFAULT_PALETTE.divider)
           .stroke()
           .undash();
-        doc.y += 7;
+        doc.y += M.gapAfterSeparator;
       }
     });
 
-    doc.y += 10;
+    doc.y += 8;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -501,6 +635,7 @@ export class PrescriptionPdfService {
     di: DoctorInfo,
     prescription: PrescriptionEntity,
     faitA: string,
+    qr: { buffer: Buffer; label: string } | null = null,
   ): void {
     let city = san(faitA);
     if (!hasValue(city)) {
@@ -539,15 +674,24 @@ export class PrescriptionPdfService {
       prescription.status === prescription_status.REVOKED ||
       prescription.status === prescription_status.CANCELLED;
 
+    // When signed, the verification QR takes a column on the left of the
+    // stamp row and the two stamp boxes share the remaining width.
+    const rowY = doc.y;
+    const qrCol = qr ? PrescriptionPdfService.QR_SIZE + 12 : 0;
+    const startX = MARGIN + qrCol;
+    const rowW = CONTENT_W - qrCol;
+    if (qr) this.drawQr(doc, qr, MARGIN, rowY + 2);
+    doc.y = rowY;
+
     if (isRevoked) {
-      const boxW = (CONTENT_W - 12) / 2;
+      const boxW = (rowW - 12) / 2;
       const boxH = 58;
       const boxY = doc.y;
 
       // Left box: Doctor signature revoked
-      doc.rect(MARGIN, boxY, boxW, boxH).fill('#fef2f2');
+      doc.rect(startX, boxY, boxW, boxH).fill('#fef2f2');
       doc
-        .rect(MARGIN, boxY, boxW, boxH)
+        .rect(startX, boxY, boxW, boxH)
         .lineWidth(0.8)
         .strokeColor('#dc2626')
         .stroke();
@@ -555,7 +699,7 @@ export class PrescriptionPdfService {
         .fillColor('#dc2626')
         .fontSize(8.5)
         .font(fonts.bold)
-        .text('SIGNATURE RÉVOQUÉE', MARGIN, boxY + 14, {
+        .text('SIGNATURE RÉVOQUÉE', startX, boxY + 14, {
           width: boxW,
           align: 'center',
         });
@@ -563,13 +707,13 @@ export class PrescriptionPdfService {
         .fillColor('#b91c1c')
         .fontSize(7.5)
         .font(fonts.regular)
-        .text('Ordonnance annulée par le médecin', MARGIN, boxY + 28, {
+        .text('Ordonnance annulée par le médecin', startX, boxY + 28, {
           width: boxW,
           align: 'center',
         });
 
       // Right box: Pharmacist cannot dispense
-      const rightX = MARGIN + boxW + 12;
+      const rightX = startX + boxW + 12;
       doc.rect(rightX, boxY, boxW, boxH).fill('#f9fafb');
       doc
         .rect(rightX, boxY, boxW, boxH)
@@ -595,34 +739,13 @@ export class PrescriptionPdfService {
 
       doc.y = boxY + boxH;
     } else {
-      drawStampBlock(doc, layout, theme, {
+      drawStampBlock(doc, { ...layout, margin: startX, contentW: rowW }, theme, {
+            signature: prescription.rxSignature && prescription.signedAt ? { signedAt: prescription.signedAt } : null,
         stampBoxY: doc.y,
         twoBoxes: true,
         boxH: 58,
       });
     }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  HELPERS
-  // ═══════════════════════════════════════════════════════════════════════════
-  private buildDetails(item: any): string {
-    const clean = (v: any): string => {
-      if (v == null) return '—';
-      const s = String(v).trim();
-      return s === '' ? '—' : s;
-    };
-    const qty =
-      item.quantity != null
-        ? `${Math.floor(item.quantity)} ${item.quantityUnit ?? 'boîte'}`
-        : '—';
-    const dur = item.durationDays != null ? `${item.durationDays} j` : '—';
-    return [
-      `Qté : ${qty}`,
-      `Fréquence : ${clean(item.frequency)}`,
-      `Durée : ${dur}`,
-      `Inst : ${clean(item.instructions)}`,
-    ].join('  |  ');
   }
 }
 

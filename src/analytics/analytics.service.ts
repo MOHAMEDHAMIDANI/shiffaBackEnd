@@ -284,25 +284,56 @@ export class AnalyticsService {
         }
       : null;
 
-    // Get user's clinics (via past appointments) - using branchId as the target
-    const clinicAppointments = await this.appointmentRepo
-      .createQueryBuilder('apt')
-      .select('slot.branchId', 'id')
-      .addSelect('clinic.name', 'name')
-      .distinct(true)
-      .innerJoin('apt.clinic', 'clinic')
-      .innerJoin('apt.slot', 'slot')
-      .where('apt.userId = :userId', { userId })
-      .getRawMany();
-
+    // Get user's clinics (via registered branch and appointments)
     const accentColors = ['blue', 'emerald', 'purple', 'amber', 'rose'];
-    const myClinics = clinicAppointments.map((c, i) => ({
-      id: c.id,
-      name: c.name ?? 'Clinique',
-      address: '', // Could be filled if we join branch, but for now name is enough
-      accent: accentColors[i % accentColors.length],
-      tag: 'Patient',
-    }));
+    const clinicMap = new Map<string, { id: string; name: string; address: string; accent: string; tag: string }>();
+
+    // 1. Patient's registered primary branch (if exists)
+    try {
+      const patient = await this.patientRepository.findPatientByUserId(userId);
+      if (patient?.branch) {
+        const b = patient.branch as any;
+        const bName = b.clinic?.name || b.name || 'Clinique';
+        clinicMap.set(b.id, {
+          id: b.id,
+          name: bName,
+          address: b.address || `${b.commune || ''} ${b.wilaya || ''}`.trim(),
+          accent: accentColors[0],
+          tag: 'Patient',
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to fetch patient branch for clinics: ${err}`);
+    }
+
+    // 2. Patient's appointments (using left joins so appointments without slots or direct clinicId are not dropped)
+    try {
+      const appointmentsWithClinics = await this.appointmentRepo
+        .createQueryBuilder('apt')
+        .leftJoinAndSelect('apt.clinic', 'clinic')
+        .leftJoinAndSelect('apt.slot', 'slot')
+        .where('apt.userId = :userId', { userId })
+        .getMany();
+
+      let colorIdx = clinicMap.size;
+      for (const apt of appointmentsWithClinics) {
+        const branchId = apt.slot?.branchId || apt.clinicId;
+        if (branchId && !clinicMap.has(branchId)) {
+          clinicMap.set(branchId, {
+            id: branchId,
+            name: apt.clinic?.name ?? 'Clinique',
+            address: '',
+            accent: accentColors[colorIdx % accentColors.length],
+            tag: 'Patient',
+          });
+          colorIdx++;
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Failed to fetch appointment clinics: ${err}`);
+    }
+
+    const myClinics = Array.from(clinicMap.values());
 
     return { patientName, stats, appointments, activeTicket, myClinics };
   }

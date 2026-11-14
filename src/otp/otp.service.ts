@@ -126,7 +126,7 @@ export class OtpService {
    */
   async sendOtpToAllChannels(
     user: {
-      email: string;
+      email?: string;
       phoneNumber?: string;
       firstName?: string;
       lastName?: string;
@@ -139,13 +139,15 @@ export class OtpService {
     // Fire and forget execution to prevent blocking the HTTP request
     Promise.resolve()
       .then(async () => {
-        // 1. Always send via Email
-        try {
-          await this.sendEmailOtp(user.email, otp, userName, expirationTime);
-        } catch (error) {
-          this.logger.error(
-            `Failed to send email OTP to ${user.email}: ${error.message}`,
-          );
+        // 1. Send via Email if user has an email address
+        if (user.email) {
+          try {
+            await this.sendEmailOtp(user.email, otp, userName, expirationTime);
+          } catch (error) {
+            this.logger.error(
+              `Failed to send email OTP to ${user.email}: ${error.message}`,
+            );
+          }
         }
 
         // 2. Send via SMS if phoneNumber exists
@@ -204,7 +206,7 @@ export class OtpService {
   ): Promise<{ msg: string }> {
     const { email, otp } = VerifyOtpDto;
     try {
-      const user = await this.userRepository.findOneByEmail(email);
+      const user = await this.userRepository.findByEmailOrPhoneWithOtp(email);
       if (!user) throw new UserNotFoundException();
       if (user.verificationExpiresAt < new Date()) {
         throw new OTPExpiredException();
@@ -215,11 +217,12 @@ export class OtpService {
       if (!isValidOtp) {
         throw new InvalidOTPException();
       }
-      user.isEmailVerified = true;
+      if (user.email) user.isEmailVerified = true;
+      if (user.phoneNumber) user.isPhoneVerified = true;
       user.otp = null;
       user.verificationExpiresAt = null;
       await this.userRepository.save(user);
-      return { msg: 'Email verified and logged in successfully.' };
+      return { msg: 'Verified and logged in successfully.' };
     } catch (error) {
       if (
         error instanceof UserNotFoundException ||

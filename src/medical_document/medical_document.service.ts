@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   ConflictException,
   StreamableFile,
+  Optional,
 } from '@nestjs/common';
 import { MedicalDocumentRepository } from './medical_document.repository';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
@@ -25,6 +26,7 @@ import * as crypto from 'crypto';
 import { Readable } from 'stream';
 import { StorageService } from 'src/storage/storage.service';
 import axios from 'axios';
+import { PatientsGateway } from 'src/patient/patients.gateway';
 
 @Injectable()
 export class MedicalDocumentService {
@@ -51,6 +53,8 @@ export class MedicalDocumentService {
     private readonly userRepository: UserRepository,
     private readonly doctorRepository: DoctorRepository,
     private readonly storageService: StorageService,
+    @Optional()
+    private readonly patientsGateway?: PatientsGateway,
   ) {}
 
   async uploadFileLocally(
@@ -238,6 +242,14 @@ export class MedicalDocumentService {
         `Failed to auto-grant permissions for document ${document.id}: ${error.message}`,
       );
     }
+
+    // Emit real-time event AFTER successful save + permission grants
+    this.patientsGateway?.emitPatientEvent('patient:document_uploaded', {
+      patientId: metadata.patientId,
+      documentId: document.id,
+      branchId: metadata.branchId,
+      actorUserId: metadata.uploaderId,
+    });
 
     return document;
   }
@@ -454,6 +466,14 @@ export class MedicalDocumentService {
         );
       }
 
+      // Emit real-time event AFTER successful save + permission grants
+      this.patientsGateway?.emitPatientEvent('patient:document_uploaded', {
+        patientId: metadata.patientId,
+        documentId: document.id,
+        branchId: metadata.branchId,
+        actorUserId: metadata.uploaderId,
+      });
+
       return document;
     } catch (e) {
       if (uploadedEnc) {
@@ -522,7 +542,7 @@ export class MedicalDocumentService {
     res: any,
     requestingUserId?: string,
   ): Promise<StreamableFile> {
-    const document = await this.getDocumentById(documentId);
+    const document = await this.getDocumentByIdWithCrypto(documentId);
 
     // ── v2 chunked documents ───────────────────────────────────────────────
     // fileUrl is '' for v2; use the chunked streaming path instead.
@@ -661,7 +681,7 @@ export class MedicalDocumentService {
     rangeHeader: string | undefined,
     res: any,
   ): Promise<void> {
-    const doc = await this.getDocumentById(documentId);
+    const doc = await this.getDocumentByIdWithCrypto(documentId);
 
     if (doc.formatVersion !== 2) {
       // Legacy v1 path. We must decrypt the whole thing to serve ANY range.
@@ -923,6 +943,17 @@ export class MedicalDocumentService {
     return document;
   }
 
+  async getDocumentByIdWithCrypto(
+    documentId: string,
+  ): Promise<MedicalDocumentEntity> {
+    const document =
+      await this.documentRepository.findDocumentByIdWithCrypto(documentId);
+    if (!document) {
+      throw new NotFoundException(`Document with ID ${documentId} not found`);
+    }
+    return document;
+  }
+
   async getUserDocuments(
     userId: string,
     page: number = 1,
@@ -932,6 +963,24 @@ export class MedicalDocumentService {
       throw new BadRequestException('User ID is required');
     }
     return this.documentRepository.findDocumentsByUserId(userId, page, limit);
+  }
+
+  async getMyDocuments(
+    patientId?: string,
+    userId?: string,
+    page: number = 1,
+    limit: number = 50,
+    branchId?: string,
+  ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    return this.documentRepository.findDocumentsByPatientOrUser(
+      patientId || '',
+      userId,
+      page,
+      limit,
+      branchId,
+      undefined,
+      false,
+    );
   }
 
   async getPatientDocuments(
@@ -1138,7 +1187,7 @@ export class MedicalDocumentService {
     documentId: string,
     outputPath: string,
   ): Promise<void> {
-    const document = await this.getDocumentById(documentId);
+    const document = await this.getDocumentByIdWithCrypto(documentId);
 
     if (!document.encryptionMetadata) {
       return;

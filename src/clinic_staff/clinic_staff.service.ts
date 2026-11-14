@@ -7,9 +7,18 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import {
+  DEFAULT_ANNUAL_LEAVE_DAYS,
+  MAX_LEAVE_CREDIT_BALANCE,
+  getAnniversaryRenewalCycle,
+} from 'src/common/constants/leave.constants';
+import { NotificationChannel } from 'src/common/enum/all.enum';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 import { StaffScheduleRepository } from './staff_schedule.repository';
 import { StaffLeaveRepository } from './staff_leave.repository';
+import { StaffLeaveCreditRepository } from './staff_leave_credit.repository';
+import { StaffLeaveCreditType } from './entity/staff_leave_credit.entity';
 import { ClinicRoleRepository } from './clinic_role.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
@@ -61,6 +70,7 @@ export class ClinicStaffService {
     private readonly staffRepository: ClinicStaffRepository,
     private readonly scheduleRepository: StaffScheduleRepository,
     private readonly leaveRepository: StaffLeaveRepository,
+    private readonly leaveCreditRepository: StaffLeaveCreditRepository,
     private readonly roleRepository: ClinicRoleRepository,
     private readonly userRepository: UserRepository,
     private readonly branchRepository: ClinicBranchRepository,
@@ -72,6 +82,7 @@ export class ClinicStaffService {
     private readonly subscriptionService: SubscriptionLifecycleService,
     @InjectRepository(ClinicEntity)
     private readonly clinicRepo: Repository<ClinicEntity>,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   private async getPlanFeatures(
@@ -419,6 +430,21 @@ export class ClinicStaffService {
       branchAssignment.branchIds,
       branchAssignment.allBranches,
     );
+
+    // 🏥 ERP: Allocate default annual leave credit on onboarding (30 days)
+    try {
+      await this.addLeaveCredits(
+        staff.id,
+        DEFAULT_ANNUAL_LEAVE_DAYS,
+        'Allocation initiale de congés (ERP Onboarding)',
+        adminId,
+        StaffLeaveCreditType.GRANT,
+      );
+    } catch (creditErr) {
+      this.logger.error(
+        `Failed to assign initial leave credits to staff ${staff.id}: ${creditErr.message}`,
+      );
+    }
 
     // 5. Audit Log (Staff Created)
     if (adminId) {
@@ -808,15 +834,52 @@ export class ClinicStaffService {
         dto,
       );
     }
-    return this.scheduleRepository.create({
-      ...dto,
-      staff: staff,
-    });
+    const existing = await this.scheduleRepository.findByStaffAndDay(
+      dto.staffId,
+      dto.dayOfWeek,
+    );
+    const result = existing
+      ? await this.scheduleRepository.update(existing.id, dto)
+      : await this.scheduleRepository.create({
+          ...dto,
+          staff: staff,
+        });
+
+    if (staff?.userId) {
+      try {
+        const staffName =
+          `${staff.user?.firstName || ''} ${staff.user?.lastName || ''}`.trim() ||
+          'Membre du personnel';
+        this.eventEmitter.emit('staff.schedule.changed', {
+          staffId: staff.id,
+          recipientIds: [staff.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            staffName,
+          },
+          data: {
+            staffId: staff.id,
+            clinicId: staff.clinicId,
+            branchId: staff.branchId,
+          },
+        });
+      } catch (err: any) {
+        this.logger.warn(
+          `Failed to notify staff of schedule creation: ${err.message}`,
+        );
+      }
+    }
+
+    return result;
   }
 
   async getStaffSchedule(staffId: string): Promise<any[]> {
     await this.findOne(staffId); // ensures staff exists
     return this.scheduleRepository.findByStaffId(staffId);
+  }
+
+  async getClinicSchedules(clinicId: string, branchId?: string): Promise<any[]> {
+    return this.scheduleRepository.findByClinicId(clinicId, branchId);
   }
 
   async updateSchedule(
@@ -838,7 +901,35 @@ export class ClinicStaffService {
         dto,
       );
     }
-    return this.scheduleRepository.update(scheduleId, dto);
+    const result = await this.scheduleRepository.update(scheduleId, dto);
+
+    if (schedule?.staff?.userId) {
+      try {
+        const staffUser = schedule.staff.user;
+        const staffName =
+          `${staffUser?.firstName || ''} ${staffUser?.lastName || ''}`.trim() ||
+          'Membre du personnel';
+        this.eventEmitter.emit('staff.schedule.changed', {
+          staffId: schedule.staffId,
+          recipientIds: [schedule.staff.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            staffName,
+          },
+          data: {
+            staffId: schedule.staffId,
+            clinicId: schedule.staff.clinicId,
+            branchId: schedule.staff.branchId,
+          },
+        });
+      } catch (err: any) {
+        this.logger.warn(
+          `Failed to notify staff of schedule update: ${err.message}`,
+        );
+      }
+    }
+
+    return result;
   }
 
   async deleteSchedule(scheduleId: string, adminId?: string): Promise<void> {
@@ -857,6 +948,32 @@ export class ClinicStaffService {
       );
     }
     await this.scheduleRepository.delete(scheduleId);
+
+    if (schedule?.staff?.userId) {
+      try {
+        const staffUser = schedule.staff.user;
+        const staffName =
+          `${staffUser?.firstName || ''} ${staffUser?.lastName || ''}`.trim() ||
+          'Membre du personnel';
+        this.eventEmitter.emit('staff.schedule.changed', {
+          staffId: schedule.staffId,
+          recipientIds: [schedule.staff.userId],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: {
+            staffName,
+          },
+          data: {
+            staffId: schedule.staffId,
+            clinicId: schedule.staff.clinicId,
+            branchId: schedule.staff.branchId,
+          },
+        });
+      } catch (err: any) {
+        this.logger.warn(
+          `Failed to notify staff of schedule deletion: ${err.message}`,
+        );
+      }
+    }
   }
 
   async findMyStaffRecord(userId: string, clinicId: string): Promise<any> {
@@ -907,23 +1024,96 @@ export class ClinicStaffService {
 
   // ==================== Staff Leave Methods ====================
 
-  async applyForLeave(dto: CreateStaffLeaveDto): Promise<any> {
+  async applyForLeave(
+    dto: CreateStaffLeaveDto,
+    requesterUserId?: string,
+  ): Promise<any> {
     const staff = await this.findOne(dto.staffId);
-    return this.leaveRepository.create({
+
+    // Multi-tenant check: user can only apply for their own leave or must belong to the clinic
+    if (requesterUserId && staff.userId !== requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, staff.clinicId);
+    }
+
+    const leave = await this.leaveRepository.create({
       ...dto,
+      attachmentUrl: dto.attachmentUrl ?? null,
       branchId: dto.branchId || staff.branchId, // Default to staff's primary branch if not specified
       staff: staff,
       status: leave_request_status.PENDING,
     });
+
+    // Notify clinic owner
+    try {
+      const clinic = await this.clinicRepo.findOne({
+        where: { id: staff.clinicId },
+        relations: ['owner'],
+      });
+      const ownerUserId = clinic?.owner?.userId;
+      if (ownerUserId) {
+        this.eventEmitter.emit('staff.leave.requested', {
+          eventName: 'staff.leave.requested',
+          leaveId: leave.id,
+          staffId: staff.id,
+          clinicId: staff.clinicId,
+          recipientIds: [ownerUserId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            staffName: staff.user
+              ? `${staff.user.firstName} ${staff.user.lastName}`.trim()
+              : 'Staff member',
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+            leaveType: leave.leaveType,
+          },
+          data: {
+            leaveId: leave.id,
+            staffId: staff.id,
+            clinicId: staff.clinicId,
+          },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to emit staff.leave.requested event: ${err.message}`,
+      );
+    }
+
+    return leave;
   }
 
-  async getStaffLeaves(staffId: string): Promise<any[]> {
-    await this.findOne(staffId);
+  async getStaffLeaves(
+    staffId: string,
+    requesterUserId?: string,
+  ): Promise<any[]> {
+    const staff = await this.findOne(staffId);
+    if (requesterUserId && staff.userId !== requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, staff.clinicId);
+    }
     return this.leaveRepository.findByStaffId(staffId);
   }
 
-  async getPendingLeaves(clinicId: string): Promise<any[]> {
-    return this.leaveRepository.findPendingByClinic(clinicId);
+  async getPendingLeaves(
+    clinicId: string,
+    requesterUserId?: string,
+    branchId?: string,
+  ): Promise<any[]> {
+    if (requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, clinicId);
+    }
+    return this.leaveRepository.findPendingByClinic(clinicId, branchId);
+  }
+
+  async getAllClinicLeaves(
+    clinicId: string,
+    status?: string,
+    requesterUserId?: string,
+    branchId?: string,
+  ): Promise<any[]> {
+    if (requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, clinicId);
+    }
+    return this.leaveRepository.findAllByClinic(clinicId, status, branchId);
   }
 
   async approveLeave(leaveId: string, approvedById: string): Promise<any> {
@@ -957,6 +1147,30 @@ export class ClinicStaffService {
       { status: leave_request_status.PENDING },
       { status: leave_request_status.APPROVED },
     );
+
+    // Notify staff member
+    try {
+      if (leave.staff?.userId) {
+        this.eventEmitter.emit('staff.leave.approved', {
+          eventName: 'staff.leave.approved',
+          leaveId: leave.id,
+          staffId: leave.staffId,
+          clinicId: leave.staff.clinicId,
+          recipientIds: [leave.staff.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+            leaveType: leave.leaveType,
+          },
+          data: { leaveId: leave.id, staffId: leave.staffId },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to emit staff.leave.approved event: ${err.message}`,
+      );
+    }
 
     return result;
   }
@@ -1014,7 +1228,249 @@ export class ClinicStaffService {
       { status: leave_request_status.REJECTED, reason: dto.rejectionReason },
     );
 
+    // Notify staff member
+    try {
+      if (leave.staff?.userId) {
+        this.eventEmitter.emit('staff.leave.rejected', {
+          eventName: 'staff.leave.rejected',
+          leaveId: leave.id,
+          staffId: leave.staffId,
+          clinicId: leave.staff.clinicId,
+          recipientIds: [leave.staff.userId],
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            reason: dto.rejectionReason || 'No reason provided',
+            startDate: leave.startDate,
+            endDate: leave.endDate,
+          },
+          data: { leaveId: leave.id, staffId: leave.staffId },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Failed to emit staff.leave.rejected event: ${err.message}`,
+      );
+    }
+
     return result;
+  }
+
+  // ==================== Staff Leave Credits ====================
+
+  /**
+   * Get the current leave credit balance for a staff member.
+   * Balance = sum of all credit transactions (positive = grants, negative = deductions).
+   */
+  async getLeaveBalance(
+    staffId: string,
+    requesterUserId?: string,
+  ): Promise<{ balance: number; staffId: string }> {
+    const staff = await this.findOne(staffId);
+    if (requesterUserId && staff.userId !== requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, staff.clinicId);
+    }
+    const balance = await this.leaveCreditRepository.getBalance(staffId);
+    return { balance, staffId };
+  }
+
+  /**
+   * Grant (or deduct) leave credits for a staff member.
+   * @param staffId  - target staff record ID
+   * @param amount   - positive to grant, negative to deduct
+   * @param reason   - optional human-readable explanation
+   * @param grantedById - user performing the action
+   */
+  async addLeaveCredits(
+    staffId: string,
+    amount: number,
+    reason?: string,
+    grantedById?: string | null,
+    transactionType: StaffLeaveCreditType = StaffLeaveCreditType.GRANT,
+  ): Promise<{ balance: number; staffId: string }> {
+    const staff = await this.findOne(staffId);
+
+    // Multi-tenant check: only authorized clinic managers can modify credits
+    if (grantedById) {
+      await this.verifyClinicAccess(grantedById, staff.clinicId);
+    }
+
+    if (!amount || amount === 0) {
+      throw new BadRequestException('Credit amount must be non-zero');
+    }
+
+    const currentBalance = await this.leaveCreditRepository.getBalance(staffId);
+
+    if (amount > 0 && currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
+      throw new BadRequestException(
+        `Le solde de congés est déjà au plafond maximal (${MAX_LEAVE_CREDIT_BALANCE} jours). Impossible d'ajouter des crédits.`,
+      );
+    }
+
+    if (amount > 0 && currentBalance + amount > MAX_LEAVE_CREDIT_BALANCE) {
+      throw new BadRequestException(
+        `L'ajout de ${amount} jour(s) dépasserait le plafond maximal autorisé (${MAX_LEAVE_CREDIT_BALANCE} jours). Solde actuel : ${currentBalance} jours. Maximum possible à ajouter : ${MAX_LEAVE_CREDIT_BALANCE - currentBalance} jour(s).`,
+      );
+    }
+
+    const txType =
+      transactionType ||
+      (amount > 0 ? StaffLeaveCreditType.GRANT : StaffLeaveCreditType.DEDUCT);
+
+    await this.leaveCreditRepository.addTransaction({
+      staffId,
+      amount,
+      transactionType: txType,
+      reason: reason ?? null,
+      grantedById: grantedById || null,
+    });
+
+    const balance = await this.leaveCreditRepository.getBalance(staffId);
+
+    // Audit log
+    if (grantedById) {
+      await this.logAudit(
+        staff.clinicId,
+        staffId,
+        grantedById,
+        amount > 0 ? 'LEAVE_CREDIT_GRANTED' : 'LEAVE_CREDIT_DEDUCTED',
+        null,
+        { amount, balance, reason },
+      );
+    }
+
+    return { balance, staffId };
+  }
+
+  /** Full transaction history for a staff member's leave credits */
+  async getLeaveCreditsHistory(
+    staffId: string,
+    requesterUserId?: string,
+  ): Promise<any[]> {
+    const staff = await this.findOne(staffId);
+    if (requesterUserId && staff.userId !== requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, staff.clinicId);
+    }
+    return this.leaveCreditRepository.getHistory(staffId);
+  }
+
+  /**
+   * 📅 ERP: Renew annual leave credits for active staff based on join/hire anniversary.
+   *
+   * Rules:
+   * 1. Join date = staff.hiredAt || staff.createdAt.
+   * 2. Onboarding (Year 0): Staff already received 30 days initial credit on creation.
+   * 3. Anniversaries occur every full year (Year 1, 2, 3...) on the anniversary of joinDate.
+   * 4. If staff has not completed 1 full year, renewal is skipped (not due).
+   * 5. CAP RULE: If balance is already >= MAX_LEAVE_CREDIT_BALANCE (30), NO credits are added.
+   *    A ledger entry with amount = 0 is recorded to mark this anniversary evaluated.
+   * 6. If balance < 30, it is topped up to max 30 (never exceeds 30).
+   * 7. Idempotent: Skips if this anniversary cycle is already recorded in the ledger.
+   */
+  async renewAllStaffAnnualCredits(
+    asOfDate: Date | string = new Date(),
+    clinicId?: string,
+  ): Promise<{
+    evaluatedCount: number;
+    renewedCount: number;
+    skippedAlreadyRenewed: number;
+    skippedMaxed: number;
+    notDueCount: number;
+    asOfDate: string;
+  }> {
+    const targetDate =
+      typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
+    const whereClause: any = { status: staff_status.ACTIVE };
+    if (clinicId) whereClause.clinicId = clinicId;
+
+    const activeStaff = await this.staffRepository.find({
+      where: whereClause,
+      relations: ['user'],
+    });
+
+    let renewedCount = 0;
+    let skippedAlreadyRenewed = 0;
+    let skippedMaxed = 0;
+    let notDueCount = 0;
+
+    for (const staff of activeStaff) {
+      const joinDate = staff.hiredAt
+        ? new Date(staff.hiredAt)
+        : new Date(staff.createdAt);
+
+      const cycle = getAnniversaryRenewalCycle(joinDate, targetDate);
+
+      if (!cycle || !cycle.isDue) {
+        notDueCount++;
+        continue;
+      }
+
+      const renewalReasonPrefix = `Renouvellement annuel (${cycle.cycleKey})`;
+
+      // Check if this anniversary cycle was already processed
+      const history = await this.leaveCreditRepository.getHistory(staff.id);
+      const alreadyRenewed = history.some(
+        (h) => h.reason && h.reason.includes(cycle.cycleKey),
+      );
+
+      if (alreadyRenewed) {
+        skippedAlreadyRenewed++;
+        continue;
+      }
+
+      const currentBalance = await this.leaveCreditRepository.getBalance(staff.id);
+
+      // CAP ENFORCEMENT: If already maxed (>= 30), do NOT add credits!
+      if (currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
+        await this.leaveCreditRepository.addTransaction({
+          staffId: staff.id,
+          amount: 0,
+          transactionType: StaffLeaveCreditType.GRANT,
+          reason: `${renewalReasonPrefix} - Solde déjà au plafond maximal (${currentBalance}/${MAX_LEAVE_CREDIT_BALANCE} j)`,
+          grantedById: null,
+        });
+        skippedMaxed++;
+        continue;
+      }
+
+      // Top up to MAX_LEAVE_CREDIT_BALANCE (max 30 days)
+      const change = Math.min(
+        DEFAULT_ANNUAL_LEAVE_DAYS,
+        MAX_LEAVE_CREDIT_BALANCE - currentBalance,
+      );
+
+      await this.leaveCreditRepository.addTransaction({
+        staffId: staff.id,
+        amount: change,
+        transactionType: StaffLeaveCreditType.GRANT,
+        reason: renewalReasonPrefix,
+        grantedById: null,
+      });
+
+      renewedCount++;
+    }
+
+    this.logger.log(
+      `[ERP] Anniversary staff leave renewal as of ${targetDate.toISOString().slice(0, 10)}: ` +
+        `evaluated=${activeStaff.length}, renewed=${renewedCount}, maxed=${skippedMaxed}, alreadyRenewed=${skippedAlreadyRenewed}, notDue=${notDueCount}`,
+    );
+
+    return {
+      evaluatedCount: activeStaff.length,
+      renewedCount,
+      skippedAlreadyRenewed,
+      skippedMaxed,
+      notDueCount,
+      asOfDate: targetDate.toISOString().slice(0, 10),
+    };
+  }
+
+  @OnEvent('cron.leave.annual-renewal')
+  async handleAnnualLeaveRenewalCron(payload?: { asOfDate?: string }) {
+    const targetDate = payload?.asOfDate ? new Date(payload.asOfDate) : new Date();
+    this.logger.log(
+      `[CRON] Triggered daily anniversary leave renewal check for staff`,
+    );
+    return this.renewAllStaffAnnualCredits(targetDate);
   }
 
   async removeStaff(id: string, adminId: string): Promise<any> {

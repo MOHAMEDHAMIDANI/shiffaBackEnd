@@ -64,6 +64,9 @@ export class StaffLeaveEntity {
   @Column({ type: 'text', nullable: true })
   rejectionReason: string;
 
+  @Column({ type: 'text', nullable: true })
+  attachmentUrl: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

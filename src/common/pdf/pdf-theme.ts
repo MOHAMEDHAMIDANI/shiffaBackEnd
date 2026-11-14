@@ -643,6 +643,52 @@ export interface StampBlockOptions {
   boxH?: number;
   /** X position of primary box. Defaults to right-aligned. */
   primaryX?: number;
+  /**
+   * Digitally signed document: a "Signé électroniquement" seal is drawn
+   * inside the doctor's box, so the signature is where a reader expects it.
+   */
+  signature?: { signedAt: Date | string } | null;
+}
+
+function fmtSealDate(d: Date | string): string {
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `le ${p(dt.getDate())}/${p(dt.getMonth() + 1)}/${dt.getFullYear()} à ${p(dt.getHours())}:${p(dt.getMinutes())}`;
+}
+
+/** Seal centred in a stamp box (between its label and bottom text). */
+function drawSignatureSeal(
+  doc: PDFKit.PDFDocument,
+  fonts: FontSet,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  signedAt: Date | string,
+): void {
+  const green = '#15803D';
+  const title = 'Signé électroniquement';
+  const date = fmtSealDate(signedAt);
+  doc.font(fonts.bold).fontSize(7.5);
+  const titleW = doc.widthOfString(title);
+  const iconR = 4.2;
+  const groupW = iconR * 2 + 4 + titleW;
+  const cy = boxY + boxH / 2 - 3;
+  const gx = boxX + (boxW - groupW) / 2;
+
+  doc.save();
+  doc.circle(gx + iconR, cy, iconR).fill(green);
+  doc.lineWidth(1.1).strokeColor('#FFFFFF')
+    .moveTo(gx + iconR - 2, cy).lineTo(gx + iconR - 0.5, cy + 1.6).lineTo(gx + iconR + 2.2, cy - 1.8).stroke();
+  doc.restore();
+
+  doc.fillColor(green).font(fonts.bold).fontSize(7.5)
+    .text(title, gx + iconR * 2 + 4, cy - 4, { lineBreak: false });
+  if (date) {
+    doc.fillColor(DEFAULT_PALETTE.textMuted).font(fonts.regular).fontSize(6.5)
+      .text(date, boxX, cy + 6, { width: boxW, align: 'center', lineBreak: false });
+  }
 }
 
 export function drawStampBlock(
@@ -724,6 +770,13 @@ export function drawStampBlock(
     }
   }
 
+
+  // Signed document: seal inside the doctor's box (left box in two-box mode).
+  if (opts.signature?.signedAt) {
+    const sealW = opts.twoBoxes ? (opts.boxW ?? (contentW - 12) / 2) : (opts.boxW ?? 150);
+    const sealX = opts.twoBoxes ? margin : (opts.primaryX ?? margin + contentW - sealW);
+    drawSignatureSeal(doc, fonts, sealX, boxY, sealW, boxH, opts.signature.signedAt);
+  }
   doc.y = boxY + boxH + 8;
 }
 
@@ -741,6 +794,10 @@ export function drawQrBlock(
   qrSize = 50,
 ): void {
   const { margin } = layout;
+  // The QR sits beside other content (stamp boxes, footer): drawing it must
+  // never move the layout cursor, or the following blocks get pushed down —
+  // sometimes onto an extra, almost empty page.
+  const savedY = doc.y;
   doc.image(qrBuffer, margin, anchorY, { width: qrSize, height: qrSize });
   doc
     .fillColor(DEFAULT_PALETTE.textLight)
@@ -749,7 +806,9 @@ export function drawQrBlock(
     .text(caption, margin - 2, anchorY + qrSize + 2, {
       width: qrSize + 4,
       align: 'center',
+      lineBreak: false,
     });
+  doc.y = savedY;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

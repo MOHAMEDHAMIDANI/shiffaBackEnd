@@ -140,6 +140,7 @@ export class MedicalDocumentEntity {
     type: 'jsonb',
     nullable: true,
     transformer: getEncryptionTransformer(),
+    select: false,
   })
   encryptionMetadata: string;
 
@@ -171,6 +172,7 @@ export class MedicalDocumentEntity {
     type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
+    select: false,
   })
   storagePath: string | null;
 
@@ -180,6 +182,7 @@ export class MedicalDocumentEntity {
     type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
+    select: false,
   })
   manifestIv: string | null;
 
@@ -189,6 +192,7 @@ export class MedicalDocumentEntity {
     type: 'text',
     nullable: true,
     transformer: getEncryptionTransformer(),
+    select: false,
   })
   manifestTag: string | null;
 
@@ -197,6 +201,7 @@ export class MedicalDocumentEntity {
     name: 'manifest_key_version',
     type: 'text',
     nullable: true,
+    select: false,
   })
   manifestKeyVersion: string | null;
 

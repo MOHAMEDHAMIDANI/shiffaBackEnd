@@ -2,6 +2,8 @@ import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
 import { AncillaryOrderEntity } from '../entity/ancillary_order.entity';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
+import { orderCanonical, shouldPrintQr, signatureState } from 'src/common/signing/canonical';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import {
   PrescriptionPrintConfigService,
@@ -45,9 +47,14 @@ export class AncillaryOrderPdfService {
     private readonly logoCache: Map<string, Buffer>,
   ) {}
 
+  /**
+   * @param order  saved order, or an unsaved in-memory one (live preview)
+   * @param opts.printConfig  unsaved print settings to apply (live preview)
+   */
   async generatePdf(
     order: AncillaryOrderEntity,
     detail?: any,
+    opts: { printConfig?: Partial<UpdatePrescriptionPrintConfigDto> | null } = {},
   ): Promise<Buffer> {
     const requester = order.requester;
     const doctorId =
@@ -55,9 +62,11 @@ export class AncillaryOrderPdfService {
       (requester as any)?.doctor?.id ||
       order.requesterId;
 
-    const config: ResolvedPrintConfig = doctorId
-      ? await this.printConfigService.findEffectiveConfig(doctorId)
-      : DEFAULT_PRINT_CONFIG;
+    const config: ResolvedPrintConfig =
+      await this.printConfigService.findEffectiveConfigWithOverride(
+        doctorId,
+        opts.printConfig,
+      );
 
     const vis = config.fieldMap;
     const theme = buildThemeFromConfig(config);
@@ -404,7 +413,12 @@ export class AncillaryOrderPdfService {
             PAGE_H - MARGIN - STAMP_H - 12,
           );
 
-          if (vis.qrCode !== false) {
+          // Verification QR only on signed (or pre-signing legacy) orders.
+          if (
+            vis.qrCode !== false &&
+            order.id &&
+            shouldPrintQr(order, orderCanonical(order, detail))
+          ) {
             const qrContent = `${frontendUrl}/verify/order/${order.qrToken || order.accessionNumber || order.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
@@ -415,6 +429,7 @@ export class AncillaryOrderPdfService {
           }
 
           drawStampBlock(doc, layout, theme, {
+            signature: order.id && signatureState(order, orderCanonical(order, detail)) === 'SIGNED' ? { signedAt: order.signedAt! } : null,
             stampBoxY,
             twoBoxes: false,
             boxH: STAMP_H,

@@ -5,11 +5,13 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
+  Unique,
 } from 'typeorm';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { CommunityRequestEntity } from './community-request.entity';
 
 @Entity('community_response')
+@Unique(['request_id', 'responder_id'])
 export class CommunityResponseEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

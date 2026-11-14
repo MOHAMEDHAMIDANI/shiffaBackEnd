@@ -63,7 +63,7 @@ export class patientRepository {
   async findPatientByUserId(userId: string): Promise<PatientEntity | null> {
     return this.patientRepository.findOne({
       where: { userId, isArchived: false },
-      relations: ['user', 'branch'],
+      relations: ['user', 'branch', 'branch.clinic'],
     });
   }
 
@@ -625,6 +625,17 @@ export class patientRepository {
       select: ['branchId'],
     });
     return associations.map((a) => a.branchId);
+  }
+
+  /**
+   * Get all active doctor IDs for a patient
+   */
+  async getDoctorIdsForPatient(patientId: string): Promise<string[]> {
+    const associations = await this.patientDoctorRepository.find({
+      where: { patientId, isActive: true },
+      select: ['doctorId'],
+    });
+    return associations.map((a) => a.doctorId);
   }
 
   /**

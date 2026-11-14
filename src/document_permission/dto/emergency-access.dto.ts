@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class EmergencyAccessDto {
   @IsArray()
@@ -24,6 +25,14 @@ export class EmergencyAccessDto {
   @IsNotEmpty()
   justification: string;
 
+  @Transform(({ value }) => {
+    if (typeof value !== 'string') return value;
+    const v = value.toUpperCase().trim();
+    if (['LIFE_THREATENING', 'ACUTE_CLINICAL_DETERIORATION'].includes(v)) return 'CARDIAC_EMERGENCY';
+    if (['UNCONSCIOUS_PATIENT'].includes(v)) return 'TRAUMA';
+    if (['SURGICAL_EMERGENCY'].includes(v)) return 'SURGERY';
+    return v;
+  })
   @IsEnum([
     'CARDIAC_EMERGENCY',
     'TRAUMA',
@@ -41,8 +50,8 @@ export class EmergencyAccessDto {
     | 'OTHER';
 
   @IsString()
-  @IsNotEmpty()
-  ipAddress: string;
+  @IsOptional()
+  ipAddress?: string;
 
   @IsString()
   @IsOptional()

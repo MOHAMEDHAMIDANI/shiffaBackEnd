@@ -90,6 +90,9 @@ export class DoctorLeaveRequestEntity {
   })
   rejectionReason: string;
 
+  @Column({ type: 'text', nullable: true })
+  attachmentUrl: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

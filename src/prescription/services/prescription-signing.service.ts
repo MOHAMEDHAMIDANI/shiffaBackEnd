@@ -81,7 +81,10 @@ export class PrescriptionSigningService {
       throw new BadRequestException('Doctor ID is required for signing keys');
     }
 
-    let keyEntity = await this.keyRepo.findOne({ where: { doctorId } });
+    let keyEntity = await this.keyRepo.findOne({
+      where: { doctorId },
+      select: ['doctorId', 'publicKey', 'privateKey', 'createdAt', 'updatedAt'],
+    });
     if (!keyEntity) {
       const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
         publicKeyEncoding: { type: 'spki', format: 'pem' },

@@ -8,10 +8,18 @@ import {
   Query,
   UseGuards,
   Req,
+  UseInterceptors,
+  UploadedFiles,
+  BadRequestException,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { CommunityRequestService } from './community-request.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Public } from 'src/common/decorators/public.decorator';
+import { CreateCommunityRequestDto } from './dto/create-community-request.dto';
+import { SearchCommunityRequestDto } from './dto/search-community-request.dto';
+import { UpdateStatusCommunityRequestDto } from './dto/update-status-community-request.dto';
+import { RespondCommunityRequestDto } from './dto/respond-community-request.dto';
 
 @Controller('community-requests')
 export class CommunityRequestController {
@@ -19,13 +27,36 @@ export class CommunityRequestController {
 
   @Post()
   @UseGuards(AuthGuard)
-  createRequest(@Req() req: any, @Body() data: any) {
-    return this.service.createRequest(req.user.sub, data);
+  @UseInterceptors(
+    FilesInterceptor('photos', 10, {
+      limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB per file
+      fileFilter: (req, file, cb) => {
+        if (!file.mimetype.match(/\/(jpg|jpeg|png|webp)$/i)) {
+          return cb(
+            new BadRequestException(
+              'Only JPG, PNG, and WebP images are allowed',
+            ),
+            false,
+          );
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  createRequest(
+    @Req() req: any,
+    @Body() body: CreateCommunityRequestDto,
+    @UploadedFiles() files?: Express.Multer.File[],
+  ) {
+    if (files && files.length > 4) {
+      throw new BadRequestException('A maximum of 4 photos is allowed');
+    }
+    return this.service.createRequest(req.user.sub, body, files);
   }
 
   @Public()
   @Get()
-  searchRequests(@Query() query: any) {
+  searchRequests(@Query() query: SearchCommunityRequestDto) {
     return this.service.searchRequests(query);
   }
 
@@ -46,9 +77,9 @@ export class CommunityRequestController {
   updateStatus(
     @Req() req: any,
     @Param('id') id: string,
-    @Body('status') status: string,
+    @Body() dto: UpdateStatusCommunityRequestDto,
   ) {
-    return this.service.updateStatus(req.user.sub, id, status);
+    return this.service.updateStatus(req.user.sub, id, dto.status);
   }
 
   @Post(':id/respond')
@@ -56,9 +87,9 @@ export class CommunityRequestController {
   respondToRequest(
     @Req() req: any,
     @Param('id') id: string,
-    @Body() data: any,
+    @Body() dto: RespondCommunityRequestDto,
   ) {
-    return this.service.respondToRequest(req.user.sub, id, data);
+    return this.service.respondToRequest(req.user.sub, id, dto);
   }
 
   @Get(':id/responses')

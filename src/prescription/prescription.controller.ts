@@ -30,6 +30,10 @@ import { CreatePrescriptionItemDto } from 'src/prescription_item/dto/create-pres
 import { UpdatePrescriptionItemDto } from 'src/prescription_item/dto/update-prescription_item.dto';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { PrescriptionSigningService } from './services/prescription-signing.service';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
+import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
+import { ClinicAccessGuard, ClinicAccess } from 'src/patient/clinic-access.guard';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @Controller('prescription')
 @UseGuards(AuthGuard, RolesGuard)
@@ -38,12 +42,40 @@ export class PrescriptionController {
     private readonly prescriptionService: PrescriptionService,
     private readonly prescriptionItemService: PrescriptionItemService,
     private readonly signingService: PrescriptionSigningService,
+    private readonly patientAccessService: PatientAccessService,
   ) {}
 
   @Post()
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
-  create(@Req() req: Request, @Body() dto: CreatePrescriptionDto) {
+  async create(@Req() req: Request, @Body() dto: CreatePrescriptionDto) {
+    const patientId =
+      dto.patientId ||
+      (dto.userId
+        ? await this.patientAccessService.resolvePatientFromUser(dto.userId)
+        : null);
+    if (patientId) {
+      const canAccess = await this.patientAccessService.canClinicalPatient(
+        req.user,
+        patientId,
+      );
+      if (!canAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to access this resource',
+        );
+      }
+    }
+    if (dto.clinicId) {
+      const canClinic = await this.patientAccessService.canAccessClinic(
+        req.user,
+        dto.clinicId,
+      );
+      if (!canClinic) {
+        throw new ForbiddenException(
+          'You do not have permission to access this resource',
+        );
+      }
+    }
     return this.prescriptionService.createPrescription(dto, {
       performedBy: req.user.sub,
       ipAddress: req.ip,
@@ -109,6 +141,8 @@ export class PrescriptionController {
   }
 
   @Get('patient/:patientId')
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'patientId' })
   findByPatient(
     @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,
     @Query() filters: FilterPrescriptionDto,
@@ -120,14 +154,26 @@ export class PrescriptionController {
   }
 
   @Get('doctor/:doctorId')
-  findByDoctor(
+  async findByDoctor(
+    @Req() req: Request,
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Query() filters: FilterPrescriptionDto,
   ) {
+    const canAccess = await this.patientAccessService.canAccessDoctorPatients(
+      req.user,
+      doctorId,
+    );
+    if (!canAccess) {
+      throw new ForbiddenException(
+        'You do not have permission to access this resource',
+      );
+    }
     return this.prescriptionService.getPrescriptionsByDoctor(doctorId, filters);
   }
 
   @Get('clinic/:clinicId')
+  @UseGuards(ClinicAccessGuard)
+  @ClinicAccess('access', { source: 'param', paramName: 'clinicId' })
   findByClinic(
     @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
     @Query() filters: FilterPrescriptionDto,
@@ -144,8 +190,35 @@ export class PrescriptionController {
   }
 
   @Get(':id')
-  findOne(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.prescriptionService.getPrescription(id);
+  async findOne(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    const prescription = await this.prescriptionService.getPrescription(id);
+    if (!prescription) return null;
+    const patientId =
+      prescription.patientId ||
+      (prescription.userId
+        ? await this.patientAccessService.resolvePatientFromUser(
+            prescription.userId,
+          )
+        : null);
+    const canRead =
+      this.patientAccessService.isPlatformAdmin(req.user) ||
+      (patientId &&
+        (await this.patientAccessService.canReadPatient(req.user, patientId))) ||
+      (prescription.clinicId &&
+        (await this.patientAccessService.canAccessClinic(
+          req.user,
+          prescription.clinicId,
+        ))) ||
+      prescription.doctorId === req.user.sub;
+    if (!canRead) {
+      throw new ForbiddenException(
+        'You do not have permission to access this resource',
+      );
+    }
+    return prescription;
   }
 
   @Patch(':id')
@@ -223,6 +296,19 @@ export class PrescriptionController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.prescriptionService.finalizePrescription(id, {
+      performedBy: req.user.sub,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Patch(':id/sign')
+  @Roles(role_type.DOCTOR)
+  sign(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.prescriptionService.signPrescription(id, {
       performedBy: req.user.sub,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
@@ -329,17 +415,7 @@ export class PrescriptionController {
     @Query('doctorName') doctorName?: string,
     @Query('doctorSpecialty') doctorSpecialty?: string,
   ) {
-    // Ownership check: patients can only access their own prescriptions
-    const prescription = await this.prescriptionService.getPrescription(id);
-    const userRole = req.user.role;
-    if (
-      (userRole === role_type.USER || userRole === role_type.PATIENT) &&
-      prescription.userId !== req.user.sub
-    ) {
-      throw new ForbiddenException(
-        'You can only access your own prescriptions',
-      );
-    }
+    await this.assertCanReadPrescription(req, id);
     const clinicInfo = clinicName
       ? {
           name: clinicName,
@@ -359,13 +435,70 @@ export class PrescriptionController {
       clinicInfo,
       doctorInfo,
     );
+    this.sendPdf(res, id, buffer);
+  }
 
+  /**
+   * Live preview used by the prescription editor: renders the PDF with
+   * unsaved print-settings overrides from the request body. Nothing is saved.
+   */
+  @Post(':id/pdf/preview')
+  @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
+  async previewPdf(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() config: UpdatePrescriptionPrintConfigDto,
+    @Res() res: Response,
+  ) {
+    await this.assertCanReadPrescription(req, id);
+    const buffer = await this.prescriptionService.generatePdf(
+      id,
+      undefined,
+      undefined,
+      config,
+    );
+    this.sendPdf(res, id, buffer);
+  }
+
+  private sendPdf(res: Response, id: string, buffer: Buffer) {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="ordonnance-${id.slice(0, 8)}.pdf"`,
       'Content-Length': buffer.length,
+      'Cache-Control': 'no-store',
     });
     res.end(buffer);
+  }
+
+  private async assertCanReadPrescription(req: Request, id: string) {
+    const prescription = await this.prescriptionService.getPrescription(id);
+    if (!prescription) {
+      throw new ForbiddenException(
+        'You do not have permission to access this resource',
+      );
+    }
+    const patientId =
+      prescription.patientId ||
+      (prescription.userId
+        ? await this.patientAccessService.resolvePatientFromUser(
+            prescription.userId,
+          )
+        : null);
+    const canRead =
+      this.patientAccessService.isPlatformAdmin(req.user) ||
+      (patientId &&
+        (await this.patientAccessService.canReadPatient(req.user, patientId))) ||
+      (prescription.clinicId &&
+        (await this.patientAccessService.canAccessClinic(
+          req.user,
+          prescription.clinicId,
+        ))) ||
+      prescription.doctorId === req.user.sub;
+    if (!canRead) {
+      throw new ForbiddenException(
+        'You do not have permission to access this resource',
+      );
+    }
   }
 
   // ─── Revocation Flow ────────────────────────────────────────

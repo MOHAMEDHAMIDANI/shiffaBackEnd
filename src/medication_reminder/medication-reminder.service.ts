@@ -1,0 +1,320 @@
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { OnEvent } from '@nestjs/event-emitter';
+import { InAppChannel } from 'src/notification/channels/in-app.channel';
+import { notification_category } from 'src/common/enum/all.enum';
+import {
+  MedicationReminderEntity,
+  MedicationSource,
+} from './entity/medication-reminder.entity';
+import {
+  MedicationLogEntity,
+  DoseStatus,
+} from './entity/medication-log.entity';
+import { CreateMedicationReminderDto } from './dto/create-medication-reminder.dto';
+import { UpdateMedicationReminderDto } from './dto/update-medication-reminder.dto';
+import { LogDoseDto } from './dto/log-dose.dto';
+
+@Injectable()
+export class MedicationReminderService {
+  private readonly logger = new Logger(MedicationReminderService.name);
+
+  constructor(
+    @InjectRepository(MedicationReminderEntity)
+    private readonly reminderRepo: Repository<MedicationReminderEntity>,
+    @InjectRepository(MedicationLogEntity)
+    private readonly logRepo: Repository<MedicationLogEntity>,
+    private readonly inAppChannel: InAppChannel,
+  ) {}
+
+  // ─── Reminder Management (CRUD) ──────────────────────────────────────────────
+
+  async create(userId: string, dto: CreateMedicationReminderDto): Promise<MedicationReminderEntity> {
+    const reminder = this.reminderRepo.create({
+      ...dto,
+      userId,
+      source: MedicationSource.SELF,
+    });
+    return this.reminderRepo.save(reminder);
+  }
+
+  async findAll(userId: string): Promise<MedicationReminderEntity[]> {
+    return this.reminderRepo.find({
+      where: { userId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async findOne(userId: string, id: string): Promise<MedicationReminderEntity> {
+    const reminder = await this.reminderRepo.findOne({ where: { id, userId } });
+    if (!reminder) {
+      throw new NotFoundException(`Medication reminder not found.`);
+    }
+    return reminder;
+  }
+
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateMedicationReminderDto,
+  ): Promise<MedicationReminderEntity> {
+    const reminder = await this.findOne(userId, id);
+    Object.assign(reminder, dto);
+    return this.reminderRepo.save(reminder);
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const reminder = await this.findOne(userId, id);
+    await this.reminderRepo.remove(reminder);
+  }
+
+  // ─── Daily Dose Tracker & Logs ────────────────────────────────────────────────
+
+  /**
+   * Returns scheduled doses for a given target date (YYYY-MM-DD or today),
+   * enriched with their recorded log status (PENDING, TAKEN, SKIPPED, MISSED).
+   */
+  async getTodayDoses(userId: string, dateStr?: string) {
+    const targetDate = dateStr ? new Date(dateStr) : new Date();
+    // Use local date components to avoid UTC-shift issues
+    const year = targetDate.getFullYear();
+    const month = String(targetDate.getMonth() + 1).padStart(2, '0');
+    const day = String(targetDate.getDate()).padStart(2, '0');
+    const dateFormatted = `${year}-${month}-${day}`; // "YYYY-MM-DD" in LOCAL time
+    const dayOfWeek = (targetDate.getDay() === 0 ? 7 : targetDate.getDay()).toString(); // 1=Mon...7=Sun
+
+    // 1. Fetch active reminders active on targetDate
+    const reminders = await this.reminderRepo
+      .createQueryBuilder('r')
+      .where('r.userId = :userId', { userId })
+      .andWhere('r.isActive = true')
+      .andWhere('r.startDate <= :targetDate', { targetDate: dateFormatted })
+      .andWhere('(r.endDate IS NULL OR r.endDate >= :targetDate)', { targetDate: dateFormatted })
+      .getMany();
+
+    // 2. Fetch existing logs for today (full local day range)
+    const startOfDay = new Date(year, targetDate.getMonth(), targetDate.getDate(), 0, 0, 0, 0);
+    const endOfDay = new Date(year, targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+
+    const logs = await this.logRepo.find({
+      where: {
+        userId,
+        scheduledFor: Between(startOfDay, endOfDay),
+      },
+    });
+
+    // Build a map keyed by reminderId + "HH:MM" for fast lookup
+    const logMap = new Map<string, MedicationLogEntity>();
+    for (const log of logs) {
+      const logTime = new Date(log.scheduledFor);
+      const hh = String(logTime.getHours()).padStart(2, '0');
+      const mm = String(logTime.getMinutes()).padStart(2, '0');
+      const key = `${log.reminderId}_${hh}:${mm}`;
+      logMap.set(key, log);
+    }
+
+    // 3. Assemble today's scheduled doses
+    const doses: Array<{
+      reminder: MedicationReminderEntity;
+      scheduledFor: string;
+      status: DoseStatus;
+      logId?: string;
+      takenAt?: Date;
+      notes?: string;
+    }> = [];
+
+    for (const reminder of reminders) {
+      // Check daysOfWeek filter
+      if (
+        reminder.daysOfWeek &&
+        reminder.daysOfWeek.length > 0 &&
+        !reminder.daysOfWeek.includes(dayOfWeek)
+      ) {
+        continue;
+      }
+
+      for (const time of reminder.scheduleTimes) {
+        // Build scheduledFor as LOCAL time (no 'Z' suffix = no UTC shift)
+        const [h, m] = time.split(':').map(Number);
+        const scheduledLocal = new Date(year, targetDate.getMonth(), targetDate.getDate(), h, m, 0, 0);
+        const key = `${reminder.id}_${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        const existingLog = logMap.get(key);
+
+        doses.push({
+          reminder,
+          scheduledFor: scheduledLocal.toISOString(),
+          status: existingLog ? existingLog.status : DoseStatus.PENDING,
+          logId: existingLog ? existingLog.id : undefined,
+          takenAt: existingLog?.takenAt,
+          notes: existingLog?.notes,
+        });
+      }
+    }
+
+    // Sort doses chronologically
+    doses.sort(
+      (a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime(),
+    );
+
+    const takenCount = doses.filter((d) => d.status === DoseStatus.TAKEN).length;
+    const totalCount = doses.length;
+
+    return {
+      date: dateFormatted,
+      totalCount,
+      takenCount,
+      adherenceRate: totalCount > 0 ? Math.round((takenCount / totalCount) * 100) : 100,
+      doses,
+    };
+  }
+
+  /**
+   * Log or update a dose status (TAKEN, SKIPPED, MISSED).
+   */
+  async logDose(userId: string, dto: LogDoseDto): Promise<MedicationLogEntity> {
+    const reminder = await this.findOne(userId, dto.reminderId);
+
+    const scheduledDate = new Date(dto.scheduledFor);
+
+    let log = await this.logRepo.findOne({
+      where: {
+        reminderId: reminder.id,
+        userId,
+        scheduledFor: scheduledDate,
+      },
+    });
+
+    if (!log) {
+      log = this.logRepo.create({
+        reminderId: reminder.id,
+        userId,
+        scheduledFor: scheduledDate,
+      });
+    }
+
+    log.status = dto.status;
+    log.notes = dto.notes || log.notes;
+
+    if (dto.status === DoseStatus.TAKEN) {
+      log.takenAt = dto.takenAt ? new Date(dto.takenAt) : new Date();
+    } else {
+      log.takenAt = null;
+    }
+
+    return this.logRepo.save(log);
+  }
+
+  /**
+   * Calculate adherence statistics over the past N days.
+   */
+  async getAdherenceStats(userId: string, days = 7) {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - days);
+
+    const logs = await this.logRepo.find({
+      where: {
+        userId,
+        scheduledFor: Between(start, end),
+      },
+    });
+
+    const totalLogged = logs.length;
+    const taken = logs.filter((l) => l.status === DoseStatus.TAKEN).length;
+    const skipped = logs.filter((l) => l.status === DoseStatus.SKIPPED).length;
+    const missed = logs.filter((l) => l.status === DoseStatus.MISSED).length;
+
+    return {
+      days,
+      totalLogged,
+      taken,
+      skipped,
+      missed,
+      adherenceRate: totalLogged > 0 ? Math.round((taken / totalLogged) * 100) : 100,
+    };
+  }
+
+  /**
+   * Dispatched by CentralCronWorker every 5 minutes.
+   * Finds doses due in the next ~5 minutes and pushes advance in-app & WebSocket notifications.
+   */
+  @OnEvent('cron.medication.dose-reminder')
+  async handleDoseRemindersCron() {
+    try {
+      const now = new Date();
+      const dateFormatted = now.toISOString().split('T')[0];
+      const dayOfWeek = (now.getDay() === 0 ? 7 : now.getDay()).toString();
+
+      // Find active reminders for today
+      const activeReminders = await this.reminderRepo
+        .createQueryBuilder('r')
+        .where('r.isActive = true')
+        .andWhere('r.startDate <= :today', { today: dateFormatted })
+        .andWhere('(r.endDate IS NULL OR r.endDate >= :today)', { today: dateFormatted })
+        .getMany();
+
+      if (!activeReminders.length) return;
+
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+      for (const reminder of activeReminders) {
+        if (
+          reminder.daysOfWeek &&
+          reminder.daysOfWeek.length > 0 &&
+          !reminder.daysOfWeek.includes(dayOfWeek)
+        ) {
+          continue;
+        }
+
+        for (const timeStr of reminder.scheduleTimes) {
+          const [h, m] = timeStr.split(':').map(Number);
+          const scheduledMinutes = h * 60 + m;
+          const diffMinutes = scheduledMinutes - currentMinutes;
+
+          // Target doses scheduled in the next 0 to 6 minutes (compare in local time)
+          if (diffMinutes >= 0 && diffMinutes <= 6) {
+            // Build as local time (no Z) so it matches what getTodayDoses stores
+            const scheduledFor = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+
+            // Check if user already took or skipped this dose
+            const existingLog = await this.logRepo.findOne({
+              where: {
+                reminderId: reminder.id,
+                scheduledFor,
+              },
+            });
+
+            if (existingLog && existingLog.status === DoseStatus.TAKEN) {
+              continue; // Already taken
+            }
+
+            // Dispatch in-app notification & WebSocket push
+            await this.inAppChannel.send({
+              userId: reminder.userId,
+              category: notification_category.GENERAL_ALERT,
+              title: `Rappel Médicament : ${reminder.medicationName}`,
+              message: `Il est bientôt l'heure (${timeStr}) de prendre votre ${reminder.medicationName} (${reminder.dosage} ${reminder.unit || ''}).`,
+              data: {
+                type: 'MEDICATION_DOSE_REMINDER',
+                reminderId: reminder.id,
+                scheduledFor: scheduledFor.toISOString(),
+                medicationName: reminder.medicationName,
+                dosage: reminder.dosage,
+                unit: reminder.unit,
+                instructions: reminder.instructions,
+              },
+            });
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.error(`Error in handleDoseRemindersCron: ${err.message}`, err.stack);
+    }
+  }
+}

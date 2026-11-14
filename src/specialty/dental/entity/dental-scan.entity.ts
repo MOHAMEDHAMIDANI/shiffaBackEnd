@@ -89,7 +89,12 @@ export class DentalScanEntity {
   // ─── Lab sharing ────────────────────────────────
 
   /** One-time share link token (for lab sharing without login) */
-  @Column({ type: 'varchar', nullable: true, name: 'share_token' })
+  @Column({
+    type: 'varchar',
+    nullable: true,
+    name: 'share_token',
+    select: false,
+  })
   shareToken: string | null;
 
   /** When the share token expires */

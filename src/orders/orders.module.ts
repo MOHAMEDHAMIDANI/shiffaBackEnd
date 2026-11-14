@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
 import { OrdersService } from './orders.service';
@@ -14,6 +14,7 @@ import { RadiologyResultShareEntity } from './entity/radiology_result_share.enti
 import { ReportTemplateEntity } from './entity/report_template.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { PatientModule } from 'src/patient/patient.module';
 
 import { DicomWorklistService } from './dicom-worklist.service';
 import { ReportTemplateService } from './report-template.service';
@@ -22,6 +23,8 @@ import { ChatSystemModule } from 'src/chat_message/chat_system.module';
 import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
+import { SigningModule } from 'src/common/signing/signing.module';
+import { VisitEntity } from 'src/visit/entity/visit.entity';
 
 @Module({
   imports: [
@@ -37,10 +40,13 @@ import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service
       PatientDocumentRequestEntity,
       PatientEntity,
       UserEntity,
+      VisitEntity,
     ]),
+    forwardRef(() => PatientModule),
     ChatSystemModule,
     PrescriptionPrintConfigModule,
     ConfigModule,
+    SigningModule,
   ],
   providers: [
     OrdersService,

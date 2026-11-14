@@ -259,10 +259,16 @@ export const NOTIFICATION_EVENTS = {
   DOCUMENT_PERMISSION_GRANTED: 'document.permission.granted',
   DOCUMENT_PERMISSION_REVOKED: 'document.permission.revoked',
 
-  // Doctor
+  // Doctor & Staff Leave & Schedule
   DOCTOR_LEAVE_APPROVED: 'doctor.leave.approved',
   DOCTOR_LEAVE_REJECTED: 'doctor.leave.rejected',
   DOCTOR_LEAVE_CREATED: 'doctor.leave.created',
+  DOCTOR_LEAVE_REQUESTED: 'doctor.leave.requested',
+  DOCTOR_SCHEDULE_CHANGED: 'doctor.schedule.changed',
+  STAFF_LEAVE_REQUESTED: 'staff.leave.requested',
+  STAFF_LEAVE_APPROVED: 'staff.leave.approved',
+  STAFF_LEAVE_REJECTED: 'staff.leave.rejected',
+  STAFF_SCHEDULE_CHANGED: 'staff.schedule.changed',
 
   // Video Consultation
   VIDEO_CONSULTATION_STARTING: 'video.consultation.starting',
@@ -397,6 +403,16 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
   [NOTIFICATION_EVENTS.DOCTOR_LEAVE_REJECTED]:
     notification_category.LEAVE_REQUEST_STATUS,
   [NOTIFICATION_EVENTS.DOCTOR_LEAVE_CREATED]:
+    notification_category.SCHEDULE_CHANGED,
+  [NOTIFICATION_EVENTS.DOCTOR_SCHEDULE_CHANGED]:
+    notification_category.SCHEDULE_CHANGED,
+  [NOTIFICATION_EVENTS.STAFF_LEAVE_REQUESTED]:
+    notification_category.LEAVE_REQUEST_STATUS,
+  [NOTIFICATION_EVENTS.STAFF_LEAVE_APPROVED]:
+    notification_category.LEAVE_REQUEST_STATUS,
+  [NOTIFICATION_EVENTS.STAFF_LEAVE_REJECTED]:
+    notification_category.LEAVE_REQUEST_STATUS,
+  [NOTIFICATION_EVENTS.STAFF_SCHEDULE_CHANGED]:
     notification_category.SCHEDULE_CHANGED,
 
   [NOTIFICATION_EVENTS.VIDEO_CONSULTATION_STARTING]:

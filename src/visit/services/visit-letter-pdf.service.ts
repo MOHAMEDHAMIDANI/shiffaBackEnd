@@ -2,6 +2,8 @@ import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
 import { VisitLetterEntity } from '../entity/visit_letter.entity';
+import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/dto/update-print-config.dto';
+import { letterCanonical, shouldPrintQr, signatureState } from 'src/common/signing/canonical';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import {
   PrescriptionPrintConfigService,
@@ -46,11 +48,20 @@ export class VisitLetterPdfService {
     private readonly logoCache: Map<string, Buffer>,
   ) {}
 
-  async generatePdf(letter: VisitLetterEntity): Promise<Buffer> {
+  /**
+   * @param letter  saved letter, or an unsaved in-memory one (live preview)
+   * @param opts.printConfig  unsaved print settings to apply (live preview)
+   */
+  async generatePdf(
+    letter: VisitLetterEntity,
+    opts: { printConfig?: Partial<UpdatePrescriptionPrintConfigDto> | null } = {},
+  ): Promise<Buffer> {
     const doctorId = letter.doctorId || letter.doctor?.id;
-    const config: ResolvedPrintConfig = doctorId
-      ? await this.printConfigService.findEffectiveConfig(doctorId)
-      : DEFAULT_PRINT_CONFIG;
+    const config: ResolvedPrintConfig =
+      await this.printConfigService.findEffectiveConfigWithOverride(
+        doctorId,
+        opts.printConfig,
+      );
 
     const vis = config.fieldMap;
     const theme = buildThemeFromConfig(config);
@@ -240,7 +251,12 @@ export class VisitLetterPdfService {
 
           const stampBoxY = doc.y;
 
-          if (vis.qrCode !== false) {
+          // Verification QR only on signed (or pre-signing legacy) letters.
+          if (
+            vis.qrCode !== false &&
+            letter.id &&
+            shouldPrintQr(letter, letterCanonical(letter))
+          ) {
             const qrContent = `${frontendUrl}/verify/letter/${letter.qrToken || letter.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
@@ -251,6 +267,7 @@ export class VisitLetterPdfService {
           }
 
           drawStampBlock(doc, layout, theme, {
+            signature: letter.id && signatureState(letter, letterCanonical(letter)) === 'SIGNED' ? { signedAt: letter.signedAt! } : null,
             stampBoxY,
             twoBoxes: false,
             boxH: 55,
@@ -265,7 +282,9 @@ export class VisitLetterPdfService {
           if (doc.y < footerTop) doc.y = footerTop;
           drawFooter(doc, layout, {
             refText:
-              letter.qrToken || `LET-${letter.id.slice(0, 8).toUpperCase()}`,
+              letter.qrToken ||
+              (letter.id ? `LET-${letter.id.slice(0, 8).toUpperCase()}` : 'APERÇU'),
+            customText: hasValue(config.footerText) ? san(config.footerText!) : undefined,
           });
         }
 
