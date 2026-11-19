@@ -9,6 +9,7 @@ import {
   Not,
   Repository,
 } from 'typeorm';
+import { IsNull } from 'typeorm';
 import { QueueSessionEntity } from './entity/queue_session.entity';
 import { QueueTicketEntity } from './entity/queue_ticket.entity';
 import { QueuePriorityCategoryEntity } from './entity/queue_priority_category.entity';
@@ -35,6 +36,90 @@ export class QueueRepository {
   ) {}
 
   // =============== Session Methods ===============
+
+  /**
+   * The center-owned queue of a day (owner_type DEPARTMENT, no doctor).
+   * Unique per center and day; a concurrent creation falls back to the row
+   * the other request inserted.
+   */
+  async findOrCreateDepartmentSession(
+    clinicId: string,
+    branchId: string,
+    date: string,
+    openedBy?: string,
+  ): Promise<QueueSessionEntity> {
+    const where = { clinicId, date, ownerType: 'DEPARTMENT', doctorId: IsNull() } as any;
+    let session = await this.sessionRepo.findOne({ where });
+    if (!session) {
+      try {
+        session = (await this.sessionRepo.save(
+          this.sessionRepo.create({
+            ownerType: 'DEPARTMENT',
+            doctorId: null,
+            branchId,
+            clinicId,
+            date,
+            status: queue_session_status.OPEN,
+            openedAt: new Date(),
+            openedBy,
+          } as any),
+        )) as unknown as QueueSessionEntity;
+      } catch (e: any) {
+        session = await this.sessionRepo.findOne({ where });
+        if (!session) throw e;
+      }
+    }
+    return session;
+  }
+
+  /**
+   * Shared queue of a branch for a day (owner_type BRANCH, no doctor): used
+   * when the branch runs one queue for all its doctors. Unique per branch and
+   * day (uq_queue_session_branch_shared); a concurrent creation falls back to
+   * the row the other request inserted.
+   */
+  async findOrCreateBranchSession(
+    clinicId: string,
+    branchId: string,
+    date: string,
+    openedBy?: string,
+  ): Promise<QueueSessionEntity> {
+    const where = { branchId, date, ownerType: 'BRANCH', doctorId: IsNull() } as any;
+    let session = await this.sessionRepo.findOne({ where });
+    if (!session) {
+      try {
+        session = (await this.sessionRepo.save(
+          this.sessionRepo.create({
+            ownerType: 'BRANCH',
+            doctorId: null,
+            branchId,
+            clinicId,
+            date,
+            status: queue_session_status.OPEN,
+            openedAt: new Date(),
+            openedBy,
+          } as any),
+        )) as unknown as QueueSessionEntity;
+      } catch (e: any) {
+        session = await this.sessionRepo.findOne({ where });
+        if (!session) throw e;
+      }
+    }
+    return session;
+  }
+
+  /** Center queue: modality of the ticket's next checked-in exam (radiology). */
+  async nextModalityOfTicket(ticketId: string): Promise<string | null> {
+    const rows = await this.ticketRepo.query(
+      `SELECT d.modality::text AS modality
+       FROM ancillary_order o JOIN radiology_order_detail d ON d.order_id = o.id
+       WHERE o.queue_ticket_id = $1 AND o.status IN ('RECEIVED','IN_PROGRESS')
+       ORDER BY (o.status = 'IN_PROGRESS') DESC, o.checked_in_at ASC NULLS LAST
+       LIMIT 1`,
+      [ticketId],
+    );
+    return rows?.[0]?.modality ?? null;
+  }
 
   async findOrCreateSession(
     doctorId: string,
@@ -81,7 +166,7 @@ export class QueueRepository {
   async getSessionWithTickets(sessionId: string): Promise<QueueSessionEntity> {
     return this.sessionRepo.findOne({
       where: { id: sessionId },
-      relations: ['tickets', 'doctor', 'branch', 'clinic', 'doctor.user'],
+      relations: ['tickets', 'tickets.assignedDoctor', 'tickets.assignedDoctor.user', 'doctor', 'branch', 'clinic', 'doctor.user'],
       order: {},
     });
   }
@@ -599,7 +684,7 @@ export class QueueRepository {
 
     const sessions = await this.sessionRepo.find({
       where,
-      relations: ['doctor', 'doctor.user'],
+      relations: ['doctor', 'doctor.user', 'clinic'],
     });
 
     const displayData = [];
@@ -647,17 +732,49 @@ export class QueueRepository {
         },
       });
 
+      // Everyone called right now (a shared queue serves several doctors at once).
+      const serving = await this.ticketRepo.find({
+        where: {
+          queueSessionId: session.id,
+          status: In([queue_ticket_status.CALLED, queue_ticket_status.IN_PROGRESS]),
+        },
+        order: { calledAt: 'DESC' },
+        take: 8,
+      });
+      const nowServing = [];
+      for (const t of serving) {
+        nowServing.push({
+          ticketDisplay: t.ticketDisplay,
+          status: t.status,
+          calledAt: t.calledAt,
+          doctorName: await this.assignedDoctorName(t.assignedDoctorId),
+        });
+      }
+
       displayData.push({
         sessionId: session.id,
+        facilityName: (session as any).clinic?.name ?? null,
+        nowServing,
+        // Center queue (radiology): the destination is in each ticket number (e.g. N-007-SCAN).
         doctorName: session.doctor?.user
           ? `Dr. ${session.doctor.user.firstName || ''} ${session.doctor.user.lastName || ''}`.trim()
-          : 'Unknown',
+          : (session as any).ownerType === 'DEPARTMENT'
+            ? (session as any).clinic?.name || 'Imagerie'
+            : (session as any).ownerType === 'BRANCH'
+              ? null
+              : 'Unknown',
+        /** DOCTOR (one queue per doctor), BRANCH (shared queue of the branch), DEPARTMENT (center) */
+        ownerType: (session as any).ownerType || 'DOCTOR',
+        doctorId: session.doctorId ?? null,
         status: session.status,
         currentTicket: currentTicket
           ? {
               ticketDisplay: currentTicket.ticketDisplay,
               patientName: currentTicket.patientName,
               status: currentTicket.status,
+              calledAt: currentTicket.calledAt,
+              // Shared queue: which doctor called this patient.
+              doctorName: await this.assignedDoctorName(currentTicket.assignedDoctorId),
             }
           : null,
         lastCalledTickets: lastCalledTickets.map((t) => ({
@@ -674,6 +791,15 @@ export class QueueRepository {
     }
 
     return displayData;
+  }
+
+  private async assignedDoctorName(doctorId?: string | null): Promise<string | null> {
+    if (!doctorId) return null;
+    const rows = await this.ticketRepo.query(
+      'SELECT u."firstName" AS fn, u."lastName" AS ln FROM doctor d JOIN "user" u ON u.id = d.user_id WHERE d.id = $1',
+      [doctorId],
+    );
+    return rows?.[0] ? `Dr. ${rows[0].fn || ''} ${rows[0].ln || ''}`.trim() : null;
   }
 
   // =============== Priority Categories ===============

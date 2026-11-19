@@ -28,9 +28,12 @@ import { forwardRef, Inject } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SmsService } from './sms.service';
-import { PrescriptionService } from 'src/prescription/prescription.service';
 import { VisitService } from 'src/visit/visit.service';
 import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { PatientResolverService } from 'src/patient/patient-resolver.service';
+import { isSharedBranch } from 'src/clinic_branch/scheduling-mode';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 @Injectable()
 export class ClinicQueueService {
@@ -47,10 +50,120 @@ export class ClinicQueueService {
     private readonly userRepo: Repository<UserEntity>,
     @InjectRepository(PatientEntity)
     private readonly patientRepo: Repository<PatientEntity>,
-    @Inject(forwardRef(() => PrescriptionService))
-    private readonly prescriptionService: PrescriptionService,
     private readonly visitService: VisitService,
+    private readonly patientResolver: PatientResolverService,
+    private readonly dataSource: DataSource,
   ) {}
+
+  private today(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  /** Doctor entity id of a user (null when the user is not a doctor). */
+  private async doctorIdOfUser(userId?: string | null): Promise<string | null> {
+    if (!userId) return null;
+    const d = await this.dataSource.getRepository(DoctorEntity).findOne({ where: { userId } as any, select: ['id'] });
+    return d?.id ?? null;
+  }
+
+  // ==================== Shared (branch) queue ====================
+
+  /** Today's shared session of a branch (created on demand). */
+  async getOrOpenBranchSession(branchId: string, openedBy?: string, date?: string): Promise<QueueSessionEntity> {
+    const branch = await this.branchRepo.findOne({ where: { id: branchId } });
+    if (!branch) throw new NotFoundException('Branch not found');
+    if (!isSharedBranch(branch)) {
+      throw new BadRequestException('This branch uses one queue per doctor');
+    }
+    const session = await this.queueRepo.findOrCreateBranchSession(branch.clinicId, branchId, date || this.today(), openedBy);
+    return this.queueRepo.getSession(session.id);
+  }
+
+  /** Branch queue of today with its tickets (staff + doctors of the branch). */
+  async getBranchQueueToday(branchId: string, openedBy?: string) {
+    const session = await this.getOrOpenBranchSession(branchId, openedBy);
+    return this.queueRepo.getSessionWithTickets(session.id);
+  }
+
+  /**
+   * A doctor takes the next patient of the shared queue. The claim is atomic
+   * (row lock, SKIP LOCKED): two doctors pressing "call next" together never
+   * get the same patient. Tickets reception assigned to another doctor are
+   * skipped; tickets assigned to me come first.
+   */
+  async callNextShared(branchId: string, callerUserId: string, doctorId?: string | null, anyDoctor = false): Promise<QueueTicketEntity | null> {
+    // anyDoctor: reception calls the next patient without giving him to anyone
+    // (even when the caller is also a doctor).
+    const myDoctorId = doctorId || (anyDoctor ? null : await this.doctorIdOfUser(callerUserId));
+    const session = await this.getOrOpenBranchSession(branchId, callerUserId);
+    if (session.status !== queue_session_status.OPEN) {
+      throw new BadRequestException('Queue session is not open');
+    }
+    // Reception (not a doctor): call the next unassigned patient; the doctor
+    // who starts the consultation takes him.
+    if (!myDoctorId) {
+      const next: { id: string }[] = await this.dataSource.query(
+        `SELECT id FROM queue_ticket
+         WHERE queue_session_id = $1 AND status = 'WAITING' AND "hasArrived" = true AND assigned_doctor_id IS NULL
+         ORDER BY "priorityScore" ASC, "joinedAt" ASC
+         LIMIT 1`,
+        [session.id],
+      );
+      if (!next[0]?.id) return null;
+      return this.callNext(session.id, callerUserId, next[0].id);
+    }
+    const rows: { id: string }[] = await this.dataSource.query(
+      `UPDATE queue_ticket SET assigned_doctor_id = $2
+       WHERE id = (
+         SELECT id FROM queue_ticket
+         WHERE queue_session_id = $1 AND status = 'WAITING' AND "hasArrived" = true
+           AND (assigned_doctor_id IS NULL OR assigned_doctor_id = $2)
+         ORDER BY (assigned_doctor_id = $2) DESC NULLS LAST, "priorityScore" ASC, "joinedAt" ASC
+         FOR UPDATE SKIP LOCKED
+         LIMIT 1
+       )
+       RETURNING id`,
+      [session.id, myDoctorId],
+    );
+    const claimedId = Array.isArray(rows?.[0]) ? (rows as any)[0][0]?.id : rows?.[0]?.id;
+    if (!claimedId) return null;
+    return this.callNext(session.id, callerUserId, claimedId);
+  }
+
+  /** Reception: give a waiting ticket of the shared queue to a doctor (or release it with null). */
+  async assignTicket(ticketId: string, doctorId: string | null): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    // Once a doctor called or is seeing the patient, the ticket is his.
+    if (ticket.status !== queue_ticket_status.WAITING) {
+      throw new BadRequestException('Only waiting tickets can be reassigned');
+    }
+    await this.queueRepo.updateTicket(ticketId, { assignedDoctorId: doctorId } as any);
+    await this.eventPublisher.publishQueue('queue:ticketAssigned', {
+      sessionId: ticket.queueSessionId,
+      branchId: ticket.queueSession?.branchId,
+      ticketId,
+      doctorId,
+    });
+    return this.queueRepo.getTicket(ticketId);
+  }
+
+  /** Links a ticket to its patient record (old tickets / walk-ins typed by hand). */
+  async ensureTicketPatient(ticketId: string): Promise<QueueTicketEntity> {
+    const ticket = await this.getTicketOrFail(ticketId);
+    if (ticket.patientId) return ticket;
+    const session = ticket.queueSession ?? (await this.queueRepo.getSession(ticket.queueSessionId));
+    const { patient } = await this.patientResolver.resolveOrCreate({
+      branchId: session?.branchId,
+      doctorId: session?.doctorId || ticket.assignedDoctorId,
+      userId: ticket.userId,
+      fullName: ticket.patientName,
+      phone: ticket.patientPhone,
+      birthDate: ticket.patientBirthDate as any,
+    });
+    await this.queueRepo.updateTicket(ticketId, { patientId: patient.id, userId: ticket.userId ?? patient.userId ?? null } as any);
+    return this.queueRepo.getTicket(ticketId);
+  }
 
   // ==================== Session Management ====================
 
@@ -267,13 +380,22 @@ export class ClinicQueueService {
 
   // ==================== Ticket Operations ====================
 
+  /**
+   * @param opts.displaySuffix  center queues (no doctor): destination code
+   *   printed in the ticket number, e.g. "SCAN" -> "N-007-SCAN". Doctor
+   *   callers never pass it.
+   */
   async joinQueue(
     dto: JoinQueueDto,
     userId?: string,
+    opts?: { displaySuffix?: string },
   ): Promise<QueueTicketEntity> {
     let session: QueueSessionEntity;
     if (dto.queueSessionId) {
       session = await this.getSessionOrFail(dto.queueSessionId);
+    } else if (dto.branchId && !dto.doctorId) {
+      // Shared branch: one queue for the whole branch.
+      session = await this.getOrOpenBranchSession(dto.branchId, undefined, dto.date);
     } else if (dto.doctorId && dto.branchId) {
       // Local date instead of UTC ISO split
       const now = new Date();
@@ -293,7 +415,7 @@ export class ClinicQueueService {
       );
     } else {
       throw new BadRequestException(
-        'Provide queueSessionId or (doctorId + branchId)',
+        'Provide queueSessionId, branchId (shared queue) or doctorId + branchId',
       );
     }
 
@@ -333,13 +455,30 @@ export class ClinicQueueService {
       }
     }
 
-    if (!userId && dto.patientId) {
-      const patient = await this.patientRepo.findOne({
-        where: { id: dto.patientId },
-        select: ['id', 'userId'],
-      });
-      if (patient?.userId) {
-        userId = patient.userId;
+    // Every ticket points at a real patient record (existing one when the
+    // person is already known: same id, account, or same phone + name), so the
+    // doctor can start the consultation straight from the queue.
+    if (dto.patientFirstName || dto.patientLastName) {
+      dto.patientName = `${dto.patientFirstName ?? ''} ${dto.patientLastName ?? ''}`.trim() || dto.patientName;
+    }
+    if (dto.patientId || userId || dto.patientName) {
+      try {
+        const { patient } = await this.patientResolver.resolveOrCreate({
+          firstName: dto.patientFirstName,
+          lastName: dto.patientLastName,
+          branchId: session.branchId,
+          doctorId: session.doctorId,
+          patientId: dto.patientId,
+          userId,
+          fullName: dto.patientName,
+          phone: dto.patientPhone,
+          birthDate: dto.patientBirthDate,
+        });
+        dto.patientId = patient.id;
+        if (!userId && patient.userId) userId = patient.userId;
+        if (!dto.patientName) dto.patientName = `${patient.firstName ?? ''} ${patient.lastName ?? ''}`.trim() || undefined;
+      } catch (e: any) {
+        this.logger.warn(`[joinQueue] patient not resolved: ${e?.message}`);
       }
     }
 
@@ -377,8 +516,13 @@ export class ClinicQueueService {
     const ticketNumber = await this.queueRepo.getNextTicketNumber(session.id);
 
     const fullSession = await this.queueRepo.getSession(session.id);
-    const doctorLastName = fullSession.doctor?.user?.lastName || 'Doctor';
-    const ticketDisplay = `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-Dr${doctorLastName}`;
+    // Doctor sessions: unchanged ("N-001-DrName"). Center queues (radiology,
+    // no doctor): the destination code ("N-001-SCAN").
+    const ticketDisplay = fullSession.doctorId
+      ? `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-Dr${fullSession.doctor?.user?.lastName || 'Doctor'}`
+      : fullSession.ownerType === 'BRANCH'
+        ? `${priorityCode}-${String(ticketNumber).padStart(3, '0')}`
+        : `${priorityCode}-${String(ticketNumber).padStart(3, '0')}-${opts?.displaySuffix || 'IMG'}`;
 
     const position = await this.queueRepo.getWaitingTickets(session.id);
     const estimatedWait = this.calculateEstimatedWait(
@@ -503,16 +647,29 @@ export class ClinicQueueService {
 
   // ==================== Queue Flow ====================
 
+  /**
+   * @param ticketId  optional: call this waiting ticket instead of the head
+   *   of the queue (center queues call the next patient for one exam type).
+   *   Doctor queues never pass it.
+   */
   async callNext(
     sessionId: string,
     calledBy: string,
+    ticketId?: string,
   ): Promise<QueueTicketEntity | null> {
     const session = await this.getSessionOrFail(sessionId);
     if (session.status !== queue_session_status.OPEN) {
       throw new BadRequestException('Queue session is not open');
     }
 
-    const nextTicket = await this.queueRepo.findNextInQueue(sessionId);
+    let nextTicket = await this.queueRepo.findNextInQueue(sessionId);
+    if (ticketId) {
+      const picked = await this.queueRepo.getTicket(ticketId);
+      if (!picked || picked.queueSessionId !== sessionId || picked.status !== queue_ticket_status.WAITING) {
+        throw new BadRequestException('Ticket is not waiting in this queue');
+      }
+      nextTicket = picked;
+    }
     if (!nextTicket) {
       return null;
     }
@@ -609,16 +766,32 @@ export class ClinicQueueService {
     return updated;
   }
 
-  async startService(ticketId: string): Promise<QueueTicketEntity> {
-    const ticket = await this.getTicketOrFail(ticketId);
-    if (ticket.status !== queue_ticket_status.CALLED) {
-      throw new BadRequestException('Can only start service on CALLED tickets');
+  async startService(ticketId: string, callerUserId?: string): Promise<QueueTicketEntity> {
+    let ticket = await this.getTicketOrFail(ticketId);
+    if (![queue_ticket_status.CALLED, queue_ticket_status.WAITING].includes(ticket.status)) {
+      throw new BadRequestException('Can only start service on waiting or called tickets');
     }
+    // Make sure the consultation can open on a real patient record.
+    if (!ticket.patientId) {
+      try {
+        ticket = await this.ensureTicketPatient(ticketId);
+      } catch (e: any) {
+        this.logger.warn(`[startService] patient not resolved for ${ticketId}: ${e?.message}`);
+      }
+    }
+    const session = await this.queueRepo.getSession(ticket.queueSessionId);
+    const callerDoctorId = await this.doctorIdOfUser(callerUserId);
+    const now = new Date();
+    const patch: any = { status: queue_ticket_status.IN_PROGRESS, serviceStartAt: now };
+    if (ticket.status === queue_ticket_status.WAITING) {
+      patch.calledAt = now;
+      patch.calledBy = callerUserId ?? null;
+    }
+    // Shared queue: whoever starts the patient takes him.
+    if (!session.doctorId && callerDoctorId && !ticket.assignedDoctorId) patch.assignedDoctorId = callerDoctorId;
 
-    const updated = await this.queueRepo.updateTicket(ticketId, {
-      status: queue_ticket_status.IN_PROGRESS,
-      serviceStartAt: new Date(),
-    });
+    const updated = await this.queueRepo.updateTicket(ticketId, patch);
+    if (ticket.status === queue_ticket_status.WAITING) await this.queueRepo.recalculatePositions(ticket.queueSessionId);
 
     await this.eventPublisher.publishQueue('queue:ticketServiceStarted', {
       sessionId: ticket.queueSessionId,
@@ -642,16 +815,7 @@ export class ClinicQueueService {
       });
     }
 
-    // Request auto-draft prescription for this ticket
-    const session = await this.queueRepo.getSession(ticket.queueSessionId);
-    this.eventEmitter.emit('prescription.draft.requested', {
-      queueTicketId: ticketId,
-      patientId: ticket.userId,
-      doctorId: session.doctorId,
-      clinicId: session.clinicId,
-      branchId: session.branchId,
-    });
-
+    // Prescriptions are written in the consultation (visit), not on the ticket.
     return updated;
   }
 
@@ -670,25 +834,6 @@ export class ClinicQueueService {
       status: queue_ticket_status.COMPLETED,
       serviceEndAt: now,
     });
-
-    // Auto-finalize draft prescription with items
-    const prescription =
-      await this.prescriptionService.getPrescriptionByTicket(ticketId);
-    if (
-      prescription &&
-      prescription.status === 'DRAFT' &&
-      prescription.items &&
-      prescription.items.length > 0
-    ) {
-      // Use the doctor as performedBy if available
-      const doctorId =
-        prescription.doctorId ||
-        (prescription.doctor && prescription.doctor.id) ||
-        'SYSTEM';
-      await this.prescriptionService.finalizePrescription(prescription.id, {
-        performedBy: doctorId,
-      });
-    }
 
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     const newTotalServed = session.totalServed + 1;
@@ -713,7 +858,11 @@ export class ClinicQueueService {
       where: { id: session.branchId },
     });
     if (branch?.branchQueueSettings?.autoCallNext) {
-      await this.callNext(ticket.queueSessionId, ticket.calledBy);
+      if (session.ownerType === 'BRANCH') {
+        await this.callNextShared(session.branchId, ticket.calledBy, ticket.assignedDoctorId).catch(() => null);
+      } else {
+        await this.callNext(ticket.queueSessionId, ticket.calledBy);
+      }
     }
 
     return updated;
@@ -734,23 +883,6 @@ export class ClinicQueueService {
       status: queue_ticket_status.NO_SHOW,
     });
 
-    // Auto-finalize draft prescription with items
-    const prescription =
-      await this.prescriptionService.getPrescriptionByTicket(ticketId);
-    if (
-      prescription &&
-      prescription.status === 'DRAFT' &&
-      prescription.items &&
-      prescription.items.length > 0
-    ) {
-      const doctorId =
-        prescription.doctorId ||
-        (prescription.doctor && prescription.doctor.id) ||
-        'SYSTEM';
-      await this.prescriptionService.finalizePrescription(prescription.id, {
-        performedBy: doctorId,
-      });
-    }
 
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     await this.queueRepo.updateSession(ticket.queueSessionId, {
@@ -781,23 +913,6 @@ export class ClinicQueueService {
       status: queue_ticket_status.SKIPPED,
     });
 
-    // Auto-finalize draft prescription with items
-    const prescription =
-      await this.prescriptionService.getPrescriptionByTicket(ticketId);
-    if (
-      prescription &&
-      prescription.status === 'DRAFT' &&
-      prescription.items &&
-      prescription.items.length > 0
-    ) {
-      const doctorId =
-        prescription.doctorId ||
-        (prescription.doctor && prescription.doctor.id) ||
-        'SYSTEM';
-      await this.prescriptionService.finalizePrescription(prescription.id, {
-        performedBy: doctorId,
-      });
-    }
 
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
     await this.queueRepo.updateSession(ticket.queueSessionId, {
@@ -1142,77 +1257,12 @@ export class ClinicQueueService {
       doctorName: session?.doctor?.user
         ? `${session.doctor.user.lastName || ''} ${session.doctor.user.firstName || ''}`.trim()
         : null,
+      // Center queue (radiology): exam type the patient goes to next.
+      destinationModality:
+        (session as any)?.ownerType === 'DEPARTMENT'
+          ? await this.queueRepo.nextModalityOfTicket(ticket.id)
+          : null,
     };
-  }
-
-  // ==================== Shared Branch Queue ====================
-
-  async joinBranchQueue(
-    dto: JoinQueueDto,
-    userId?: string,
-  ): Promise<QueueTicketEntity> {
-    if (!dto.branchId) {
-      throw new BadRequestException(
-        'branchId is required for branch queue join',
-      );
-    }
-
-    const branch = await this.branchRepo.findOne({
-      where: { id: dto.branchId },
-    });
-    if (!branch) throw new NotFoundException('Branch not found');
-
-    if (!branch.branchQueueSettings?.useSharedQueue) {
-      throw new BadRequestException('Branch does not use shared queue');
-    }
-
-    const today = dto.date || new Date().toISOString().split('T')[0];
-
-    const sessions = await this.queueRepo.getDoctorSessionsForBranch(
-      dto.branchId,
-      today,
-    );
-    if (sessions.length === 0) {
-      throw new BadRequestException(
-        'No open doctor sessions at this branch today',
-      );
-    }
-
-    const dispatchMode = branch.branchQueueSettings?.dispatchMode || 'MANUAL';
-
-    let targetSession: QueueSessionEntity;
-
-    switch (dispatchMode) {
-      case 'ROUND_ROBIN': {
-        let minTickets = Infinity;
-        for (const s of sessions) {
-          const count = await this.queueRepo.countActiveTicketsForSession(s.id);
-          if (count < minTickets) {
-            minTickets = count;
-            targetSession = s;
-          }
-        }
-        break;
-      }
-
-      case 'LEAST_BUSY': {
-        let minWaiting = Infinity;
-        for (const s of sessions) {
-          const waiting = (await this.queueRepo.getWaitingTickets(s.id)).length;
-          if (waiting < minWaiting) {
-            minWaiting = waiting;
-            targetSession = s;
-          }
-        }
-        break;
-      }
-
-      default:
-        targetSession = sessions[0];
-    }
-
-    dto.queueSessionId = targetSession.id;
-    return this.joinQueue(dto, userId);
   }
 
   // ==================== Estimation ====================

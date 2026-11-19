@@ -1,3 +1,4 @@
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { AppointmentSlotEntity } from 'src/appointment/entity/appointment_slot.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
@@ -81,13 +82,14 @@ export class AppointmentEntity {
   @Column({ name: 'doctor_id', type: 'uuid', nullable: true })
   doctorId: string;
 
-  @ManyToOne('ServiceUnitEntity', { nullable: true })
-  @JoinColumn({ name: 'service_unit_id' })
-  serviceUnit: any;
+  /** Patient record (resolved from account, phone + name, or created) — the consultation opens on it. */
+  @ManyToOne(() => PatientEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'patient_id' })
+  patient: PatientEntity | null;
 
-  @Index()
-  @Column({ name: 'service_unit_id', type: 'uuid', nullable: true })
-  serviceUnitId: string;
+  @Column({ name: 'patient_id', type: 'uuid', nullable: true })
+  patientId: string | null;
+
 
   @Column({
     type: 'enum',

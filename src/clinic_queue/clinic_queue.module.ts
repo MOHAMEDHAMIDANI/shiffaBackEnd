@@ -1,3 +1,4 @@
+import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
@@ -44,6 +45,7 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
     forwardRef(() => RealtimeModule),
     forwardRef(() => PrescriptionModule),
     forwardRef(() => VisitModule),
+    PatientResolverModule,
   ],
   controllers: [ClinicQueueController],
   providers: [

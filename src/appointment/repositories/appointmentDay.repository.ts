@@ -1,3 +1,4 @@
+import { isBranchOpenOn, isSharedBranch } from 'src/clinic_branch/scheduling-mode';
 import {
   Injectable,
   NotFoundException,
@@ -12,6 +13,7 @@ import {
   MoreThanOrEqual,
   DataSource,
   EntityManager,
+  IsNull,
 } from 'typeorm';
 import { AppointmentEntity } from '../entity/appointment.entity';
 import { AppointmentSlotEntity } from '../entity/appointment_slot.entity';
@@ -117,6 +119,7 @@ export class AppointmentDayRepository {
     date: string,
     branchId?: string,
   ): Promise<AppointmentDayEntity | null> {
+    if (!doctorId) return this.ensureBranchDayWithSlots(clinicId, date, branchId);
     // Normalize date to avoid timezone issues - use local timezone, NOT UTC
     const normalizedDate = new Date(date);
     normalizedDate.setHours(0, 0, 0, 0);
@@ -429,6 +432,19 @@ export class AppointmentDayRepository {
     slotDuration?: string,
     branchId?: string,
   ): Promise<AppointmentDayEntity[]> {
+    // Shared branch book (no doctor): one branch day per date.
+    if (!doctorId) {
+      const days: AppointmentDayEntity[] = [];
+      const cursor = new Date(startDate);
+      cursor.setHours(0, 0, 0, 0);
+      const last = new Date(endDate);
+      while (cursor <= last) {
+        const day = await this.ensureBranchDayWithSlots(clinicId, this.formatDateLocal(cursor), branchId);
+        if (day) days.push(day);
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      return days;
+    }
     // Use transaction to prevent race conditions
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -881,6 +897,78 @@ export class AppointmentDayRepository {
     }
   }
 
+  /**
+   * Shared appointment book of a branch (scheduling mode SHARED): one day per
+   * branch and date, no doctor. Hours and slot length come from the branch;
+   * capacity = patients the facility sees in parallel
+   * (appointmentPreferences.maxPatientsPerSlot): a slot opens every
+   * duration / capacity minutes (min 5), so N patients can book per slot length.
+   */
+  async ensureBranchDayWithSlots(
+    clinicId: string,
+    date: string,
+    branchId?: string,
+  ): Promise<AppointmentDayEntity | null> {
+    if (!branchId) return null;
+    const [branch] = await this.clinicBranchRepository.findByIds([branchId]);
+    if (!branch || !isSharedBranch(branch)) return null;
+    const effectiveClinicId = clinicId || branch.clinicId;
+
+    const normalizedDate = new Date(date);
+    normalizedDate.setHours(0, 0, 0, 0);
+    const isoDate = this.formatDateLocal(normalizedDate);
+    const findExisting = () =>
+      this.appointmentDayRepository
+        .createQueryBuilder('day')
+        .where('day.doctorId IS NULL')
+        .andWhere('day.branchId = :branchId', { branchId })
+        .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
+        .getOne();
+
+    const existing = await findExisting();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (existing || normalizedDate < today) {
+      if (existing) {
+        const n = await this.appointmentSlotRepository.count({ where: { appointmentDayId: existing.id } });
+        if (n === 0) await this.generateSlotsForDay(existing);
+      }
+      return existing ?? null;
+    }
+    if (!isBranchOpenOn(branch.openDays, normalizedDate.getDay())) return null;
+
+    const baseMinutes =
+      this.parseDurationToMinutes(branch.appointmentDuration) ||
+      Number(branch.appointmentPreferences?.defaultSlotDuration) ||
+      30;
+    const capacity = Math.max(1, Number(branch.appointmentPreferences?.maxPatientsPerSlot) || 1);
+    const stepMinutes = Math.max(5, Math.round(baseMinutes / capacity));
+
+    let day: AppointmentDayEntity;
+    try {
+      day = await this.appointmentDayRepository.save(
+        this.appointmentDayRepository.create({
+          doctorId: null as any,
+          clinicId: effectiveClinicId,
+          branchId,
+          date: normalizedDate,
+          startTime: this.normalizeTimeInput(branch.openingTime, '08:00:00'),
+          endTime: this.normalizeTimeInput(branch.closingTime, '17:00:00'),
+          slotDuration: `${stepMinutes} minutes`,
+          maxPatientsPerSlot: 1,
+          breaks: null,
+          isActive: true,
+        }),
+      );
+    } catch (e: any) {
+      if (e?.code !== '23505') throw e;
+      day = await findExisting();
+      if (!day) throw e;
+    }
+    await this.generateSlotsForDay(day);
+    return day;
+  }
+
   async createDay(
     createDayDto: CreateAppointmentDayDto,
   ): Promise<AppointmentDayEntity> {
@@ -957,7 +1045,7 @@ export class AppointmentDayRepository {
     return this.appointmentDayRepository
       .createQueryBuilder('day')
       .leftJoinAndSelect('day.slots', 'slot')
-      .where('day.doctorId = :doctorId', { doctorId })
+      .where(doctorId ? 'day.doctorId = :doctorId' : 'day.doctorId IS NULL', { doctorId })
       .andWhere('day.branchId = :branchId', { branchId })
       .andWhere('day.isActive = :isActive', { isActive: true })
       .andWhere('CAST(day.date AS DATE) = :isoDate', { isoDate })
@@ -971,7 +1059,8 @@ export class AppointmentDayRepository {
     clinicId?: string,
     branchId?: string,
   ): Promise<AppointmentDayEntity[]> {
-    const where: any = { doctorId };
+    // No doctor = the shared branch book (doctor_id IS NULL).
+    const where: any = { doctorId: doctorId ? doctorId : IsNull() };
     if (clinicId) {
       where.clinicId = clinicId;
     }
