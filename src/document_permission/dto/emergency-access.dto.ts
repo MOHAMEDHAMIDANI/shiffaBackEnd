@@ -17,8 +17,9 @@ export class EmergencyAccessDto {
   @IsNotEmpty()
   patientId: string;
 
+  /** Ignored from clients — always the authenticated user (set by the controller). */
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   accessedBy: string;
 
   @IsString()

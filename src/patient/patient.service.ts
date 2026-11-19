@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, In } from 'typeorm';
-import { patientRepository } from './patient.repository';
+import { patientRepository, PatientListStatus } from './patient.repository';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
@@ -41,6 +41,7 @@ import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.reposito
 import { PatientsGateway } from './patients.gateway';
 
 import { EmailChannel } from 'src/notification/channels/email.channel';
+import { hasCareRelation, levelOf, RELATION_VISIBLE_LEVELS } from 'src/document_permission/access-rules';
 
 @Injectable()
 export class PatientService {
@@ -172,16 +173,18 @@ export class PatientService {
     page?: number,
     limit?: number,
     doctorId?: string,
+    status: PatientListStatus = 'active',
   ): Promise<{ data: PatientEntity[]; total?: number }> {
     const branchIds = await this.getClinicBranchIds(clinicId);
 
-    if (page && limit) {
+    if ((page && limit) || status !== 'active') {
       return this.patientRepository.findPatientsByClinicIdPaginated(
         clinicId,
-        page,
-        limit,
+        page || 1,
+        limit || 100,
         doctorId,
         branchIds,
+        status,
       );
     }
 
@@ -350,6 +353,7 @@ export class PatientService {
         address: mergedData.address,
         emergencyContactName: mergedData.emergencyContactName,
         emergencyContactPhone: mergedData.emergencyContactPhone,
+        emergencyContactRelation: mergedData.emergencyContactRelation,
         longitude: mergedData.longitude,
         latitude: mergedData.latitude,
       };
@@ -402,6 +406,10 @@ export class PatientService {
         );
       }
 
+      // Re-point visits, appointments, queue tickets, notes, orders,
+      // treating-doctor links… so nobody loses this patient after the merge.
+      await this.repointPatientReferences(patientId, existingPatient.id);
+
       // Archive the clinic patient record (it's now merged)
       await this.patientRepository.archivePatient(patientId);
 
@@ -415,10 +423,14 @@ export class PatientService {
       userId,
     );
 
-    // Ensure the linked user has the PATIENT role
-    await this.userRepository.update(userId, {
-      role: role_type.PATIENT,
-    });
+    // Promote plain USER accounts to PATIENT. Never downgrade a doctor /
+    // clinic owner / staff account that is also someone's patient.
+    const linkedUser = await this.userRepository.findOneById(userId).catch(() => null);
+    if (!linkedUser || (linkedUser as any).role === role_type.USER) {
+      await this.userRepository.update(userId, {
+        role: role_type.PATIENT,
+      });
+    }
 
     // Add clinic association via junction table
     if (clinicPatient.branchId) {
@@ -496,6 +508,7 @@ export class PatientService {
       address: mergedData.address,
       emergencyContactName: mergedData.emergencyContactName,
       emergencyContactPhone: mergedData.emergencyContactPhone,
+      emergencyContactRelation: mergedData.emergencyContactRelation,
       longitude: mergedData.longitude,
       latitude: mergedData.latitude,
     };
@@ -552,6 +565,8 @@ export class PatientService {
       );
     }
 
+    await this.repointPatientReferences(clinicPatientId, existingPatient.id);
+
     // Archive the clinic patient record
     await this.patientRepository.archivePatient(clinicPatientId);
 
@@ -588,6 +603,7 @@ export class PatientService {
     searchTerm: string,
     limit?: number,
     doctorId?: string,
+    status: PatientListStatus = 'active',
   ): Promise<PatientEntity[]> {
     if (!searchTerm || searchTerm.trim().length === 0) {
       throw new BadRequestException('Search term is required');
@@ -601,6 +617,7 @@ export class PatientService {
       limit || 20,
       doctorId,
       ids,
+      status,
     );
   }
 
@@ -868,6 +885,75 @@ export class PatientService {
    * Helper method to merge patient data
    * Priority: Keep user patient data, fill missing fields from clinic patient
    */
+  /**
+   * Move every row that references `fromPatientId` to `toPatientId`.
+   *
+   * Discovers foreign keys pointing at patient(id) from the catalog so new
+   * tables are covered automatically. Each table runs in its own SAVEPOINT so
+   * a unique-constraint clash on one table (e.g. the same doctor already
+   * linked) never aborts the others. Junction tables with unique keys are
+   * handled explicitly: missing rows are copied, duplicates are dropped.
+   */
+  private async repointPatientReferences(fromPatientId: string, toPatientId: string): Promise<void> {
+    if (!this.dataSource || fromPatientId === toPatientId) return;
+    const qr = this.dataSource.createQueryRunner();
+    await qr.connect();
+    await qr.startTransaction();
+    try {
+      // patient_doctor: copy links the target doesn't have yet, then drop the rest.
+      await qr.query(
+        `INSERT INTO patient_doctor (id, patient_id, doctor_id, branch_id, relationship, "isActive", "linkedAt")
+         SELECT gen_random_uuid(), $2, pd.doctor_id, pd.branch_id, pd.relationship, pd."isActive", pd."linkedAt"
+         FROM patient_doctor pd
+         WHERE pd.patient_id = $1
+           AND NOT EXISTS (
+             SELECT 1 FROM patient_doctor x
+             WHERE x.patient_id = $2 AND x.doctor_id = pd.doctor_id
+               AND x.branch_id IS NOT DISTINCT FROM pd.branch_id
+           )`,
+        [fromPatientId, toPatientId],
+      ).catch((e: any) => this.logger.warn(`repoint patient_doctor: ${e.message}`));
+      await qr.query(`DELETE FROM patient_doctor WHERE patient_id = $1`, [fromPatientId]);
+
+      const fks: { table_name: string; column_name: string }[] = await qr.query(
+        `SELECT cl.relname AS table_name, att.attname AS column_name
+         FROM pg_constraint con
+         JOIN pg_class cl ON cl.oid = con.conrelid
+         JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+         JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY (con.conkey)
+         WHERE con.contype = 'f'
+           AND con.confrelid = 'patient'::regclass
+           AND ns.nspname = current_schema()
+           AND array_length(con.conkey, 1) = 1`,
+      );
+
+      let moved = 0;
+      for (const fk of fks) {
+        if (fk.table_name === 'patient_doctor' || fk.table_name === 'patient_clinic') continue;
+        const sp = `sp_${fk.table_name}_${fk.column_name}`.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 60);
+        await qr.query(`SAVEPOINT ${sp}`);
+        try {
+          const res = await qr.query(
+            `UPDATE "${fk.table_name}" SET "${fk.column_name}" = $2 WHERE "${fk.column_name}" = $1`,
+            [fromPatientId, toPatientId],
+          );
+          moved += Array.isArray(res) ? Number(res[1] ?? 0) : 0;
+          await qr.query(`RELEASE SAVEPOINT ${sp}`);
+        } catch (e: any) {
+          await qr.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+          this.logger.warn(`repoint ${fk.table_name}.${fk.column_name} skipped: ${e.message}`);
+        }
+      }
+      await qr.commitTransaction();
+      this.logger.log(`Re-pointed ${moved} rows from patient ${fromPatientId} to ${toPatientId}`);
+    } catch (e: any) {
+      await qr.rollbackTransaction().catch(() => undefined);
+      this.logger.error(`repointPatientReferences failed (${fromPatientId} -> ${toPatientId}): ${e.message}`);
+    } finally {
+      await qr.release();
+    }
+  }
+
   private mergePatientData(
     userPatient: PatientEntity,
     clinicPatient: PatientEntity,
@@ -1034,8 +1120,8 @@ export class PatientService {
   /**
    * Get all patients associated with a specific doctor (Global View)
    */
-  async getDoctorPatients(doctorId: string): Promise<PatientEntity[]> {
-    return this.patientRepository.findPatientsByDoctorId(doctorId);
+  async getDoctorPatients(doctorId: string, status: PatientListStatus = 'active'): Promise<PatientEntity[]> {
+    return this.patientRepository.findPatientsByDoctorId(doctorId, status);
   }
 
   /**
@@ -1185,6 +1271,16 @@ export class PatientService {
       }
     }
 
+    // Same rule as the /view guard: a care relation (treating doctor or a
+    // visit) unlocks PUBLIC/PRIVATE documents that have no branch.
+    let careRelation = false;
+    if (currentUserId && this.dataSource) {
+      careRelation = await hasCareRelation(this.dataSource.manager, currentUserId, {
+        patientId,
+        patientUserId: patientUserId ?? null,
+      }).catch(() => false);
+    }
+
     const items: any[] = [];
 
     const formatDate = (d: Date | string | null | undefined): string => {
@@ -1246,7 +1342,9 @@ export class PatientService {
       // Documents
       (!allowedTypes || allowedTypes.includes('documents') || allowedTypes.includes('document'))
         ? this.dataSource.getRepository(MedicalDocumentEntity).find({
-            where: patientUserId ? [{ patientId }, { userId: patientUserId }] : [{ patientId }],
+            where: patientUserId
+              ? [{ patientId, isArchived: false }, { userId: patientUserId, isArchived: false }]
+              : [{ patientId, isArchived: false }],
             relations: ['uploader', 'branch', 'branch.clinic'],
             order: { documentDate: 'DESC' },
           }).catch((err) => {
@@ -1574,6 +1672,7 @@ export class PatientService {
             impression: cleanHtml(radResult.impression),
             recommendations: cleanHtml(radResult.recommendations),
             reportPdfUrl: radResult.reportPdfUrl,
+            resultDocumentId: radResult.resultDocumentId ?? null,
             reportStatus: radResult.reportStatus,
             isCritical: radResult.isCritical,
             criticalFindingNote: radResult.criticalFindingNote,
@@ -1590,6 +1689,11 @@ export class PatientService {
           } : null,
           // PATIENT_DOCUMENT_REQUEST result: the uploaded file URL
           documentRequestUrl: docRequest?.uploadedFileUrl || null,
+          // New uploads store the medical document id; older rows a URL/key.
+          documentRequestDocumentId:
+            docRequest?.uploadedFileUrl && /^[0-9a-f-]{36}$/i.test(docRequest.uploadedFileUrl)
+              ? docRequest.uploadedFileUrl
+              : null,
           documentRequestTitle: docRequest?.requestTitle || null,
           documentRequestUploadedAt: docRequest?.uploadedAt || null,
         },
@@ -1639,8 +1743,10 @@ export class PatientService {
       const isPermitted = permittedDocIds.has(doc.id);
       const isPublic = doc.securityLevel === 'PUBLIC';
 
-      // LOCKED: Any non-public document where user is NOT owner and NOT permitted
-      const isLocked = !isPublic && !isOwner && !isPermitted;
+      const relationOpen = !doc.branchId && careRelation && RELATION_VISIBLE_LEVELS.includes(levelOf(doc));
+
+      // LOCKED ⇔ the /view guard would refuse (see document_permission/access-rules.ts)
+      const isLocked = !isPublic && !isOwner && !isPermitted && !relationOpen;
 
       if (isLocked) {
         // LOCKED STUB — Zero sensitive data/URLs, but clear metadata for clinical awareness
@@ -1650,7 +1756,8 @@ export class PatientService {
           date: formatDate(d),
           timestamp: d ? new Date(d).getTime() : 0,
           title: doc.title || 'Document médical externe protégé',
-          summary: cleanHtml(doc.description) || 'Document confidentiel protégé — demande d’accès ou accès d’urgence requis',
+          // No description on locked stubs: it can contain clinical details.
+          summary: '',
           category: doc.documentType,
           status: 'LOCKED',
           visibility: 'LOCKED',
@@ -1666,7 +1773,6 @@ export class PatientService {
             securityLevel: doc.securityLevel,
             fileExtension: doc.fileExtension,
             fileSize: doc.fileSize,
-            description: cleanHtml(doc.description),
             tags: doc.tags || [],
             isLocked: true,
           },
@@ -1692,8 +1798,6 @@ export class PatientService {
           payload: {
             documentId: doc.id,
             documentType: doc.documentType,
-            fileUrl: doc.fileUrl,
-            thumbnailUrl: doc.thumbnailUrl,
             fileSize: doc.fileSize,
             fileExtension: doc.fileExtension,
             securityLevel: doc.securityLevel,

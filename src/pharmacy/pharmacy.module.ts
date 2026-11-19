@@ -70,6 +70,7 @@ import { RxJourneyListeners } from './rx-journey/rx-journey.listeners';
 import { RxRequestNotifier } from './rx-journey/rx-request-notifier';
 import { PatientRxService } from './rx-journey/patient-rx.service';
 import { PatientRxController } from './rx-journey/patient-rx.controller';
+import { DoctorRxController } from './rx-journey/doctor-rx.controller';
 import { PharmacyRxRequestsService } from './rx-journey/pharmacy-rx-requests.service';
 import { PharmacyRxRequestsController } from './rx-journey/pharmacy-rx-requests.controller';
 import { RxRequestScheduler } from './rx-journey/rx-request.scheduler';
@@ -153,7 +154,7 @@ import { PharmacyAnalyticsController } from './analytics/analytics.controller';
     ClinicStaffModule,
     PrescriptionModule,
   ],
-  controllers: [PharmacySettingsController, ProductsController, StockController, ImportController, PurchasingController, CashController, SalesController, DispensingController, PharmacyChatController, PatientRxController, PharmacyRxRequestsController, DeliveriesController, PharmacyAvailabilityController, ChifaController, CreditsController, PatientBalancesController, InventoryController, PharmacyAnalyticsController],
+  controllers: [PharmacySettingsController, ProductsController, StockController, ImportController, PurchasingController, CashController, SalesController, DispensingController, PharmacyChatController, PatientRxController, DoctorRxController, PharmacyRxRequestsController, DeliveriesController, PharmacyAvailabilityController, ChifaController, CreditsController, PatientBalancesController, InventoryController, PharmacyAnalyticsController],
   providers: [
     PharmacyAccessGuard,
     PharmacySequenceService,

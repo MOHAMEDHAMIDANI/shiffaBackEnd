@@ -61,6 +61,12 @@ export class PublicPharmacyInfoDto {
   chifaEnabled: boolean;
 }
 
+export class PublicDepartmentDto {
+  id: string;
+  name: string;
+  facilityType: string;
+}
+
 export class PublicBranchProfileDto {
   id: string;
   address: string;
@@ -81,6 +87,10 @@ export class PublicBranchProfileDto {
   bannerImageUrl: string | null;
   services: BranchService[] | null;
   appointmentPreferences: AppointmentPreferences | null;
+  /** PER_DOCTOR: pick a doctor to book / queue. SHARED: one book + one queue for the branch. */
+  schedulingMode?: 'PER_DOCTOR' | 'SHARED';
+  /** Public queue options. */
+  queue?: { onlineJoinEnabled: boolean; maxQueueSize: number | null };
   clinic: PublicBranchClinicDto;
   siblingBranches: PublicSiblingBranchDto[];
   doctors: PublicBranchDoctorDto[];
@@ -88,6 +98,10 @@ export class PublicBranchProfileDto {
   faqs?: ClinicFAQ[];
   avgTime: string | null;
   pharmacy?: PublicPharmacyInfoDto | null;
+  /** Internal departments (radiology, lab, pharmacy) of this facility, for the "Departments" section. */
+  departments?: PublicDepartmentDto[];
+  /** Set when this facility is an internal department: the facility it belongs to. */
+  parent?: { id: string; name: string; subdomain: string; logoImageUrl: string | null } | null;
   /** Public position of the branch (map + directions on the public page) */
   latitude?: number | null;
   longitude?: number | null;

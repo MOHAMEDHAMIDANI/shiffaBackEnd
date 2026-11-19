@@ -101,6 +101,17 @@ export class DoctorEntity {
   @Column({ type: 'varchar', length: 50, nullable: true })
   ordreNumber: string | null;
 
+  /**
+   * Handwritten signature and stamp images printed on documents the doctor
+   * signs electronically (radiology reports, letters, prescriptions).
+   * Object keys in the private `medoc` bucket, never public URLs.
+   */
+  @Column({ type: 'varchar', length: 300, nullable: true, name: 'signature_image_key', select: false })
+  signatureImageKey: string | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true, name: 'stamp_image_key', select: false })
+  stampImageKey: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

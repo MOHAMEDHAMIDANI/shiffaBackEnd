@@ -62,6 +62,7 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
       { name: 'cron-leave-annual-renewal', cron: '0 2 * * *' }, // 2 AM daily (anniversary-based renewal for doctors & staff)
       { name: 'cron-pharmacy-expiry-scan', cron: '0 2 * * *' }, // 2 AM daily — mark expired lots, expiry digest
       { name: 'cron-pharmacy-rx-request-expiry', cron: '*/5 * * * *' }, // every 5 min — expire unanswered / uncollected patient requests
+      { name: 'cron-dicom-agent-offline-check', cron: '*/5 * * * *' }, // every 5 min — mark silent DICOM gateways OFFLINE and alert owners
       { name: 'cron-pharmacy-credit-reminders', cron: '0 10 * * *' }, // 10 AM daily — SMS reminders for customer credit (when enabled)
     ];
 

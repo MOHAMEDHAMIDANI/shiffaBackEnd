@@ -4,9 +4,10 @@ import { PharmacyContext } from '../common/pharmacy-access.guard';
 import { buildExport } from '../common/export.util';
 import { PharmacySettingsService } from '../settings/pharmacy-settings.service';
 import { PharmacyLotEntity } from '../products/entity/pharmacy-lot.entity';
+import { PharmacyProductEntity } from '../products/entity/pharmacy-product.entity';
 import { StockLedgerService } from './stock-ledger.service';
 import { MovementSourceType, MovementType } from './entity/pharmacy-stock-movement.entity';
-import { MovementQueryDto, StockAdjustmentDto, StockTransferDto } from './dto/stock.dto';
+import { MovementQueryDto, StockAddDto, StockAdjustmentDto, StockTransferDto } from './dto/stock.dto';
 
 const OUT_ADJUSTMENTS = new Set<string>([
   MovementType.ADJUSTMENT_OUT,
@@ -183,6 +184,37 @@ export class StockService {
         reason: dto.reason,
       }),
     ctx.branchId,);
+  }
+
+  /**
+   * Stock already in the pharmacy, entered without a supplier order (first
+   * setup, or boxes found later): a new lot (batch, expiry) booked as
+   * OPENING_BALANCE in the ledger. Unit cost defaults to the product cost.
+   */
+  async addStock(ctx: PharmacyContext, dto: StockAddDto) {
+    return this.ledger.transaction(async (tx) => {
+      const product = await tx.manager.findOne(PharmacyProductEntity, { where: { id: dto.productId, clinicId: ctx.clinicId } });
+      if (!product) throw new BadRequestException('Product not found');
+      const unitCost =
+        dto.purchasePrice ?? (Number(product.averageCost) || Number(product.purchasePriceHT) || 0);
+      return this.ledger.in(tx, {
+        clinicId: ctx.clinicId,
+        userId: ctx.userId,
+        type: MovementType.OPENING_BALANCE,
+        source: { type: MovementSourceType.MANUAL },
+        productId: product.id,
+        qty: dto.qty,
+        unitCost,
+        newLot: {
+          batchNumber: dto.batchNumber?.trim() || null,
+          expiryDate: dto.expiryDate || null,
+          purchasePrice: unitCost,
+          ppaOnBox: dto.ppaOnBox ?? null,
+          branchId: ctx.branchId ?? null,
+        },
+        reason: dto.reason?.trim() || null,
+      });
+    }, ctx.branchId);
   }
 
   /** Moves units of a lot to another branch (TRANSFER_OUT + TRANSFER_IN). */

@@ -34,6 +34,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { Public } from 'src/common/decorators';
+import { ForbiddenException } from '@nestjs/common';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @ApiTags('Clinic Queue')
 @Controller('clinic-queue')
@@ -44,7 +46,21 @@ export class ClinicQueueController {
     private readonly analyticsService: QueueAnalyticsService,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    private readonly access: PatientAccessService,
   ) {}
+
+  /** Shared-queue routes: caller must work at the facility of the branch. */
+  private async assertBranchStaff(req: Request, branchId: string) {
+    if (!(await this.access.canAccessClinic(req['user'], branchId))) {
+      throw new ForbiddenException('You do not work at this facility');
+    }
+  }
+
+  private async assertTicketStaff(req: Request, ticketId: string) {
+    const t = await this.queueService.getTicket(ticketId);
+    if (!t) throw new ForbiddenException('Ticket not found');
+    await this.assertBranchStaff(req, t.queueSession?.branchId);
+  }
 
   // ==================== Session Endpoints ====================
 
@@ -170,8 +186,64 @@ export class ClinicQueueController {
     role_type.CLINIC_OWNER,
   )
   @ApiOperation({ summary: 'Start service for called patient' })
-  startService(@Param('id') id: string) {
-    return this.queueService.startService(id);
+  startService(@Req() req: Request, @Param('id') id: string) {
+    return this.queueService.startService(id, req['user']?.sub);
+  }
+
+  // ==================== Shared (branch) queue ====================
+
+  /** How a branch schedules: PER_DOCTOR (pick a doctor) or SHARED (one queue + one book). */
+  @Get('branch/:branchId/mode')
+  @Public()
+  async getBranchMode(@Param('branchId') branchId: string) {
+    const b = await this.branchRepo.findOne({
+      where: { id: branchId },
+      select: ['id', 'schedulingMode', 'branchQueueSettings'] as any,
+    });
+    return {
+      branchId,
+      schedulingMode: b?.schedulingMode ?? 'PER_DOCTOR',
+      onlineJoinEnabled: b?.branchQueueSettings?.onlineJoinEnabled !== false,
+      maxQueueSize: b?.branchQueueSettings?.maxQueueSize ?? null,
+    };
+  }
+
+  @Get('branch/:branchId/shared')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue of a branch for today (with tickets)' })
+  async getBranchShared(@Req() req: Request, @Param('branchId') branchId: string) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.getBranchQueueToday(branchId, req['user']?.sub);
+  }
+
+  @Post('branch/:branchId/call-next')
+  @HttpCode(200)
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue: take the next patient (doctor = caller or body.doctorId)' })
+  async callNextShared(@Req() req: Request, @Param('branchId') branchId: string, @Body() body: { doctorId?: string; anyDoctor?: boolean }) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.callNextShared(branchId, req['user'].sub, body?.doctorId || null, !!body?.anyDoctor);
+  }
+
+  @Patch('ticket/:id/assign')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue: assign a waiting ticket to a doctor (null releases it)' })
+  async assignTicket(@Req() req: Request, @Param('id') id: string, @Body() body: { doctorId?: string | null }) {
+    await this.assertTicketStaff(req, id);
+    return this.queueService.assignTicket(id, body?.doctorId || null);
+  }
+
+  @Post('ticket/:id/patient')
+  @HttpCode(200)
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Link the ticket to its patient record (found or created)' })
+  async ensureTicketPatient(@Req() req: Request, @Param('id') id: string) {
+    await this.assertTicketStaff(req, id);
+    return this.queueService.ensureTicketPatient(id);
   }
 
   @Patch('ticket/:id/complete')
@@ -370,7 +442,7 @@ export class ClinicQueueController {
 
   @Patch('branch-settings/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Update branch queue settings' })
   async updateBranchSettings(
     @Param('branchId') branchId: string,

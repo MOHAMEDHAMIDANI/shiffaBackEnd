@@ -1,3 +1,4 @@
+import { applySchedulingSettings } from './scheduling-mode';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
@@ -105,6 +106,8 @@ export class ClinicBranchRepository {
       appointmentPreferences,
       rating,
       ratingCount,
+      schedulingMode,
+      branchQueueSettings,
     } = updateBranchDto;
 
     const safeOpening = this.normalizeTime(openingTime);
@@ -131,6 +134,7 @@ export class ClinicBranchRepository {
       rating: rating ?? existingBranch.rating,
       ratingCount: ratingCount ?? existingBranch.ratingCount,
     });
+    applySchedulingSettings(existingBranch, { schedulingMode, branchQueueSettings });
     return this.clinicBranchRepository.save(existingBranch);
   }
   async removeBranch(branchId: string): Promise<boolean> {

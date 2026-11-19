@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { DocumentPermissionEntity } from './entity/document_permission.entity';
 
 @Injectable()
@@ -36,12 +36,15 @@ export class DocumentPermissionRepository {
     granteeId: string,
     documentId: string,
   ): Promise<DocumentPermissionEntity | null> {
+    // Newest non-expired active grant (several can coexist: emergency + approved).
     return this.documentPermissionRepository.findOne({
       where: {
         granteeId,
         documentId,
         isActive: true,
+        expiresAt: MoreThan(new Date()),
       },
+      order: { grantedAt: 'DESC' },
     });
   }
 
@@ -49,15 +52,23 @@ export class DocumentPermissionRepository {
     granteeId: string,
     documentId: string,
   ): Promise<boolean> {
+    // Only an explicit revocation counts — expired grants have revokedAt = NULL.
     const revoked = await this.documentPermissionRepository.findOne({
       where: {
         granteeId,
         documentId,
         isActive: false,
+        revokedAt: Not(IsNull()),
       },
       order: { revokedAt: 'DESC' },
     });
-    return !!revoked?.revokedAt;
+    if (!revoked) return false;
+    // A newer grant after the revocation supersedes it.
+    const newer = await this.documentPermissionRepository.findOne({
+      where: { granteeId, documentId, grantedAt: MoreThan(revoked.revokedAt) },
+      select: ['id'],
+    });
+    return !newer;
   }
 
   async findByGrantee(granteeId: string): Promise<DocumentPermissionEntity[]> {

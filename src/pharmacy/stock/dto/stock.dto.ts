@@ -55,3 +55,25 @@ export class MovementQueryDto {
   @ApiPropertyOptional({ default: 50 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @ApiPropertyOptional({ enum: ['csv', 'xlsx', 'pdf'] }) @IsOptional() @IsIn(['csv', 'xlsx', 'pdf']) format?: 'csv' | 'xlsx' | 'pdf';
 }
+
+/**
+ * Stock already on the shelves (or found later), entered without a supplier
+ * order: creates a lot with its batch / expiry and books an OPENING_BALANCE.
+ */
+export class StockAddDto {
+  @ApiProperty() @IsUUID() productId: string;
+
+  @ApiProperty({ minimum: 1 }) @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000) qty: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(60) batchNumber?: string;
+
+  @ApiPropertyOptional({ description: 'YYYY-MM-DD' }) @IsOptional() @IsDateString() expiryDate?: string;
+
+  @ApiPropertyOptional({ description: 'Unit purchase price (defaults to the product cost)' })
+  @IsOptional() @Type(() => Number) @Min(0) @Max(10_000_000) purchasePrice?: number;
+
+  @ApiPropertyOptional({ description: 'Price printed on the box (PPA)' })
+  @IsOptional() @Type(() => Number) @Min(0) @Max(10_000_000) ppaOnBox?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) reason?: string;
+}

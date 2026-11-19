@@ -1,3 +1,5 @@
+import { BranchScheduleListener } from './listeners/branch-schedule.listener';
+import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -42,6 +44,7 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
 
 @Module({
   imports: [
+    PatientResolverModule,
     ConfigModule,
     TypeOrmModule.forFeature([
       AppointmentEntity,
@@ -83,6 +86,7 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
     RecurringAppointmentScheduler,
     AppointmentReminderWorker,
     ScheduleResetService,
+    BranchScheduleListener,
     RecurringGenerationService,
     ScheduleResetWorker,
   ],

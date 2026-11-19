@@ -23,8 +23,9 @@ export class FileAttachmentEntity {
   @JoinColumn({ name: 'message_id' })
   message: MessageEntity;
 
-  @Column({ name: 'message_id' })
-  messageId: string;
+  /** Null until the message that carries the upload is sent. */
+  @Column({ name: 'message_id', type: 'uuid', nullable: true })
+  messageId: string | null;
 
   @ManyToOne(() => ConversationEntity)
   @JoinColumn({ name: 'conversation_id' })
@@ -86,6 +87,10 @@ export class FileAttachmentEntity {
 
   @Column({ type: 'text', nullable: true })
   encryptionKeyId: string;
+
+  /** AES-GCM metadata (iv, authTag, key version) of the stored object. */
+  @Column({ type: 'jsonb', nullable: true })
+  encryptionMetadata: Record<string, any> | null;
 
   @Column({ type: 'integer', default: 0 })
   downloadCount: number;

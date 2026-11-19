@@ -38,14 +38,17 @@ import {
   ApproveRefundDto,
 } from './dto/billing.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { GetUserId } from 'src/common/decorators/user.decorator';
 import {
-  GetUserClinicId,
-  GetUserId,
-} from 'src/common/decorators/user.decorator';
+  BillingClinicGuard,
+  BillingClinicId,
+  BillingNoFacility,
+  BillingPlatformAdmin,
+} from './billing-clinic.guard';
 
 @ApiTags('Billing')
 @ApiBearerAuth()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, BillingClinicGuard)
 @Controller('billing')
 export class BillingController {
   constructor(
@@ -76,7 +79,7 @@ export class BillingController {
 
   @Get('reports/revenue')
   async getRevenueReport(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
@@ -95,7 +98,7 @@ export class BillingController {
 
   @Get('reports/aging')
   async getAgingReport(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
@@ -106,7 +109,7 @@ export class BillingController {
 
   @Get('reports/collections')
   async getCollectionsReport(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('startDate') start: string,
     @Query('endDate') end: string,
@@ -125,7 +128,7 @@ export class BillingController {
 
   @Get('reports/date-range')
   async getInvoiceDateRange(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
@@ -140,7 +143,7 @@ export class BillingController {
 
   @Get('reports/doctors')
   async getDoctorPerformanceReport(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('startDate') startDate?: string,
@@ -161,7 +164,7 @@ export class BillingController {
 
   @Get('reports/patients')
   async getPatientBalanceReport(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('branchId') branchId?: string,
     @Query('doctorId') doctorId?: string,
@@ -177,6 +180,7 @@ export class BillingController {
   // ─── Invoices ─────────────────────────────────────────────────────────────
 
   @Get('my-invoices')
+  @BillingNoFacility()
   async getMyInvoices(
     @GetUserId() userId: string,
     @Query('branchId') branchId?: string,
@@ -196,18 +200,20 @@ export class BillingController {
   }
 
   @Get('invoices/:id/pdf')
+  @BillingNoFacility()
   async getInvoicePdf(
-    @GetUserClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
     @Res() res,
   ) {
-    let invoice: InvoiceEntity;
-    if (clinicId) {
-      invoice = await this.billingService.findInvoice(clinicId, id);
-    } else {
-      invoice = await this.billingService.findInvoiceById(id);
-      // Verify patient access
+    // Staff of the invoice's facility, or the patient the invoice is for.
+    const invoice: InvoiceEntity = await this.billingService.findInvoiceById(id);
+    const isStaff = await this.patientAccessService.canAccessClinic(
+      req.user,
+      invoice.clinicId,
+    );
+    if (!isStaff) {
       const patient = await this.patientRepo.findOne({
         where: { userId },
         select: ['id'],
@@ -238,7 +244,7 @@ export class BillingController {
 
   @Post('invoices/:id/pdf/regenerate')
   async regenerateInvoicePdf(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     const invoice = await this.billingService.findInvoice(clinicId, id);
@@ -249,7 +255,7 @@ export class BillingController {
 
   @Post('invoices')
   async createInvoice(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Body() dto: CreateInvoiceDto,
     @Req() req: any,
@@ -257,7 +263,8 @@ export class BillingController {
     const cid = clinicId || dto.clinicId;
     await this.verifyClinicAccess(req.user, cid);
     if (dto.patientId) {
-      const canAccess = await this.patientAccessService.canClinicalPatient(
+      // Front desk / cashier staff bill patients of their facility.
+      const canAccess = await this.patientAccessService.canReadPatient(
         req.user,
         dto.patientId,
       );
@@ -272,7 +279,7 @@ export class BillingController {
 
   @Get('invoices')
   async findInvoices(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Req() req: any,
     @Query('patientId') patientId?: string,
     @Query('doctorId') doctorId?: string,
@@ -304,7 +311,7 @@ export class BillingController {
 
   @Get('invoices/:id')
   async findInvoice(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: any,
   ) {
@@ -314,7 +321,7 @@ export class BillingController {
 
   @Patch('invoices/:id')
   updateInvoice(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateInvoiceDto,
@@ -326,7 +333,7 @@ export class BillingController {
 
   @Post('invoices/:id/cancel')
   cancelInvoice(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body('reason') reason: string,
@@ -338,7 +345,7 @@ export class BillingController {
 
   @Post('invoices/:id/finalize')
   finalizeInvoice(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
@@ -347,7 +354,7 @@ export class BillingController {
 
   @Post('invoices/:id/items')
   addItem(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddInvoiceItemDto,
   ) {
@@ -356,7 +363,7 @@ export class BillingController {
 
   @Delete('invoices/:id/items/:itemId')
   removeItem(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('itemId', ParseUUIDPipe) itemId: string,
   ) {
@@ -366,7 +373,7 @@ export class BillingController {
   @Patch('invoices/:id/finalize')
   @HttpCode(HttpStatus.OK)
   finalize(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
@@ -375,7 +382,7 @@ export class BillingController {
 
   @Post('invoices/:id/payments')
   recordPayment(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RecordPaymentDto,
@@ -385,7 +392,7 @@ export class BillingController {
 
   @Get('invoices/:id/payments')
   getPayments(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.billingService.getPayments(clinicId, id);
@@ -395,7 +402,7 @@ export class BillingController {
 
   @Post('refunds')
   createRefund(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Body() dto: CreateRefundDto,
   ) {
@@ -404,7 +411,7 @@ export class BillingController {
 
   @Patch('refunds/:id/approve')
   approveRefund(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
@@ -413,7 +420,7 @@ export class BillingController {
 
   @Patch('refunds/:id/reject')
   rejectRefund(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Body('notes') notes: string,
@@ -423,7 +430,7 @@ export class BillingController {
 
   @Get('refunds')
   getRefunds(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Query('invoiceId') invoiceId?: string,
   ) {
     return this.billingService.getRefunds(clinicId, invoiceId);
@@ -433,7 +440,7 @@ export class BillingController {
 
   @Post('price-list')
   createPriceListItem(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @GetUserId() userId: string,
     @Body() dto: CreatePriceListDto,
   ) {
@@ -448,7 +455,7 @@ export class BillingController {
 
   @Get('price-list')
   getPriceList(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Query('branchId') branchId?: string,
     @Query('clinicId') queryClinicId?: string,
   ) {
@@ -460,13 +467,14 @@ export class BillingController {
   // ─── Insurance & Corporate ─────────────────────────────────────────────────
 
   @Get('insurance-providers')
+  @BillingNoFacility()
   getInsuranceProviders() {
     return this.billingService.getInsuranceProviders();
   }
 
   @Get('corporate-accounts')
   getCorporateAccounts(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Query('clinicId') queryClinicId?: string,
   ) {
     const cid = clinicId || queryClinicId;
@@ -475,11 +483,13 @@ export class BillingController {
   }
 
   @Post('insurance-providers')
+  @BillingPlatformAdmin()
   createInsuranceProvider(@Body() dto: CreateInsuranceProviderDto) {
     return this.billingService.createInsuranceProvider(dto);
   }
 
   @Post('insurance-providers/:id/plans')
+  @BillingPlatformAdmin()
   createInsurancePlan(
     @Param('id') providerId: string,
     @Body() dto: CreateInsurancePlanDto,
@@ -489,7 +499,7 @@ export class BillingController {
 
   @Post('corporate-accounts')
   createCorporateAccount(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Body() dto: CreateCorporateAccountDto,
   ) {
     const cid = clinicId || dto.clinicId;
@@ -505,7 +515,7 @@ export class BillingController {
 
   @Delete('price-list/:id')
   deletePriceListItem(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('clinicId') queryClinicId?: string,
   ) {
@@ -519,11 +529,13 @@ export class BillingController {
   }
 
   @Delete('insurance-providers/:id')
+  @BillingPlatformAdmin()
   deleteInsuranceProvider(@Param('id', ParseUUIDPipe) id: string) {
     return this.billingService.deleteInsuranceProvider(id);
   }
 
   @Delete('insurance-providers/:providerId/plans/:id')
+  @BillingPlatformAdmin()
   deleteInsurancePlan(
     @Param('providerId', ParseUUIDPipe) providerId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -533,7 +545,7 @@ export class BillingController {
 
   @Delete('corporate-accounts/:id')
   deleteCorporateAccount(
-    @GetUserClinicId() clinicId: string,
+    @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('clinicId') queryClinicId?: string,
   ) {

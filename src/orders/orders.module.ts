@@ -16,7 +16,6 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientModule } from 'src/patient/patient.module';
 
-import { DicomWorklistService } from './dicom-worklist.service';
 import { ReportTemplateService } from './report-template.service';
 import { ReportTemplateController } from './report-template.controller';
 import { ChatSystemModule } from 'src/chat_message/chat_system.module';
@@ -25,6 +24,11 @@ import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
 import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
 import { SigningModule } from 'src/common/signing/signing.module';
 import { VisitEntity } from 'src/visit/entity/visit.entity';
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
+import { StorageModule } from 'src/storage/storage.module';
+import { DoctorSignatureAssetsService } from 'src/doctor/doctor-signature-assets.service';
+import { RadiologyReportPdfService } from './services/radiology-report-pdf.service';
+import { RadiologyVerifyController } from './radiology-verify.controller';
 
 @Module({
   imports: [
@@ -41,21 +45,25 @@ import { VisitEntity } from 'src/visit/entity/visit.entity';
       PatientEntity,
       UserEntity,
       VisitEntity,
+      DoctorEntity,
     ]),
     forwardRef(() => PatientModule),
     ChatSystemModule,
     PrescriptionPrintConfigModule,
     ConfigModule,
     SigningModule,
+    StorageModule,
   ],
   providers: [
     OrdersService,
-    DicomWorklistService,
     ReportTemplateService,
     QrBarcodeService,
     AncillaryOrderPdfService,
+    RadiologyReportPdfService,
+    // Reads the signer's stamp/signature images (private storage) for the PDF.
+    DoctorSignatureAssetsService,
   ],
-  controllers: [OrdersController, ReportTemplateController],
-  exports: [OrdersService, DicomWorklistService, AncillaryOrderPdfService],
+  controllers: [OrdersController, ReportTemplateController, RadiologyVerifyController],
+  exports: [OrdersService, AncillaryOrderPdfService],
 })
 export class OrdersModule {}

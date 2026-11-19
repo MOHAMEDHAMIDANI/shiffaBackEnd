@@ -16,3 +16,13 @@ postman
 .DS_Store
 docker-compose*.yml
 Dockerfile
+# Imaging gateway bundle: ship the files, never local dev state or secrets
+shiffa-dicom-agent/node_modules
+shiffa-dicom-agent/data
+shiffa-dicom-agent/.env
+shiffa-dicom-agent/config.json
+shiffa-dicom-agent/*.db
+
+# Windows app build cache (the built installer in windows/dist is shipped)
+shiffa-dicom-agent/windows/.cache
+shiffa-dicom-agent/windows/stage

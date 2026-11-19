@@ -126,11 +126,4 @@ export class ClinicStaffEntity {
   })
   roles: StaffAssignmentRoleEntity[];
 
-  @ManyToOne('ServiceUnitEntity', { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'service_unit_id' })
-  serviceUnit: any;
-
-  @Index()
-  @Column({ name: 'service_unit_id', nullable: true })
-  serviceUnitId: string;
 }

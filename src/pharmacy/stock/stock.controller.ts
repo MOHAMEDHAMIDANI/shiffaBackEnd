@@ -9,7 +9,7 @@ import {
   PharmacyPermission,
 } from '../common/pharmacy-access.guard';
 import { StockService } from './stock.service';
-import { MovementQueryDto, StockAdjustmentDto, StockTransferDto } from './dto/stock.dto';
+import { MovementQueryDto, StockAddDto, StockAdjustmentDto, StockTransferDto } from './dto/stock.dto';
 
 /** Stock overview, movement ledger, adjustments (XpertPharm plan step 03). */
 @ApiTags('Pharmacy · Stock')
@@ -42,6 +42,13 @@ export class StockController {
   @PharmacyPermission(P.MANAGE_PHARMACY_STOCK)
   adjust(@PharmacyCtx() ctx: PharmacyContext, @Body() dto: StockAdjustmentDto) {
     return this.service.adjust(ctx, dto);
+  }
+
+  /** Stock already on the shelves, without a supplier order (opening balance). */
+  @Post('add')
+  @PharmacyPermission(P.MANAGE_PHARMACY_STOCK)
+  add(@PharmacyCtx() ctx: PharmacyContext, @Body() dto: StockAddDto) {
+    return this.service.addStock(ctx, dto);
   }
 
   @Post('transfers')

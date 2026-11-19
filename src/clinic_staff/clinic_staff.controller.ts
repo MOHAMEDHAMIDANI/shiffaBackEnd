@@ -251,9 +251,10 @@ export class ClinicStaffController {
   @ApiOperation({ summary: 'Get schedules for all staff members in a clinic' })
   async getClinicSchedules(
     @Param('clinicId') clinicId: string,
+    @Req() req: Request,
     @Query('branchId') branchId?: string,
   ) {
-    return this.staffService.getClinicSchedules(clinicId, branchId);
+    return this.staffService.getClinicSchedules(clinicId, branchId, (req as any).user.sub);
   }
 
   @Get('schedule/:staffId')
@@ -261,8 +262,8 @@ export class ClinicStaffController {
   // No explicit granular permission here because users can view their own schedule.
   // The service layer might enforce further checks if a user tries to view someone else's.
   @ApiOperation({ summary: 'Get schedule for a specific staff member' })
-  async getStaffSchedule(@Param('staffId') staffId: string) {
-    return this.staffService.getStaffSchedule(staffId);
+  async getStaffSchedule(@Param('staffId') staffId: string, @Req() req: Request) {
+    return this.staffService.getStaffSchedule(staffId, (req as any).user.sub);
   }
 
 

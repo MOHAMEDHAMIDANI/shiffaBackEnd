@@ -58,6 +58,19 @@ export class JoinQueueDto {
   @MaxLength(100)
   patientName?: string;
 
+  /** Walk-in first name (preferred over splitting patientName). */
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  @MaxLength(60)
+  patientFirstName?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  @MaxLength(60)
+  patientLastName?: string;
+
   @ApiPropertyOptional({ description: 'Walk-in patient phone' })
   @IsOptional()
   @NormalizeAlgerianPhone()

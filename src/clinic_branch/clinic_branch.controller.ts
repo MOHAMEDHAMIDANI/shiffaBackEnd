@@ -45,6 +45,16 @@ export class ClinicBranchController {
     return this.service.getPublicBranchProfile(id);
   }
 
+  /** Public — page data of an internal department, under its parent's subdomain. */
+  @Get('public/clinic/:subdomain/departments/:id')
+  @Public()
+  getPublicDepartment(
+    @Param('subdomain') subdomain: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<PublicBranchProfileDto> {
+    return this.service.getPublicDepartmentProfile(subdomain, id);
+  }
+
   /** Public — returns clinic portfolio page data by clinic subdomain. */
   @Get('public/clinic/:subdomain')
   @Public()

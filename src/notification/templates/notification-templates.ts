@@ -10,6 +10,21 @@ export interface NotificationTemplate {
 export type LanguageTemplates = Record<string, NotificationTemplate>;
 
 export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
+  // ==================== Orders: radiology request taken over by another center ====================
+  'order.transferred': {
+    ar: {
+      title: 'تغيّر مركز الأشعة',
+      body: 'سيُجرى الفحص {{accessionNumber}} في {{centerName}}. سيصلك التقرير كالمعتاد.',
+    },
+    fr: {
+      title: 'Examen pris en charge par un autre centre',
+      body: "L'examen {{accessionNumber}} sera réalisé à {{centerName}}. Le compte rendu vous parviendra comme d'habitude.",
+    },
+    en: {
+      title: 'Exam moved to another center',
+      body: 'Exam {{accessionNumber}} will be done at {{centerName}}. The report will reach you as usual.',
+    },
+  },
   // ==================== Queue: Ticket Added (Doctor Notification) ====================
   'queue.ticket.added': {
     ar: {
@@ -488,6 +503,62 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       title: 'Permission Revoked',
       body: 'Your access to a medical document has been revoked',
     },
+  },
+
+  'referral.received': {
+    ar: { title: 'إحالة جديدة', body: 'أحال إليك {{fromName}} المريض {{patientName}} — {{reason}}' },
+    fr: { title: 'Nouvelle orientation', body: '{{fromName}} vous adresse {{patientName}} — {{reason}}' },
+    en: { title: 'New referral', body: '{{fromName}} referred {{patientName}} to you — {{reason}}' },
+  },
+  'referral.accepted': {
+    ar: { title: 'تم قبول الإحالة', body: 'قبل {{toName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation acceptée', body: '{{toName}} a accepté l’orientation de {{patientName}}' },
+    en: { title: 'Referral accepted', body: '{{toName}} accepted the referral of {{patientName}}' },
+  },
+  'referral.declined': {
+    ar: { title: 'تم رفض الإحالة', body: 'رفض {{toName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation refusée', body: '{{toName}} a décliné l’orientation de {{patientName}}' },
+    en: { title: 'Referral declined', body: '{{toName}} declined the referral of {{patientName}}' },
+  },
+  'referral.completed': {
+    ar: { title: 'اكتملت الإحالة', body: 'أنهى {{toName}} متابعة المريض {{patientName}}' },
+    fr: { title: 'Orientation terminée', body: '{{toName}} a terminé la prise en charge de {{patientName}}' },
+    en: { title: 'Referral completed', body: '{{toName}} completed the referral of {{patientName}}' },
+  },
+  'referral.cancelled': {
+    ar: { title: 'أُلغيت الإحالة', body: 'ألغى {{fromName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation annulée', body: '{{fromName}} a annulé l’orientation de {{patientName}}' },
+    en: { title: 'Referral cancelled', body: '{{fromName}} cancelled the referral of {{patientName}}' },
+  },
+  'referral.patient_informed': {
+    ar: { title: 'تمت إحالتك إلى طبيب', body: 'أحالك {{fromName}} إلى {{toName}}. تمت مشاركة المستندات اللازمة معه.' },
+    fr: { title: 'Vous avez été orienté', body: '{{fromName}} vous a orienté vers {{toName}}. Les documents utiles lui ont été partagés.' },
+    en: { title: 'You were referred', body: '{{fromName}} referred you to {{toName}}. The relevant documents were shared with them.' },
+  },
+  'document.access_requested': {
+    ar: { title: 'طلب وصول إلى ملفك', body: '{{requesterName}} يطلب الوصول إلى {{count}} مستند(ات) من ملفك الطبي' },
+    fr: { title: "Demande d'accès à votre dossier", body: "{{requesterName}} demande l'accès à {{count}} document(s) de votre dossier" },
+    en: { title: 'Access request', body: '{{requesterName}} is asking to access {{count}} document(s) in your record' },
+  },
+  'document.access_approved': {
+    ar: { title: 'تمت الموافقة على طلبك', body: 'وافق {{responderName}} على الوصول إلى {{count}} مستند(ات)' },
+    fr: { title: 'Accès accordé', body: "{{responderName}} a accordé l'accès à {{count}} document(s)" },
+    en: { title: 'Access granted', body: '{{responderName}} granted access to {{count}} document(s)' },
+  },
+  'document.access_denied': {
+    ar: { title: 'تم رفض طلبك', body: 'رفض {{responderName}} طلب الوصول إلى المستندات' },
+    fr: { title: 'Accès refusé', body: "{{responderName}} a refusé la demande d'accès" },
+    en: { title: 'Access denied', body: '{{responderName}} declined the access request' },
+  },
+  'document.access_revoked': {
+    ar: { title: 'إلغاء صلاحية', body: 'تم إلغاء وصولك إلى «{{documentTitle}}»' },
+    fr: { title: 'Accès révoqué', body: "Votre accès à « {{documentTitle}} » a été révoqué" },
+    en: { title: 'Access revoked', body: 'Your access to "{{documentTitle}}" was revoked' },
+  },
+  'document.emergency_access': {
+    ar: { title: 'وصول طارئ إلى ملفك', body: 'فتح {{accessorName}} {{count}} مستند(ات) من ملفك في إطار وصول طارئ' },
+    fr: { title: "Accès d'urgence à votre dossier", body: "{{accessorName}} a ouvert {{count}} document(s) de votre dossier en accès d'urgence" },
+    en: { title: 'Emergency access to your record', body: '{{accessorName}} opened {{count}} document(s) of your record under emergency access' },
   },
 
   // ==================== Doctor ====================

@@ -128,7 +128,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     const conversationId =
       typeof data === 'string' ? data : data?.conversationId;
-    if (conversationId) {
+    // Members only: joining a room means receiving every message in it.
+    if (conversationId && client.data.userId && (await this.conversationService.isMember(conversationId, client.data.userId))) {
       client.join(`conversation:${conversationId}`);
     }
   }
@@ -156,7 +157,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       userName?: string;
     },
   ) {
-    await this.typingService.startTyping(data);
+    const userId = client.data.userId;
+    if (!userId || !data?.conversationId) return;
+    if (!(await this.conversationService.isMember(data.conversationId, userId))) return;
+    await this.typingService.startTyping({ ...data, userId });
   }
 
   @SubscribeMessage('typing_stop')
@@ -164,7 +168,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { conversationId: string; userId: string },
   ) {
-    await this.typingService.stopTyping(data);
+    const userId = client.data.userId;
+    if (!userId || !data?.conversationId) return;
+    await this.typingService.stopTyping({ ...data, userId });
   }
 
   @SubscribeMessage('mark_as_read')
@@ -178,12 +184,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       messageIds?: string[];
     },
   ) {
-    await this.messageService.markAsRead({
-      conversationId: data.conversationId,
-      userId: data.userId,
-      userType: data.userType as ParticipantType,
-      messageIds: data.messageIds,
-    });
+    const userId = client.data.userId;
+    if (!userId || !data?.conversationId) return;
+    await this.messageService
+      .markAsRead({
+        conversationId: data.conversationId,
+        userId,
+        userType: undefined as any,
+        messageIds: data.messageIds,
+      })
+      .catch(() => undefined);
   }
 
   private async handleMessageSent(data: {

@@ -154,16 +154,42 @@ export class ChatEventsListener {
    * Creates branch staff chat when a branch is created.
    * Implements retry logic to handle transient failures.
    */
+  /**
+   * A clinic with ONE branch only gets the clinic group ("<clinic> (Équipe)");
+   * a separate branch group would just duplicate it. Branch groups appear
+   * once the clinic has two or more branches — for every branch.
+   */
   @OnEvent('branch.created')
   async onBranchCreated(payload: {
     branchId: string;
     clinicId: string;
     clinicOwnerId: string;
   }) {
-    await this.createBranchChatWithRetry(
-      payload.branchId,
-      payload.clinicOwnerId,
-    );
+    const clinicId =
+      payload.clinicId ||
+      (await this.branchRepo.findOne({ where: { id: payload.branchId }, select: ['id', 'clinicId'] }))?.clinicId;
+    if (!clinicId) return;
+    const branches = await this.branchRepo.find({ where: { clinicId }, select: ['id'] });
+    if (branches.length < 2) return;
+    for (const b of branches) {
+      await this.createBranchChatWithRetry(b.id, payload.clinicOwnerId);
+    }
+  }
+
+  /** Keep group names in sync with the clinic / branch names. */
+  @OnEvent('clinic.updated')
+  async onClinicUpdated(payload: { clinicId: string }) {
+    try {
+      const clinic = await this.clinicRepo.findOne({ where: { id: payload.clinicId }, select: ['id', 'name'] });
+      if (clinic?.name) await this.conversationService.renameClinicGroups(clinic.id, clinic.name);
+    } catch (e: any) {
+      this.logger.warn(`Could not rename chat groups of clinic ${payload.clinicId}: ${e.message}`);
+    }
+  }
+
+  @OnEvent('branch.updated')
+  async onBranchUpdated(payload: { clinicId: string }) {
+    await this.onClinicUpdated(payload);
   }
 
   private async createClinicChatWithRetry(

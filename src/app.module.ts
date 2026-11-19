@@ -1,3 +1,4 @@
+import { NavCountsModule } from './nav-counts/nav-counts.module';
 import {
   Module,
   MiddlewareConsumer,
@@ -19,6 +20,7 @@ import { MedicalDocumentModule } from './medical_document/medical_document.modul
 import { MedicalRecordModule } from './medical_record/medical_record.module';
 import { DocumentRecordLinkModule } from './document_record_link/document_record_link.module';
 import { DocumentPermissionModule } from './document_permission/document_permission.module';
+import { ReferralModule } from './referral/referral.module';
 import { PermissionAuditLogModule } from './permission_audit_log/permission_audit_log.module';
 import { CategoryModule } from './category/category.module';
 import { ClinicStockModule } from './clinic_stock/clinic_stock.module';
@@ -43,6 +45,8 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { DicomAgentModule } from './dicom_agent/dicom-agent.module';
+import { RadiologyBookingModule } from './radiology_booking/radiology-booking.module';
+import { ImagingStudyModule } from './imaging_study/imaging-study.module';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
@@ -97,7 +101,6 @@ import { MedicationReminderModule } from './medication_reminder/medication-remin
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
 import { OrdersModule } from './orders/orders.module';
-import { ServiceUnitModule } from './service-unit/service-unit.module';
 
 @Module({
   imports: [
@@ -151,6 +154,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
       }),
     }),
     SearchModule,
+    NavCountsModule,
     AuthModule,
     UserModule,
     forwardRef(() => ClinicModule),
@@ -160,6 +164,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     MedicalRecordModule,
     DocumentRecordLinkModule,
     DocumentPermissionModule,
+    ReferralModule,
     PermissionAuditLogModule,
     CategoryModule,
     ClinicStockModule,
@@ -209,8 +214,9 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     }),
 
     OrdersModule,
-    ServiceUnitModule,
     DicomAgentModule,
+    RadiologyBookingModule,
+    ImagingStudyModule,
   ],
   controllers: [CsrfController],
   providers: [

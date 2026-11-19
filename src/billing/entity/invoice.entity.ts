@@ -53,6 +53,10 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'uuid', name: 'patient_insurance_id', nullable: true })
   patientInsuranceId: string | null;
 
+  /** Radiology: third-party payer owing `insuranceCoverage` (billing_convention). */
+  @Column({ type: 'uuid', name: 'convention_id', nullable: true })
+  conventionId: string | null;
+
   @Index()
   @Column({ type: 'uuid', name: 'doctor_id', nullable: true })
   doctorId: string | null;

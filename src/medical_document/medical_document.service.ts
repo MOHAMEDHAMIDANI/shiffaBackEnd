@@ -556,12 +556,33 @@ export class MedicalDocumentService {
           'Document is missing required v2 storage fields',
         );
       }
-      res.set({
-        'Content-Disposition': this.createContentDispositionHeader(
-          document.title,
-          document.fileExtension,
-        ),
-      });
+      const disposition = this.createContentDispositionHeader(
+        document.title,
+        document.fileExtension,
+      );
+
+      // PDFs get the same per-user watermark as v1 downloads: buffer the
+      // decrypted chunks, stamp, then send. Other types keep streaming.
+      if (String(document.fileExtension).toLowerCase() === 'pdf' && requestingUserId) {
+        const chunks: Buffer[] = [];
+        const collector = {
+          status: () => collector,
+          set: () => collector,
+          write: (b: Buffer) => { chunks.push(Buffer.from(b)); return true; },
+          send: (b: Buffer) => { chunks.push(Buffer.from(b)); },
+          end: () => undefined,
+        };
+        await this.streamDocumentRange(documentId, undefined, collector);
+        const stamped = await this.applyPdfWatermark(Buffer.concat(chunks), requestingUserId);
+        res.set({
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': disposition,
+          'Content-Length': stamped.length,
+        });
+        return new StreamableFile(stamped);
+      }
+
+      res.set({ 'Content-Disposition': disposition });
       await this.streamDocumentRange(documentId, undefined, res);
       return;
     }
@@ -1333,6 +1354,7 @@ export class MedicalDocumentService {
     fileSize: number;
     uploaderType: string;
     createdAt: Date;
+    report: Awaited<ReturnType<MedicalDocumentRepository['findSignedReportForDocument']>>;
   }> {
     const doc = await this.documentRepository.findDocumentByPublicToken(token);
 
@@ -1352,6 +1374,8 @@ export class MedicalDocumentService {
       fileSize: doc.fileSize,
       uploaderType: doc.uploaderType,
       createdAt: doc.createdAt,
+      // the signed report that goes with these images (if any)
+      report: await this.documentRepository.findSignedReportForDocument(doc.id),
     };
   }
 

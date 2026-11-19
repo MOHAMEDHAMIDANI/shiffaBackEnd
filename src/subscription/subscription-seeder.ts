@@ -207,12 +207,12 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
         staff_management: true,
         analytics: true,
         patient_management: true,
+        medical_records: true,
+        queue_management: true,
+        doctor_management: true,
         // clinic-specific features are OFF
         appointments: false,
-        queue_management: false,
-        medical_records: false,
         schedule_management: false,
-        doctor_management: false,
         inpatient: false,
         online_consultancy: false,
       },
@@ -223,14 +223,16 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
   }
 
   /**
-   * Radiology plan: focuses on imaging requests and results reporting.
-   * No doctor/appointment features.
+   * Radiology plan: imaging requests, department queue, reporting.
+   * Radiologists are doctors (they sign reports), so the plan allows doctors,
+   * medical records (patients / reports) and the department queue.
+   * Doctor appointments stay off: exam booking is the radiology booking module.
    */
   private async seedRadiologyPlan(): Promise<SubscriptionPlanEntity> {
     const plan = this.planRepo.create({
       name: 'Radiology Center',
       tier: SubscriptionPlanTier.RADIOLOGY,
-      maxDoctors: 0,
+      maxDoctors: 10,
       maxBranches: 1,
       maxPharmacies: 0,
       maxLaboratories: 0,
@@ -242,12 +244,12 @@ export class SubscriptionSeeder implements OnApplicationBootstrap {
         staff_management: true,
         analytics: true,
         patient_management: true,
+        medical_records: true,
+        queue_management: true,
+        doctor_management: true,
         // clinic-specific features are OFF
         appointments: false,
-        queue_management: false,
-        medical_records: false,
         schedule_management: false,
-        doctor_management: false,
         inpatient: false,
         online_consultancy: false,
       },

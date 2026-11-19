@@ -126,7 +126,7 @@ export class CalenderService {
         });
       }
 
-      const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`;
+      const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId || 'shared'}:${year}:${month}`;
       this.logger.log(`Fetching month view for ${year}-${month}`);
 
       const cachedData = await this.redis.get(cacheKey);
@@ -211,7 +211,7 @@ export class CalenderService {
       .createQueryBuilder('apt')
       .leftJoinAndSelect('apt.slot', 'slot')
       .leftJoinAndSelect('slot.appointmentDay', 'day')
-      .where('apt.doctorId = :doctorId', { doctorId })
+      .where(doctorId ? 'apt.doctorId = :doctorId' : 'day.doctorId IS NULL', { doctorId })
       .andWhere('day.branchId = :branchId', { branchId })
       .andWhere('day.date BETWEEN :start AND :end', {
         start: startDate,
@@ -355,7 +355,7 @@ export class CalenderService {
       weekStart.setDate(normalizedStart.getDate() - dayOfWeek);
       weekStart.setHours(0, 0, 0, 0);
 
-      const cacheKey = `calendar:week:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(weekStart)}`;
+      const cacheKey = `calendar:week:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(weekStart)}`;
 
       this.logger.log(
         `Fetching week view starting from ${this.formatDateLocal(weekStart)} (received: ${dateStr})`,
@@ -543,7 +543,7 @@ export class CalenderService {
                   : appointment.guestName || 'Unknown',
                 patientId: appointment.userId,
                 patientProfileId:
-                  patientProfileMap.get(appointment.userId) || null,
+                  appointment.patientId || patientProfileMap.get(appointment.userId) || null,
                 appointmentType: appointment.appointmentType,
                 notes: appointment.notes,
                 status: appointment.status,
@@ -613,7 +613,7 @@ export class CalenderService {
       const [year, month, day] = dateStr.split('-').map(Number);
       const normalizedDate = new Date(year, month - 1, day, 0, 0, 0, 0);
 
-      const cacheKey = `calendar:day:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(normalizedDate)}`;
+      const cacheKey = `calendar:day:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(normalizedDate)}`;
 
       const cachedData = await this.redis.get(cacheKey);
       let dayData: CalendarDay;
@@ -768,7 +768,7 @@ export class CalenderService {
                 : appointment.guestName || 'Unknown',
               patientId: appointment.userId,
               patientProfileId:
-                patientProfileMap.get(appointment.userId) || null,
+                appointment.patientId || patientProfileMap.get(appointment.userId) || null,
               appointmentType: appointment.appointmentType,
               notes: appointment.notes,
               status: appointment.status,
@@ -832,7 +832,7 @@ export class CalenderService {
         });
       }
 
-      const cacheKey = `calendar:grid:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
+      const cacheKey = `calendar:grid:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
 
       const cachedData = await this.redis.get(cacheKey);
       let gridData: any;
@@ -1016,16 +1016,16 @@ export class CalenderService {
     const dateKey = this.formatDateLocal(normalizedDate);
 
     await this.redis.del(
-      `calendar:day:${clinicId}:${branchId}:${doctorId}:${dateKey}`,
+      `calendar:day:${clinicId}:${branchId}:${doctorId || 'shared'}:${dateKey}`,
     );
     await this.redis.del(
-      `calendar:month:${clinicId}:${branchId}:${doctorId}:${year}:${month}`,
+      `calendar:month:${clinicId}:${branchId}:${doctorId || 'shared'}:${year}:${month}`,
     );
 
     const weekStart = new Date(normalizedDate);
     weekStart.setDate(normalizedDate.getDate() - normalizedDate.getDay());
     await this.redis.del(
-      `calendar:week:${clinicId}:${branchId}:${doctorId}:${this.formatDateLocal(weekStart)}`,
+      `calendar:week:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(weekStart)}`,
     );
   }
 

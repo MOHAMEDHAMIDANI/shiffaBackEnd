@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class BookAppointmentDto {
   @IsNotEmpty()
@@ -25,4 +25,14 @@ export class BookAppointmentDto {
   @IsOptional()
   @IsString()
   appointmentType?: string;
+
+  /** Staff booking for a patient already in the facility (picked from search). */
+  @IsOptional()
+  @IsUUID()
+  bookForPatientId?: string;
+
+  /** Staff booking for a new patient: birth date helps telling apart people sharing a phone. */
+  @IsOptional()
+  @IsString()
+  bookForGuestBirthDate?: string;
 }

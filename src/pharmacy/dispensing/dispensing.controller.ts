@@ -26,7 +26,7 @@ export class DispensingController {
   @Get('patients/search')
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   searchPatient(@PharmacyCtx() ctx: PharmacyContext, @Query() q: PatientSearchDto) {
-    return this.service.searchPatient(ctx, q.phone, q.birthYear);
+    return this.service.searchPatient(ctx, q.phone, q.birthYear, q.name);
   }
 
   /** Re-open a prescription reached through A/B (or already dispensed here). */

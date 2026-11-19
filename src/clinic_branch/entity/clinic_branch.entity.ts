@@ -126,6 +126,20 @@ export class ClinicBranchEntity {
   @Column({ type: 'int', nullable: true })
   maxDoctors: number | null;
 
+  /**
+   * PER_DOCTOR: each doctor has his own queue + appointment book (default).
+   * SHARED: one queue + one appointment book for the whole branch; the doctor
+   * who calls / starts the patient takes it.
+   */
+  @Column({
+    name: 'scheduling_mode',
+    type: 'enum',
+    enum: ['PER_DOCTOR', 'SHARED'],
+    enumName: 'branch_scheduling_mode',
+    default: 'PER_DOCTOR',
+  })
+  schedulingMode: 'PER_DOCTOR' | 'SHARED';
+
   @Column({ type: 'json', nullable: true })
   branchQueueSettings: {
     holdBehavior?: 'KEEP_POSITION' | 'GO_TO_END' | 'NEW_TICKET';

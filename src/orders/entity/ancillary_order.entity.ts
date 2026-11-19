@@ -1,7 +1,6 @@
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { VisitEntity } from 'src/visit/entity/visit.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
-import { ServiceUnitEntity } from 'src/service-unit/entity/service_unit.entity';
 import {
   ancillary_order_type,
   ancillary_order_status,
@@ -83,13 +82,6 @@ export class AncillaryOrderEntity {
   @Column({ type: 'uuid', name: 'branch_id', nullable: true })
   branchId: string | null;
 
-  @ManyToOne(() => ServiceUnitEntity, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'internal_department_id' })
-  serviceUnit: ServiceUnitEntity;
-
-  @Index()
-  @Column({ type: 'uuid', name: 'service_unit_id', nullable: true })
-  serviceUnitId: string | null;
 
   @Column({
     type: 'varchar',
@@ -207,16 +199,36 @@ export class AncillaryOrderEntity {
     type: 'enum',
     enum: mwl_sync_status,
     name: 'mwl_sync_status',
-    default: mwl_sync_status.PENDING,
     nullable: true,
   })
+  // Only RADIOLOGY orders carry a value (set in OrdersService.createOrder).
   mwlSyncStatus: mwl_sync_status | null;
+
+  /** Id of the worklist entry in the gateway's Orthanc (for deletion). */
+  @Column({ type: 'varchar', length: 100, name: 'mwl_worklist_id', nullable: true })
+  mwlWorklistId: string | null;
 
   @Column({ type: 'timestamptz', name: 'last_mwl_sync_at', nullable: true })
   lastMwlSyncAt: Date | null;
 
   @Column({ type: 'int', name: 'mwl_retry_count', default: 0 })
   mwlRetryCount: number;
+
+  // ── Radiology department flow (RIS v2) ─────────────────────────────
+  /** Exam from the center's catalog (radiology_exam). */
+  @Column({ type: 'uuid', name: 'exam_id', nullable: true })
+  examId: string | null;
+
+  /** Booked by the patient online (vs. at the desk / referral). */
+  @Column({ type: 'boolean', name: 'online_booked', default: false })
+  onlineBooked: boolean;
+
+  /** Queue ticket issued at check-in (room queue). */
+  @Column({ type: 'uuid', name: 'queue_ticket_id', nullable: true })
+  queueTicketId: string | null;
+
+  @Column({ type: 'timestamptz', name: 'checked_in_at', nullable: true })
+  checkedInAt: Date | null;
 
   // Virtual property to hold type-specific details (populated dynamically)
   detail?: any;

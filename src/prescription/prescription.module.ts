@@ -12,7 +12,6 @@ import { PrescriptionPdfService } from './services/prescription-pdf.service';
 import { PrescriptionSigningService } from './services/prescription-signing.service';
 import { PrescriptionVerifyController } from './prescription-verify.controller';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
-import { PrescriptionDraftListener } from './listeners/prescription-draft.listener';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
@@ -56,7 +55,6 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
     PrescriptionExpiryScheduler,
     PrescriptionPdfService,
     QrBarcodeService,
-    PrescriptionDraftListener,
   ],
   exports: [PrescriptionService, PrescriptionSigningService],
 })

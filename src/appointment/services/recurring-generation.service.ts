@@ -7,6 +7,15 @@ import { AppointmentEntity } from '../entity/appointment.entity';
 import { appointment_status } from 'src/common/enum/all.enum';
 import { DataSource } from 'typeorm';
 import { AppointmentSlotEntity } from '../entity/appointment_slot.entity';
+import { dateOnly, formatDateOnly, nextOccurrenceAfter, occurrenceDates } from './recurrence';
+
+export interface SeriesConflict {
+  date: string;
+  reason: 'DAY_OFF' | 'SLOT_TAKEN';
+}
+
+/** Max distance from the preferred time when that exact slot is taken. */
+const NEAREST_SLOT_MINUTES = 60;
 
 @Injectable()
 export class RecurringGenerationService {
@@ -20,236 +29,127 @@ export class RecurringGenerationService {
     private readonly dataSource: DataSource,
   ) {}
 
+  private limitsOf(recurring: any) {
+    const p = recurring.pattern ?? {};
+    return {
+      count: p.count ?? null,
+      until: p.untilDate ?? recurring.endDate ?? p.endDate ?? null,
+    };
+  }
+
   /**
-   * Generate the first N occurrences immediately (used after booking recurring series).
+   * Books a whole series right away (up to `horizonDays`): the first
+   * occurrence on the slot the user picked, then every date of the rule.
+   * Dates where the doctor doesn't work or the time is taken are skipped and
+   * reported, never booked on someone else's slot.
+   */
+  async generateSeries(
+    recurringAppointmentId: string,
+    firstSlotId?: string,
+    horizonDays = 182,
+  ): Promise<{ created: AppointmentEntity[]; conflicts: SeriesConflict[] }> {
+    const recurring = await this.recurringAppointmentRepository.findRecurringAppointmentById(recurringAppointmentId);
+    if (!recurring || !recurring.isActive) throw new Error('Recurring appointment not found or inactive');
+
+    const dates = occurrenceDates(recurring.startDate, recurring.pattern ?? {}, {
+      ...this.limitsOf(recurring),
+      horizonDays,
+    });
+    const created: AppointmentEntity[] = [];
+    const conflicts: SeriesConflict[] = [];
+
+    for (let i = 0; i < dates.length; i++) {
+      const date = dates[i];
+      let apt: AppointmentEntity | null = null;
+      let reason: SeriesConflict['reason'] = 'SLOT_TAKEN';
+      if (i === 0 && firstSlotId) {
+        apt = await this.bookOccurrenceOnSlot(recurring, firstSlotId, date);
+      }
+      if (!apt) {
+        const res = await this.createOccurrenceOnDate(recurring, date);
+        apt = res.appointment;
+        reason = res.reason ?? reason;
+      }
+      if (apt) created.push(apt);
+      else conflicts.push({ date: formatDateOnly(date), reason });
+    }
+
+    await this.recurringAppointmentRepository.updateRecurringAppointment(recurring.id, {
+      lastGeneratedDate: dates.length ? dates[dates.length - 1] : recurring.lastGeneratedDate,
+      totalOccurrences: (recurring.totalOccurrences || 0) + created.length,
+      skippedOccurrences: (recurring.skippedOccurrences || 0) + conflicts.length,
+    });
+    this.logger.log(`Series ${recurring.id}: ${created.length} booked, ${conflicts.length} skipped`);
+    return { created, conflicts };
+  }
+
+  /**
+   * Cron top-up: books the next `count` dates after the last generated one,
+   * within the series' own count / until limits.
    */
   async generateInitialOccurrences(
     recurringAppointmentId: string,
     count = 2,
     firstSlotId?: string,
   ): Promise<AppointmentEntity[]> {
-    const recurring =
-      await this.recurringAppointmentRepository.findRecurringAppointmentById(
-        recurringAppointmentId,
-      );
-    if (!recurring || !recurring.isActive) {
-      throw new Error('Recurring appointment not found or inactive');
-    }
+    if (firstSlotId) return (await this.generateSeries(recurringAppointmentId, firstSlotId)).created;
 
+    const recurring = await this.recurringAppointmentRepository.findRecurringAppointmentById(recurringAppointmentId);
+    if (!recurring || !recurring.isActive) throw new Error('Recurring appointment not found or inactive');
+    const limits = this.limitsOf(recurring);
     const created: AppointmentEntity[] = [];
-    let remaining = count;
+    let total = recurring.totalOccurrences || 0;
+    let skipped = recurring.skippedOccurrences || 0;
+    let cursor: Date | null = recurring.lastGeneratedDate ? dateOnly(recurring.lastGeneratedDate) : null;
 
-    if (firstSlotId && remaining > 0) {
-      const first = await this.bookOccurrenceOnSlot(recurring, firstSlotId);
-      if (first) {
-        created.push(first);
-        remaining--;
-        const reloaded =
-          await this.recurringAppointmentRepository.findRecurringAppointmentById(
-            recurringAppointmentId,
-          );
-        if (reloaded) Object.assign(recurring, reloaded);
+    for (let i = 0; i < count; i++) {
+      if (limits.count && total + skipped >= limits.count) break;
+      const next = cursor
+        ? nextOccurrenceAfter(recurring.startDate, cursor, recurring.pattern ?? {}, limits)
+        : occurrenceDates(recurring.startDate, recurring.pattern ?? {}, { ...limits, maxCount: 1 })[0] ?? null;
+      if (!next) break;
+      cursor = next;
+      const { appointment } = await this.createOccurrenceOnDate(recurring, next);
+      if (appointment) {
+        created.push(appointment);
+        total++;
+      } else {
+        skipped++;
       }
     }
 
-    let baseDate = recurring.lastGeneratedDate
-      ? new Date(recurring.lastGeneratedDate)
-      : this.normalizeDateOnly(recurring.startDate);
-
-    for (let i = 0; i < remaining; i++) {
-      const targetDate =
-        i === 0 && !recurring.lastGeneratedDate
-          ? this.normalizeDateOnly(recurring.startDate)
-          : this.calculateNextOccurrence(baseDate, recurring.pattern);
-
-      if (
-        recurring.endDate &&
-        targetDate > this.normalizeDateOnly(recurring.endDate)
-      ) {
-        break;
-      }
-
-      const appointment = await this.createOccurrenceOnDate(
-        recurring,
-        targetDate,
-      );
-      if (!appointment) break;
-
-      created.push(appointment);
-      baseDate = targetDate;
-
-      const reloaded =
-        await this.recurringAppointmentRepository.findRecurringAppointmentById(
-          recurringAppointmentId,
-        );
-      if (reloaded) Object.assign(recurring, reloaded);
+    if (cursor) {
+      await this.recurringAppointmentRepository.updateRecurringAppointment(recurring.id, {
+        lastGeneratedDate: cursor,
+        totalOccurrences: total,
+        skippedOccurrences: skipped,
+      });
     }
-
-    this.logger.log(
-      `Generated ${created.length} recurring occurrence(s) for series ${recurringAppointmentId}`,
-    );
-
     return created;
   }
 
-  async generateFromPattern(
-    recurringPatternId: string,
-    count: number,
-  ): Promise<number> {
+  async generateFromPattern(recurringPatternId: string, count: number): Promise<number> {
     const recurringAppointments =
-      await this.recurringAppointmentRepository.findRecurringAppointmentsByPattern(
-        recurringPatternId,
-      );
+      await this.recurringAppointmentRepository.findRecurringAppointmentsByPattern(recurringPatternId);
     let totalCreated = 0;
-
     for (const recurring of recurringAppointments) {
       if (!recurring.isActive) continue;
-      const created = await this.generateInitialOccurrences(
-        recurring.id,
-        count,
-      );
-      totalCreated += created.length;
+      totalCreated += (await this.generateInitialOccurrences(recurring.id, count)).length;
     }
-
     return totalCreated;
   }
 
-  async regenerateOccurrences(
-    recurringAppointmentId: string,
-    count = 3,
-  ): Promise<AppointmentEntity[]> {
+  async regenerateOccurrences(recurringAppointmentId: string, count = 3): Promise<AppointmentEntity[]> {
     return this.generateInitialOccurrences(recurringAppointmentId, count);
   }
 
-  private async bookOccurrenceOnSlot(
-    recurring: any,
-    slotId: string,
-  ): Promise<AppointmentEntity | null> {
-    return this.dataSource.transaction(async (manager) => {
-      const slot = await manager
-        .createQueryBuilder(AppointmentSlotEntity, 'slot')
-        .setLock('pessimistic_write')
-        .where('slot.id = :id', { id: slotId })
-        .getOne();
+  // ── booking one occurrence ─────────────────────────────────────────
 
-      if (!slot || slot.isBooked || slot.isBlocked) {
-        this.logger.warn(`First recurring slot ${slotId} unavailable`);
-        return null;
-      }
-
-      if (slot.doctorId !== recurring.doctorId) {
-        this.logger.warn(`Slot doctor mismatch for recurring ${recurring.id}`);
-        return null;
-      }
-
-      await manager
-        .createQueryBuilder()
-        .update(AppointmentSlotEntity)
-        .set({
-          isBooked: true,
-          userId: recurring.userId ?? null,
-          status: appointment_status.BOOKED,
-        })
-        .where('id = :id', { id: slotId })
-        .andWhere('isBooked = :isBooked', { isBooked: false })
-        .execute();
-
-      const appointment = await manager.save(
-        manager.create(AppointmentEntity, {
-          slotId: slot.id,
-          userId: recurring.userId ?? null,
-          clinicId: recurring.clinicId,
-          doctorId: recurring.doctorId,
-          guestName: recurring.guestName ?? null,
-          guestPhone: recurring.guestPhone ?? null,
-          recurringAppointmentId: recurring.id,
-          recurringPatternId: recurring.patternId,
-          appointmentType: recurring.appointmentType,
-          notes: recurring.notes ?? recurring.reason ?? null,
-          bookingSource: recurring.userId ? 'USER' : 'STAFF',
-          status: recurring.userId
-            ? appointment_status.PENDING
-            : appointment_status.CONFIRMED,
-          isRecurring: true,
-        }),
-      );
-
-      const day = await this.appointmentDayRepository.findDayById(
-        slot.appointmentDayId,
-      );
-      const generatedDate = day
-        ? this.normalizeDateOnly(day.date)
-        : this.normalizeDateOnly(recurring.startDate);
-
-      await this.recurringAppointmentRepository.updateRecurringAppointment(
-        recurring.id,
-        {
-          lastGeneratedDate: generatedDate,
-          totalOccurrences: (recurring.totalOccurrences || 0) + 1,
-        },
-      );
-
-      return appointment;
-    });
-  }
-
-  private async createOccurrenceOnDate(
-    recurring: any,
-    occurrenceDate: Date,
-  ): Promise<AppointmentEntity | null> {
-    const dateOnly = this.normalizeDateOnly(occurrenceDate);
-
-    const appointmentDay =
-      await this.appointmentDayRepository.ensureDayWithSlots(
-        recurring.doctorId,
-        recurring.clinicId,
-        this.formatDateLocal(dateOnly),
-        recurring.branchId,
-      );
-    if (!appointmentDay) return null;
-
-    const desiredStart = this.normalizeTime(recurring.preferredStartTime);
-    const desiredEnd = this.normalizeTime(recurring.preferredEndTime);
-
-    let slot = desiredStart
-      ? await this.appointmentSlotRepository.findSlotByDayAndTime(
-          recurring.doctorId,
-          recurring.clinicId,
-          desiredStart,
-          desiredEnd || undefined,
-          appointmentDay.id,
-        )
-      : null;
-
-    if (!slot) {
-      const slots = await this.appointmentSlotRepository.findSlotsByDay(
-        appointmentDay.id,
-      );
-      slot = slots.find((s) => !s.isBooked && !s.isBlocked) ?? null;
-    }
-
-    if (!slot) {
-      await this.recurringAppointmentRepository.updateRecurringAppointment(
-        recurring.id,
-        {
-          skippedOccurrences: (recurring.skippedOccurrences || 0) + 1,
-        },
-      );
-      return null;
-    }
-
-    if (!slot.isBooked) {
-      await this.appointmentSlotRepository.bookSlot(
-        slot.id,
-        recurring.userId ?? null,
-      );
-    }
-
-    const appointment = await this.appointmentRepository.createAppointment({
-      slotId: slot.id,
+  private occurrenceFields(recurring: any) {
+    return {
       userId: recurring.userId ?? null,
       clinicId: recurring.clinicId,
-      doctorId: recurring.doctorId,
+      doctorId: recurring.doctorId ?? null,
       guestName: recurring.guestName ?? null,
       guestPhone: recurring.guestPhone ?? null,
       recurringAppointmentId: recurring.id,
@@ -257,72 +157,83 @@ export class RecurringGenerationService {
       appointmentType: recurring.appointmentType,
       notes: recurring.notes ?? recurring.reason ?? null,
       bookingSource: recurring.userId ? 'USER' : 'STAFF',
-      status: appointment_status.PENDING,
       isRecurring: true,
+    };
+  }
+
+  /** Atomic: the slot is taken only if still free (no double booking). */
+  private async claimSlot(manager: any, slotId: string, userId: string | null): Promise<boolean> {
+    const r = await manager
+      .createQueryBuilder()
+      .update(AppointmentSlotEntity)
+      .set({ isBooked: true, userId, status: appointment_status.BOOKED })
+      .where('id = :id', { id: slotId })
+      .andWhere('isBooked = :isBooked', { isBooked: false })
+      .andWhere('isBlocked = :isBlocked', { isBlocked: false })
+      .execute();
+    return !!r.affected;
+  }
+
+  private async bookOccurrenceOnSlot(recurring: any, slotId: string, date: Date): Promise<AppointmentEntity | null> {
+    return this.dataSource.transaction(async (manager) => {
+      const slot = await manager
+        .createQueryBuilder(AppointmentSlotEntity, 'slot')
+        .setLock('pessimistic_write')
+        .where('slot.id = :id', { id: slotId })
+        .getOne();
+      if (!slot || (slot.doctorId ?? null) !== (recurring.doctorId ?? null)) return null;
+      const day = await this.appointmentDayRepository.findDayById(slot.appointmentDayId);
+      if (!day || formatDateOnly(dateOnly(day.date)) !== formatDateOnly(date)) return null;
+      if (!(await this.claimSlot(manager, slot.id, recurring.userId ?? null))) return null;
+      return manager.save(
+        manager.create(AppointmentEntity, {
+          ...this.occurrenceFields(recurring),
+          slotId: slot.id,
+          status: recurring.userId ? appointment_status.PENDING : appointment_status.CONFIRMED,
+          occurrenceNumber: 1,
+        } as any),
+      );
     });
+  }
 
-    await this.recurringAppointmentRepository.updateRecurringAppointment(
-      recurring.id,
-      {
-        lastGeneratedDate: dateOnly,
-        totalOccurrences: (recurring.totalOccurrences || 0) + 1,
-      },
+  private toMinutes(t?: string | null): number | null {
+    const m = String(t ?? '').match(/(\d{1,2}):(\d{2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+
+  private async createOccurrenceOnDate(
+    recurring: any,
+    occurrenceDate: Date,
+  ): Promise<{ appointment: AppointmentEntity | null; reason?: SeriesConflict['reason'] }> {
+    const day = await this.appointmentDayRepository.ensureDayWithSlots(
+      recurring.doctorId,
+      recurring.clinicId,
+      formatDateOnly(occurrenceDate),
+      recurring.branchId,
     );
+    if (!day) return { appointment: null, reason: 'DAY_OFF' };
 
-    return appointment;
-  }
+    const wanted = this.toMinutes(recurring.preferredStartTime);
+    const free = (await this.appointmentSlotRepository.findSlotsByDay(day.id))
+      .filter((s) => !s.isBooked && !s.isBlocked)
+      .map((s) => ({ s, start: this.toMinutes(s.startTime as any) }))
+      .filter((x) => x.start !== null)
+      .sort((a, b) => Math.abs(a.start! - (wanted ?? a.start!)) - Math.abs(b.start! - (wanted ?? b.start!)));
 
-  private normalizeDateOnly(value: Date | string): Date {
-    const d = new Date(value);
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }
-
-  private formatDateLocal(date: Date): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
-  private normalizeTime(t?: string): string | undefined {
-    if (!t) return undefined;
-    const trimmed = t.trim();
-    const match = trimmed.match(/(\d{1,2}):(\d{2})/);
-    if (!match) return undefined;
-    return `${match[1].padStart(2, '0')}:${match[2]}:00`;
-  }
-
-  private calculateNextOccurrence(currentDate: Date, pattern: any): Date {
-    const next = this.normalizeDateOnly(currentDate);
-    const frequency = pattern.frequency?.toUpperCase();
-
-    switch (frequency) {
-      case 'DAILY':
-        next.setDate(next.getDate() + (pattern.interval || 1));
-        break;
-      case 'WEEKLY': {
-        const intervalWeeks = pattern.interval || 1;
-        next.setDate(next.getDate() + 7 * intervalWeeks);
-        if (pattern.daysOfWeek?.length) {
-          let attempts = 0;
-          while (!pattern.daysOfWeek.includes(next.getDay()) && attempts < 14) {
-            next.setDate(next.getDate() + 1);
-            attempts++;
-          }
-        }
-        break;
-      }
-      case 'MONTHLY':
-        next.setMonth(next.getMonth() + (pattern.interval || 1));
-        if (pattern.dayOfMonth) {
-          next.setDate(pattern.dayOfMonth);
-        }
-        break;
-      default:
-        next.setDate(next.getDate() + (pattern.interval || 1));
+    for (const { s, start } of free) {
+      if (wanted !== null && Math.abs(start! - wanted) > NEAREST_SLOT_MINUTES) break;
+      const apt = await this.dataSource.transaction(async (manager) => {
+        if (!(await this.claimSlot(manager, s.id, recurring.userId ?? null))) return null;
+        return manager.save(
+          manager.create(AppointmentEntity, {
+            ...this.occurrenceFields(recurring),
+            slotId: s.id,
+            status: recurring.userId ? appointment_status.PENDING : appointment_status.CONFIRMED,
+          } as any),
+        );
+      });
+      if (apt) return { appointment: apt };
     }
-
-    return next;
+    return { appointment: null, reason: 'SLOT_TAKEN' };
   }
 }

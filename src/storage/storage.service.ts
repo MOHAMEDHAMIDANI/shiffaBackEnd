@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
@@ -278,9 +278,18 @@ export class StorageService implements OnModuleInit {
    * Used by: medical_document.service (manifest + v1 legacy docs), invoice-pdf.service.
    */
   async downloadFile(bucket: string, objectKey: string): Promise<Buffer> {
-    const response = await this.client.send(
-      new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
-    );
+    let response;
+    try {
+      response = await this.client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+      );
+    } catch (e: any) {
+      // The row exists but its file is gone from storage: a clear 404, not a 500.
+      if (e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) {
+        throw new NotFoundException('The file of this document is missing from storage');
+      }
+      throw e;
+    }
 
     const stream = response.Body as Readable;
     return new Promise<Buffer>((resolve, reject) => {
@@ -303,13 +312,21 @@ export class StorageService implements OnModuleInit {
     start: number,
     end: number,
   ): Promise<Buffer> {
-    const response = await this.client.send(
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: objectKey,
-        Range: `bytes=${start}-${end}`,
-      }),
-    );
+    let response;
+    try {
+      response = await this.client.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: objectKey,
+          Range: `bytes=${start}-${end}`,
+        }),
+      );
+    } catch (e: any) {
+      if (e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) {
+        throw new NotFoundException('The file of this document is missing from storage');
+      }
+      throw e;
+    }
 
     const stream = response.Body as Readable;
     return new Promise<Buffer>((resolve, reject) => {

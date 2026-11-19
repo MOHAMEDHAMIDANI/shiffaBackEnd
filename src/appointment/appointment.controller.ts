@@ -59,6 +59,14 @@ export class AppointmentController {
     );
   }
 
+  /** Calendar "start consultation": links the patient record (and the doctor in a shared book). */
+  @Post(':id/start-consultation')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.RECEPTIONIST, role_type.NURSE)
+  async startConsultation(@Param('id') id: string, @Req() req: Request) {
+    return this.appointmentService.startConsultationFromAppointment(id, (req as any).user);
+  }
+
   @Get('my-appointments')
   @UseGuards(AuthGuard)
   async getUserAppointments(
@@ -246,6 +254,13 @@ export class AppointmentController {
     @Res() res?: Response,
   ) {
     return this.appointmentService.getRecurringAppointmentById(id, req, res);
+  }
+
+  /** Staff / patient: stop a series from a date (cancels its appointments on or after it). */
+  @Patch('recurring/:id/stop')
+  @UseGuards(AuthGuard)
+  async stopSeries(@Param('id') id: string, @Body() body: { fromDate?: string }, @Req() req: Request) {
+    return this.appointmentService.stopSeries(id, (req as any).user, body?.fromDate);
   }
 
   @Patch('recurring/cancel/:id')

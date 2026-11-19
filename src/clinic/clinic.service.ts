@@ -1,3 +1,4 @@
+import { applySchedulingSettings } from 'src/clinic_branch/scheduling-mode';
 import {
   BadRequestException,
   ForbiddenException,
@@ -529,6 +530,16 @@ export class ClinicService {
         deduped.push(c);
       }
     });
+    // Personal health space: every account is also a patient (no facility).
+    if (deduped.length) {
+      deduped.unshift({
+        facilityId: null,
+        facilityName: null,
+        facilityType: 'PERSONAL',
+        role: 'PATIENT',
+        personal: true,
+      });
+    }
     return deduped;
   }
 
@@ -564,12 +575,17 @@ export class ClinicService {
       const scheduleChanged = this.hasScheduleChanged(branch, updateBranchDto);
 
       // Update branch fields
-      Object.assign(branch, updateBranchDto);
+      const { schedulingMode, branchQueueSettings, ...plainFields } = updateBranchDto as any;
+      Object.assign(branch, plainFields);
+      const modeBefore = branch.schedulingMode;
+      applySchedulingSettings(branch, { schedulingMode, branchQueueSettings });
+      const modeChanged = modeBefore !== branch.schedulingMode;
       const savedBranch = await manager.save(ClinicBranchEntity, branch);
 
-      if (scheduleChanged) {
-        await this.flagDoctorsForScheduleReset(manager, savedBranch.id);
-      }
+      // Hours changed: rebuilt automatically after commit (branch.schedule.changed),
+      // only for doctors who follow the clinic hours.
+      (savedBranch as any).__scheduleChanged = scheduleChanged;
+      (savedBranch as any).__modeChanged = modeChanged;
 
       // We might need to update the clinic/owner if they have cached branch data
       // But usually, it's enough to save the branch itself.
@@ -584,6 +600,16 @@ export class ClinicService {
       clinicId,
       clinicOwnerId: request.user.sub,
     });
+    if ((updatedBranch as any).__modeChanged) {
+      delete (updatedBranch as any).__modeChanged;
+      this.eventEmitter.emit('branch.mode.changed', { branchId, clinicId, mode: updatedBranch.schedulingMode });
+    } else {
+      delete (updatedBranch as any).__modeChanged;
+    }
+    if ((updatedBranch as any).__scheduleChanged) {
+      delete (updatedBranch as any).__scheduleChanged;
+      this.eventEmitter.emit('branch.schedule.changed', { branchId, clinicId });
+    }
 
     // Post-commit reindexing
     try {
@@ -920,13 +946,26 @@ export class ClinicService {
     return this.clinicRepository.findOneById(id, clinic_owner.id);
   }
 
+  /**
+   * Imaging gateway liveness for the facility's staff (worklist header).
+   * Returns status fields only, never credentials.
+   */
   async getAgentStatus(id: string) {
     const clinic = await this.dataSource.getRepository(ClinicEntity).findOne({
       where: { id },
       select: ['id', 'facilityConfig'],
     });
     if (!clinic) throw new NotFoundException('Clinic not found');
-    return clinic;
+    const cfg = clinic.facilityConfig ?? {};
+    return {
+      id: clinic.id,
+      facilityConfig: {
+        agentStatus: cfg.agentStatus ?? null,
+        agentLastHeartbeatAt: cfg.agentLastHeartbeatAt ?? null,
+        agentDesiredState: cfg.agentDesiredState ?? 'ACTIVE',
+        agentInstalled: !!cfg.dicomSecretHash,
+      },
+    };
   }
 
   async updateClinic(
@@ -1143,6 +1182,34 @@ export class ClinicService {
     }
 
     return { publicUrl: file };
+  }
+
+  async searchPartnerFacilities(type: string, q?: string) {
+    const kind = String(type || '').toUpperCase();
+    if (!['RADIOLOGY', 'LABORATORY', 'PHARMACY'].includes(kind)) {
+      throw new BadRequestException('type must be RADIOLOGY, LABORATORY or PHARMACY');
+    }
+    const term = (q || '').trim().slice(0, 80);
+    const fold = (e: string) =>
+      `translate(lower(coalesce(${e}, '')), 'àâäáãéèêëíìîïóòôöõúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
+    return this.dataSource.query(
+      `SELECT c.id, c.name, c.facility_type AS "facilityType", p.name AS "parentName",
+              b.id AS "branchId", b.address, b.commune, b.wilaya
+         FROM clinic c
+         LEFT JOIN clinic p ON p.id = c.parent_clinic_id
+         LEFT JOIN LATERAL (
+           SELECT id, address, commune, wilaya FROM clinic_branch
+            WHERE clinic_id = c.id ORDER BY "isMainBranch" DESC NULLS LAST LIMIT 1
+         ) b ON true
+        WHERE c.facility_type = $1 AND c."isActive" IS NOT FALSE
+          AND ($2 = '' OR ${fold('c.name')} LIKE '%' || ${fold('$2')} || '%'
+               OR ${fold('p.name')} LIKE '%' || ${fold('$2')} || '%'
+               OR ${fold('b.commune')} LIKE '%' || ${fold('$2')} || '%'
+               OR ${fold('b.wilaya')} LIKE '%' || ${fold('$2')} || '%')
+        ORDER BY c.name ASC
+        LIMIT 30`,
+      [kind, term],
+    );
   }
 
   async findByFacilityType(

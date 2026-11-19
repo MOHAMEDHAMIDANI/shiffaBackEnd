@@ -648,6 +648,12 @@ export interface StampBlockOptions {
    * inside the doctor's box, so the signature is where a reader expects it.
    */
   signature?: { signedAt: Date | string } | null;
+  /**
+   * The doctor's handwritten signature / stamp images. Printed ONLY when
+   * `signature` is set (a valid electronic signature): an unsigned draft never
+   * carries the doctor's marks. Single-box mode only.
+   */
+  images?: { signature?: Buffer | null; stamp?: Buffer | null } | null;
 }
 
 function fmtSealDate(d: Date | string): string {
@@ -772,10 +778,36 @@ export function drawStampBlock(
 
 
   // Signed document: seal inside the doctor's box (left box in two-box mode).
-  if (opts.signature?.signedAt) {
+  const hasImages =
+    !opts.twoBoxes && !!opts.signature?.signedAt && !!(opts.images?.signature || opts.images?.stamp);
+  if (opts.signature?.signedAt && !hasImages) {
     const sealW = opts.twoBoxes ? (opts.boxW ?? (contentW - 12) / 2) : (opts.boxW ?? 150);
     const sealX = opts.twoBoxes ? margin : (opts.primaryX ?? margin + contentW - sealW);
     drawSignatureSeal(doc, fonts, sealX, boxY, sealW, boxH, opts.signature.signedAt);
+  }
+  if (hasImages) {
+    // Stamp on the left half, signature on the right half, between the label
+    // and the doctor's name; the electronic seal goes just under the box.
+    const boxW = opts.boxW ?? 150;
+    const boxX = opts.primaryX ?? margin + contentW - boxW;
+    const areaTop = boxY + 15;
+    const areaH = boxH - 15 - (opts.primaryBottomText ? 17 : 4);
+    const cells = [opts.images!.stamp, opts.images!.signature].filter(Boolean) as Buffer[];
+    const cellW = (boxW - 8) / cells.length;
+    cells.forEach((img, i) => {
+      try {
+        doc.image(img, boxX + 4 + i * cellW, areaTop, {
+          fit: [cellW - 4, areaH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        /* unreadable image: the seal below still proves the signature */
+      }
+    });
+    drawSignatureSeal(doc, fonts, boxX, boxY + boxH - 2, boxW, 22, opts.signature!.signedAt);
+    doc.y = boxY + boxH + 24;
+    return;
   }
   doc.y = boxY + boxH + 8;
 }

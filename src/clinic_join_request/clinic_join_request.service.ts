@@ -313,7 +313,7 @@ export class ClinicJoinRequestService {
       );
 
       // Add doctor to clinic and branch staff chats with fallback error handling
-      await this.addDoctorToChatsWithFallback(doctor.id, request.branchIds);
+      await this.addDoctorToChatsWithFallback(doctor.userId, request.branchIds);
 
       // Notify clinic owner
       this.eventEmitter.emit('clinic.join.approved', {

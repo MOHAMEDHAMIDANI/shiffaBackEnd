@@ -8,23 +8,27 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  OneToOne,
   ManyToOne,
   JoinColumn,
   Index,
 } from 'typeorm';
 
 @Entity('radiology_result')
+// One original report per order; addenda (parent_result_id set) share the order_id.
+@Index('UQ_radiology_result_original', ['orderId'], {
+  unique: true,
+  where: '"parent_result_id" IS NULL',
+})
 export class RadiologyResultEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => AncillaryOrderEntity, { onDelete: 'CASCADE' })
+  @ManyToOne(() => AncillaryOrderEntity, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'order_id' })
   order: AncillaryOrderEntity;
 
   @Index()
-  @Column({ type: 'uuid', name: 'order_id', unique: true })
+  @Column({ type: 'uuid', name: 'order_id' })
   orderId: string;
 
   @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
@@ -117,6 +121,31 @@ export class RadiologyResultEntity {
   })
   @JoinColumn({ name: 'parent_result_id' })
   parentResult: RadiologyResultEntity | null;
+
+  /** Rich report body (sanitized TipTap HTML). `findings` keeps its plain-text version. */
+  @Column({ type: 'text', nullable: true, name: 'report_html' })
+  reportHtml: string | null;
+
+  // ── Digital signature (see DocumentSigningService) ─────────────────────────
+  /** Public verification token printed as a QR on the report. */
+  @Column({ type: 'varchar', length: 100, nullable: true, name: 'qr_token' })
+  qrToken: string | null;
+
+  @Column({ type: 'timestamptz', name: 'signed_at', nullable: true })
+  signedAt: Date | null;
+
+  @Column({ type: 'uuid', name: 'signed_by_doctor_id', nullable: true })
+  signedByDoctorId: string | null;
+
+  @Column({ type: 'varchar', length: 64, name: 'canonical_hash', nullable: true })
+  canonicalHash: string | null;
+
+  @Column({ type: 'text', name: 'doc_signature', nullable: true })
+  docSignature: string | null;
+
+  /** Finalized before digital signing existed: keeps its QR, verifies as legacy. */
+  @Column({ type: 'boolean', name: 'signature_legacy', default: false })
+  signatureLegacy: boolean;
 
   // Archival reference
   @Column({ type: 'uuid', name: 'archived_document_id', nullable: true })
