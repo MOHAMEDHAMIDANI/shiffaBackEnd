@@ -71,6 +71,17 @@ export class ConversationEntity {
   @Column({ type: 'uuid', nullable: true })
   createdBy: string;
 
+  /** ACTIVE, or PENDING / DECLINED for a patient's chat request to a doctor. */
+  @Column({ name: 'request_status', type: 'varchar', length: 12, default: 'ACTIVE' })
+  requestStatus: 'ACTIVE' | 'PENDING' | 'DECLINED';
+
+  /** User who sent the chat request (the patient). */
+  @Column({ name: 'requested_by', type: 'uuid', nullable: true })
+  requestedBy: string | null;
+
+  @Column({ name: 'responded_at', type: 'timestamptz', nullable: true })
+  respondedAt: Date | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   lastMessageAt: Date;
 
