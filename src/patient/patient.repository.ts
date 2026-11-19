@@ -10,6 +10,14 @@ import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
 import { VisitEntity } from 'src/visit/entity/visit.entity';
 import { NoteEntity } from 'src/note/entity/note.entity';
 
+export type PatientListStatus = 'active' | 'archived' | 'all';
+
+function archivedClause(status: PatientListStatus): string {
+  if (status === 'archived') return 'patient.isArchived = true';
+  if (status === 'all') return '1 = 1';
+  return 'patient.isArchived = false';
+}
+
 @Injectable()
 export class patientRepository {
   private readonly logger = new Logger('patientRepository');
@@ -104,6 +112,7 @@ export class patientRepository {
     limit: number = 10,
     doctorId?: string,
     branchIds?: string[],
+    status: PatientListStatus = 'active',
   ): Promise<{ data: PatientEntity[]; total: number }> {
     const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
 
@@ -120,7 +129,7 @@ export class patientRepository {
         'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
         { ids },
       )
-      .where('patient.isArchived = false')
+      .where(archivedClause(status))
       .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
         ids,
       });
@@ -181,7 +190,7 @@ export class patientRepository {
   /**
    * Find all patients associated with a specific doctor across all branches
    */
-  async findPatientsByDoctorId(doctorId: string): Promise<PatientEntity[]> {
+  async findPatientsByDoctorId(doctorId: string, status: PatientListStatus = 'active'): Promise<PatientEntity[]> {
     return this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.user', 'user')
@@ -189,7 +198,7 @@ export class patientRepository {
       .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
       .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
       .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
-      .where('patient.isArchived = false')
+      .where(archivedClause(status))
       .andWhere(
         'patientDoctors.doctorId = :doctorId AND patientDoctors.isActive = true',
         { doctorId },
@@ -306,6 +315,7 @@ export class patientRepository {
     limit: number = 20,
     doctorId?: string,
     branchIds?: string[],
+    status: PatientListStatus = 'active',
   ): Promise<PatientEntity[]> {
     const ids = branchIds && branchIds.length > 0 ? branchIds : [clinicId];
 
@@ -314,13 +324,15 @@ export class patientRepository {
       .leftJoinAndSelect('patient.user', 'user')
       .leftJoinAndSelect('patient.branch', 'branch')
       .leftJoinAndSelect('patient.patientDoctors', 'patientDoctors')
+      .leftJoinAndSelect('patient.patientClinics', 'patientClinics')
+      .leftJoinAndSelect('patientClinics.branch', 'pcBranch')
       .leftJoin(
         'patient_clinic',
         'pc',
         'pc.patient_id = patient.id AND pc.branch_id IN (:...ids) AND pc.isActive = true',
         { ids },
       )
-      .where('patient.isArchived = false')
+      .where(archivedClause(status))
       .andWhere('(patient.branch_id IN (:...ids) OR pc.id IS NOT NULL)', {
         ids,
       });
