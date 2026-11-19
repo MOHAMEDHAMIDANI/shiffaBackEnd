@@ -8,6 +8,7 @@ import { PrescriptionHistoryEntity } from 'src/prescription_history/entity/presc
 import { PrescriptionSigningService } from 'src/prescription/services/prescription-signing.service';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
+import { isFullNameQuery, matchesFullName, matchesPhone, phoneKey } from 'src/common/utils/patient-match';
 import { PharmacyContext, requireBranch } from '../common/pharmacy-access.guard';
 import { buildExport } from '../common/export.util';
 import { PharmacySequenceService } from '../sequence/pharmacy-sequence.service';
@@ -131,18 +132,57 @@ export class DispensingService {
 
   // ── Intake channel B: patient search (phone, optional birth year) ──────
 
-  async searchPatient(ctx: PharmacyContext, phone: string, birthYear?: number) {
-    const digits = phone.replace(/\D/g, '');
-    if (digits.length < 9) throw new BadRequestException('Enter the full phone number');
-    const last9 = digits.slice(-9);
-    const users: UserEntity[] = await this.dataSource
-      .getRepository(UserEntity)
-      .createQueryBuilder('u')
-      .where(`right(regexp_replace(u."phoneNumber", '\\D', '', 'g'), 9) = :last9`, { last9 })
-      .getMany();
-    if (!users.length) return [];
+  /**
+   * Counter search: the patient's phone number or full name (2+ words, all
+   * must match), optionally narrowed by birth year (families share phones).
+   * Covers patients with an account (phone on the user) and patients only
+   * registered at a clinic (encrypted phone/name on the patient record): the
+   * open prescriptions are the candidates, matched after decryption.
+   */
+  async searchPatient(ctx: PharmacyContext, phone?: string, birthYear?: number, name?: string) {
+    const byPhone = phoneKey(phone).length >= 9;
+    const byName = isFullNameQuery(name);
+    if (!byPhone && !byName) throw new BadRequestException('Enter the full phone number or the full name');
 
-    const patients = await this.dataSource.getRepository(PatientEntity).find({ where: { userId: In(users.map((u) => u.id)) } });
+    // 1. Patients with an account: phone stored on the user (plain)
+    const patientRepo = this.dataSource.getRepository(PatientEntity);
+    const candidates = new Map<string, PatientEntity>();
+    if (byPhone) {
+      const users: UserEntity[] = await this.dataSource
+        .getRepository(UserEntity)
+        .createQueryBuilder('u')
+        .where(`right(regexp_replace(u."phoneNumber", '\\D', '', 'g'), 9) = :last9`, { last9: phoneKey(phone) })
+        .getMany();
+      if (users.length) {
+        for (const p of await patientRepo.find({ where: { userId: In(users.map((u) => u.id)) } })) candidates.set(p.id, p);
+      }
+    }
+    // 2. Patients of open prescriptions (phone / name encrypted): match after decryption
+    const openRx: Array<{ patient_id: string | null; user_id: string | null }> = await this.dataSource.query(
+      `SELECT DISTINCT r.patient_id, r.user_id FROM prescription r
+        WHERE r.status::text = ANY($1) AND r."dispensingStatus"::text IS DISTINCT FROM 'DISPENSED'
+          AND (r."expiryDate" IS NULL OR r."expiryDate" >= now()::date)
+          AND r."prescriptionDate" > now() - interval '180 days'
+        LIMIT 3000`,
+      [DISPENSABLE_RX],
+    ).catch(() => []);
+    const pIds = openRx.map((r) => r.patient_id).filter(Boolean) as string[];
+    const uIds = openRx.map((r) => r.user_id).filter(Boolean) as string[];
+    if (pIds.length || uIds.length) {
+      const where: any[] = [];
+      if (pIds.length) where.push({ id: In(pIds) });
+      if (uIds.length) where.push({ userId: In(uIds) });
+      for (const p of await patientRepo.find({ where })) {
+        if ((!byPhone || matchesPhone(String(phone), p.phoneNumber)) && (!byName || matchesFullName(String(name), p.firstName, p.lastName))) {
+          candidates.set(p.id, p);
+        }
+      }
+    }
+    // name + phone both given: both must match (account patients came by phone only)
+    let patients = [...candidates.values()];
+    if (byName) patients = patients.filter((p) => matchesFullName(String(name), p.firstName, p.lastName));
+    if (!patients.length) return [];
+
     // Optional filter: several family members often share one phone number
     const matching = birthYear
       ? patients.filter((p) => p.dateOfBirth && new Date(p.dateOfBirth).getFullYear() === birthYear)

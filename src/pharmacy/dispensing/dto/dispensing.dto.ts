@@ -23,10 +23,17 @@ import { DispenseChannel, SubstitutionReason } from '../entity/dispensing.entity
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PatientSearchDto {
-  @ApiProperty({ description: 'Patient phone number (any format)' })
+  @ApiPropertyOptional({ description: 'Patient phone number (any format) — this, or the full name' })
+  @IsOptional()
   @IsString()
   @MaxLength(30)
-  phone: string;
+  phone?: string;
+
+  @ApiPropertyOptional({ description: 'Patient full name (2+ words, all must match) — this, or the phone' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
 
   @ApiPropertyOptional({ description: 'Year of birth (optional filter when several people share a phone)' })
   @IsOptional()

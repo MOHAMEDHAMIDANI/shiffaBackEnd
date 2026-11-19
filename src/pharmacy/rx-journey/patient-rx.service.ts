@@ -456,6 +456,41 @@ export class PatientRxService {
     return out;
   }
 
+  /**
+   * The prescribing doctor sends the prescription to a Shiffa pharmacy chosen
+   * with the patient, during the consultation. It creates the same pickup
+   * request the patient would create in the app; the patient is notified and
+   * can cancel it from "My pharmacy orders".
+   */
+  async sendFromDoctor(doctorUserId: string, prescriptionId: string, pharmacyId: string) {
+    const rx = await this.dataSource.getRepository(PrescriptionEntity).findOne({
+      where: { id: prescriptionId },
+      relations: { doctor: true },
+    });
+    if (!rx) throw new NotFoundException('Prescription not found');
+    if (rx.doctor?.userId !== doctorUserId) {
+      throw new ForbiddenException('Only the prescribing doctor can send this prescription');
+    }
+    if (!rx.userId) {
+      throw new BadRequestException({
+        code: 'NO_PATIENT_ACCOUNT',
+        message: 'This patient has no Shiffa account: print the prescription instead',
+      });
+    }
+    const full = await this.loadOwnedRx(rx.userId, rx.id);
+    const items = this.remainingItems(full, await this.requestedItemIds(full.id)).filter((i) => i.qty > 0);
+    if (!items.length) {
+      throw new BadRequestException({ code: 'ITEM_NOT_AVAILABLE', message: 'Every medication is already dispensed or requested' });
+    }
+    const dto = {
+      prescriptionId: rx.id,
+      selections: [{ pharmacyId, itemIds: items.map((i) => i.key) }],
+      fulfillmentMode: FulfillmentMode.PICKUP,
+      note: 'Sent by your doctor during the consultation',
+    } as CreateRxRequestDto;
+    return this.createRequests(rx.userId, dto);
+  }
+
   private async loadOwnedRx(userId: string, id: string): Promise<PrescriptionEntity> {
     const rx = await this.dataSource.getRepository(PrescriptionEntity).findOne({
       where: { id },
