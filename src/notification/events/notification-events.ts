@@ -327,7 +327,6 @@ export interface OrderNotificationPayload {
   orderType: string;
   patientId: string;
   requesterId: string;
-  serviceUnitId?: string;
   recipientIds: string[];
   channels: NotificationChannel[];
   context: {
