@@ -17,15 +17,22 @@ export class CreateReportTemplateDto {
   @IsEnum(radiology_modality)
   modalityType?: radiology_modality;
 
+  @IsOptional()
   @IsArray()
-  templateSchema: TemplateField[];
+  templateSchema?: TemplateField[];
 
+  @IsOptional()
   @IsString()
-  findingsBase: string;
+  findingsBase?: string;
 
   @IsOptional()
   @IsString()
   impressionBase?: string;
+
+  /** Rich template body (TipTap HTML), sanitized server-side. */
+  @IsOptional()
+  @IsString()
+  bodyHtml?: string;
 }
 
 export class UpdateReportTemplateDto {
@@ -48,6 +55,10 @@ export class UpdateReportTemplateDto {
   @IsOptional()
   @IsString()
   impressionBase?: string;
+
+  @IsOptional()
+  @IsString()
+  bodyHtml?: string;
 }
 
 export class ApplyTemplateDto {

@@ -56,6 +56,10 @@ export class ReportTemplateEntity {
   @Column({ type: 'text', name: 'impression_base', nullable: true })
   impressionBase: string | null;
 
+  /** Rich template (TipTap HTML with {{field}} placeholders) inserted in the report editor. */
+  @Column({ type: 'text', name: 'body_html', nullable: true })
+  bodyHtml: string | null;
+
   @Column({ type: 'boolean', name: 'is_active', default: true })
   isActive: boolean;
 
