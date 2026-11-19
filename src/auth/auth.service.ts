@@ -50,6 +50,7 @@ import {
 } from 'src/common/services/security-audit.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
+import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
@@ -657,6 +658,8 @@ export class AuthService implements OnModuleInit {
     loginMethod: 'otp' | 'password' | 'carry',
     existingOtpVerifiedAt?: number,
   ): Promise<void> {
+    // Accounts created before every user had a patient profile get one at their next login.
+    if (loginMethod !== 'carry') await ensurePatientProfile(this.dataSource.manager, user);
     const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
@@ -879,6 +882,25 @@ export class AuthService implements OnModuleInit {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
 
+    // Personal health space: every account has a patient profile (no facility).
+    if (role === 'PATIENT') {
+      const profile = await ensurePatientProfile(this.dataSource.manager, user);
+      if (!profile) throw new BadRequestException('Patient profile unavailable');
+      const refresh = req.cookies['refresh_token'];
+      if (refresh) {
+        await this.blacklistRefreshToken(refresh);
+        await this.redisCache.srem(this.getRefreshTokenUserKey(userId), refresh);
+      }
+      return this.issueTokens(
+        user,
+        res,
+        { facilityId: null as any, role: 'PATIENT', facilityType: null as any },
+        req.user?.staySignedIn ?? false,
+        'carry',
+        req.user?.otpVerifiedAt,
+      );
+    }
+
     // Verify user has this context
     const ownership = await this.dataSource
       .getRepository(FacilityOwnershipEntity)
@@ -944,7 +966,7 @@ export class AuthService implements OnModuleInit {
           const branchAssoc = await this.dataSource.query(
             `SELECT dba.id FROM doctor_branch_associations dba
              JOIN clinic_branch cb ON cb.id = dba.branch_id
-             WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 LIMIT 1`,
+             WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 AND dba."isActive" = true LIMIT 1`,
             [doctorAssignment.id, facilityId],
           );
           if (branchAssoc.length > 0) {
@@ -1379,6 +1401,9 @@ export class AuthService implements OnModuleInit {
           dataConsentExpiresAt: pending.termsAccepted ? consentExpiry : null,
         } as any);
       } catch {}
+    } else {
+      // Doctors, staff and owners have a patient profile too
+      await ensurePatientProfile(this.dataSource.manager, user);
     }
 
     user.isEmailVerified = true;
@@ -2244,6 +2269,7 @@ export class AuthService implements OnModuleInit {
     });
 
     await this.userRepository.save(user);
+    await ensurePatientProfile(this.dataSource.manager, user);
 
     const owner = await this.clinicOwnerRepository.createCLinicOwner(
       'AUTO_GENERATED_LICENSE',

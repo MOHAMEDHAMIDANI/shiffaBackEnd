@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 // Entities for direct TypeORM injection
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
@@ -45,7 +46,8 @@ import { ClinicQueueModule } from 'src/clinic_queue/clinic_queue.module';
     forwardRef(() => ClinicQueueModule),
   ],
   controllers: [AnalyticsController],
-  providers: [AnalyticsService],
+  // PatientAccessService only needs DataSource; provided directly like other modules.
+  providers: [AnalyticsService, PatientAccessService],
   exports: [AnalyticsService],
 })
 export class AnalyticsModule {}

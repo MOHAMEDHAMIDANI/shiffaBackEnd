@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -31,6 +32,7 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 import { ClinicEntity } from './entity/clinic.entity';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { StorageService } from 'src/storage/storage.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
@@ -45,6 +47,7 @@ export class ClinicController {
   constructor(
     private readonly clinicService: ClinicService,
     private readonly storageService: StorageService,
+    private readonly patientAccessService: PatientAccessService,
   ) {}
 
   @Post('createClinicWithFirstBranch')
@@ -133,6 +136,17 @@ export class ClinicController {
     return this.clinicService.findAllBranches(req, clinicId);
   }
 
+  // Static routes must stay above :id (Nest matches in declaration order).
+  /**
+   * Shiffa facilities a doctor can send an order to: radiology centers, labs
+   * or pharmacies (internal departments included), by name or city.
+   */
+  @Get('partner-facilities')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  findPartnerFacilities(@Query('type') type: string, @Query('q') q?: string) {
+    return this.clinicService.searchPartnerFacilities(type, q);
+  }
+
   @Get(':id')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findOne(
@@ -146,7 +160,11 @@ export class ClinicController {
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   async getAgentStatus(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
   ) {
+    if (!(await this.patientAccessService.canAccessClinic(req.user as any, id))) {
+      throw new ForbiddenException('No access to this facility');
+    }
     return this.clinicService.getAgentStatus(id);
   }
 

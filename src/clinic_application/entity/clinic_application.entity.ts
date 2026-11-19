@@ -47,6 +47,18 @@ export class ClinicApplication {
   @Column('text', { array: true, default: [] })
   selectedAddons: string[];
 
+  /** Plan type picked on Join us: CLINIC, HOSPITAL, RADIOLOGY, PHARMACY or LABORATORY */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  facilityType?: string | null;
+
+  /** Number of staff accounts the facility needs */
+  @Column({ type: 'int', nullable: true })
+  staffCount?: number | null;
+
+  /** Internal departments added to a clinic or hospital, with their monthly price (null = on quote) */
+  @Column({ type: 'jsonb', nullable: true })
+  departments?: { type: string; monthlyPrice: number | null }[] | null;
+
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
   monthlyPrice?: number;
 

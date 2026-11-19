@@ -1,3 +1,4 @@
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicController } from './clinic.controller';
@@ -31,7 +32,8 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
     forwardRef(() => SubscriptionModule),
   ],
   controllers: [ClinicController],
-  providers: [ClinicService, ClinicRepository],
+  // PatientAccessService only needs DataSource; provided directly like other modules.
+  providers: [ClinicService, ClinicRepository, PatientAccessService],
   exports: [ClinicRepository],
 })
 export class ClinicModule {}

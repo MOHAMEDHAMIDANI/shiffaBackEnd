@@ -94,6 +94,11 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-pharmacy-rx-request-expiry',
         event: 'cron.pharmacy.rx-request-expiry',
       },
+      // RIS — DICOM gateway liveness
+      {
+        queue: 'cron-dicom-agent-offline-check',
+        event: 'cron.dicom-agent.offline-check',
+      },
       // Pharmacy — SMS reminders for customer credit (plan step 13)
       {
         queue: 'cron-pharmacy-credit-reminders',

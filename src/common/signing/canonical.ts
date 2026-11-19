@@ -152,3 +152,33 @@ export function reportCanonical(visit: any) {
     notes: trim(visit?.notes),
   };
 }
+
+// ─── Radiology report (original or addendum) ───────────────────────────────
+/**
+ * What the radiologist signs: the report content, the exam it belongs to and
+ * the patient. An addendum is signed on its own (its text + the original id).
+ */
+export function radiologyReportCanonical(result: any, order?: any, detail?: any) {
+  const o = order || result?.order || {};
+  const d = detail || o?.detail || {};
+  return {
+    kind: 'radiology_report',
+    id: result?.id ?? null,
+    parentResultId: result?.parentResultId ?? null,
+    version: result?.version ?? 1,
+    orderId: result?.orderId ?? o?.id ?? null,
+    accessionNumber: o?.accessionNumber ?? null,
+    patientId: o?.patientId ?? null,
+    modality: d?.modality ?? null,
+    bodyRegion: trim(d?.bodyRegion),
+    studyInstanceUid: result?.dicomStudyInstanceUid ?? null,
+    reportHtml: trim(result?.reportHtml),
+    findings: trim(result?.findings),
+    impression: trim(result?.impression),
+    recommendations: trim(result?.recommendations),
+    addendumText: trim(result?.addendumText),
+    isCritical: !!result?.isCritical,
+    criticalFindingNote: trim(result?.criticalFindingNote),
+    reportDate: day(result?.finalizedAt),
+  };
+}

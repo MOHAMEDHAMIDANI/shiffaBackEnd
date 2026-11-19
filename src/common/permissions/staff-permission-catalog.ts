@@ -103,6 +103,26 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
     labelKey: 'upload_imaging_results',
   },
   {
+    permission: staff_permission.PERFORM_IMAGING,
+    requiredFeature: null,
+    labelKey: 'perform_imaging',
+  },
+  {
+    permission: staff_permission.REPORT_IMAGING,
+    requiredFeature: null,
+    labelKey: 'report_imaging',
+  },
+  {
+    permission: staff_permission.MANAGE_DICOM_AGENT,
+    requiredFeature: null,
+    labelKey: 'manage_dicom_agent',
+  },
+  {
+    permission: staff_permission.VIEW_ANALYTICS,
+    requiredFeature: 'analytics',
+    labelKey: 'view_analytics',
+  },
+  {
     permission: staff_permission.PHARMACY_POS,
     requiredFeature: null,
     labelKey: 'pharmacy_pos',
@@ -203,6 +223,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, staff_permission[]> = {
     staff_permission.MANAGE_STOCK,
     staff_permission.MANAGE_SCHEDULES,
     staff_permission.MANAGE_INPATIENT,
+    staff_permission.VIEW_ANALYTICS,
   ],
   [staff_role_type.NURSE]: [
     staff_permission.VIEW_MEDICAL_RECORDS,
@@ -248,6 +269,21 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, staff_permission[]> = {
     staff_permission.PHARMACY_POS,
     staff_permission.PHARMACY_CASH,
     staff_permission.PHARMACY_INVENTORY,
+  ],
+  // Radiology: the technician runs the scanner; reports are drafted by
+  // radiology staff and SIGNED only by a doctor linked to the center.
+  [staff_role_type.RADIOLOGY_TECHNICIAN]: [
+    staff_permission.MANAGE_IMAGING_ORDERS,
+    staff_permission.PERFORM_IMAGING,
+    staff_permission.MANAGE_QUEUE,
+    staff_permission.VIEW_MEDICAL_RECORDS,
+  ],
+  [staff_role_type.RADIOLOGIST]: [
+    staff_permission.MANAGE_IMAGING_ORDERS,
+    staff_permission.PERFORM_IMAGING,
+    staff_permission.REPORT_IMAGING,
+    staff_permission.VIEW_MEDICAL_RECORDS,
+    staff_permission.EDIT_MEDICAL_RECORDS,
   ],
   [staff_role_type.OTHER]: [],
 };
