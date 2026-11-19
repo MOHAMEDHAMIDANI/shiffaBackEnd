@@ -1,17 +1,31 @@
 {
   "Name": "Shiffa DICOM Gateway",
   "StorageDirectory": "/var/lib/orthanc/db",
+  "IndexDirectory": "/var/lib/orthanc/db",
+
+  "DicomAet": "SHIFFA",
+  "DicomPort": 4242,
+  "DicomCheckCalledAet": false,
+  "DicomAlwaysAllowEcho": true,
+  "DicomAlwaysAllowStore": true,
+  "DicomAlwaysAllowFind": true,
+  "DicomAlwaysAllowFindWorklist": true,
+
+  "HttpPort": 8042,
   "RemoteAccessAllowed": true,
   "AuthenticationEnabled": true,
-  "RegisteredUsers": {
-    "admin": "orthanc"
-  },
+
+  "StableAge": 30,
+  "OverwriteInstances": true,
+
   "Worklists": {
     "Enable": true,
-    "Database": "/var/lib/orthanc/db/worklists"
-  },
-  "DicomAet": "SHIFFA_GATEWAY",
-  "DicomPort": 4242,
-  "HttpPort": 8042,
-  "StableAge": 30
+    "FilterIssuerAet": false,
+    "LimitAnswers": 0,
+    "SaveInOrthancDatabase": true,
+    "SetStudyInstanceUidIfMissing": true,
+    "DeleteWorklistsOnStableStudy": true,
+    "HousekeepingInterval": 60,
+    "DeleteWorklistsDelay": 48
+  }
 }

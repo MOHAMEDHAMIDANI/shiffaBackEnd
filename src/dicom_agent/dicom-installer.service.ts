@@ -1,30 +1,31 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 
+/**
+ * Serves the gateway installers with the live API base injected.
+ * Real script files are used (not TS template strings) so PowerShell/bash
+ * syntax ($, backticks) needs no escaping.
+ */
 @Injectable()
 export class DicomInstallerService {
-  /**
-   * Reads install.ps1 from the agent directory and injects the live apiBase.
-   * Using a real .ps1 file avoids all TypeScript template-literal escaping
-   * conflicts with PowerShell's own backtick and $ syntax.
-   */
-  generateWindowsInstaller(apiBase: string): string {
+  private read(file: string): string {
     const candidates = [
-      path.join(process.cwd(), '..', 'shiffa-dicom-agent', 'install.ps1'),
-      path.join(process.cwd(), 'shiffa-dicom-agent', 'install.ps1'),
-      path.join('/opt/shiffa-agent', 'install.ps1'),
+      path.join(process.cwd(), 'shiffa-dicom-agent', file),
+      path.join(process.cwd(), '..', 'shiffa-dicom-agent', file),
+      path.join('/opt/shiffa-agent', file),
+      path.join(process.cwd(), 'agent-assets', file),
     ];
+    const p = candidates.find((c) => fs.existsSync(c));
+    if (!p) throw new NotFoundException(`${file} is not available on this server`);
+    return fs.readFileSync(p, 'utf8');
+  }
 
-    const scriptPath = candidates.find((p) => fs.existsSync(p));
+  generateWindowsInstaller(apiBase: string): string {
+    return this.read('install.ps1').replace(/\{\{API_BASE\}\}/g, apiBase);
+  }
 
-    if (!scriptPath) {
-      throw new Error(
-        'install.ps1 not found. Ensure shiffa-dicom-agent/ is sibling to the backend.',
-      );
-    }
-
-    const template = fs.readFileSync(scriptPath, 'utf8');
-    return template.replace(/\{\{API_BASE\}\}/g, apiBase);
+  generateLinuxInstaller(apiBase: string): string {
+    return this.read('install.sh').replace(/\{\{API_BASE\}\}/g, apiBase);
   }
 }

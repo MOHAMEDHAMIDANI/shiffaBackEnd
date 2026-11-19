@@ -1,138 +1,158 @@
 <#
 .SYNOPSIS
-    Shiffa DICOM Agent Installer for Windows.
+    Shiffa imaging gateway installer for Windows.
 
 .DESCRIPTION
-    Installs or updates the Shiffa DICOM Agent on this gateway PC.
-    Requires Docker Desktop to already be installed and running.
-    Run as Administrator in PowerShell (NOT cmd.exe).
+    Installs or updates the Shiffa imaging gateway (Orthanc + Shiffa agent)
+    on this PC. Requires Docker Desktop installed and running.
+    Run in PowerShell as Administrator:
+
+        irm {{API_BASE}}/dicom-agent/install/latest.ps1 | iex
 #>
 
-$ErrorActionPreference = "Continue"
-$InstallDir = "C:\shiffa\dicom-agent"
-$TaskName   = "ShiffaDicomAgent"
+$ErrorActionPreference = "Stop"
+$InstallDir = "C:\shiffa\imaging-gateway"
+$TaskName   = "ShiffaImagingGateway"
 $ApiBase    = "{{API_BASE}}"
 
-# ─── Banner ───────────────────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "===========================================" -ForegroundColor Cyan
-Write-Host "  Shiffa DICOM Agent Installer (Windows)  " -ForegroundColor Cyan
-Write-Host "===========================================" -ForegroundColor Cyan
-Write-Host ""
+function Step($n, $text) { Write-Host ""; Write-Host "[$n/7] $text" -ForegroundColor Yellow }
+function Ok($text)       { Write-Host "  $text" -ForegroundColor Green }
+function Fail($text)     { Write-Host ""; Write-Host "  [ERROR] $text" -ForegroundColor Red; Write-Host ""; exit 1 }
 
-# ─── 1. Pre-flight: Docker ────────────────────────────────────────────────────
-Write-Host "[1/6] Checking Docker..." -ForegroundColor Yellow
+Write-Host ""
+Write-Host "==========================================" -ForegroundColor Cyan
+Write-Host "  Shiffa imaging gateway installer" -ForegroundColor Cyan
+Write-Host "==========================================" -ForegroundColor Cyan
+
+# ── 1. Administrator + Docker ────────────────────────────────────────────────
+Step 1 "Checking prerequisites"
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Fail "Run PowerShell as Administrator (Win + X, then Terminal (Admin))."
+}
 if (-not (Get-Command "docker" -ErrorAction SilentlyContinue)) {
-    Write-Host ""
-    Write-Host "  [ERROR] Docker Desktop is not installed or not in PATH." -ForegroundColor Red
-    Write-Host "  Please install Docker Desktop, restart your PC, then re-run this script." -ForegroundColor Red
-    Write-Host "  Download: https://www.docker.com/products/docker-desktop/" -ForegroundColor Yellow
-    Write-Host ""
-    exit 1
+    Fail "Docker Desktop is not installed. Install it from https://www.docker.com/products/docker-desktop/ , restart, then run this again."
 }
-
-# Use $null assignment to discard all output (including harmless WSL2/blkio warnings).
-# Only the exit code matters to determine if Docker daemon is actually responsive.
 $null = docker info 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Host ""
-    Write-Host "  [ERROR] Docker is installed but not running." -ForegroundColor Red
-    Write-Host "  Please start Docker Desktop, wait for it to finish loading, then re-run." -ForegroundColor Yellow
-    Write-Host ""
-    exit 1
-}
-Write-Host "  Docker is running." -ForegroundColor Green
+if ($LASTEXITCODE -ne 0) { Fail "Docker is installed but not running. Start Docker Desktop, wait until it is ready, then run this again." }
+$null = docker compose version 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "Docker Compose v2 is missing. Update Docker Desktop." }
+Ok "Docker is ready."
 
-# ─── 2. Detect existing install (idempotency) ────────────────────────────────
-$IsUpdate = Test-Path "$InstallDir\docker-compose.yml"
-if ($IsUpdate) {
-    Write-Host ""
-    Write-Host "[INFO] Existing installation detected - running update." -ForegroundColor Cyan
-    Push-Location $InstallDir
-    docker-compose down
-    Pop-Location
+# ── 2. Existing install ──────────────────────────────────────────────────────
+Step 2 "Looking for an existing installation"
+$IsUpdate = Test-Path "$InstallDir\.env"
+if ($IsUpdate) { Ok "Existing installation found: updating (credentials are kept)." } else { Ok "New installation." }
+
+# ── 3. Activation code ───────────────────────────────────────────────────────
+Step 3 "Activation"
+$ActivationCode = $null
+if (-not $IsUpdate) {
+    $ActivationCode = (Read-Host "  Activation code (Shiffa > Settings > Imaging gateway)").Trim().ToUpper()
+    if ([string]::IsNullOrWhiteSpace($ActivationCode)) { Fail "The activation code cannot be empty." }
 }
 
-# ─── 3. Activation Code ──────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[2/6] Activation Code" -ForegroundColor Yellow
+# ── 4. Download + verify files ───────────────────────────────────────────────
+Step 4 "Downloading the gateway from $ApiBase"
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+try {
+    $manifest = Invoke-RestMethod -Uri "$ApiBase/dicom-agent/assets/manifest.json" -UseBasicParsing
+} catch { Fail "Cannot reach Shiffa at $ApiBase. Check the internet connection." }
+foreach ($f in $manifest.files) {
+    $dest = Join-Path $InstallDir $f.name
+    Invoke-WebRequest -Uri "$ApiBase/dicom-agent/assets/$($f.name)" -OutFile $dest -UseBasicParsing
+    $hash = (Get-FileHash -Algorithm SHA256 -Path $dest).Hash.ToLower()
+    if ($hash -ne $f.sha256) { Fail "Checksum mismatch for $($f.name). Download refused." }
+    Ok "$($f.name) (verified)"
+}
+
+# ── 5. Configuration (.env) ──────────────────────────────────────────────────
+Step 5 "Writing configuration"
+$lanIps = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" -and $_.InterfaceAlias -notmatch "vEthernet|WSL|Docker|Loopback" } |
+    Select-Object -ExpandProperty IPAddress) -join ","
+
 if ($IsUpdate) {
-    Write-Host "  Updating an existing install - no new activation code needed." -ForegroundColor Green
-    $ActivationCode = $null
+    $envLines = Get-Content "$InstallDir\.env" | Where-Object { $_ -notmatch "^(SHIFFA_API_URL|HOST_LAN_IPS|ACTIVATION_CODE)=" }
+    $envLines += "SHIFFA_API_URL=$ApiBase"
+    $envLines += "HOST_LAN_IPS=$lanIps"
+    Set-Content -Path "$InstallDir\.env" -Value $env -Encoding Ascii
 } else {
-    $ActivationCode = Read-Host "  Enter your Shiffa Activation Code (from the Shiffa Settings page)"
-    if ([string]::IsNullOrWhiteSpace($ActivationCode)) {
-        Write-Host "  [ERROR] Activation code cannot be empty." -ForegroundColor Red
-        exit 1
-    }
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $orthancPass = [Convert]::ToBase64String($bytes) -replace "[+/=]", ""
+    @(
+        "SHIFFA_API_URL=$ApiBase",
+        "ACTIVATION_CODE=$ActivationCode",
+        "ORTHANC_PASS=$orthancPass",
+        "HOST_LAN_IPS=$lanIps"
+    ) | Set-Content -Path "$InstallDir\.env" -Encoding Ascii
 }
+# Credentials file: Administrators and SYSTEM only
+icacls "$InstallDir\.env" /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" | Out-Null
+Ok "Configuration saved. LAN address(es): $lanIps"
 
-# ─── 4. Create directory ─────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[3/6] Creating installation directory at $InstallDir..." -ForegroundColor Yellow
-if (-not (Test-Path $InstallDir)) {
-    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+# ── 6. Auto-start ────────────────────────────────────────────────────────────
+Step 6 "Configuring automatic start"
+# Containers restart by themselves (restart: always) once Docker runs.
+# Docker Desktop must start with Windows:
+$dockerSettings = Join-Path $env:APPDATA "Docker\settings-store.json"
+if (-not (Test-Path $dockerSettings)) { $dockerSettings = Join-Path $env:APPDATA "Docker\settings.json" }
+if (Test-Path $dockerSettings) {
+    try {
+        $json = Get-Content $dockerSettings -Raw | ConvertFrom-Json
+        if ($json.PSObject.Properties.Name -contains "AutoStart") { $json.AutoStart = $true }
+        else { $json | Add-Member -NotePropertyName AutoStart -NotePropertyValue $true }
+        $json | ConvertTo-Json -Depth 20 | Set-Content $dockerSettings -Encoding UTF8
+        Ok "Docker Desktop will start with Windows."
+    } catch { Write-Host "  Could not change Docker Desktop settings: enable 'Start Docker Desktop when you sign in' manually." -ForegroundColor DarkYellow }
 }
-Write-Host "  Done." -ForegroundColor Green
-
-# ─── 5. Download agent files ─────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[4/6] Downloading agent files from $ApiBase..." -ForegroundColor Yellow
-
-function Get-AgentFile {
-    param([string]$FileName)
-    $url  = "$ApiBase/dicom-agent/assets/$FileName"
-    $dest = Join-Path $InstallDir $FileName
-    Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
-    Write-Host "  Downloaded $FileName" -ForegroundColor Green
-}
-
-Get-AgentFile "docker-compose.yml"
-Get-AgentFile "agent.js"
-Get-AgentFile "orthanc.json"
-Get-AgentFile "package.json"
-
-# Write .env only on fresh install to preserve existing secrets on update
-if (-not $IsUpdate -and $ActivationCode) {
-    $envContent = "ACTIVATION_CODE=$ActivationCode"
-    Set-Content -Path "$InstallDir\.env" -Value $envContent -Encoding UTF8
-    Write-Host "  Wrote .env with activation code." -ForegroundColor Green
-}
-
-# ─── 6. Task Scheduler auto-start ────────────────────────────────────────────
-Write-Host ""
-Write-Host "[5/6] Configuring auto-start on boot via Task Scheduler..." -ForegroundColor Yellow
-
-$BatPath    = "$InstallDir\start-agent.bat"
-$BatContent = "@echo off`r`ncd /d `"$InstallDir`"`r`ndocker-compose up -d"
-Set-Content -Path $BatPath -Value $BatContent -Encoding Ascii
-
-# Remove existing task silently before recreating (safe on first install)
+# Watchdog: at sign-in and every 5 minutes, start any stopped service of the
+# stack (also after it was stopped by hand in Docker Desktop). Runs hidden.
+$BatPath = "$InstallDir\start-gateway.bat"
+$Bat = "@echo off`r`ncd /d `"$InstallDir`"`r`ndocker info >nul 2>&1 || exit /b 0`r`ndocker compose up -d >> `"$InstallDir\watchdog.log`" 2>&1"
+Set-Content -Path $BatPath -Value $Bat -Encoding Ascii
+$VbsPath = "$InstallDir\start-gateway.vbs"
+$Vbs = "CreateObject(`"WScript.Shell`").Run `"`"`"$BatPath`"`"`", 0, False"
+Set-Content -Path $VbsPath -Value $Vbs -Encoding Ascii
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName "ShiffaDicomAgent" -Confirm:$false -ErrorAction SilentlyContinue  # v1 task
+$Action   = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "`"$VbsPath`""
+$AtLogOn  = New-ScheduledTaskTrigger -AtLogOn
+$Every5   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($AtLogOn, $Every5) -Settings $Settings -RunLevel Highest -Force | Out-Null
+Ok "Watchdog '$TaskName' registered (starts the gateway at sign-in and checks it every 5 minutes)."
+Write-Host "  Note: Docker Desktop only runs after a Windows user signs in. Enable automatic sign-in on this PC, or use a Linux gateway." -ForegroundColor DarkYellow
 
-$Action    = New-ScheduledTaskAction  -Execute $BatPath
-$Trigger   = New-ScheduledTaskTrigger -AtStartup
-$Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-$Principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
-Write-Host "  Task '$TaskName' registered - agent will start automatically on every reboot." -ForegroundColor Green
-
-# ─── 7. Start containers ─────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[6/6] Starting Shiffa Agent containers..." -ForegroundColor Yellow
+# ── 7. Start ─────────────────────────────────────────────────────────────────
+Step 7 "Starting the gateway"
 Push-Location $InstallDir
-docker-compose up -d
+docker compose up -d --build
+$code = $LASTEXITCODE
 Pop-Location
+if ($code -ne 0) { Fail "The gateway did not start. Run 'docker compose logs' in $InstallDir for details." }
 
-# ─── Done ────────────────────────────────────────────────────────────────────
+# The activation code is single-use: remove it once the agent has used it.
+if (-not $IsUpdate) {
+    Write-Host "  Waiting for the gateway to connect to Shiffa..." -ForegroundColor Gray
+    $connected = $false
+    for ($i = 0; $i -lt 24; $i++) {
+        Start-Sleep -Seconds 5
+        $logs = docker logs shiffa_agent 2>&1 | Out-String
+        if ($logs -match "Bootstrap successful") { $connected = $true; break }
+        if ($logs -match "HTTP 401") { break }
+    }
+    (Get-Content "$InstallDir\.env") | Where-Object { $_ -notmatch "^ACTIVATION_CODE=" } | Set-Content "$InstallDir\.env" -Encoding Ascii
+    if (-not $connected) { Fail "The gateway could not activate. The code may be wrong or expired: generate a new one in Shiffa and run this installer again." }
+}
+
 Write-Host ""
-Write-Host "===========================================" -ForegroundColor Green
-Write-Host "  Installation Complete!                  " -ForegroundColor Green
-Write-Host "===========================================" -ForegroundColor Green
+Write-Host "==========================================" -ForegroundColor Green
+Write-Host "  Installation complete" -ForegroundColor Green
+Write-Host "==========================================" -ForegroundColor Green
 Write-Host ""
-Write-Host "  The Shiffa DICOM Agent is now running." -ForegroundColor White
-Write-Host "  It will restart automatically if this PC reboots." -ForegroundColor White
-Write-Host ""
-Write-Host "  Next step: configure your MRI/CT scanner console." -ForegroundColor Cyan
-Write-Host "  See the Settings page in Shiffa for the values to enter." -ForegroundColor Cyan
+Write-Host "  The gateway is running. Its status is shown in Shiffa > Settings > Imaging gateway." -ForegroundColor White
+Write-Host "  On each scanner, add a DICOM node (worklist + storage):" -ForegroundColor Cyan
+Write-Host "    Host: $lanIps   Port: 4242   AE title: SHIFFA" -ForegroundColor Cyan
 Write-Host ""

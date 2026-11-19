@@ -1,0 +1,33 @@
+{
+  "Name": "Shiffa Gateway",
+  "StorageDirectory": "{{DATA}}/orthanc/db",
+  "IndexDirectory": "{{DATA}}/orthanc/db",
+  "Plugins": ["{{APP}}/orthanc/plugins"],
+
+  "DicomAet": "SHIFFA",
+  "DicomPort": 4242,
+  "DicomCheckCalledAet": false,
+  "DicomAlwaysAllowEcho": true,
+  "DicomAlwaysAllowStore": true,
+  "DicomAlwaysAllowFind": true,
+  "DicomAlwaysAllowFindWorklist": true,
+
+  "HttpPort": 8042,
+  "RemoteAccessAllowed": false,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": { "shiffa": "{{PASS}}" },
+
+  "StableAge": 30,
+  "OverwriteInstances": true,
+
+  "Worklists": {
+    "Enable": true,
+    "FilterIssuerAet": false,
+    "LimitAnswers": 0,
+    "SaveInOrthancDatabase": true,
+    "SetStudyInstanceUidIfMissing": true,
+    "DeleteWorklistsOnStableStudy": true,
+    "HousekeepingInterval": 60,
+    "DeleteWorklistsDelay": 48
+  }
+}

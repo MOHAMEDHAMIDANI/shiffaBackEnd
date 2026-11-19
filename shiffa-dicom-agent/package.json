@@ -1,10 +1,11 @@
 {
   "name": "shiffa-dicom-agent",
-  "version": "1.0.0",
-  "description": "Shiffa on-site DICOM sync agent",
+  "version": "2.1.0",
+  "description": "Shiffa on-site imaging gateway agent (Orthanc <-> Shiffa)",
   "main": "agent.js",
   "scripts": {
-    "start": "node agent.js"
+    "start": "node agent.js",
+    "simulate": "node simulate_scan.js"
   },
   "dependencies": {
     "axios": "^1.6.0",

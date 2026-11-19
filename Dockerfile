@@ -23,6 +23,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/docs ./docs
 COPY --from=builder /app/scripts ./scripts
+# Imaging gateway bundle served by /dicom-agent/install and /dicom-agent/assets
+COPY --from=builder /app/shiffa-dicom-agent ./shiffa-dicom-agent
 
 # Switch to non-root user
 USER appuser

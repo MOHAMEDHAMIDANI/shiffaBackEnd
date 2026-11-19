@@ -1,0 +1,8 @@
+node_modules
+data
+*.db
+config.json
+.env
+simulate_scan.js
+install.ps1
+install.sh

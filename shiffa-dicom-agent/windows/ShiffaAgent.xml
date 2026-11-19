@@ -1,0 +1,20 @@
+<!-- WinSW service: the Shiffa agent (worklist sync, uploads, local app on 127.0.0.1:47820). -->
+<service>
+  <id>ShiffaAgent</id>
+  <name>Shiffa Gateway - Agent</name>
+  <description>Connects this computer's image server to Shiffa: worklists, uploads, status (Shiffa Gateway).</description>
+  <executable>%BASE%\..\node\node.exe</executable>
+  <arguments>--no-warnings "%BASE%\..\agent\agent.js"</arguments>
+  <workingdirectory>%BASE%\..\agent</workingdirectory>
+  <env name="SHIFFA_RUNTIME" value="windows-app" />
+  <depend>ShiffaOrthanc</depend>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="2 sec" />
+  <onfailure action="restart" delay="30 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+  <logpath>%ProgramData%\Shiffa Gateway\logs</logpath>
+</service>

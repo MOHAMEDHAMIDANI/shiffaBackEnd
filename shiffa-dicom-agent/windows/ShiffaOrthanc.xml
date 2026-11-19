@@ -1,0 +1,17 @@
+<!-- WinSW service: the image server (Orthanc), receives images from the devices on port 4242. -->
+<service>
+  <id>ShiffaOrthanc</id>
+  <name>Shiffa Gateway - Image server</name>
+  <description>Receives the images of the imaging devices and serves their worklist (Shiffa Gateway).</description>
+  <executable>%BASE%\..\orthanc\Orthanc.exe</executable>
+  <arguments>"%BASE%\..\orthanc\orthanc.json"</arguments>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec" />
+  <onfailure action="restart" delay="30 sec" />
+  <resetfailure>1 hour</resetfailure>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+  <logpath>%ProgramData%\Shiffa Gateway\logs</logpath>
+</service>
