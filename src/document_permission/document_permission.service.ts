@@ -19,6 +19,7 @@ import { DelegatePermissionDto } from './dto/delegate-permission.dto';
 import { RequestPermissionDto } from './dto/request-permission.dto';
 import { DocumentPermissionEntity } from './entity/document_permission.entity';
 import { PermissionRequestEntity } from './entity/permission_request.entity';
+import { defaultActions } from './permission-presenter.service';
 
 export interface AccessDecision {
   allowed: boolean;
@@ -98,6 +99,7 @@ export class DocumentPermissionService {
     requestId: string,
     approverId: string,
     responseNote?: string,
+    options: { expiresAt?: Date | null } = {},
   ): Promise<DocumentPermissionEntity[]> {
     const request = await this.permissionRequestRepository.findById(requestId);
     if (!request) {
@@ -112,35 +114,45 @@ export class DocumentPermissionService {
     request.respondedBy = approverId;
     request.respondedAt = new Date();
     request.responseNote = responseNote;
-    await this.permissionRequestRepository.createRequest(request);
+    request.patientConsentObtained = true;
+    request.patientConsentDate = new Date();
 
     const permissions: DocumentPermissionEntity[] = [];
-    const expiry = request.requestedExpiryDate
-      ? new Date(request.requestedExpiryDate)
-      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const expiry = options.expiresAt
+      ? new Date(options.expiresAt)
+      : request.requestedExpiryDate
+        ? new Date(request.requestedExpiryDate)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
     for (const documentId of request.documentIds) {
+      // Already granted (e.g. approved twice from two tabs) → reuse.
+      const existing = await this.documentPermissionRepository.findActivePermission(request.granteeId, documentId);
+      if (existing) {
+        permissions.push(existing);
+        continue;
+      }
       const permission =
         await this.documentPermissionRepository.createPermission({
           documentId,
           granteeId: request.granteeId,
           granteeType: request.granteeType,
           permission: request.requestedPermission,
+          // VIEW means view-only; DOWNLOAD adds download; etc.
+          allowedActions: defaultActions(request.requestedPermission),
+          purpose: request.reason ? `Approved request: ${request.reason}`.slice(0, 500) : 'Approved access request',
           grantedAt: new Date(),
           expiresAt: expiry,
           grantedById: approverId,
           isActive: true,
           patientId: request.patientId,
-          patientConsentObtained: request.patientConsentObtained ?? false,
+          patientConsentObtained: true,
+          patientConsentDate: new Date(),
         });
 
       permissions.push(permission);
 
-      // Notify grantee about granted permission
-      if (
-        permission.granteeId &&
-        permission.granteeType === uploader_type.USER
-      ) {
+      // Notify the grantee (doctor, clinic or user) that access was granted.
+      if (permission.granteeId && permission.granteeId !== approverId) {
         const fullPermission = await this.documentPermissionRepository.findById(
           permission.id,
         );
@@ -164,7 +176,61 @@ export class DocumentPermissionService {
       }
     }
 
+    request.resultingPermissionId = permissions[0]?.id ?? null as any;
+    await this.permissionRequestRepository.createRequest(request);
+
     return permissions;
+  }
+
+  /** Requester withdraws a pending request. */
+  async cancelPermissionRequest(requestId: string, callerId: string): Promise<PermissionRequestEntity> {
+    const request = await this.permissionRequestRepository.findById(requestId);
+    if (!request) throw new NotFoundException(`Permission request ${requestId} not found`);
+    if (request.requestedBy !== callerId) throw new BadRequestException('Only the requester can cancel this request');
+    if (request.status !== 'PENDING') throw new BadRequestException('Permission request is not pending');
+    request.status = 'CANCELLED';
+    request.respondedBy = callerId;
+    request.respondedAt = new Date();
+    return this.permissionRequestRepository.createRequest(request);
+  }
+
+  /**
+   * Patient (or record custodian) shares documents directly with someone —
+   * no request round-trip. One permission row per document.
+   */
+  async shareDocuments(params: {
+    documentIds: string[];
+    granteeId: string;
+    granteeType: uploader_type;
+    permission: permission_type;
+    expiresAt: Date;
+    purpose?: string;
+    patientId?: string | null;
+  }, grantedById: string): Promise<DocumentPermissionEntity[]> {
+    const out: DocumentPermissionEntity[] = [];
+    for (const documentId of [...new Set(params.documentIds)]) {
+      const existing = await this.documentPermissionRepository.findActivePermission(params.granteeId, documentId);
+      if (existing) {
+        // Upgrade / extend the existing grant instead of stacking duplicates.
+        existing.permission = params.permission;
+        existing.allowedActions = defaultActions(params.permission);
+        if (!existing.expiresAt || existing.expiresAt < params.expiresAt) existing.expiresAt = params.expiresAt;
+        out.push(await this.documentPermissionRepository.savePermission(existing));
+        continue;
+      }
+      out.push(await this.grantPermission({
+        documentId,
+        granteeId: params.granteeId,
+        granteeType: params.granteeType,
+        permission: params.permission,
+        allowedActions: defaultActions(params.permission) as any,
+        expiresAt: params.expiresAt.toISOString(),
+        grantedById,
+        patientId: params.patientId ?? undefined,
+        purpose: params.purpose || 'Shared by patient',
+      } as any));
+    }
+    return out;
   }
 
   async denyPermissionRequest(
@@ -215,8 +281,8 @@ export class DocumentPermissionService {
       legalBasis: params.legalBasis,
     });
 
-    // Notify patient/grantee about shared document
-    if (result.granteeId && result.granteeType === uploader_type.USER) {
+    // Notify the grantee about the shared document (skip self-grants on upload)
+    if (result.granteeId && result.granteeId !== result.grantedById) {
       const fullPermission = await this.documentPermissionRepository.findById(
         result.id,
       );
@@ -264,10 +330,21 @@ export class DocumentPermissionService {
     }
 
     permission.revokedAt = new Date();
-    permission.revokeReason = reason;
+    permission.revokeReason = reason || 'Revoked';
     permission.isActive = false;
-    permission.grantedById = revokedBy;
+    permission.revokedById = revokedBy; // keep grantedById intact for the audit trail
     await this.documentPermissionRepository.savePermission(permission);
+
+    if (permission.granteeId && permission.granteeId !== revokedBy) {
+      this.eventEmitter.emit('document.access_revoked', {
+        eventName: 'document.access_revoked',
+        documentId: permission.documentId,
+        recipientIds: [permission.granteeId],
+        channels: [NotificationChannel.IN_APP],
+        context: { documentTitle: permission.document?.title || 'Document' },
+        data: { documentId: permission.documentId, permissionId: permission.id },
+      });
+    }
   }
 
   async extendPermission(
@@ -459,10 +536,13 @@ export class DocumentPermissionService {
 
     for (const permission of expired) {
       permission.isActive = false;
-      permission.revokedAt = now;
-      permission.revokeReason = 'Expired';
+      permission.expiredAt = now; // NOT revokedAt: expiry must not look like a revocation
+      permission.revokeReason = 'EXPIRED';
       await this.documentPermissionRepository.savePermission(permission);
     }
+
+    // Requests nobody answered within 30 days, or whose requested end date passed.
+    await this.permissionRequestRepository.expireStale(now);
 
     return expired.length;
   }
@@ -495,23 +575,11 @@ export class DocumentPermissionService {
     permission: DocumentPermissionEntity,
     action: string,
   ): boolean {
-    if (permission.allowedActions && permission.allowedActions.length > 0) {
-      return permission.allowedActions.includes(action);
-    }
-
-    switch (permission.permission) {
-      case permission_type.VIEW:
-        return action === 'VIEW' || action === 'DOWNLOAD' || action === 'PRINT';
-      case permission_type.EDIT:
-        return action === 'VIEW' || action === 'EDIT';
-      case permission_type.DELETE:
-        return true;
-      case permission_type.SHARE:
-        return action === 'SHARE' || action === 'VIEW';
-      case permission_type.DOWNLOAD:
-        return action === 'DOWNLOAD' || action === 'VIEW';
-      default:
-        return false;
-    }
+    const actions = permission.allowedActions?.length
+      ? permission.allowedActions
+      : defaultActions(permission.permission);
+    if (actions.includes(action)) return true;
+    // Printing a viewed document is a view (the viewer prints watermarked pages).
+    return action === 'PRINT' && actions.includes('VIEW');
   }
 }

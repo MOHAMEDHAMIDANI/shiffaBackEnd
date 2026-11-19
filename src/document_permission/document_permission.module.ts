@@ -29,6 +29,8 @@ import { PermissionRequestEntity } from './entity/permission_request.entity';
 import { SecurityEventEntity } from './entity/security_event.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { PermissionScheduler } from './schedulers/permission.scheduler';
+import { PermissionAuthzService } from './permission-authz.service';
+import { PermissionPresenterService } from './permission-presenter.service';
 
 @Module({
   imports: [
@@ -63,11 +65,15 @@ import { PermissionScheduler } from './schedulers/permission.scheduler';
     ComplianceService,
     ConsentManagementService,
     PermissionScheduler,
+    PermissionAuthzService,
+    PermissionPresenterService,
     DocumentAccessGuard,
     AuditInterceptor,
   ],
   exports: [
     DocumentPermissionService,
+    PermissionAuthzService,
+    PermissionPresenterService,
     AccessControlService,
     SecurityMonitoringService,
     DocumentAccessGuard,

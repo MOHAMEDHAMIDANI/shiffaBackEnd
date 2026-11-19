@@ -436,9 +436,11 @@ export class MedicalDocumentController {
   @Get('user/:userId')
   async getUserDocuments(
     @Param('userId') userId: string,
+    @Req() req: any,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    await this.assertCanReadUserDocuments(req.user, userId);
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
@@ -471,6 +473,7 @@ export class MedicalDocumentController {
   @PatientAccess('read', { source: 'param', paramName: 'userId', via: 'user' })
   @Get('user/:userId/search')
   async searchDocuments(
+    @Req() req: any,
     @Param('userId') userId: string,
     @Query('search') searchTerm: string,
     @Query('documentType') documentType?: string,
@@ -478,6 +481,7 @@ export class MedicalDocumentController {
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    await this.assertCanReadUserDocuments(req.user, userId);
     if (page < 1 || limit < 1) {
       throw new BadRequestException('Page and limit must be positive integers');
     }
@@ -638,5 +642,15 @@ export class MedicalDocumentController {
       response,
       authenticatedUserId,
     );
+  }
+
+  /** The user themselves, a platform admin, or staff who can read that user's patient record. */
+  private async assertCanReadUserDocuments(user: any, userId: string) {
+    const callerId = user?.sub || user?.id;
+    if (callerId && callerId === userId) return;
+    if (this.patientAccessService.isPlatformAdmin(user)) return;
+    const patientId = await this.patientAccessService.resolvePatientFromUser(userId);
+    if (patientId && (await this.patientAccessService.canReadPatient(user, patientId))) return;
+    throw new ForbiddenException('You do not have permission to access these documents');
   }
 }

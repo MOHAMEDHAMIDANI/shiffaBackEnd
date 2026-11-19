@@ -227,4 +227,8 @@ export class MedicalDocumentEntity {
     nullable: true,
   })
   publicTokenCreatedAt: Date | null;
+
+  /** Share links (imaging) expire; null keeps the old PUBLIC-document behaviour. */
+  @Column({ name: 'public_token_expires_at', type: 'timestamptz', nullable: true })
+  publicTokenExpiresAt: Date | null;
 }

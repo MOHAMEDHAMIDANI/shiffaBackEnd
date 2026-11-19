@@ -86,4 +86,18 @@ export class EmergencyAccessRepository {
       order: { accessedAt: 'DESC' },
     });
   }
+
+  /** Emergency accesses on a patient's record — patientId may hold the user id or the patient record id. */
+  async findByPatientUser(userId: string, limit = 100): Promise<EmergencyAccessEntity[]> {
+    return this.emergencyAccessRepository
+      .createQueryBuilder('ea')
+      .where('ea.patientId = :uid OR ea.patientId IN (SELECT p.id FROM patient p WHERE p.user_id = :uid)', { uid: userId })
+      .orderBy('ea.accessedAt', 'DESC')
+      .take(limit)
+      .getMany();
+  }
+
+  async markPatientNotified(accessId: string): Promise<void> {
+    await this.emergencyAccessRepository.update(accessId, { patientNotified: true, patientNotifiedAt: new Date() } as any);
+  }
 }
