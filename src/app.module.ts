@@ -47,6 +47,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { DicomAgentModule } from './dicom_agent/dicom-agent.module';
 import { RadiologyBookingModule } from './radiology_booking/radiology-booking.module';
 import { ImagingStudyModule } from './imaging_study/imaging-study.module';
+import { WorkingHoursModule } from './working_hours/working-hours.module';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
@@ -222,6 +223,7 @@ import { OrdersModule } from './orders/orders.module';
     DicomAgentModule,
     RadiologyBookingModule,
     ImagingStudyModule,
+    WorkingHoursModule,
   ],
   controllers: [CsrfController],
   providers: [
