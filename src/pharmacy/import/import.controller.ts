@@ -11,6 +11,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsObject, IsOptional } from 'class-validator';
@@ -41,6 +42,7 @@ class CommitImportDto {
 /** Data migration & import (XpertPharm plan step 17). Owner-level (PHARMACY_IMPORT). */
 @ApiTags('Pharmacy · Import')
 @ApiBearerAuth()
+@RequireFeature('pharmacy_import')
 @Controller('pharmacy/import')
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.PHARMACY_IMPORT)
@@ -51,11 +53,13 @@ export class ImportController {
   ) {}
 
   // ── Existing Shiffa stock ──────────────────────────────────────────────
+  @RequireFeature('inventory')
   @Get('legacy-stock')
   legacyStatus(@PharmacyCtx() ctx: PharmacyContext) {
     return this.legacy.status(ctx.clinicId);
   }
 
+  @RequireFeature('inventory')
   @Post('legacy-stock')
   migrateLegacy(@PharmacyCtx() ctx: PharmacyContext) {
     return this.legacy.migrate(ctx);

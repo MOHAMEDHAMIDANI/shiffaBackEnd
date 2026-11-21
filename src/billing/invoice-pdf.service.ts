@@ -1,77 +1,48 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
-import * as crypto from 'crypto';
 import { StorageService } from 'src/storage/storage.service';
-import { ConfigService } from '@nestjs/config';
 import { InvoiceEntity } from './entity/invoice.entity';
 import { DataSource } from 'typeorm';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 
+/** Prefix used by PDFs that were stored in the private bucket (cleanup only). */
+export const INVOICE_PDF_PREFIX = 'medoc:';
+
+/**
+ * Invoice PDFs are rendered on demand from the CURRENT invoice data and are
+ * never stored. An invoice changes in many places (edits, lines, payments,
+ * refunds, radiology billing, the overdue job, a renamed patient or clinic…),
+ * so a saved copy goes stale; rendering each time is always correct, keeps no
+ * medical/financial file at rest, and takes a few milliseconds.
+ */
 @Injectable()
 export class InvoicePdfService {
   private readonly logger = new Logger(InvoicePdfService.name);
-  private readonly encryptionKey: Buffer;
-  private readonly algorithm = 'aes-256-cbc';
 
   constructor(
     private readonly storageService: StorageService,
-    private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
-  ) {
-    const secret =
-      this.configService.get<string>('ENCRYPTION_SECRET') ||
-      'shiffa-default-secret-32-chars-!!!';
-    this.encryptionKey = crypto.scryptSync(secret, 'salt', 32);
+  ) {}
+
+  /** The PDF of the invoice as it is right now. */
+  render(invoice: InvoiceEntity): Promise<Buffer> {
+    return this.generatePdfBuffer(invoice);
   }
 
-  async generateAndUpload(invoice: InvoiceEntity): Promise<string> {
-    const pdfBuffer = await this.generatePdfBuffer(invoice);
-    const encryptedBuffer = this.encrypt(pdfBuffer);
-
-    // Create a mock file object for SupabaseService.uploadFile
-    const file: any = {
-      buffer: encryptedBuffer,
-      originalname: `invoice-${invoice.invoiceNumber}.pdf.enc`,
-      mimetype: 'application/octet-stream',
-    };
-
-    const result = await this.storageService.uploadFile(file, {
-      bucket: 'invoice',
-      folder: 'invoice',
-      upsert: true,
-    });
-    return result.publicUrl;
-  }
-
-  async downloadAndDecrypt(publicUrl: string): Promise<Buffer> {
-    const encryptedBuffer =
-      await this.storageService.downloadFromUrl(publicUrl);
-    return this.decrypt(encryptedBuffer);
-  }
-
-  private encrypt(buffer: Buffer): Buffer {
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv(
-      this.algorithm,
-      this.encryptionKey,
-      iv,
-    );
-    const encrypted = Buffer.concat([cipher.update(buffer), cipher.final()]);
-    // Prepend IV to the encrypted data
-    return Buffer.concat([iv, encrypted]);
-  }
-
-  private decrypt(buffer: Buffer): Buffer {
-    const iv = buffer.slice(0, 16);
-    const encryptedData = buffer.slice(16);
-    const decipher = crypto.createDecipheriv(
-      this.algorithm,
-      this.encryptionKey,
-      iv,
-    );
-    return Buffer.concat([decipher.update(encryptedData), decipher.final()]);
+  /** Remove a PDF stored by an older version (private bucket or old invoice bucket). Best effort. */
+  async deleteStored(ref: string | null | undefined): Promise<void> {
+    if (!ref) return;
+    try {
+      if (ref.startsWith(INVOICE_PDF_PREFIX)) {
+        await this.storageService.deleteExactFile('medoc', ref.slice(INVOICE_PDF_PREFIX.length));
+      } else {
+        await this.storageService.deleteFromUrl('invoice', ref);
+      }
+    } catch (e: any) {
+      this.logger.warn(`Could not delete old invoice PDF "${ref}": ${e.message}`);
+    }
   }
 
   private async generatePdfBuffer(invoice: InvoiceEntity): Promise<Buffer> {

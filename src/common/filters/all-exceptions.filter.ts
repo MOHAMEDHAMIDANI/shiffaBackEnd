@@ -22,6 +22,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let message: string | object;
     let error: string;
     let validationErrors: { field: string; errors: string[] }[] | undefined;
+    let code: string | undefined;
+    // Extra fields a handler attached to the error (e.g. available, attemptsLeft)
+    let extra: Record<string, unknown> = {};
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -32,6 +35,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = res.message || exceptionResponse;
         // Capture the nested errors array produced by ValidationPipe's exceptionFactory
         validationErrors = Array.isArray(res.errors) ? res.errors : undefined;
+        // Machine-readable code (e.g. CASH_SESSION_REQUIRED) — the frontend translates it
+        if (typeof res.code === 'string') code = res.code;
+        const { statusCode: _s, error: _e, message: _m, errors: _er, code: _c, ...rest } = res;
+        extra = rest;
       } else {
         message = exceptionResponse;
       }
@@ -85,6 +92,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       error,
       message,
+      ...extra,
+      ...(code ? { code } : {}),
       ...(validationErrors ? { errors: validationErrors } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,

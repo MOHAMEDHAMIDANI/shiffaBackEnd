@@ -13,6 +13,7 @@ import {
   Sse,
   MessageEvent,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { Observable } from 'rxjs';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InpatientService } from './inpatient.service';
@@ -33,6 +34,7 @@ import { RequireFeature } from 'src/common/decorators/require-feature.decorator'
 export class InpatientController {
   constructor(private readonly inpatientService: InpatientService) {}
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post('admit')
   admit(
     @GetUserClinicId() clinicId: string,
@@ -42,6 +44,7 @@ export class InpatientController {
     return this.inpatientService.admit(clinicId, userId, dto);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get()
   findAll(
     @GetUserClinicId() clinicId: string,
@@ -51,6 +54,7 @@ export class InpatientController {
     return this.inpatientService.findAll(clinicId, patientId, doctorId);
   }
 
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Sse('live-events')
   liveEvents(
     @Query('clinicId') clinicId: string,
@@ -59,6 +63,7 @@ export class InpatientController {
     return this.inpatientService.getLiveEvents(clinicId, branchId);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id')
   findOne(
     @GetUserClinicId() clinicId: string,
@@ -67,6 +72,7 @@ export class InpatientController {
     return this.inpatientService.findOne(clinicId, id);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Patch(':id')
   update(
     @GetUserClinicId() clinicId: string,
@@ -77,6 +83,7 @@ export class InpatientController {
     return this.inpatientService.update(clinicId, id, userId, dto);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post(':id/daily-note')
   addDailyNote(
     @GetUserClinicId() clinicId: string,
@@ -87,6 +94,7 @@ export class InpatientController {
     return this.inpatientService.addDailyNote(clinicId, id, userId, dto);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post(':id/discharge')
   @HttpCode(HttpStatus.OK)
   discharge(

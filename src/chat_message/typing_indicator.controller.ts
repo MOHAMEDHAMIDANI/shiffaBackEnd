@@ -5,15 +5,38 @@ import {
   Get,
   Param,
   Post,
+  Req,
+  ForbiddenException,
 } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { TypingIndicatorService } from './typing_indicator.service';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller('typing')
 export class TypingIndicatorController {
-  constructor(private readonly typingService: TypingIndicatorService) {}
+  constructor(
+    private readonly typingService: TypingIndicatorService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  /** Only members of a conversation can see or signal typing in it. */
+  private async assertParticipant(conversationId: string, userId: string) {
+    if (!UUID_RE.test(String(conversationId ?? ''))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+    const rows = await this.dataSource.query(
+      `SELECT 1 FROM conversation_participant WHERE conversation_id = $1 AND "participantId" = $2 LIMIT 1`,
+      [conversationId, userId],
+    );
+    if (!rows.length) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+  }
 
   @Post('start')
   async startTyping(
+    @Req() req: any,
     @Body()
     dto: {
       conversationId: string;
@@ -27,21 +50,31 @@ export class TypingIndicatorController {
         'conversationId, userId and userType are required',
       );
     }
-    await this.typingService.startTyping(dto);
+    await this.assertParticipant(dto.conversationId, req.user.sub);
+    // never let a caller type "as" someone else
+    await this.typingService.startTyping({ ...dto, userId: req.user.sub });
     return { success: true };
   }
 
   @Post('stop')
-  async stopTyping(@Body() dto: { conversationId: string; userId: string }) {
+  async stopTyping(
+    @Req() req: any,
+    @Body() dto: { conversationId: string; userId: string },
+  ) {
     if (!dto?.conversationId || !dto?.userId) {
       throw new BadRequestException('conversationId and userId are required');
     }
-    await this.typingService.stopTyping(dto);
+    await this.assertParticipant(dto.conversationId, req.user.sub);
+    await this.typingService.stopTyping({ ...dto, userId: req.user.sub });
     return { success: true };
   }
 
   @Get(':conversationId')
-  async getTypingUsers(@Param('conversationId') conversationId: string) {
+  async getTypingUsers(
+    @Param('conversationId') conversationId: string,
+    @Req() req: any,
+  ) {
+    await this.assertParticipant(conversationId, req.user.sub);
     return this.typingService.getTypingUsers(conversationId);
   }
 }

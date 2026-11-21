@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClinicApplication } from './entity/clinic_application.entity';
 import { CreateClinicApplicationDto } from './dto/create-clinic-application.dto';
 import { UpdateClinicApplicationDto } from './dto/update-clinic-application.dto';
@@ -14,6 +15,7 @@ export class ClinicApplicationService {
   constructor(
     @InjectRepository(ClinicApplication)
     private readonly applicationRepository: Repository<ClinicApplication>,
+    private readonly events: EventEmitter2,
   ) {}
 
   async createApplication(
@@ -78,7 +80,12 @@ export class ClinicApplicationService {
       delete (payload as any).subscription;
 
       const application = this.applicationRepository.create(payload);
-      return await this.applicationRepository.save(application);
+      const saved = await this.applicationRepository.save(application);
+      this.events.emit('admin.alert', {
+        kind: 'application_submitted',
+        context: { clinicName: saved.clinicName },
+      });
+      return saved;
     } catch (error) {
       console.error('Error creating clinic application:', error);
       throw new InternalServerErrorException('Failed to submit application');
@@ -86,11 +93,11 @@ export class ClinicApplicationService {
   }
 
   async updateApplicationStatus(
-    id: number,
+    id: string,
     dto: UpdateClinicApplicationDto,
   ): Promise<ClinicApplication> {
     const application = await this.applicationRepository.findOne({
-      where: { id: id as any },
+      where: { id },
     });
     if (!application) {
       throw new NotFoundException(`Clinic application with ID ${id} not found`);

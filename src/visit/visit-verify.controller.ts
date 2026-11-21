@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Res, NotFoundException } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { Response } from 'express';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -16,6 +17,7 @@ export class VisitVerifyController {
   ) {}
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public/report/:id')
   @ApiOperation({
     summary: 'Public digital verification of a consultation report by ID',
@@ -25,6 +27,7 @@ export class VisitVerifyController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Get('public/report/:id/pdf')
   @ApiOperation({
     summary: 'Public PDF download/stream of a consultation report by ID',
@@ -48,6 +51,7 @@ export class VisitVerifyController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public/letter/:token')
   @ApiOperation({
     summary:
@@ -58,6 +62,7 @@ export class VisitVerifyController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Get('public/letter/:token/pdf')
   @ApiOperation({
     summary:

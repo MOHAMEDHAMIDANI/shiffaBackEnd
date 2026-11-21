@@ -1,3 +1,6 @@
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
+import { RolesGuard } from 'src/common/guards/roles.guard';
 import {
   Body,
   Controller,
@@ -134,7 +137,10 @@ export class MedicalCatalogController {
     return this.service.incrementUsage(id, isClinic !== 'false');
   }
 
+  /** Global catalog: platform admins only. */
   @Post('global')
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   createGlobal(@Body() dto: CreateMedicalCatalogDto) {
     return this.service.createGlobal(dto);
   }

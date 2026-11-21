@@ -389,6 +389,7 @@ export enum ConversationType {
   PHARMACY_PATIENT = 'PHARMACY_PATIENT', // Pharmacy ↔ patient (requests, delivery)
   DOCTOR_DOCTOR = 'DOCTOR_DOCTOR', // Doctor ↔ doctor (coworkers, Shiffa network, referrals)
   STAFF_DIRECT = 'STAFF_DIRECT', // 1:1 clinic manager ↔ staff member
+  SUPPORT = 'SUPPORT', // Facility ↔ Shiffa team (platform admins), one per facility
 }
 export enum ParticipantType {
   PATIENT = 'PATIENT',

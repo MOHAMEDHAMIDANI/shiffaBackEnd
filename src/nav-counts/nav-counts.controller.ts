@@ -1,6 +1,7 @@
 import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { Scope } from 'src/common/scope/scope.decorator';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -22,6 +23,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export class NavCountsController {
   constructor(private readonly dataSource: DataSource) {}
 
+  @Scope({ kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Get()
   async counts(@Req() req: any, @Query('branchId') branchId?: string, @Query('clinicId') clinicId?: string) {
     const userId: string = req.user?.sub;

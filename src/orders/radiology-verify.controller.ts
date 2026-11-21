@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -19,6 +20,7 @@ export class RadiologyVerifyController {
   ) {}
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public/radiology/:token')
   @ApiOperation({ summary: 'Public verification of a radiology report (QR token)' })
   verify(@Param('token') token: string) {
@@ -26,6 +28,7 @@ export class RadiologyVerifyController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Get('public/radiology/:token/pdf')
   @ApiOperation({ summary: 'Public PDF of a signed radiology report (QR token)' })
   async pdf(@Param('token') token: string, @Res() res: Response) {

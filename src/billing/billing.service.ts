@@ -486,14 +486,26 @@ export class BillingService {
     await this.invoiceRepo.save(invoice);
   }
 
+  /** Set (or clear) the stored-PDF reference. Returns the previous one. */
   async updateInvoicePdfUrl(
     clinicId: string,
     invoiceId: string,
-    pdfUrl: string,
-  ): Promise<void> {
+    pdfUrl: string | null,
+  ): Promise<string | null> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
-    invoice.pdfUrl = pdfUrl;
-    await this.invoiceRepo.save(invoice);
+    const previous = invoice.pdfUrl ?? null;
+    await this.invoiceRepo.update({ id: invoice.id }, { pdfUrl });
+    return previous;
+  }
+
+  /** Delete a stored invoice PDF, current ("medoc:…") or old (invoice-bucket URL) format. */
+  private async deleteInvoicePdf(ref: string | null | undefined) {
+    if (!ref) return;
+    if (ref.startsWith('medoc:')) {
+      await this.storageService.deleteExactFile('medoc', ref.slice('medoc:'.length));
+    } else {
+      await this.storageService.deleteFromUrl('invoice', ref);
+    }
   }
 
   async finalizeInvoice(
@@ -562,7 +574,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.deleteInvoicePdf(invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }
@@ -755,7 +767,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.deleteInvoicePdf(invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }

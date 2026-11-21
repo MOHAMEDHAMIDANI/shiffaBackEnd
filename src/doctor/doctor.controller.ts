@@ -13,6 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { DoctorService } from './doctor.service';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
@@ -92,12 +93,14 @@ export class DoctorController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('claim-invitation')
   claimInvitation(@Body() dto: ClaimInvitationDto) {
     return this.service.claimInvitation(dto);
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('invitation/:token')
   getInvitationDetails(@Param('token') token: string) {
     return this.service.getInvitationDetails(token);

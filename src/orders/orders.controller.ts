@@ -17,6 +17,7 @@ import {
   NotFoundException,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { OrdersService } from './orders.service';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -159,6 +160,7 @@ export class OrdersController {
 
   // ─── Public Tracking & PDF Endpoints ───────────────────────
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('track/:id')
   @Public()
   async getPublicOrderTrack(@Param('id') id: string) {
@@ -204,6 +206,7 @@ export class OrdersController {
   }
 
   /** Signed report of a publicly shared imaging document (share link must be valid). */
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public-report/:token')
   @Public()
   async getPublicReportPdf(@Param('token') token: string, @Res() res: Response) {
@@ -219,6 +222,7 @@ export class OrdersController {
     res.end(buffer);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Get('track/:id/pdf')
   @Public()
   async getPublicOrderTrackPdf(@Param('id') id: string, @Res() res: Response) {

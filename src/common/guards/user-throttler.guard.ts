@@ -39,7 +39,23 @@ export class UserThrottlerGuard extends ThrottlerGuard {
     return false;
   }
 
+  /** Loopback / private peer = our own reverse proxy (matches main.ts 'trust proxy'). */
+  private isTrustedPeer(addr: string | undefined): boolean {
+    if (!addr) return false;
+    const a = addr.replace(/^::ffff:/, '');
+    return (
+      a === '127.0.0.1' || a === '::1' ||
+      /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) ||
+      /^169\.254\./.test(a) || /^f[cd][0-9a-f]{2}:/i.test(a) || /^fe80:/i.test(a)
+    );
+  }
+
   private getClientIp(req: Record<string, any>): string {
+    // Forwarding headers are only believable when the request reached us
+    // through our own proxy; otherwise a client could rotate them to dodge limits.
+    if (!this.isTrustedPeer(req.socket?.remoteAddress)) {
+      return req.socket?.remoteAddress || req.ip || '0.0.0.0';
+    }
     // Cloudflare connecting IP
     if (req.headers?.['cf-connecting-ip']) {
       return (req.headers['cf-connecting-ip'] as string).trim();

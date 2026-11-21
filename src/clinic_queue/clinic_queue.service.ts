@@ -32,7 +32,8 @@ import { VisitService } from 'src/visit/visit.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { PatientResolverService } from 'src/patient/patient-resolver.service';
-import { isSharedBranch } from 'src/clinic_branch/scheduling-mode';
+import { algeriaNow, isSharedBranch } from 'src/clinic_branch/scheduling-mode';
+import { QueueHoursService, phaseOf, QueueWindow } from './queue-hours.service';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 
 @Injectable()
@@ -53,7 +54,36 @@ export class ClinicQueueService {
     private readonly visitService: VisitService,
     private readonly patientResolver: PatientResolverService,
     private readonly dataSource: DataSource,
+    private readonly hours: QueueHoursService,
   ) {}
+
+  /** Last time the hours sync ran — transitions happen when a boundary is crossed since then. */
+  private lastHoursSync: Date | null = null;
+  /** Opening windows per queue and day (settings may change: kept 5 minutes). */
+  private windowsCache = new Map<string, { at: number; windows: QueueWindow[] }>();
+
+  private async windowsToday(branch: ClinicBranchEntity, doctorId: string | null, weekday: number, date: string) {
+    const key = `${branch.id}|${doctorId ?? 'shared'}|${date}`;
+    const hit = this.windowsCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.windows;
+    const windows = await this.hours.windowsFor(branch, doctorId, weekday);
+    this.windowsCache.set(key, { at: Date.now(), windows });
+    if (this.windowsCache.size > 5000) this.windowsCache.clear();
+    return windows;
+  }
+
+  /**
+   * Status a NEW session of `date` starts with: OPEN only if it is today and
+   * the queue is inside its opening hours right now; otherwise PAUSED and not
+   * opened yet — patients can already take tickets, nobody can be called
+   * before opening time.
+   */
+  private async initialStatusFor(branch: ClinicBranchEntity, doctorId: string | null, date: string) {
+    const t = algeriaNow();
+    if (date !== t.date) return queue_session_status.PAUSED;
+    const windows = await this.windowsToday(branch, doctorId, t.weekday, t.date);
+    return phaseOf(windows, t.hhmm) === 'in' ? queue_session_status.OPEN : queue_session_status.PAUSED;
+  }
 
   private today(): string {
     const now = new Date();
@@ -69,15 +99,186 @@ export class ClinicQueueService {
 
   // ==================== Shared (branch) queue ====================
 
-  /** Today's shared session of a branch (created on demand). */
+  /**
+   * The shared session of a branch for a day (today by default), created on
+   * demand. Its status follows the branch opening hours (see initialStatusFor
+   * and syncQueuesWithHours).
+   */
   async getOrOpenBranchSession(branchId: string, openedBy?: string, date?: string): Promise<QueueSessionEntity> {
     const branch = await this.branchRepo.findOne({ where: { id: branchId } });
     if (!branch) throw new NotFoundException('Branch not found');
     if (!isSharedBranch(branch)) {
       throw new BadRequestException('This branch uses one queue per doctor');
     }
-    const session = await this.queueRepo.findOrCreateBranchSession(branch.clinicId, branchId, date || this.today(), openedBy);
+    const day = date || algeriaNow().date;
+    const initial = await this.initialStatusFor(branch, null, day);
+    const session = await this.queueRepo.findOrCreateBranchSession(branch.clinicId, branchId, day, openedBy, initial);
     return this.queueRepo.getSession(session.id);
+  }
+
+  /**
+   * Session a NEW ticket goes to when the caller did not pick one: today's
+   * while the queue still opens (or is open) today; otherwise the next day it
+   * opens — patients can take a ticket at night for the next opening.
+   */
+  private async sessionForNewTicket(branch: ClinicBranchEntity, doctorId: string | null): Promise<QueueSessionEntity> {
+    const create = async (date: string) => {
+      const initial = await this.initialStatusFor(branch, doctorId, date);
+      return doctorId
+        ? this.queueRepo.findOrCreateSession(doctorId, branch.id, branch.clinicId, date, undefined, initial)
+        : this.queueRepo.findOrCreateBranchSession(branch.clinicId, branch.id, date, undefined, initial);
+    };
+    let target = await this.hours.ticketDay(branch, doctorId);
+    let session = await create(target.date);
+    if (session.status === queue_session_status.CLOSED) {
+      // today's queue is already closed (end of day / closed by staff): next opening
+      target = await this.hours.ticketDay(branch, doctorId, new Date(), true);
+      session = await create(target.date);
+    }
+    return session;
+  }
+
+  /**
+   * Every minute (scheduler). Opens / pauses / closes queues with their hours
+   * — only when a boundary is crossed, so a manual pause or close by staff in
+   * the middle of a period is never undone:
+   *  - opening time → OPEN (creates today's session if needed);
+   *  - between two periods (break, morning/afternoon) → PAUSED;
+   *  - closing time → CLOSED (waiting patients are notified).
+   * Shared queues follow the branch; doctors' queues follow their gear
+   * settings, else their working hours, else the branch.
+   */
+  async syncQueuesWithHours(now: Date = new Date()): Promise<{ opened: number; paused: number; closed: number }> {
+    const t = algeriaNow(now);
+    const prev = algeriaNow(this.lastHoursSync ?? new Date(now.getTime() - 60_000));
+    this.lastHoursSync = now;
+    const stats = { opened: 0, paused: 0, closed: 0 };
+
+    const branches = await this.branchRepo.find();
+    const byId = new Map(branches.map((b) => [b.id, b]));
+    const owners: Array<{ branch: ClinicBranchEntity; doctorId: string | null }> = [];
+    for (const b of branches) if (isSharedBranch(b)) owners.push({ branch: b, doctorId: null });
+    // doctors of per-doctor branches (active links) + doctor sessions already there today
+    const pairs: Array<{ doctor_id: string; branch_id: string }> = await this.dataSource.query(
+      `SELECT DISTINCT doctor_id, branch_id FROM doctor_branch_associations WHERE "isActive" = true
+       UNION SELECT DISTINCT doctor_id, branch_id FROM queue_session WHERE date = $1 AND doctor_id IS NOT NULL`,
+      [t.date],
+    );
+    for (const pr of pairs) {
+      const b = byId.get(pr.branch_id);
+      if (b && !isSharedBranch(b)) owners.push({ branch: b, doctorId: pr.doctor_id });
+    }
+
+    for (const { branch, doctorId } of owners) {
+      try {
+        const windows = await this.windowsToday(branch, doctorId, t.weekday, t.date);
+        const phaseNow = phaseOf(windows, t.hhmm);
+        const phasePrev = prev.date === t.date ? phaseOf(windows, prev.hhmm) : windows.length ? 'before' : 'off';
+        if (phaseNow === phasePrev) continue;
+
+        const session = doctorId
+          ? await this.queueRepo.findSessionByDoctorBranchDate(doctorId, branch.id, t.date)
+          : await this.queueRepo.findSharedSessionOfDay(branch.id, t.date);
+
+        if (phaseNow === 'in') {
+          if (!session) {
+            const s = doctorId
+              ? await this.queueRepo.findOrCreateSession(doctorId, branch.id, branch.clinicId, t.date, undefined, queue_session_status.OPEN)
+              : await this.queueRepo.findOrCreateBranchSession(branch.clinicId, branch.id, t.date, undefined, queue_session_status.OPEN);
+            await this.eventPublisher.publishQueue('queue:sessionOpened', { sessionId: s.id, branchId: branch.id, doctorId, reason: 'opening_hours' });
+            stats.opened++;
+          } else if (session.status === queue_session_status.PAUSED) {
+            await this.queueRepo.updateSession(session.id, {
+              status: queue_session_status.OPEN,
+              ...(session.openedAt ? {} : { openedAt: now }),
+            } as any);
+            await this.eventPublisher.publishQueue('queue:sessionResumed', { sessionId: session.id, branchId: branch.id, reason: 'opening_hours' });
+            stats.opened++;
+          }
+        } else if (phaseNow === 'gap') {
+          if (session?.status === queue_session_status.OPEN) {
+            await this.pauseQueue(session.id);
+            stats.paused++;
+          }
+        } else if (phaseNow === 'after' || phaseNow === 'off') {
+          if (session && (session.status === queue_session_status.OPEN || session.status === queue_session_status.PAUSED)) {
+            await this.closeQueue(session.id);
+            stats.closed++;
+          }
+        }
+      } catch (e: any) {
+        this.logger.warn(`Queue hours sync failed (branch ${branch.id}, doctor ${doctorId ?? 'shared'}): ${e.message}`);
+      }
+    }
+    return stats;
+  }
+
+  /**
+   * What a patient sees before taking a ticket: which queue (day, hours) the
+   * ticket would go to and its live numbers. Never creates anything.
+   * In a SHARED branch the ticket always goes to the facility queue.
+   */
+  async previewTicket(branchId: string, doctorId?: string | null) {
+    const branch = await this.branchRepo.findOne({ where: { id: branchId } });
+    if (!branch) throw new NotFoundException('Branch not found');
+    const owner = isSharedBranch(branch) ? null : doctorId || null;
+    if (!owner && !isSharedBranch(branch)) {
+      throw new BadRequestException('Choose a doctor: this branch has one queue per doctor');
+    }
+    const find = (date: string) =>
+      owner
+        ? this.queueRepo.findSessionByDoctorBranchDate(owner, branch.id, date)
+        : this.queueRepo.findSharedSessionOfDay(branch.id, date);
+
+    let target = await this.hours.ticketDay(branch, owner);
+    let session = await find(target.date);
+    if (session?.status === queue_session_status.CLOSED) {
+      target = await this.hours.ticketDay(branch, owner, new Date(), true);
+      session = await find(target.date);
+    }
+
+    const t = algeriaNow();
+    const isToday = target.date === t.date;
+    const waiting = session ? (await this.queueRepo.getWaitingTickets(session.id)).length : 0;
+    let nowServing: string | null = null;
+    if (session) {
+      const serving = await this.queueRepo.getActiveTickets(session.id, [
+        queue_ticket_status.IN_PROGRESS,
+        queue_ticket_status.CALLED,
+      ]);
+      nowServing = serving.sort((a, b) => (b.ticketNumber ?? 0) - (a.ticketNumber ?? 0))[0]?.ticketDisplay ?? null;
+    }
+    const position = waiting + 1;
+    const estimatedWaitMinutes = this.calculateEstimatedWait(session?.avgServiceTimeMinutes ?? 0, position);
+
+    // Expected time: from now when the queue is running, else from its next opening
+    const windows = target.windows;
+    const nextOpening = isToday ? windows.find((w) => w.end > t.hhmm) : windows[0];
+    const startHhmm =
+      isToday && target.phase === 'in' ? t.hhmm : nextOpening ? (nextOpening.start > t.hhmm || !isToday ? nextOpening.start : t.hhmm) : null;
+    let expectedAt: string | null = null;
+    if (startHhmm) {
+      const [h, m] = startHhmm.split(':').map(Number);
+      const total = h * 60 + m + estimatedWaitMinutes;
+      expectedAt = `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    return {
+      date: target.date,
+      isToday,
+      /** open | not_open_yet | on_break */
+      state: target.phase === 'in' && isToday ? 'open' : target.phase === 'gap' && isToday ? 'on_break' : 'not_open_yet',
+      windows,
+      opensAt: nextOpening?.start ?? null,
+      closesAt: windows.length ? windows[windows.length - 1].end : null,
+      waitingCount: waiting,
+      nowServing,
+      position,
+      estimatedWaitMinutes,
+      expectedAt,
+      shared: !owner,
+      doctorId: owner,
+    };
   }
 
   /** Branch queue of today with its tickets (staff + doctors of the branch). */
@@ -395,24 +596,26 @@ export class ClinicQueueService {
       session = await this.getSessionOrFail(dto.queueSessionId);
     } else if (dto.branchId && !dto.doctorId) {
       // Shared branch: one queue for the whole branch.
-      session = await this.getOrOpenBranchSession(dto.branchId, undefined, dto.date);
+      if (dto.date) {
+        session = await this.getOrOpenBranchSession(dto.branchId, undefined, dto.date);
+      } else {
+        const branch = await this.branchRepo.findOne({ where: { id: dto.branchId } });
+        if (!branch) throw new NotFoundException('Branch not found');
+        if (!isSharedBranch(branch)) throw new BadRequestException('This branch uses one queue per doctor');
+        session = await this.sessionForNewTicket(branch, null);
+      }
     } else if (dto.doctorId && dto.branchId) {
-      // Local date instead of UTC ISO split
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-      const date = dto.date || `${year}-${month}-${day}`;
       const branch = await this.branchRepo.findOne({
         where: { id: dto.branchId },
       });
       if (!branch) throw new NotFoundException('Branch not found');
-      session = await this.queueRepo.findOrCreateSession(
-        dto.doctorId,
-        dto.branchId,
-        branch.clinicId,
-        date,
-      );
+      if (dto.date) {
+        const initial = await this.initialStatusFor(branch, dto.doctorId, dto.date);
+        session = await this.queueRepo.findOrCreateSession(dto.doctorId, dto.branchId, branch.clinicId, dto.date, undefined, initial);
+      } else {
+        // today while the doctor still works today, else his next working day
+        session = await this.sessionForNewTicket(branch, dto.doctorId);
+      }
     } else {
       throw new BadRequestException(
         'Provide queueSessionId, branchId (shared queue) or doctorId + branchId',
@@ -420,7 +623,7 @@ export class ClinicQueueService {
     }
 
     if (session.status === queue_session_status.CLOSED) {
-      throw new BadRequestException('Queue session is closed');
+      throw new BadRequestException({ code: 'QUEUE_CLOSED', message: 'Queue session is closed' });
     }
 
     const branch = await this.branchRepo.findOne({
@@ -615,6 +818,10 @@ export class ClinicQueueService {
     }
 
     dto.entryType = queue_entry_type.ONLINE_REMOTE;
+    // An online ticket is always for the caller: never let the client attach
+    // it to another patient record (the record is linked from the account).
+    delete (dto as any).patientId;
+    delete (dto as any).appointmentId;
 
     // Fetch user profile to populate ticket details
     const user = await this.userRepo.findOne({ where: { id: userId } });

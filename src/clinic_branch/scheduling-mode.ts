@@ -62,3 +62,36 @@ export function isBranchOpenOn(openDays: unknown, weekday: number): boolean {
   if (!open.length) return true;
   return open.includes(weekday);
 }
+
+/** Current date / time in Algeria (UTC+1, no DST) — the clock all schedules use. */
+export function algeriaNow(now: Date = new Date()): { date: string; hhmm: string; weekday: number } {
+  const d = new Date(now.getTime() + 60 * 60_000); // UTC+1
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return {
+    date: `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`,
+    hhmm: `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`,
+    weekday: d.getUTCDay(),
+  };
+}
+
+const hhmm = (t: unknown, fallback: string): string => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t ?? ''));
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : fallback;
+};
+
+/**
+ * Whether the branch is open right now, from its opening days and opening /
+ * closing time — the same fields the shared appointment book is built from.
+ */
+export function branchHoursNow(
+  branch: Pick<ClinicBranchEntity, 'openDays' | 'openingTime' | 'closingTime'>,
+  now: Date = new Date(),
+): { date: string; openToday: boolean; isOpenNow: boolean; afterClosing: boolean; opensAt: string; closesAt: string } {
+  const t = algeriaNow(now);
+  const opensAt = hhmm(branch.openingTime, '08:00');
+  const closesAt = hhmm(branch.closingTime, '17:00');
+  const openToday = isBranchOpenOn(branch.openDays, t.weekday);
+  const isOpenNow = openToday && t.hhmm >= opensAt && t.hhmm < closesAt;
+  return { date: t.date, openToday, isOpenNow, afterClosing: t.hhmm >= closesAt, opensAt, closesAt };
+}
+

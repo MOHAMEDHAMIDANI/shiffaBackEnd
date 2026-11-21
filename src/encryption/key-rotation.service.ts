@@ -1,23 +1,14 @@
-import {
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-  Inject,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Inject } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { EncryptionService } from './encryption.service';
-import { FileEncryptionService } from './file-encryption.service';
 import { InjectPgBoss } from 'src/common/pg-boss/pg-boss.module';
 import { PgBoss } from 'pg-boss';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
-
-interface ColumnToRotate {
-  table: string;
-  column: string;
-  idColumn: string;
-}
+import { EncryptedColumnRef, EncryptionUsageReport, EncryptionUsageService } from './encryption-usage.service';
+import { FileRekeyService } from './file-rekey.service';
+import { FileAttachmentEntity } from 'src/chat_message/entity/file_attachment.entity';
 
 export interface RotationSummary {
   table: string;
@@ -33,148 +24,33 @@ export interface RotationOptions {
   clearCursors?: boolean;
 }
 
+/**
+ * Re-encrypts every encrypted value that still uses an older master key with
+ * the active one. Covers:
+ *  - every column using the encryption transformer (discovered from the
+ *    entity metadata — new encrypted columns are included automatically),
+ *    which includes each document's own data key (medical_document.data_key);
+ *  - the wrapped data keys of encrypted chat files (file_attachment metadata).
+ * Files themselves are moved off master keys by FileRekeyService.
+ */
 @Injectable()
 export class KeyRotationService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeyRotationService.name);
   private isRotationInProgress = false;
 
-  // Define which columns need encryption in your database
-  private readonly encryptedColumns: ColumnToRotate[] = [
-    { table: 'appointment', column: 'guestName', idColumn: 'id' },
-    { table: 'appointment', column: 'guestPhone', idColumn: 'id' },
-    { table: 'appointment', column: 'notes', idColumn: 'id' },
-    { table: 'appointment', column: 'symptoms', idColumn: 'id' },
-    { table: 'appointment', column: 'insuranceDetails', idColumn: 'id' },
-
-    { table: 'recurring_appointment', column: 'notes', idColumn: 'id' },
-
-    { table: 'message', column: 'content', idColumn: 'id' },
-    { table: 'message', column: 'attachments', idColumn: 'id' },
-    { table: 'message', column: 'voiceData', idColumn: 'id' },
-
-    { table: 'file_attachment', column: 'fileUrl', idColumn: 'id' },
-    { table: 'file_attachment', column: 'fileName', idColumn: 'id' },
-
-    { table: 'clinic_join_request', column: 'message', idColumn: 'id' },
-    { table: 'clinic_join_request', column: 'rejectionReason', idColumn: 'id' },
-
-    { table: 'queue_ticket', column: 'patientName', idColumn: 'id' },
-    { table: 'queue_ticket', column: 'patientPhone', idColumn: 'id' },
-    { table: 'queue_ticket', column: 'holdReason', idColumn: 'id' },
-    { table: 'queue_ticket', column: 'notes', idColumn: 'id' },
-
-    { table: 'doctor_leave_request', column: 'reason', idColumn: 'id' },
-    {
-      table: 'doctor_leave_request',
-      column: 'rejectionReason',
-      idColumn: 'id',
-    },
-
-    { table: 'medical_document', column: 'title', idColumn: 'id' },
-    { table: 'medical_document', column: 'fileUrl', idColumn: 'id' },
-    { table: 'medical_document', column: 'fileHash', idColumn: 'id' },
-    { table: 'medical_document', column: 'thumbnailUrl', idColumn: 'id' },
-    { table: 'medical_document', column: 'description', idColumn: 'id' },
-    { table: 'medical_document', column: 'tags', idColumn: 'id' },
-    { table: 'medical_document', column: 'encryptionMetadata', idColumn: 'id' },
-
-    { table: 'medical_record', column: 'data', idColumn: 'id' },
-
-    { table: 'note', column: 'title', idColumn: 'id' },
-    { table: 'note', column: 'content', idColumn: 'id' },
-    { table: 'note', column: 'summary', idColumn: 'id' },
-    { table: 'note', column: 'followUpInstructions', idColumn: 'id' },
-    { table: 'note', column: 'prescriptionDetails', idColumn: 'id' },
-    { table: 'note', column: 'diagnosisCodes', idColumn: 'id' },
-    { table: 'note', column: 'signatureUrl', idColumn: 'id' },
-
-    { table: 'notification', column: 'title', idColumn: 'id' },
-    { table: 'notification', column: 'message', idColumn: 'id' },
-
-    { table: 'patient', column: 'firstName', idColumn: 'id' },
-    { table: 'patient', column: 'lastName', idColumn: 'id' },
-    { table: 'patient', column: 'phoneNumber', idColumn: 'id' },
-    { table: 'patient', column: 'allergies', idColumn: 'id' },
-    { table: 'patient', column: 'chronicConditions', idColumn: 'id' },
-    { table: 'patient', column: 'address', idColumn: 'id' },
-    { table: 'patient', column: 'emergencyContactName', idColumn: 'id' },
-    { table: 'patient', column: 'emergencyContactPhone', idColumn: 'id' },
-    { table: 'patient', column: 'emergencyContactRelation', idColumn: 'id' },
-
-    { table: 'prescription', column: 'diagnosis', idColumn: 'id' },
-    { table: 'prescription', column: 'notes', idColumn: 'id' },
-    { table: 'prescription', column: 'allergies', idColumn: 'id' },
-    { table: 'prescription', column: 'digitalSignature', idColumn: 'id' },
-
-    { table: 'prescription_history', column: 'notes', idColumn: 'id' },
-    { table: 'prescription_history', column: 'ipAddress', idColumn: 'id' },
-    { table: 'prescription_history', column: 'userAgent', idColumn: 'id' },
-
-    { table: 'prescription_item', column: 'medicationName', idColumn: 'id' },
-    { table: 'prescription_item', column: 'medicationNameAr', idColumn: 'id' },
-    { table: 'prescription_item', column: 'medicationForm', idColumn: 'id' },
-    { table: 'prescription_item', column: 'dci', idColumn: 'id' },
-    { table: 'prescription_item', column: 'dosage', idColumn: 'id' },
-    { table: 'prescription_item', column: 'frequency', idColumn: 'id' },
-    { table: 'prescription_item', column: 'route', idColumn: 'id' },
-    { table: 'prescription_item', column: 'instructions', idColumn: 'id' },
-    { table: 'prescription_item', column: 'instructionsAr', idColumn: 'id' },
-    { table: 'prescription_item', column: 'warnings', idColumn: 'id' },
-
-    { table: 'prescription_template', column: 'description', idColumn: 'id' },
-    { table: 'prescription_template', column: 'diagnosis', idColumn: 'id' },
-    { table: 'prescription_template', column: 'diagnosisAr', idColumn: 'id' },
-    { table: 'prescription_template', column: 'notes', idColumn: 'id' },
-
-    {
-      table: 'prescription_template_item',
-      column: 'medicationName',
-      idColumn: 'id',
-    },
-    {
-      table: 'prescription_template_item',
-      column: 'medicationNameAr',
-      idColumn: 'id',
-    },
-    { table: 'prescription_template_item', column: 'dosage', idColumn: 'id' },
-    { table: 'prescription_template_item', column: 'strength', idColumn: 'id' },
-    { table: 'prescription_template_item', column: 'posology', idColumn: 'id' },
-    {
-      table: 'prescription_template_item',
-      column: 'posologyAr',
-      idColumn: 'id',
-    },
-    { table: 'prescription_template_item', column: 'route', idColumn: 'id' },
-    {
-      table: 'prescription_template_item',
-      column: 'instructions',
-      idColumn: 'id',
-    },
-    {
-      table: 'prescription_template_item',
-      column: 'instructionsAr',
-      idColumn: 'id',
-    },
-  ];
-
   constructor(
-    @InjectDataSource()
-    private dataSource: DataSource,
+    @InjectDataSource() private dataSource: DataSource,
     private encryptionService: EncryptionService,
-    private fileEncryptionService: FileEncryptionService,
+    private usage: EncryptionUsageService,
+    private rekey: FileRekeyService,
     @InjectPgBoss() private readonly boss: PgBoss,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
 
-  /**
-   * Group columns by table for per-record isolation
-   */
-  private getTableGroups(): Map<string, ColumnToRotate[]> {
-    const groups = new Map<string, ColumnToRotate[]>();
-    for (const col of this.encryptedColumns) {
-      if (!groups.has(col.table)) {
-        groups.set(col.table, []);
-      }
+  private getTableGroups(): Map<string, EncryptedColumnRef[]> {
+    const groups = new Map<string, EncryptedColumnRef[]>();
+    for (const col of this.usage.encryptedColumns()) {
+      if (!groups.has(col.table)) groups.set(col.table, []);
       groups.get(col.table)!.push(col);
     }
     return groups;
@@ -184,152 +60,88 @@ export class KeyRotationService implements OnApplicationBootstrap {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * PRODUCTION KEY ROTATION PROCESS
-   * Supports per-record transactions and dry runs
-   */
+  /** Stored text of an encrypted value (json/jsonb columns hold a JSON string). */
+  private storedText(raw: any): string | null {
+    if (raw === null || raw === undefined) return null;
+    return typeof raw === 'string' ? raw : null;
+  }
+
   async rotateEncryptionKeys(options: RotationOptions = {}): Promise<{
     success: boolean;
     summary: RotationSummary[];
     errors: string[];
   }> {
-    const {
-      dryRun = false,
-      batchSize = 100,
-      batchDelayMs = 50,
-      clearCursors = false,
-    } = options;
+    const { dryRun = false, batchSize = 100, batchDelayMs = 50, clearCursors = false } = options;
 
-    if (this.isRotationInProgress) {
-      throw new Error('A key rotation job is already in progress.');
-    }
+    if (this.isRotationInProgress) throw new Error('A key rotation job is already in progress.');
 
-    // Distributed DB Lock
     const lockId = 8888;
-    const lockResult = await this.dataSource.query(
-      `SELECT pg_try_advisory_lock(${lockId}) as "lockAcquired"`,
-    );
+    const lockResult = await this.dataSource.query(`SELECT pg_try_advisory_lock(${lockId}) as "lockAcquired"`);
     if (!lockResult[0].lockAcquired) {
-      throw new Error(
-        'Failed to acquire advisory lock. Another rotation process might be running.',
-      );
+      throw new Error('Failed to acquire advisory lock. Another rotation process might be running.');
     }
 
     this.isRotationInProgress = true;
     const startTime = Date.now();
-    this.logger.log(
-      `{ event: "ROTATION_STARTED", dryRun: ${dryRun}, batchSize: ${batchSize} }`,
-    );
+    this.logger.log(`{ event: "ROTATION_STARTED", dryRun: ${dryRun}, batchSize: ${batchSize} }`);
 
     const summary: RotationSummary[] = [];
     const globalErrors: string[] = [];
 
     try {
-      const tableGroups = this.getTableGroups();
+      for (const [tableName, columns] of this.getTableGroups().entries()) {
+        const tableSummary: RotationSummary = { table: tableName, wouldRotate: 0, wouldSkip: 0, wouldFail: 0 };
+        const idColumn = columns[0].idColumn;
 
-      // Detect JSON/JSONB columns so we can correctly serialize raw strings for raw SQL queries
-      const isJsonColumnMap = new Map<string, boolean>();
-      for (const [tableName, columns] of tableGroups.entries()) {
-        const schemaResult = await this.dataSource.query(
-          `
-                    SELECT column_name, data_type 
-                    FROM information_schema.columns 
-                    WHERE table_name = $1 AND column_name = ANY($2)
-                `,
-          [tableName, columns.map((c) => c.column)],
-        );
-
-        for (const row of schemaResult) {
-          if (row.data_type === 'json' || row.data_type === 'jsonb') {
-            isJsonColumnMap.set(`${tableName}.${row.column_name}`, true);
-          }
-        }
-      }
-
-      for (const [tableName, columns] of tableGroups.entries()) {
-        const tableSummary: RotationSummary = {
-          table: tableName,
-          wouldRotate: 0,
-          wouldSkip: 0,
-          wouldFail: 0,
-        };
-
+        // Resume point after a crash / restart in the middle of a table.
         const cursorKey = `key_rotation_cursor_${tableName}`;
-        if (clearCursors) {
-          await this.cacheManager.del(cursorKey);
-        }
-
-        let lastProcessedId =
-          (await this.cacheManager.get<string>(cursorKey)) ||
-          '00000000-0000-0000-0000-000000000000'; // Assuming UUIDs
-        let hasMoreRecords = true;
+        if (clearCursors || dryRun) await this.cacheManager.del(cursorKey);
+        let lastProcessedId: any = (await this.cacheManager.get<any>(cursorKey)) ?? null;
         let batchIndex = 0;
 
-        while (hasMoreRecords) {
+        // Read the raw stored text (bypass the transformer); json columns hold a JSON string
+        const selectFields = [
+          `"${idColumn}" AS "__id"`,
+          ...columns.map((c) => `${EncryptionUsageService.valueExpr(c)} AS "${c.column}"`),
+        ].join(', ');
+
+        for (;;) {
           batchIndex++;
           const batchStartTime = Date.now();
-
-          // Build query to select id and all encrypted columns
-          const selectFields = [
-            `"${columns[0].idColumn}"`,
-            ...columns.map((c) => `"${c.column}"`),
-          ].join(', ');
-          const idColumn = columns[0].idColumn;
-
           const records = await this.dataSource.query(
-            `SELECT ${selectFields} 
-                         FROM "${tableName}" 
-                         WHERE "${idColumn}" > $1 
-                         ORDER BY "${idColumn}" ASC 
-                         LIMIT $2`,
-            [lastProcessedId, batchSize],
+            lastProcessedId === null
+              ? `SELECT ${selectFields} FROM "${tableName}" ORDER BY "${idColumn}" ASC LIMIT $1`
+              : `SELECT ${selectFields} FROM "${tableName}" WHERE "${idColumn}" > $2 ORDER BY "${idColumn}" ASC LIMIT $1`,
+            lastProcessedId === null ? [batchSize] : [batchSize, lastProcessedId],
           );
-
-          if (records.length === 0) {
-            hasMoreRecords = false;
-            break;
-          }
+          if (records.length === 0) break;
 
           let batchRotated = 0;
           let batchSkipped = 0;
 
           for (const record of records) {
-            const recordId = record[idColumn];
+            const recordId = record.__id;
             lastProcessedId = recordId;
 
             const queryRunner = this.dataSource.createQueryRunner();
             await queryRunner.connect();
             await queryRunner.startTransaction();
-
             try {
-              const updateData: Record<string, any> = {};
-              let needsUpdate = false;
-
+              const updates: Array<{ col: EncryptedColumnRef; value: string }> = [];
               for (const col of columns) {
-                const encryptedValue = record[col.column];
-                if (
-                  encryptedValue &&
-                  this.encryptionService.needsReEncryption(encryptedValue)
-                ) {
-                  updateData[col.column] =
-                    this.encryptionService.reEncrypt(encryptedValue);
-                  needsUpdate = true;
+                const value = this.storedText(record[col.column]);
+                if (value && this.isEncryptedFormat(value) && this.encryptionService.needsReEncryption(value)) {
+                  updates.push({ col, value: this.encryptionService.reEncrypt(value) });
                 }
               }
 
-              if (needsUpdate) {
+              if (updates.length) {
                 if (!dryRun) {
-                  const setClauses = Object.keys(updateData)
-                    .map((colName, idx) => `"${colName}" = $${idx + 1}`)
+                  const setClauses = updates
+                    .map((u, idx) => `"${u.col.column}" = ${u.col.json ? `${u.col.jsonType === 'json' ? 'to_json' : 'to_jsonb'}($${idx + 1}::text)` : `$${idx + 1}`}`)
                     .join(', ');
-                  const values = Object.keys(updateData).map((colName) => {
-                    const val = updateData[colName];
-                    return isJsonColumnMap.get(`${tableName}.${colName}`)
-                      ? JSON.stringify(val)
-                      : val;
-                  });
-                  values.push(recordId); // the ID is the last parameter
-
+                  const values: any[] = updates.map((u) => u.value);
+                  values.push(recordId);
                   await queryRunner.query(
                     `UPDATE "${tableName}" SET ${setClauses} WHERE "${idColumn}" = $${values.length}`,
                     values,
@@ -342,106 +154,108 @@ export class KeyRotationService implements OnApplicationBootstrap {
                 batchSkipped++;
               }
 
-              // Commit unless it's a dry run and we needed an update
-              if (dryRun) {
-                await queryRunner.rollbackTransaction();
-              } else {
-                await queryRunner.commitTransaction();
-              }
+              if (dryRun) await queryRunner.rollbackTransaction();
+              else await queryRunner.commitTransaction();
             } catch (error) {
               await queryRunner.rollbackTransaction();
               tableSummary.wouldFail++;
-              const errorMsg =
-                error instanceof Error ? error.message : String(error);
-              this.logger.error(
-                `{ event: "RECORD_FAILED", tableId: "${tableName}", recordId: "${recordId}", error: "${errorMsg}" }`,
-              );
+              const errorMsg = error instanceof Error ? error.message : String(error);
+              this.logger.error(`{ event: "RECORD_FAILED", tableId: "${tableName}", recordId: "${recordId}", error: "${errorMsg}" }`);
               globalErrors.push(`${tableName} (ID: ${recordId}): ${errorMsg}`);
             } finally {
               await queryRunner.release();
             }
           }
 
-          // Save cursor if not a dry run
-          if (!dryRun) {
-            await this.cacheManager.set(cursorKey, lastProcessedId, 0); // 0 means no TTL
-          }
+          if (!dryRun) await this.cacheManager.set(cursorKey, lastProcessedId, 0);
 
-          const batchDuration = Date.now() - batchStartTime;
           this.logger.log(
-            `{ event: "BATCH_COMPLETED", tableId: "${tableName}", batchIndex: ${batchIndex}, durationMs: ${batchDuration}, rotated: ${batchRotated}, skipped: ${batchSkipped} }`,
+            `{ event: "BATCH_COMPLETED", tableId: "${tableName}", batchIndex: ${batchIndex}, durationMs: ${Date.now() - batchStartTime}, rotated: ${batchRotated}, skipped: ${batchSkipped} }`,
           );
-
-          // Adaptive delay: Only sleep if we actually performed database writes (wouldRotate > 0)
-          if (batchRotated > 0 && batchDelayMs > 0) {
-            await this.sleep(batchDelayMs);
-          }
+          if (batchRotated > 0 && batchDelayMs > 0) await this.sleep(batchDelayMs);
         }
 
+        // Table done: forget the resume point, so the NEXT rotation starts from
+        // the beginning instead of silently skipping every row.
+        await this.cacheManager.del(cursorKey);
         summary.push(tableSummary);
       }
 
-      const totalDuration = Date.now() - startTime;
-      this.logger.log(
-        `{ event: "ROTATION_FINISHED", durationMs: ${totalDuration}, summary: ${JSON.stringify(summary)} }`,
-      );
+      // Wrapped data keys of encrypted chat files (stored inside jsonb metadata)
+      summary.push(await this.rotateChatFileKeys(dryRun, globalErrors));
 
-      return {
-        success: true,
-        summary,
-        errors: globalErrors,
-      };
+      this.logger.log(`{ event: "ROTATION_FINISHED", durationMs: ${Date.now() - startTime}, summary: ${JSON.stringify(summary)} }`);
+      // refresh the usage report so the admin sees the new state
+      this.usage.scan().catch(() => undefined);
+      return { success: globalErrors.length === 0, summary, errors: globalErrors };
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       this.logger.error(`Key rotation failed completely: ${errorMsg}`, error);
-      return {
-        success: false,
-        summary,
-        errors: [...globalErrors, errorMsg],
-      };
+      return { success: false, summary, errors: [...globalErrors, errorMsg] };
     } finally {
       this.isRotationInProgress = false;
       await this.dataSource.query(`SELECT pg_advisory_unlock(${lockId})`);
     }
   }
 
+  /** "vX:iv:tag:data" or legacy "iv:tag:data" — anything else is plain text left as-is. */
+  private isEncryptedFormat(v: string): boolean {
+    return /^[vV]\d+:/.test(v) || /^[A-Za-z0-9+/]+={0,2}:[A-Za-z0-9+/]+={0,2}:/.test(v);
+  }
+
+  private async rotateChatFileKeys(dryRun: boolean, errors: string[]): Promise<RotationSummary> {
+    const m = this.dataSource.getMetadata(FileAttachmentEntity);
+    const col = m.findColumnWithPropertyName('encryptionMetadata')!.databaseName;
+    const s: RotationSummary = { table: `${m.tableName}.${col}.wrappedKey`, wouldRotate: 0, wouldSkip: 0, wouldFail: 0 };
+    const rows = await this.dataSource.query(
+      `SELECT id, "${col}"->>'wrappedKey' AS wk FROM "${m.tableName}" WHERE "${col}"->>'wrappedKey' IS NOT NULL`,
+    );
+    for (const r of rows) {
+      if (!this.encryptionService.needsReEncryption(r.wk)) {
+        s.wouldSkip++;
+        continue;
+      }
+      try {
+        const next = this.encryptionService.reEncrypt(r.wk);
+        if (!dryRun) {
+          await this.dataSource.query(
+            `UPDATE "${m.tableName}" SET "${col}" = jsonb_set("${col}", '{wrappedKey}', to_jsonb($1::text))
+              WHERE id = $2 AND "${col}"->>'wrappedKey' = $3`,
+            [next, r.id, r.wk],
+          );
+        }
+        s.wouldRotate++;
+      } catch (e: any) {
+        s.wouldFail++;
+        errors.push(`${m.tableName} (ID: ${r.id}) wrappedKey: ${e.message}`);
+      }
+    }
+    return s;
+  }
+
   /**
-   * Check how many records need re-encryption
+   * Which key versions encrypted data needs right now (columns + files).
+   * Kept compatible with the old controller shape (totalColumns /
+   * columnsNeedingRotation) and adds the full usage report.
    */
   async checkRotationStatus(): Promise<{
     totalColumns: number;
-    columnsNeedingRotation: Array<{
-      table: string;
-      column: string;
-      recordsNeedingRotation: number;
-    }>;
+    columnsNeedingRotation: Array<{ table: string; column: string; recordsNeedingRotation: number }>;
+    report: EncryptionUsageReport;
+    rekey: FileRekeyService['state'];
   }> {
-    const result = {
-      totalColumns: this.encryptedColumns.length,
-      columnsNeedingRotation: [],
-    };
-
-    for (const column of this.encryptedColumns) {
-      const records = await this.dataSource.query(
-        `SELECT "${column.column}" 
-                 FROM "${column.table}" 
-                 WHERE "${column.column}" IS NOT NULL`,
-      );
-
-      const needsRotation = records.filter((r) =>
-        this.encryptionService.needsReEncryption(r[column.column]),
-      ).length;
-
-      if (needsRotation > 0) {
-        result.columnsNeedingRotation.push({
-          table: column.table,
-          column: column.column,
-          recordsNeedingRotation: needsRotation,
-        });
-      }
-    }
-
-    return result;
+    const report = await this.usage.scan();
+    const active = report.activeVersion;
+    const columnsNeedingRotation = report.columns
+      .map((c) => ({
+        table: c.table,
+        column: c.column,
+        recordsNeedingRotation: Object.entries(c.versions)
+          .filter(([v]) => v !== active && v !== 'plain')
+          .reduce((a, [, n]) => a + n, 0),
+      }))
+      .filter((c) => c.recordsNeedingRotation > 0);
+    return { totalColumns: report.columns.length, columnsNeedingRotation, report, rekey: this.rekey.state };
   }
 
   async onApplicationBootstrap() {
@@ -450,63 +264,49 @@ export class KeyRotationService implements OnApplicationBootstrap {
 
     await this.boss.work('cron-key-rotation-check', async (jobs: any) => {
       const jobArray = Array.isArray(jobs) ? jobs : [jobs];
-      for (const job of jobArray) {
+      for (const _job of jobArray) {
         try {
           await this.scheduledRotationCheck();
         } catch (error) {
-          this.logger.error(
-            `Key rotation check failed: ${error.message}`,
-            error.stack,
-          );
+          this.logger.error(`Key rotation check failed: ${error.message}`, error.stack);
           throw error;
         }
       }
     });
 
-    // Observability for dead-letter/failed jobs
-    await this.boss.work(
-      'cron-key-rotation-check__state__failed',
-      async (jobs: any) => {
-        const jobArray = Array.isArray(jobs) ? jobs : [jobs];
-        for (const job of jobArray) {
-          this.logger.error(
-            `[CRON DEAD-LETTER] Key rotation check permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
-            job,
-          );
-        }
-      },
-    );
+    await this.boss.work('cron-key-rotation-check__state__failed', async (jobs: any) => {
+      const jobArray = Array.isArray(jobs) ? jobs : [jobs];
+      for (const job of jobArray) {
+        this.logger.error(
+          `[CRON DEAD-LETTER] Key rotation check permanently failed: ${JSON.stringify(job.data?.error || 'Unknown error')}`,
+          job,
+        );
+      }
+    });
   }
 
-  /**
-   * Optional: Schedule automatic rotation check (run monthly)
-   * Now triggered by pg-boss direct worker
-   */
   async scheduledRotationCheck() {
     this.logger.log('Running scheduled key rotation check...');
     const status = await this.checkRotationStatus();
-
-    if (status.columnsNeedingRotation.length > 0) {
+    if (status.report.missingVersions.length) {
+      this.logger.error(`CRITICAL: data needs missing key version(s) ${status.report.missingVersions.join(', ')}`);
+    } else if (status.columnsNeedingRotation.length > 0 || status.report.filesNeedingRekey > 0) {
       this.logger.warn(
-        `Found ${status.columnsNeedingRotation.length} columns needing key rotation`,
+        `Found ${status.columnsNeedingRotation.length} column(s) and ${status.report.filesNeedingRekey} file(s) not on the active key`,
       );
-      // Optionally send alert/notification to admin
     } else {
       this.logger.log('All encryption keys are up to date');
     }
   }
 
-  /**
-   * Rotate file encryption (for files stored on disk)
-   * Currently unsupported for Supabase storage
-   */
-  async rotateFileEncryption(filePaths: string[]): Promise<{
-    success: boolean;
-    rotated: number;
-    failed: number;
-  }> {
-    throw new Error(
-      'Not Implemented: File rotation for Supabase storage is not yet supported in this phase.',
-    );
+  /** Move stored files onto their own data keys (background job). */
+  async rotateFileEncryption(): Promise<{ queued: boolean; jobId: string | null; pending: number }> {
+    const files = await this.usage.fileUsage();
+    const pending =
+      Object.values(files.documentsOnMasterKey).reduce((a, b) => a + b, 0) +
+      Object.values(files.chatFilesOnMasterKey).reduce((a, b) => a + b, 0) +
+      files.legacyDocuments;
+    const jobId = await this.rekey.enqueue();
+    return { queued: true, jobId, pending };
   }
 }

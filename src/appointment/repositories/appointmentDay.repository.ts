@@ -1,4 +1,5 @@
 import { isBranchOpenOn, isSharedBranch } from 'src/clinic_branch/scheduling-mode';
+import { WorkingHoursService, resolveWorkingDay } from 'src/working_hours/working-hours.service';
 import {
   Injectable,
   NotFoundException,
@@ -40,6 +41,7 @@ export class AppointmentDayRepository {
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly doctorAvailabilityRepository: DoctorAvailabilityRepository,
     private readonly dataSource: DataSource,
+    private readonly workingHours: WorkingHoursService,
   ) {}
 
   /**
@@ -198,100 +200,25 @@ export class AppointmentDayRepository {
         return existingDay;
       }
 
-      // Day doesn't exist - fetch doctor availability and branch defaults
-      let startTime = '08:00:00';
-      let endTime = '17:00:00';
-      let slotDuration = '30 minutes';
-      let maxPatients = 1;
-      let breaks = null;
-
-      let availabilityFound = false;
-      let availabilities = [];
+      // Day doesn't exist: hours from the shared working-hours rule (doctor's
+      // working days at this branch, else the branch opening days and hours)
+      // — the same rule the queues use.
       const dayOfWeek = normalizedDate.getDay();
-
-      try {
-        availabilities =
-          await this.doctorAvailabilityRepository.findSchedulesForDoctor(
-            doctorId,
-            clinicId,
-            branchId,
-          );
-
-        const dayAvailability = availabilities.find(
-          (a) => a.dayOfWeek === dayOfWeek && a.isAvailable,
+      const workingDay = resolveWorkingDay(
+        await this.workingHours.context(branchId ?? null, doctorId, clinicId),
+        dayOfWeek,
+      );
+      if (!workingDay.open) {
+        this.logger.debug(
+          `Doctor ${doctorId} does not work on day ${dayOfWeek} (${workingDay.source} hours): no day created.`,
         );
-
-        if (dayAvailability) {
-          availabilityFound = true;
-          startTime = this.normalizeTimeInput(
-            dayAvailability.startTime,
-            startTime,
-          );
-          endTime = this.normalizeTimeInput(dayAvailability.endTime, endTime);
-          slotDuration = dayAvailability.slotDuration || slotDuration;
-          maxPatients = dayAvailability.maxPatientsPerSlot || maxPatients;
-
-          if (dayAvailability.breakStartTime && dayAvailability.breakEndTime) {
-            breaks = [
-              {
-                start: this.normalizeTimeInput(dayAvailability.breakStartTime),
-                end: this.normalizeTimeInput(dayAvailability.breakEndTime),
-              },
-            ];
-          }
-          this.logger.debug(
-            `Using doctor availability: start=${startTime} end=${endTime} duration=${slotDuration} maxPatients=${maxPatients}`,
-          );
-        }
-      } catch (err) {
-        this.logger.warn(
-          `Failed to fetch doctor availability: ${err?.message || err}`,
-        );
+        return null; // Do not create a day
       }
-
-      if (!availabilityFound) {
-        const doctorHasCustomAvailability =
-          availabilities && availabilities.length > 0;
-
-        if (doctorHasCustomAvailability) {
-          // Doctor has custom availability set, but not for this day.
-          // This is an off-day, do not generate branch defaults.
-          this.logger.debug(
-            `Doctor ${doctorId} has custom availability, but not on day ${dayOfWeek}. Skipping branch defaults.`,
-          );
-          return null; // Do not create a day
-        }
-
-        if (branchId) {
-          try {
-            const branches = await this.clinicBranchRepository.findByIds([
-              branchId,
-            ]);
-            const branch = branches && branches.length ? branches[0] : null;
-            if (branch) {
-              startTime = branch.openingTime || startTime;
-              endTime = branch.closingTime || endTime;
-
-              if (branch.appointmentDuration) {
-                slotDuration = branch.appointmentDuration;
-              } else if (branch.appointmentPreferences?.defaultSlotDuration) {
-                slotDuration = `${branch.appointmentPreferences.defaultSlotDuration} minutes`;
-              }
-
-              maxPatients =
-                branch.appointmentPreferences?.maxPatientsPerSlot ??
-                maxPatients;
-              this.logger.debug(
-                `Using branch defaults: start=${startTime} end=${endTime} duration=${slotDuration} maxPatients=${maxPatients}`,
-              );
-            }
-          } catch (err) {
-            this.logger.warn(
-              `Failed to fetch branch defaults: ${err?.message || err}`,
-            );
-          }
-        }
-      }
+      const startTime = workingDay.start;
+      const endTime = workingDay.end;
+      const slotDuration = workingDay.slotDuration;
+      const maxPatients = workingDay.maxPatientsPerSlot;
+      const breaks = workingDay.breaks;
 
       // Create the appointment day within transaction
       const dayEntity = queryRunner.manager.create(AppointmentDayEntity, {
@@ -462,59 +389,9 @@ export class AppointmentDayRepository {
         `Generating days from ${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]}`,
       );
 
-      // Get branch defaults if available
-      let defaultStartTime = startTime || '08:00:00';
-      let defaultEndTime = endTime || '17:00:00';
-      let defaultSlotDuration = slotDuration || '30 minutes';
-      let defaultMaxPatients = 1;
-
-      if (branchId) {
-        try {
-          const branches = await this.clinicBranchRepository.findByIds([
-            branchId,
-          ]);
-          const branch = branches && branches.length ? branches[0] : null;
-          if (branch) {
-            defaultStartTime = this.normalizeTimeInput(
-              branch.openingTime,
-              defaultStartTime,
-            );
-            defaultEndTime = this.normalizeTimeInput(
-              branch.closingTime,
-              defaultEndTime,
-            );
-
-            if (branch.appointmentDuration) {
-              defaultSlotDuration = `${this.parseDurationToMinutes(branch.appointmentDuration)} minutes`;
-            } else if (branch.appointmentPreferences?.defaultSlotDuration) {
-              defaultSlotDuration = `${branch.appointmentPreferences.defaultSlotDuration} minutes`;
-            }
-
-            defaultMaxPatients =
-              branch.appointmentPreferences?.maxPatientsPerSlot ??
-              defaultMaxPatients;
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Failed to fetch branch defaults: ${err?.message || err}`,
-          );
-        }
-      }
-
-      // Fetch doctor availability to override branch defaults per day
-      let doctorAvailabilities = [];
-      try {
-        doctorAvailabilities =
-          await this.doctorAvailabilityRepository.findSchedulesForDoctor(
-            doctorId,
-            clinicId,
-            branchId,
-          );
-      } catch (err) {
-        this.logger.warn(
-          `Failed to fetch doctor availability: ${err?.message || err}`,
-        );
-      }
+      // Working hours of every day in the range: one shared rule (doctor's
+      // working days at this branch, else the branch opening days and hours).
+      const workingCtx = await this.workingHours.context(branchId ?? null, doctorId, clinicId);
 
       // CRITICAL: Fetch ALL existing days for this range in one query WITHIN TRANSACTION
       const existingDays = await queryRunner.manager
@@ -555,54 +432,17 @@ export class AppointmentDayRepository {
 
         if (!existingDatesSet.has(isoDate) && currentDateNormalized >= today) {
           // Determine configuration for this specific day
-          const dayOfWeek = current.getDay();
-          const dayAvailability = doctorAvailabilities.find(
-            (a) => a.dayOfWeek === dayOfWeek && a.isAvailable,
-          );
-
-          const doctorHasCustomAvailability =
-            doctorAvailabilities && doctorAvailabilities.length > 0;
-
-          let dayStartTime = defaultStartTime;
-          let dayEndTime = defaultEndTime;
-          let daySlotDuration = defaultSlotDuration;
-          let dayMaxPatients = defaultMaxPatients;
-          let dayBreaks = null;
-
-          if (dayAvailability) {
-            dayStartTime = this.normalizeTimeInput(
-              dayAvailability.startTime,
-              dayStartTime,
-            );
-            dayEndTime = this.normalizeTimeInput(
-              dayAvailability.endTime,
-              dayEndTime,
-            );
-            if (dayAvailability.slotDuration) {
-              daySlotDuration = dayAvailability.slotDuration;
-            }
-            if (dayAvailability.maxPatientsPerSlot) {
-              dayMaxPatients = dayAvailability.maxPatientsPerSlot;
-            }
-            if (
-              dayAvailability.breakStartTime &&
-              dayAvailability.breakEndTime
-            ) {
-              dayBreaks = [
-                {
-                  start: this.normalizeTimeInput(
-                    dayAvailability.breakStartTime,
-                  ),
-                  end: this.normalizeTimeInput(dayAvailability.breakEndTime),
-                },
-              ];
-            }
-          } else if (doctorHasCustomAvailability) {
-            // Doctor has custom availability set, but not for this day.
-            // Skip creating slots for this day.
+          const workingDay = resolveWorkingDay(workingCtx, current.getDay());
+          if (!workingDay.open) {
+            // not a working day (doctor's days, or the branch's when he follows it)
             current.setDate(current.getDate() + 1);
             continue;
           }
+          const dayStartTime = workingDay.start;
+          const dayEndTime = workingDay.end;
+          const daySlotDuration = workingDay.slotDuration;
+          const dayMaxPatients = workingDay.maxPatientsPerSlot;
+          const dayBreaks = workingDay.breaks;
 
           // Collect days to create (only future dates)
           daysToCreate.push({
@@ -935,7 +775,11 @@ export class AppointmentDayRepository {
       }
       return existing ?? null;
     }
-    if (!isBranchOpenOn(branch.openDays, normalizedDate.getDay())) return null;
+    const workingDay = resolveWorkingDay(
+      { branch, doctorId: null, rows: [], queueSchedule: null },
+      normalizedDate.getDay(),
+    );
+    if (!workingDay.open) return null;
 
     const baseMinutes =
       this.parseDurationToMinutes(branch.appointmentDuration) ||
@@ -952,8 +796,8 @@ export class AppointmentDayRepository {
           clinicId: effectiveClinicId,
           branchId,
           date: normalizedDate,
-          startTime: this.normalizeTimeInput(branch.openingTime, '08:00:00'),
-          endTime: this.normalizeTimeInput(branch.closingTime, '17:00:00'),
+          startTime: workingDay.start,
+          endTime: workingDay.end,
           slotDuration: `${stepMinutes} minutes`,
           maxPatientsPerSlot: 1,
           breaks: null,

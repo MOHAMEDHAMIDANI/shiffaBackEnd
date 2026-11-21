@@ -11,9 +11,13 @@ import {
 import { EncryptionService } from './encryption.service';
 import { FileEncryptionService } from './file-encryption.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { role_type } from '../common/enum/all.enum';
 
 @Controller('admin/encryption')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles(role_type.SUPER_ADMIN)
 export class EncryptionController {
   constructor(
     private readonly encryptionService: EncryptionService,

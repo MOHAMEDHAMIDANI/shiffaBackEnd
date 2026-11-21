@@ -21,6 +21,7 @@ import {
   StreamableFile,
   Headers,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { Public } from 'src/common/decorators/public.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -71,7 +72,8 @@ export class MedicalDocumentController {
   @UseGuards(PatientAccessGuard)
   @PatientAccess('contribute', { source: 'body', paramName: 'patientId' })
   @Post('upload-file')
-  @UseInterceptors(FileInterceptor('file'))
+  // Held in memory: capped at 50 MB (large files and ZIPs go through upload-stream)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024, files: 1 } }))
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,
     @Body('userId') userId: string,
@@ -138,8 +140,22 @@ export class MedicalDocumentController {
     const { PassThrough } = require('stream');
 
     return new Promise((resolve, reject) => {
-      const bb = Busboy({ headers: req.headers });
+      // One file per request, hard size cap at the parser (zip max + 1 byte so
+      // the service can tell "over the limit" apart from "exactly the limit").
+      const bb = Busboy({
+        headers: req.headers,
+        limits: { files: 1, fileSize: 500 * 1024 * 1024 + 1, fields: 30, fieldSize: 64 * 1024 },
+      });
       const metadata: any = {};
+      let activeFile: any = null;
+      let settled = false;
+      const fail = (err: any) => {
+        if (settled) return;
+        settled = true;
+        // stop the file stream so the storage upload fails and is cleaned up
+        if (activeFile && !activeFile.destroyed) activeFile.destroy(err);
+        reject(err);
+      };
 
       // PassThrough acts as a buffer: the file bytes flow into it immediately
       // even before we know the metadata, then we drain it after 'close'.
@@ -163,6 +179,12 @@ export class MedicalDocumentController {
           file.resume();
           return;
         }
+
+        activeFile = file;
+        // Over the parser limit: the stream is cut — fail instead of saving a truncated file
+        file.on('limit', () =>
+          file.destroy(new BadRequestException('File size exceeds the maximum allowed size.')),
+        );
 
         // Force uploaderId strictly from authenticated JWT context
         metadata.uploaderId = req.user?.sub;
@@ -242,17 +264,32 @@ export class MedicalDocumentController {
 
       bb.on('close', () => {
         if (!fileUploadPromise) {
-          return reject(new BadRequestException('No file provided in stream'));
+          return fail(new BadRequestException('No file provided in stream'));
         }
 
-        fileUploadPromise.then(resolve).catch(reject);
+        fileUploadPromise
+          .then((doc) => {
+            if (settled) return;
+            settled = true;
+            resolve(doc);
+          })
+          .catch(fail);
       });
 
-      bb.on('error', (err: any) => reject(err));
+      bb.on('error', (err: any) => fail(err));
 
       req.on('error', (err: any) => {
         req.unpipe(bb);
-        reject(err);
+        fail(err);
+      });
+      // Client went away mid-upload: abort so nothing half-written is kept
+      const interrupted = () => {
+        req.unpipe(bb);
+        fail(new BadRequestException('Upload interrupted'));
+      };
+      req.on('aborted', interrupted);
+      req.on('close', () => {
+        if (!req.complete) interrupted();
       });
 
       req.pipe(bb);
@@ -268,6 +305,7 @@ export class MedicalDocumentController {
    * No authentication required — the token is the access-control mechanism.
    */
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public/:token/meta')
   async getPublicDocumentMeta(@Param('token') token: string) {
     return this.documentService.findByPublicToken(token);
@@ -278,6 +316,7 @@ export class MedicalDocumentController {
    * No authentication required.
    */
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('public/:token/file')
   async streamPublicDocument(
     @Param('token') token: string,
@@ -599,7 +638,8 @@ export class MedicalDocumentController {
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
     const isPlatformAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role ?? '');
-    if (!isPlatformAdmin && !req.user?.activeFacilityId) {
+    // The list spans every facility — platform admins only.
+    if (!isPlatformAdmin) {
       throw new ForbiddenException('You do not have permission to access unverified documents');
     }
     if (page < 1 || limit < 1) {

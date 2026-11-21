@@ -47,10 +47,12 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { DicomAgentModule } from './dicom_agent/dicom-agent.module';
 import { RadiologyBookingModule } from './radiology_booking/radiology-booking.module';
 import { ImagingStudyModule } from './imaging_study/imaging-study.module';
+import { WorkingHoursModule } from './working_hours/working-hours.module';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
 import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
+import { AdminModule } from './admin/admin.module';
 import { DatabaseInitializerService } from './common/database-initializer.service';
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
@@ -65,6 +67,9 @@ import { configValidationSchema } from './config/config.validation';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { CsrfController } from './common/middleware/csrf.middleware';
 import { APP_GUARD } from '@nestjs/core';
+import { ScopeGuard } from './common/scope/scope.guard';
+import { ScopeResolver } from './common/scope/scope-resolver.service';
+import { PatientAccessService } from './patient/patient-access.service';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
@@ -111,6 +116,7 @@ import { OrdersModule } from './orders/orders.module';
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
     ClinicApplicationModule,
+    AdminModule,
     EncryptionModule,
     PrescriptionTemplateModule,
     PrescriptionPrintConfigModule,
@@ -217,6 +223,7 @@ import { OrdersModule } from './orders/orders.module';
     DicomAgentModule,
     RadiologyBookingModule,
     ImagingStudyModule,
+    WorkingHoursModule,
   ],
   controllers: [CsrfController],
   providers: [
@@ -240,6 +247,13 @@ import { OrdersModule } from './orders/orders.module';
       provide: APP_GUARD,
       useClass: SecurityAuditGuard,
     },
+    {
+      // Facility / branch scoping for routes annotated with @Scope(...)
+      provide: APP_GUARD,
+      useClass: ScopeGuard,
+    },
+    ScopeResolver,
+    PatientAccessService,
     DatabaseInitializerService,
   ],
 })

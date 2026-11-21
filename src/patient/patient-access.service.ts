@@ -30,6 +30,8 @@ export interface UserAccessContext {
  *
  * Patients may always read & contribute to their own data.
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class PatientAccessService implements OnModuleInit {
   private readonly logger = new Logger(PatientAccessService.name);
@@ -97,27 +99,58 @@ export class PatientAccessService implements OnModuleInit {
   }
 
   /**
-   * True if the user is an active affiliated staff/doctor for the clinic.
-   * Covers: clinic_staff (ACTIVE), facility_ownership, clinic_owner, doctor_branch_associations ("isActive" = true).
+   * Split a facility reference into { clinicId, branchId }: the id may be a
+   * branch (branchId set) or a clinic. Also returns the parent facility of an
+   * internal department, whose team may work in it.
    */
-  async isClinicAffiliate(user: UserAccessContext, clinicId: string): Promise<boolean> {
-    const resolvedClinicId = await this.resolveToClinicId(clinicId);
+  private async resolveScope(
+    clinicOrBranchId: string,
+  ): Promise<{ clinicId: string; branchId: string | null; parentId: string | null }> {
+    const [row] = await this.dataSource.query(
+      `SELECT b.id AS branch_id, b.clinic_id, c.parent_clinic_id
+         FROM clinic_branch b JOIN clinic c ON c.id = b.clinic_id
+        WHERE b.id = $1
+       UNION ALL
+       SELECT NULL, c.id, c.parent_clinic_id FROM clinic c WHERE c.id = $1
+       LIMIT 1`,
+      [clinicOrBranchId],
+    );
+    return {
+      clinicId: row?.clinic_id ?? clinicOrBranchId,
+      branchId: row?.branch_id ?? null,
+      parentId: row?.parent_clinic_id ?? null,
+    };
+  }
+
+  /**
+   * True if the user works for the facility (or for the hospital it is a
+   * department of): owner, active facility ownership, linked doctor, or active
+   * staff. Staff assigned to one branch only reach THAT branch when a branch
+   * id is given (branch-scoped staff); clinic-wide staff (no branch) reach all.
+   */
+  async isClinicAffiliate(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
+    if (!user?.sub || !UUID_RE.test(String(clinicOrBranchId ?? ''))) return false;
+    const scope = await this.resolveScope(clinicOrBranchId);
+    const targets = [scope.clinicId, scope.parentId].filter(Boolean);
     const rows = await this.dataSource.query(
       `SELECT 1 FROM clinic_staff
-       WHERE user_id = $1 AND clinic_id = $2 AND status = 'ACTIVE'
-       UNION
+        WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND status = 'ACTIVE'
+          AND (branch_id IS NULL OR $3::uuid IS NULL OR branch_id = $3::uuid)
+       UNION ALL
        SELECT 1 FROM facility_ownership
-       WHERE user_id = $1 AND clinic_id = $2
-       UNION
-       SELECT 1 FROM clinic
-       WHERE owner_id IN (SELECT id FROM clinic_owner WHERE user_id = $1) AND id = $2
-       UNION
+        WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND is_active = true
+       UNION ALL
+       SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id
+        WHERE co.user_id = $1 AND c.id = ANY($2::uuid[])
+       UNION ALL
+       SELECT 1 FROM clinic c WHERE c.id = ANY($2::uuid[]) AND c.solo_doctor_user_id = $1
+       UNION ALL
        SELECT 1 FROM doctor_branch_associations dba
-       JOIN clinic_branch cb ON cb.id = dba.branch_id
-       JOIN doctor d ON d.id = dba.doctor_id
-       WHERE d.user_id = $1 AND cb.clinic_id = $2 AND dba."isActive" = true
+         JOIN clinic_branch cb ON cb.id = dba.branch_id
+         JOIN doctor d ON d.id = dba.doctor_id
+        WHERE d.user_id = $1 AND cb.clinic_id = ANY($2::uuid[]) AND dba."isActive" = true
        LIMIT 1`,
-      [user.sub, resolvedClinicId],
+      [user.sub, targets, scope.branchId],
     );
     return rows?.length > 0;
   }
@@ -317,19 +350,25 @@ export class PatientAccessService implements OnModuleInit {
    */
   async canManageClinic(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
     if (this.isPlatformAdmin(user)) return true;
+    if (!user?.sub || !UUID_RE.test(String(clinicOrBranchId ?? ''))) return false;
     try {
-      const clinicId = await this.resolveToClinicId(clinicOrBranchId);
+      const scope = await this.resolveScope(clinicOrBranchId);
+      const targets = [scope.clinicId, scope.parentId].filter(Boolean);
       const rows = await this.dataSource.query(
         `SELECT 1 FROM clinic_staff
-         WHERE user_id = $1 AND clinic_id = $2 AND status = 'ACTIVE'
-           AND role = 'CLINIC_ADMIN'
-         UNION
-         SELECT 1 FROM facility_ownership WHERE user_id = $1 AND clinic_id = $2
-         UNION
-         SELECT 1 FROM clinic
-         WHERE owner_id IN (SELECT id FROM clinic_owner WHERE user_id = $1) AND id = $2
+          WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND status = 'ACTIVE'
+            AND role = 'CLINIC_ADMIN'
+            AND (branch_id IS NULL OR $3::uuid IS NULL OR branch_id = $3::uuid)
+         UNION ALL
+         SELECT 1 FROM facility_ownership
+          WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND is_active = true
+         UNION ALL
+         SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id
+          WHERE co.user_id = $1 AND c.id = ANY($2::uuid[])
+         UNION ALL
+         SELECT 1 FROM clinic c WHERE c.id = ANY($2::uuid[]) AND c.solo_doctor_user_id = $1
          LIMIT 1`,
-        [user.sub, clinicId],
+        [user.sub, targets, scope.branchId],
       );
       return rows?.length > 0;
     } catch (e: any) {
@@ -344,8 +383,13 @@ export class PatientAccessService implements OnModuleInit {
    */
   async canAccessClinic(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
     if (this.isPlatformAdmin(user)) return true;
-    const clinicId = await this.resolveToClinicId(clinicOrBranchId);
-    return this.isClinicAffiliate(user, clinicId);
+    if (!clinicOrBranchId) return false;
+    try {
+      return await this.isClinicAffiliate(user, clinicOrBranchId);
+    } catch (e: any) {
+      this.logger.error(`canAccessClinic error for user=${user.sub} clinic=${clinicOrBranchId}: ${e.message}`);
+      return false;
+    }
   }
 
   /**

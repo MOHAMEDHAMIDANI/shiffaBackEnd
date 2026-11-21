@@ -17,6 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ParseUUIDPipe } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
@@ -46,6 +47,7 @@ export class PrescriptionPrintConfigController {
    * GET /prescription-print-config/effective?doctorId=<uuid>
    * Returns the resolved fieldMap for a doctor (with system-default fallback).
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId', level: 'access' })
   @Get('effective')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   getEffective(
@@ -58,6 +60,7 @@ export class PrescriptionPrintConfigController {
    * GET /prescription-print-config/doctor/:doctorId
    * Returns the doctor's saved config merged with the resolved clinic/branch logo.
    */
+  @Scope({ kind: 'doctor', key: 'doctorId', level: 'access' })
   @Get('doctor/:doctorId')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   async getByDoctor(
@@ -76,6 +79,7 @@ export class PrescriptionPrintConfigController {
    * POST /prescription-print-config/reset?doctorId=<uuid>
    * Resets all print customizations to defaults and deletes stored template & custom logo files.
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId' })
   @Post('reset')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   async resetConfig(
@@ -91,6 +95,7 @@ export class PrescriptionPrintConfigController {
    *   - doctorId: UUID
    * Uploads the logo to the 'profile' bucket and saves the CDN URL to the config.
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId' })
   @Post('upload-logo')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   @UseInterceptors(FileInterceptor('file'))
@@ -118,6 +123,7 @@ export class PrescriptionPrintConfigController {
    * DELETE /prescription-print-config/logo?doctorId=<uuid>
    * Deletes the custom logo from storage and removes it from config.
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId' })
   @Delete('logo')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   async deleteLogo(
@@ -133,6 +139,7 @@ export class PrescriptionPrintConfigController {
    *   - doctorId: UUID
    * Uploads the full-page letterhead background template and saves the URL to config.
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId' })
   @Post('upload-letterhead')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   @UseInterceptors(FileInterceptor('file'))
@@ -159,6 +166,7 @@ export class PrescriptionPrintConfigController {
    * DELETE /prescription-print-config/letterhead?doctorId=<uuid>
    * Deletes the custom letterhead template from storage and removes it from config.
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId' })
   @Delete('letterhead')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   async deleteLetterhead(
@@ -174,6 +182,7 @@ export class PrescriptionPrintConfigController {
    *
    * docType: 'prescription' | 'order' | 'letter' | 'report'
    */
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId', level: 'access' })
   @Get('preview')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   async previewPdf(
@@ -201,12 +210,14 @@ export class PrescriptionPrintConfigController {
     res.end(buffer);
   }
 
+  @Scope({ kind: 'doctor', in: 'body', key: 'doctorId' })
   @Post()
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   create(@Body() dto: CreatePrescriptionPrintConfigDto) {
     return this.service.create(dto);
   }
 
+  @Scope({ kind: 'print_config' })
   @Patch(':id')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   update(
@@ -216,6 +227,7 @@ export class PrescriptionPrintConfigController {
     return this.service.update(id, dto);
   }
 
+  @Scope({ kind: 'print_config' })
   @Delete(':id')
   @Roles(role_type.DOCTOR, role_type.ADMIN, ...ALL_CLINIC_ROLES)
   remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {

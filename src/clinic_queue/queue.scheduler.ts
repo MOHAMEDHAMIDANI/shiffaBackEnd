@@ -179,169 +179,28 @@ export class QueueScheduler implements OnApplicationBootstrap {
   }
 
   /**
-   * 7:00 AM: Auto-open queue sessions for doctors working today
+   * Formerly: opened every available doctor's queue at 7:00. Queues now open
+   * at their own opening time (see syncQueuesWithHours), so nothing to do.
    */
   @OnEvent('cron.queue.morning-auto-open')
   async handleMorningAutoOpen() {
-    this.logger.log('Running 7 AM auto-open for scheduled doctors...');
-    const todayDay = new Date().getDay(); // 0=Sun … 6=Sat
-    const todayStr = new Date().toISOString().split('T')[0];
-
-    try {
-      const availabilities = await this.availabilityRepo.find({
-        where: { dayOfWeek: todayDay, isAvailable: true },
-      });
-
-      let opened = 0;
-      for (const avail of availabilities) {
-        try {
-          const session = await this.queueRepo.findOrCreateSession(
-            avail.doctorId,
-            avail.branchId,
-            avail.clinicId,
-            todayStr,
-          );
-
-          if (session.status === queue_session_status.OPEN) {
-            opened++;
-            await this.eventPublisher.publishQueue('queue:sessionOpened', {
-              sessionId: session.id,
-              branchId: avail.branchId,
-              doctorId: avail.doctorId,
-              reason: 'morning_auto_open',
-            });
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Auto-open skipped for doctor ${avail.doctorId} branch ${avail.branchId}: ${err.message}`,
-          );
-        }
-      }
-
-      this.logger.log(
-        `Morning auto-open: ${opened} sessions opened from ${availabilities.length} scheduled availabilities`,
-      );
-    } catch (error) {
-      this.logger.error('Morning auto-open failed:', error);
-      throw error;
-    }
+    /* handled every minute by handleScheduledAutoOpenClose */
   }
 
   /**
-   * Every minute: Check DoctorQueueSchedule for auto open/close times.
-   * All time comparisons use Africa/Algiers (UTC+1, no DST).
+   * Every minute: open / pause / close queues with their hours — shared
+   * queues follow the branch; doctors' queues follow the hours set with the
+   * gear on the queue page, else their working hours, else the branch.
    */
   @OnEvent('cron.queue.schedule-auto-open')
   async handleScheduledAutoOpenClose() {
     try {
-      const schedules = await this.queueRepo.findAllSchedulesWithTimes();
-      if (schedules.length === 0) return;
-
-      // Current time in Algeria (UTC+1)
-      const now = new Date();
-      const algeriaOffset = 60; // UTC+1 in minutes
-      const algeriaMs =
-        now.getTime() + (now.getTimezoneOffset() + algeriaOffset) * 60_000;
-      const algeriaDate = new Date(algeriaMs);
-      const currentTime =
-        String(algeriaDate.getHours()).padStart(2, '0') +
-        ':' +
-        String(algeriaDate.getMinutes()).padStart(2, '0');
-      const todayStr =
-        algeriaDate.getFullYear() +
-        '-' +
-        String(algeriaDate.getMonth() + 1).padStart(2, '0') +
-        '-' +
-        String(algeriaDate.getDate()).padStart(2, '0');
-
-      for (const sched of schedules) {
-        const isMorningOpen = currentTime === sched.morningOpenTime;
-        const isMorningClose = currentTime === sched.morningCloseTime;
-        const isAfternoonOpen = currentTime === sched.afternoonOpenTime;
-        const isAfternoonClose = currentTime === sched.afternoonCloseTime;
-
-        if (
-          !(
-            isMorningOpen ||
-            isMorningClose ||
-            isAfternoonOpen ||
-            isAfternoonClose
-          )
-        )
-          continue;
-
-        try {
-          if (isMorningOpen) {
-            // Open the session in the morning
-            await this.queueService.openQueue(
-              {
-                doctorId: sched.doctorId,
-                branchId: sched.branchId,
-                date: todayStr,
-              },
-              null,
-            );
-            this.logger.log(
-              `Schedule auto-open (morning): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
-            );
-          }
-
-          if (isMorningClose) {
-            // Pause the session at the end of the morning
-            const session = await this.queueRepo.findSessionByDoctorBranchDate(
-              sched.doctorId,
-              sched.branchId,
-              todayStr,
-            );
-            if (session && session.status === queue_session_status.OPEN) {
-              await this.queueService.pauseQueue(session.id);
-              this.logger.log(
-                `Schedule auto-pause (morning close): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
-              );
-            }
-          }
-
-          if (isAfternoonOpen) {
-            // Resume the session at the start of the afternoon
-            const session = await this.queueRepo.findSessionByDoctorBranchDate(
-              sched.doctorId,
-              sched.branchId,
-              todayStr,
-            );
-            if (session && session.status === queue_session_status.PAUSED) {
-              await this.queueService.resumeQueue(session.id);
-              this.logger.log(
-                `Schedule auto-resume (afternoon open): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
-              );
-            }
-          }
-
-          if (isAfternoonClose) {
-            // Close the session at the end of the afternoon
-            const session = await this.queueRepo.findSessionByDoctorBranchDate(
-              sched.doctorId,
-              sched.branchId,
-              todayStr,
-            );
-            if (
-              session &&
-              (session.status === queue_session_status.OPEN ||
-                session.status === queue_session_status.PAUSED)
-            ) {
-              await this.queueService.closeQueue(session.id);
-              this.logger.log(
-                `Schedule auto-close (afternoon close): doctor ${sched.doctorId} branch ${sched.branchId} at ${currentTime}`,
-              );
-            }
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Schedule action failed for doctor ${sched.doctorId}: ${err.message}`,
-          );
-        }
+      const r = await this.queueService.syncQueuesWithHours();
+      if (r.opened || r.paused || r.closed) {
+        this.logger.log(`Queues with opening hours: ${r.opened} opened, ${r.paused} paused, ${r.closed} closed`);
       }
     } catch (error) {
-      this.logger.error('Scheduled auto open/close check failed:', error);
+      this.logger.error('Queue opening-hours sync failed:', error);
       throw error;
     }
   }

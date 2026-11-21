@@ -42,11 +42,18 @@ export class EncryptionArrayTransformer implements ValueTransformer {
 
   from(value: string | null): string[] | null {
     if (!value) return [];
-    try {
-      const decrypted = this.encryptionService.decrypt(value);
-      return JSON.parse(decrypted);
-    } catch {
-      return [];
+    // Plain (never-encrypted) legacy JSON array: read it as-is.
+    if (typeof value === 'string' && value.trim().startsWith('[')) {
+      try {
+        return JSON.parse(value);
+      } catch {
+        /* not JSON — fall through to decryption */
+      }
     }
+    // Encrypted value: a failure must NOT turn into [] — the next save would
+    // overwrite the real data with an empty list. Let it surface instead.
+    const decrypted = this.encryptionService.decrypt(value);
+    const parsed = JSON.parse(decrypted);
+    return Array.isArray(parsed) ? parsed : [];
   }
 }

@@ -83,6 +83,7 @@ export class QueueRepository {
     branchId: string,
     date: string,
     openedBy?: string,
+    initialStatus: queue_session_status = queue_session_status.OPEN,
   ): Promise<QueueSessionEntity> {
     const where = { branchId, date, ownerType: 'BRANCH', doctorId: IsNull() } as any;
     let session = await this.sessionRepo.findOne({ where });
@@ -95,9 +96,10 @@ export class QueueRepository {
             branchId,
             clinicId,
             date,
-            status: queue_session_status.OPEN,
-            openedAt: new Date(),
-            openedBy,
+            status: initialStatus,
+            // not opened yet when created outside the branch hours
+            openedAt: initialStatus === queue_session_status.OPEN ? new Date() : null,
+            openedBy: initialStatus === queue_session_status.OPEN ? openedBy : null,
           } as any),
         )) as unknown as QueueSessionEntity;
       } catch (e: any) {
@@ -106,6 +108,11 @@ export class QueueRepository {
       }
     }
     return session;
+  }
+
+  /** The shared session of a branch for a day, if it exists (never creates one). */
+  findSharedSessionOfDay(branchId: string, date: string): Promise<QueueSessionEntity | null> {
+    return this.sessionRepo.findOne({ where: { branchId, date, ownerType: 'BRANCH', doctorId: IsNull() } as any });
   }
 
   /** Center queue: modality of the ticket's next checked-in exam (radiology). */
@@ -127,20 +134,23 @@ export class QueueRepository {
     clinicId: string,
     date: string,
     openedBy?: string,
+    initialStatus: queue_session_status = queue_session_status.OPEN,
   ): Promise<QueueSessionEntity> {
     let session = await this.sessionRepo.findOne({
       where: { doctorId, branchId, date },
     });
     if (!session) {
+      const open = initialStatus === queue_session_status.OPEN;
       session = this.sessionRepo.create({
         doctorId,
         branchId,
         clinicId,
         date,
-        status: queue_session_status.OPEN,
-        openedAt: new Date(),
-        openedBy,
-      });
+        status: initialStatus,
+        // not opened yet when created outside opening hours (tickets allowed, no calls)
+        openedAt: open ? new Date() : null,
+        openedBy: open ? openedBy : null,
+      } as any) as unknown as QueueSessionEntity;
       session = await this.sessionRepo.save(session);
     }
     return session;

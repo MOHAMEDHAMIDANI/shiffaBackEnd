@@ -13,12 +13,10 @@ import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { role_type } from '../common/enum/all.enum';
-import { Public } from 'src/common/decorators';
 
 @Controller('admin/key-rotation')
-// @UseGuards(AuthGuard, RolesGuard)
-// @Roles(role_type.ADMIN)
-@Public() // Remove this in production to secure the endpoints
+@UseGuards(AuthGuard, RolesGuard)
+@Roles(role_type.SUPER_ADMIN)
 export class KeyRotationController {
   constructor(private readonly keyRotationService: KeyRotationService) {}
 
@@ -31,17 +29,34 @@ export class KeyRotationController {
     try {
       const status = await this.keyRotationService.checkRotationStatus();
 
+      const r = status.report;
+      const recommendation = r.missingVersions.length
+        ? `CRITICAL: data needs key version(s) ${r.missingVersions.join(', ')} which are not loaded. Restore ENCRYPTION_KEY_${r.missingVersions[0].toUpperCase()}.`
+        : status.columnsNeedingRotation.length > 0
+          ? 'Run POST /admin/key-rotation/rotate to move values to the active key'
+          : r.filesNeedingRekey > 0
+            ? 'Run POST /admin/key-rotation/rotate-files to give stored files their own data keys'
+            : 'All data is on the active key — older keys are no longer needed by any data';
+
       return {
         statusCode: HttpStatus.OK,
         message: 'Rotation status retrieved successfully',
         data: {
+          activeVersion: r.activeVersion,
+          loadedVersions: r.loadedVersions,
+          /** key version → how many values / files need it */
+          usage: r.usage,
+          missingVersions: r.missingVersions,
+          /** an old key may only be removed when it no longer appears in `usage` */
+          safeToRemove: r.loadedVersions.filter((v) => v !== r.activeVersion && !r.usage[v]),
           totalColumns: status.totalColumns,
           columnsNeedingRotation: status.columnsNeedingRotation.length,
           details: status.columnsNeedingRotation,
-          recommendation:
-            status.columnsNeedingRotation.length > 0
-              ? 'Key rotation recommended'
-              : 'All keys are up to date',
+          files: r.files,
+          filesNeedingRekey: r.filesNeedingRekey,
+          fileRekeyJob: status.rekey,
+          scannedAt: r.scannedAt,
+          recommendation,
         },
       };
     } catch (error) {
@@ -104,21 +119,32 @@ export class KeyRotationController {
   }
 
   /**
-   * Rotate file encryption
+   * Give every stored file (documents, chat attachments) its own data key,
+   * so master keys only protect those small keys. Runs in the background;
+   * follow it with GET /admin/key-rotation/status (fileRekeyJob, filesNeedingRekey).
    * POST /admin/key-rotation/rotate-files
-   *
-   * Currently unsupported for Supabase storage
    */
   @Post('rotate-files')
-  async rotateFiles(@Body() body: { filePaths: string[] }) {
-    throw new HttpException(
-      {
-        statusCode: HttpStatus.NOT_IMPLEMENTED,
-        message:
-          'Not Implemented: File rotation for Supabase storage is not yet supported in this phase.',
-      },
-      HttpStatus.NOT_IMPLEMENTED,
-    );
+  async rotateFiles() {
+    try {
+      const r = await this.keyRotationService.rotateFileEncryption();
+      return {
+        statusCode: HttpStatus.ACCEPTED,
+        message: r.pending
+          ? `Re-keying ${r.pending} file(s) in the background`
+          : 'No file needs re-keying',
+        data: r,
+      };
+    } catch (error) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+          message: 'Failed to start file re-keying',
+          error: error.message,
+        },
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   /**

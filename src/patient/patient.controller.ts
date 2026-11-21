@@ -14,6 +14,7 @@ import {
   ParseUUIDPipe,
   SetMetadata,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PatientService } from './patient.service';
 import { PatientAccessService } from './patient-access.service';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
@@ -136,6 +137,7 @@ export class PatientController {
    * Find a user by phone number or email (restricted to authenticated clinical staff / doctors)
    * GET /patient/find-user-by-contact?contact=...
    */
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('find-user-by-contact')
   async findUserByContact(
     @Query('contact') contact: string,

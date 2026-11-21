@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, SetMetadata, UseGuards } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
@@ -18,6 +19,7 @@ import { AccountQueryDto, CreateAccountDto, CreditAdjustDto, CreditPaymentDto, L
 export class CreditsController {
   constructor(private readonly service: CreditsService) {}
 
+  @RequireFeature('pharmacy_credits')
   @Get('summary')
   summary(@PharmacyCtx() ctx: PharmacyContext) {
     return this.service.summary(ctx);
@@ -46,6 +48,7 @@ export class CreditsController {
     return this.service.update(ctx, id, dto);
   }
 
+  @RequireFeature('pharmacy_credits')
   @Get('accounts/:id/ledger')
   ledger(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string, @Query() q: LedgerQueryDto) {
     return this.service.entries(ctx, id, q);
@@ -56,16 +59,19 @@ export class CreditsController {
     return this.service.unpaidSales(ctx, id);
   }
 
+  @RequireFeature('pharmacy_credits')
   @Post('accounts/:id/payments')
   pay(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreditPaymentDto) {
     return this.service.pay(ctx, id, dto);
   }
 
+  @RequireFeature('pharmacy_credits')
   @Post('accounts/:id/adjust')
   adjust(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreditAdjustDto) {
     return this.service.adjust(ctx, id, dto);
   }
 
+  @RequireFeature('pharmacy_credits')
   @Get('accounts/:id/statement.pdf')
   statement(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.statement(ctx, id);
@@ -82,6 +88,7 @@ export class CreditsController {
 export class PatientBalancesController {
   constructor(private readonly service: CreditsService) {}
 
+  @RequireFeature('pharmacy_credits')
   @Get('balances')
   balances(@Req() req: any) {
     return this.service.patientBalances(req.user.sub || req.user.id);

@@ -84,7 +84,11 @@ export class DoctorService {
         );
       }
       const existingDoctors = await this.findByClinic(clinicId);
-      const doctorLimit = sub.plan?.maxDoctors ?? 1;
+      // Base plan + this facility's custom terms (clinic_plan_override)
+      const effective = await this.subscriptionService
+        .resolveEffectivePlan(clinicId)
+        .catch(() => null);
+      const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
         throw new ForbiddenException(
           `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,
@@ -188,7 +192,11 @@ export class DoctorService {
         );
       }
       const existingDoctors = await this.findByClinic(clinicId);
-      const doctorLimit = sub.plan?.maxDoctors ?? 1;
+      // Base plan + this facility's custom terms (clinic_plan_override)
+      const effective = await this.subscriptionService
+        .resolveEffectivePlan(clinicId)
+        .catch(() => null);
+      const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
         throw new ForbiddenException(
           `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,

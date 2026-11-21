@@ -10,6 +10,7 @@ import {
 import { ClinicMemberService } from './clinic_member.service';
 import { ClinicMemberEntity } from './entity/clinic_member.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { Scope } from 'src/common/scope/scope.decorator';
 
 @Controller('clinic-member')
 @UseGuards(AuthGuard)
@@ -32,6 +33,7 @@ export class ClinicMemberController {
    * Get clinic members
    * GET /clinic-member/clinic/:clinicId?page=1&limit=20
    */
+  @Scope({ kind: 'clinic' })
   @Get('clinic/:clinicId')
   async getClinicMembers(
     @Param('clinicId') clinicId: string,
@@ -52,6 +54,7 @@ export class ClinicMemberController {
    * Get user visited clinics
    * GET /clinic-member/user/:userId?page=1&limit=20
    */
+  @Scope({ kind: 'patient_user', key: 'userId' })
   @Get('user/:userId')
   async getUserClinics(
     @Param('userId') userId: string,
