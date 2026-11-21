@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -65,6 +66,17 @@ export class ClinicQueueController {
   }
 
   // ==================== Session Endpoints ====================
+
+  /**
+   * Before taking a ticket: the day / hours of the queue the ticket would go
+   * to (tonight → next opening) and its live numbers. Read-only.
+   */
+  @Get('preview')
+  @UseGuards(AuthGuard)
+  previewTicket(@Query('branchId') branchId: string, @Query('doctorId') doctorId?: string) {
+    if (!branchId) throw new BadRequestException('branchId is required');
+    return this.queueService.previewTicket(branchId, doctorId || null);
+  }
 
   @Scope({ kind: 'clinic', in: 'body', key: 'branchId' })
   @Post('session/open')
@@ -160,9 +172,10 @@ export class ClinicQueueController {
   }
 
   @Post('join/online')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.PATIENT)
-  @ApiOperation({ summary: 'Remote join queue from app' })
+  // Any signed-in account: every account is also a patient (its own health
+  // space), and the ticket is always taken for the caller (see joinOnline).
+  @UseGuards(AuthGuard)
+  @ApiOperation({ summary: 'Remote join queue from app (for yourself)' })
   joinOnline(@Req() req: Request, @Body() dto: OnlineJoinQueueDto) {
     return this.queueService.joinOnline(dto, req['user'].sub);
   }
@@ -341,15 +354,8 @@ export class ClinicQueueController {
 
   @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/cancel')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(
-    role_type.PATIENT,
-    role_type.DOCTOR,
-    role_type.RECEPTIONIST,
-    role_type.NURSE,
-    role_type.CLINIC_ADMIN,
-    role_type.CLINIC_OWNER,
-  )
+  // @Scope above: the ticket's own account, or staff of its facility
+  @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Cancel ticket' })
   cancelTicket(@Param('id') id: string) {
     return this.queueService.cancelTicket(id);
