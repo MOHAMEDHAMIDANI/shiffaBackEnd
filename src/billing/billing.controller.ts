@@ -223,17 +223,13 @@ export class BillingController {
       }
     }
 
-    if (!invoice.pdfUrl) {
-      const pdfUrl = await this.pdfService.generateAndUpload(invoice);
-      invoice.pdfUrl = pdfUrl;
-      await this.billingService.updateInvoicePdfUrl(
-        invoice.clinicId,
-        id,
-        pdfUrl,
-      );
+    // Rendered from the invoice as it is now — never a stale saved copy.
+    const buffer = await this.pdfService.render(invoice);
+    // A copy stored by an older version is no longer needed: remove it.
+    if (invoice.pdfUrl) {
+      const previous = await this.billingService.updateInvoicePdfUrl(invoice.clinicId, id, null);
+      await this.pdfService.deleteStored(previous);
     }
-
-    const buffer = await this.pdfService.downloadAndDecrypt(invoice.pdfUrl);
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename=invoice-${invoice.invoiceNumber || id}.pdf`,
@@ -247,10 +243,14 @@ export class BillingController {
     @BillingClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
+    // PDFs are rendered fresh on every download; nothing to rebuild. Kept for
+    // compatibility — clears any copy stored by an older version.
     const invoice = await this.billingService.findInvoice(clinicId, id);
-    const pdfUrl = await this.pdfService.generateAndUpload(invoice);
-    await this.billingService.updateInvoicePdfUrl(clinicId, id, pdfUrl);
-    return { pdfUrl };
+    if (invoice.pdfUrl) {
+      const previous = await this.billingService.updateInvoicePdfUrl(clinicId, id, null);
+      await this.pdfService.deleteStored(previous);
+    }
+    return { regenerated: true };
   }
 
   @Post('invoices')

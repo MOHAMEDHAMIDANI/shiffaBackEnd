@@ -180,6 +180,11 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'timestamptz', name: 'finalized_at', nullable: true })
   finalizedAt: Date | null;
 
+  /**
+   * Legacy: PDFs are now rendered on demand and not stored. Non-null only for
+   * a copy saved by an older version — removed on next download / by the
+   * file re-key job.
+   */
   @Column({ type: 'text', name: 'pdf_url', nullable: true })
   pdfUrl: string | null;
 
