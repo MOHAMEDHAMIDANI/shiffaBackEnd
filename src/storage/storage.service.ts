@@ -7,7 +7,10 @@ import {
   DeleteObjectCommand,
   CreateBucketCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
+import { createHash, randomUUID } from 'crypto';
+import { Transform } from 'stream';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
 import { Readable } from 'stream';
@@ -99,6 +102,17 @@ export class StorageService implements OnModuleInit {
     }
   }
 
+  /** Health check for the admin portal: is the object storage reachable? */
+  async ping(): Promise<{ ok: boolean; ms: number; error?: string }> {
+    const t0 = Date.now();
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: 'profile' }));
+      return { ok: true, ms: Date.now() - t0 };
+    } catch (e: any) {
+      return { ok: false, ms: Date.now() - t0, error: e?.name || e?.message || 'unreachable' };
+    }
+  }
+
   // ─── URL helpers ──────────────────────────────────────────────────────────
 
   /**
@@ -180,36 +194,26 @@ export class StorageService implements OnModuleInit {
       .replace(/^\//, '')
       .replace(/\/$/, '');
 
+    if (!file?.buffer?.length) throw new Error('Empty file');
     const safeOriginal = (file.originalname || 'file')
       .replace(/[^\w.\-() ]+/g, '_')
-      .slice(0, 180);
-    const fileName = `${Date.now()}-${safeOriginal}`;
-    const objectKey = `${folder}/${fileName}`;
+      .slice(0, 120);
+    // Random id: two uploads with the same name can never overwrite each other
+    const objectKey = `${folder}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeOriginal}`;
 
-    // Best-effort delete of previous file
+    // 1) store + verify the NEW file first
+    await this.uploadExactBuffer(bucket, objectKey, file.buffer, file.mimetype);
+
+    // 2) only then remove the previous one (never before: a failed upload
+    //    must not leave the user with nothing)
     if (options?.previousPublicUrl) {
-      const prevKey = this.extractObjectKeyFromUrl(
-        bucket,
-        options.previousPublicUrl,
-      );
-      if (prevKey) {
+      const prevKey = this.extractObjectKeyFromUrl(bucket, options.previousPublicUrl);
+      if (prevKey && prevKey !== objectKey) {
         await this.deleteExactFile(bucket, prevKey).catch((err) =>
-          this.logger.warn(
-            `Failed to delete previous file "${prevKey}": ${err.message}`,
-          ),
+          this.logger.warn(`Failed to delete previous file "${prevKey}": ${err.message}`),
         );
       }
     }
-
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: objectKey,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-        ContentLength: file.size,
-      }),
-    );
 
     const publicUrl = this.getPublicUrl(bucket, objectKey);
 
@@ -238,9 +242,38 @@ export class StorageService implements OnModuleInit {
         Body: buffer,
         ContentType: contentType,
         ContentLength: buffer.byteLength,
+        // Storage rejects the upload if the bytes were altered in transit
+        ContentMD5: createHash('md5').update(buffer).digest('base64'),
       }),
     );
+    await this.verifyStored(bucket, objectKey, buffer.byteLength);
     return { message: 'Buffer uploaded successfully', path: objectKey };
+  }
+
+  /** Size of a stored object, or null if it does not exist. */
+  async headObject(bucket: string, objectKey: string): Promise<{ size: number } | null> {
+    try {
+      const r = await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
+      return { size: Number(r.ContentLength ?? 0) };
+    } catch (e: any) {
+      if (e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) return null;
+      throw e;
+    }
+  }
+
+  /**
+   * Confirms the object really landed in storage with the expected size.
+   * On mismatch the partial object is removed and the upload fails, so the
+   * caller never records a file that is missing or truncated.
+   */
+  private async verifyStored(bucket: string, objectKey: string, expectedBytes: number) {
+    const head = await this.headObject(bucket, objectKey);
+    if (!head || head.size !== expectedBytes) {
+      await this.deleteExactFile(bucket, objectKey).catch(() => undefined);
+      throw new Error(
+        `Upload verification failed for "${objectKey}": expected ${expectedBytes} bytes, storage has ${head ? head.size : 'nothing'}`,
+      );
+    }
   }
 
   /**
@@ -252,22 +285,45 @@ export class StorageService implements OnModuleInit {
     objectKey: string,
     stream: Readable,
     contentType = 'application/octet-stream',
-  ): Promise<{ message: string; path: string }> {
+  ): Promise<{ message: string; path: string; bytes: number }> {
+    // Count what actually goes out, and forward source errors (a plain
+    // .pipe() would swallow them and leave the upload hanging).
+    let bytes = 0;
+    const counter = new Transform({
+      transform(chunk, _enc, cb) {
+        bytes += chunk.length;
+        cb(null, chunk);
+      },
+    });
+    let sourceError: Error | null = null;
+    stream.on('error', (e) => {
+      sourceError = e;
+      counter.destroy(e);
+    });
+    stream.pipe(counter);
+
     const upload = new Upload({
       client: this.client,
       params: {
         Bucket: bucket,
         Key: objectKey,
-        Body: stream,
+        Body: counter,
         ContentType: contentType,
       },
-      // Optional: limit queue size if needed to control memory
       queueSize: 4,
       partSize: 5 * 1024 * 1024, // 5MB parts
     });
 
-    await upload.done();
-    return { message: 'Stream uploaded successfully', path: objectKey };
+    try {
+      await upload.done();
+      if (sourceError) throw sourceError;
+    } catch (e) {
+      await upload.abort().catch(() => undefined);
+      await this.deleteExactFile(bucket, objectKey).catch(() => undefined);
+      throw e;
+    }
+    await this.verifyStored(bucket, objectKey, bytes);
+    return { message: 'Stream uploaded successfully', path: objectKey, bytes };
   }
 
   // ─── Download ─────────────────────────────────────────────────────────────

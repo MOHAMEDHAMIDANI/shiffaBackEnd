@@ -17,6 +17,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AGENT_BUNDLE_FILES, AgentHeartbeatBody, DicomAgentService } from './dicom-agent.service';
@@ -128,6 +129,7 @@ export class DicomAgentController {
 
   /** First boot: activation code -> permanent facility credentials. */
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 600000 } })
   @Post('bootstrap')
   @HttpCode(HttpStatus.OK)
   async bootstrap(@Body() body: { activationCode: string }) {
@@ -208,7 +210,18 @@ export class DicomAgentController {
 
     const Busboy = require('busboy');
     return new Promise((resolve, reject) => {
-      const bb = Busboy({ headers: req.headers });
+      const bb = Busboy({
+        headers: req.headers,
+        limits: { files: 1, fileSize: 500 * 1024 * 1024 + 1, fields: 20 },
+      });
+      let activeFile: any = null;
+      let settled = false;
+      const fail = (err: any) => {
+        if (settled) return;
+        settled = true;
+        if (activeFile && !activeFile.destroyed) activeFile.destroy(err);
+        reject(err);
+      };
       const metadata: any = {
         uploaderId: null,
         uploaderType: uploader_type.CLINIC,
@@ -225,6 +238,11 @@ export class DicomAgentController {
           file.resume();
           return;
         }
+        activeFile = file;
+        // Over the parser limit: fail instead of storing a truncated archive
+        file.on('limit', () =>
+          file.destroy(new BadRequestException('Archive exceeds the maximum allowed size.')),
+        );
         try {
           const estimatedSize = req.headers['content-length']
             ? parseInt(req.headers['content-length'], 10)
@@ -242,24 +260,40 @@ export class DicomAgentController {
       });
       bb.on('close', () => {
         if (!fileUploadPromise) {
-          return reject(new BadRequestException('No file provided in stream'));
+          return fail(new BadRequestException('No file provided in stream'));
         }
         fileUploadPromise
-          .then((doc) => resolve({ documentId: doc.id }))
+          .then((doc) => {
+            if (settled) return;
+            settled = true;
+            resolve({ documentId: doc.id });
+          })
           .catch(async (err) => {
             // Retried upload of the same study: return the stored archive.
             const m = /ID: ([0-9a-f-]{36})/i.exec(err?.message ?? '');
             if (err?.status === 409 && m) {
               const existing = await this.agentService.findOwnArchive(m[1], clinicId);
-              if (existing) return resolve({ documentId: existing, duplicate: true });
+              if (existing && !settled) {
+                settled = true;
+                return resolve({ documentId: existing, duplicate: true });
+              }
             }
-            reject(err);
+            fail(err);
           });
       });
-      bb.on('error', (err: any) => reject(err));
+      bb.on('error', (err: any) => fail(err));
       req.on('error', (err: any) => {
         req.unpipe(bb);
-        reject(err);
+        fail(err);
+      });
+      // Gateway connection dropped mid-upload: abort (it retries the whole archive)
+      const interrupted = () => {
+        req.unpipe(bb);
+        fail(new BadRequestException('Upload interrupted'));
+      };
+      req.on('aborted', interrupted);
+      req.on('close', () => {
+        if (!req.complete) interrupted();
       });
       req.pipe(bb);
     });

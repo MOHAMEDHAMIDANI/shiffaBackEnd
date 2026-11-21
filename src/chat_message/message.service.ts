@@ -404,7 +404,7 @@ export class MessageService {
     const objectKey = `chat/${params.conversationId}/${randomUUID()}.enc`;
     await this.storageService.uploadExactBuffer('medoc', objectKey, encrypted);
 
-    const row = await this.fileAttachmentRepo.save(
+    const row = await this.saveAttachmentOrCleanup(objectKey, () => this.fileAttachmentRepo.save(
       this.fileAttachmentRepo.create({
         messageId: null,
         conversationId: params.conversationId,
@@ -420,7 +420,7 @@ export class MessageService {
         isEncrypted: true,
         encryptionMetadata: metadata as any,
       }),
-    );
+    ));
 
     return {
       id: row.id,
@@ -432,6 +432,16 @@ export class MessageService {
       kind: attachmentKind(params.file.mimetype, params.file.originalname, isDicom),
       medicalDocumentId: null,
     } as any;
+  }
+
+  /** Save an attachment row; if that fails, remove the file that was just stored. */
+  private async saveAttachmentOrCleanup<T>(objectKey: string, save: () => Promise<T>): Promise<T> {
+    try {
+      return await save();
+    } catch (e) {
+      await this.storageService.deleteExactFile('medoc', objectKey).catch(() => undefined);
+      throw e;
+    }
   }
 
   /** Link uploaded rows (no message yet) to a message; only the uploader, only this conversation. */

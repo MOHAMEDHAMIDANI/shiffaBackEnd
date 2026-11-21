@@ -152,16 +152,21 @@ export class CommunityRequestService {
       }
     }
 
-    // Upload photos if present
+    // Upload photos if present (removed again if anything below fails)
     const photoKeys: string[] = [];
-    for (const file of uploadedFiles) {
-      const uploaded = await this.storageService.uploadFile(file, {
-        bucket: 'profile',
-        folder: 'community-requests',
-      });
-      if (uploaded?.path) {
-        photoKeys.push(uploaded.path);
+    try {
+      for (const file of uploadedFiles) {
+        const uploaded = await this.storageService.uploadFile(file, {
+          bucket: 'profile',
+          folder: 'community-requests',
+        });
+        if (uploaded?.path) {
+          photoKeys.push(uploaded.path);
+        }
       }
+    } catch (e) {
+      await this.deleteRequestPhotos(photoKeys);
+      throw e;
     }
 
     // Parse peopleNeeded
@@ -194,7 +199,13 @@ export class CommunityRequestService {
       request.urgency,
     );
 
-    const savedRequest = await this.requestRepo.save(request);
+    let savedRequest: typeof request;
+    try {
+      savedRequest = await this.requestRepo.save(request);
+    } catch (e) {
+      await this.deleteRequestPhotos(photoKeys);
+      throw e;
+    }
 
     // Broadcast notification (CRITICAL broadcasts to whole wilaya, blood gets email)
     this.broadcastByLocationThenWilaya(savedRequest).catch((err) =>

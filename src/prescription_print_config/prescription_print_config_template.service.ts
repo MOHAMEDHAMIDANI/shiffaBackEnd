@@ -49,10 +49,10 @@ export class PrescriptionPrintConfigTemplateService {
       this.logoCache.delete(oldUrl);
     }
 
+    // The old logo is removed below, only after the new one is saved
     const uploadResult = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'print-templates',
-      previousPublicUrl: oldUrl ?? undefined,
     });
 
     const publicUrl = uploadResult.publicUrl;
@@ -112,10 +112,10 @@ export class PrescriptionPrintConfigTemplateService {
       this.logoCache.delete(oldUrl);
     }
 
+    // The old letterhead is removed below, only after the new one is saved
     const uploadResult = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'print-letterheads',
-      previousPublicUrl: oldUrl ?? undefined,
     });
 
     const publicUrl = uploadResult.publicUrl;

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Body,
   Controller,
@@ -207,17 +208,7 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.storageService.uploadFile(file, {
-      bucket: 'profile',
-      folder: 'profile',
-    });
-    return this.clinicService.uploadImage(
-      type,
-      id,
-      publicUrl,
-      req.user.sub,
-      'logo',
-    );
+    return this.storeFacilityImage(type, id, file, req.user.sub, 'logo');
   }
 
   @Post('upload-banner/:type/:id')
@@ -232,17 +223,37 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.storageService.uploadFile(file, {
+    return this.storeFacilityImage(type, id, file, req.user.sub, 'banner');
+  }
+
+  /**
+   * Store a logo / banner safely: upload (verified) → save on the facility
+   * (ownership checked there) → delete the replaced image. If saving fails
+   * (e.g. not the owner), the just-uploaded file is removed again.
+   */
+  private async storeFacilityImage(
+    type: string,
+    id: string,
+    file: Express.Multer.File,
+    userId: string,
+    kind: 'logo' | 'banner',
+  ): Promise<{ publicUrl: string }> {
+    if (!file?.buffer?.length) throw new BadRequestException('No file uploaded');
+    const { publicUrl, path } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
     });
-    return this.clinicService.uploadImage(
-      type,
-      id,
-      publicUrl,
-      req.user.sub,
-      'banner',
-    );
+    let result: { publicUrl: string; previousUrl?: string | null };
+    try {
+      result = await this.clinicService.uploadImage(type, id, publicUrl, userId, kind);
+    } catch (e) {
+      await this.storageService.deleteExactFile('profile', path).catch(() => undefined);
+      throw e;
+    }
+    if (result.previousUrl && result.previousUrl !== publicUrl) {
+      await this.storageService.deleteFromUrl('profile', result.previousUrl).catch(() => undefined);
+    }
+    return { publicUrl };
   }
 
   @Get('radiology-centers/search')

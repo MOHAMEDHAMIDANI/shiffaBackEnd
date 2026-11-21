@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -56,23 +57,23 @@ export class UserController {
     if (!user) {
       throw new Error('User not found');
     }
-    const { message, path, publicUrl } = await this.storageService.uploadFile(
-      file,
-      {
-        bucket: 'profile',
-        folder: 'profile',
-        previousPublicUrl: user.profileImageUrl || null,
-      },
-    );
-    if (!publicUrl) {
-      throw new Error('Failed to upload file');
+    if (!file?.buffer?.length) throw new BadRequestException('No file provided');
+    const previousUrl = user.profileImageUrl || null;
+    // 1) store the new image (verified), 2) point the profile at it,
+    // 3) only then delete the old one — a failure never leaves the user without a photo
+    const { message, path, publicUrl } = await this.storageService.uploadFile(file, {
+      bucket: 'profile',
+      folder: 'profile',
+    });
+    try {
+      const updated = await this.userService.updateProfileImageUrl(req.user!.sub, publicUrl);
+      if (!updated) throw new Error('Failed to update user profile with image URL');
+    } catch (e) {
+      await this.storageService.deleteExactFile('profile', path).catch(() => undefined);
+      throw e;
     }
-    const updated = await this.userService.updateProfileImageUrl(
-      req.user!.sub,
-      publicUrl,
-    );
-    if (!updated) {
-      throw new Error('Failed to update user profile with image URL');
+    if (previousUrl && previousUrl !== publicUrl) {
+      await this.storageService.deleteFromUrl('profile', previousUrl).catch(() => undefined);
     }
     return { message, path, publicUrl };
   }

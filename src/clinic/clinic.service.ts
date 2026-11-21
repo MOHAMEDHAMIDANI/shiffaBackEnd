@@ -269,7 +269,11 @@ export class ClinicService {
       });
 
       if (subscription?.plan) {
-        const plan = subscription.plan;
+        // Base plan + this facility's custom terms (clinic_plan_override)
+        const plan =
+          (await this.subscriptionService
+            .resolveEffectivePlan(parentClinicId)
+            .catch(() => null)) ?? subscription.plan;
         const facilityType = dto.facilityType;
 
         // Map facilityType → plan limit field
@@ -658,7 +662,12 @@ export class ClinicService {
 
       const currentBranches =
         clinic_owner.clinics.find((c) => c.id === clinicId)?.branches || [];
-      const branchLimit = sub.plan?.maxBranches ?? 1; // Default to 1 if plan somehow missing limit
+      // Base plan + this facility's custom terms (clinic_plan_override)
+      const effective = await this.subscriptionService
+        .resolveEffectivePlan(clinicId)
+        .catch(() => null);
+      const branchLimit =
+        effective?.maxBranches ?? sub.plan?.maxBranches ?? 1; // Default to 1 if plan somehow missing limit
 
       if (currentBranches.length >= branchLimit) {
         throw new ForbiddenException(
@@ -830,6 +839,33 @@ export class ClinicService {
     return Array.from(clinicsMap.values());
   }
 
+  /**
+   * Show each facility's real limits and features: base plan + its custom
+   * terms (clinic_plan_override). Response-only copy; nothing is saved.
+   */
+  private async withEffectivePlans(clinics: ClinicEntity[]): Promise<ClinicEntity[]> {
+    await Promise.all(
+      (clinics || []).map(async (c: any) => {
+        if (!c?.subscription?.plan) return;
+        const eff = await this.subscriptionService
+          .resolveEffectivePlan(c.id)
+          .catch(() => null);
+        if (!eff) return;
+        c.subscription.plan = {
+          ...c.subscription.plan,
+          maxDoctors: eff.maxDoctors,
+          maxBranches: eff.maxBranches,
+          maxPharmacies: eff.maxPharmacies,
+          maxLaboratories: eff.maxLaboratories,
+          maxRadiologies: eff.maxRadiologies,
+          features: eff.features,
+          hasCustomTerms: eff.hasOverride,
+        };
+      }),
+    );
+    return clinics;
+  }
+
   async findAllClinics(request: Request): Promise<ClinicEntity[]> {
     const userId = request.user.sub;
     const userRole = request.user.role;
@@ -845,7 +881,7 @@ export class ClinicService {
     ) {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
-      return clinic_owner.clinics;
+      return this.withEffectivePlans(clinic_owner.clinics);
     }
 
     // Doctor path — find clinics via branch associations
@@ -1117,11 +1153,12 @@ export class ClinicService {
     file: string,
     UserId: string,
     imageType: 'logo' | 'banner',
-  ): Promise<{ publicUrl: string }> {
+  ): Promise<{ publicUrl: string; previousUrl?: string | null }> {
     // Validate file
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
+    let previousUrl: string | null = null;
     const owner = await this.clinicOwnerRepository.findOneById(UserId);
     if (!owner) {
       throw new NotFoundException('Clinic owner not found');
@@ -1135,6 +1172,7 @@ export class ClinicService {
       if (clinic.ownerId !== owner.id) {
         throw new ForbiddenException('You do not own this clinic');
       }
+      previousUrl = (imageType === 'logo' ? clinic.logoImageUrl : clinic.bannerImageUrl) ?? null;
       if (imageType === 'logo') {
         clinic.logoImageUrl = file;
       } else {
@@ -1160,6 +1198,7 @@ export class ClinicService {
           'You do not own the clinic of this branch',
         );
       }
+      previousUrl = (imageType === 'logo' ? branch.logoImageUrl : branch.bannerImageUrl) ?? null;
       if (imageType === 'logo') {
         branch.logoImageUrl = file;
       } else {
@@ -1181,7 +1220,7 @@ export class ClinicService {
       );
     }
 
-    return { publicUrl: file };
+    return { publicUrl: file, previousUrl };
   }
 
   async searchPartnerFacilities(type: string, q?: string) {
