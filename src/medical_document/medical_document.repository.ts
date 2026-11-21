@@ -36,6 +36,7 @@ export class MedicalDocumentRepository {
         'doc.manifestIv',
         'doc.manifestTag',
         'doc.manifestKeyVersion',
+        'doc.dataKey',
         'doc.encryptionMetadata',
       ])
       .leftJoinAndSelect('doc.user', 'user')
@@ -187,6 +188,7 @@ export class MedicalDocumentRepository {
       manifestIv: string;
       manifestTag: string;
       manifestKeyVersion: string;
+      dataKey?: string | null;
       v1MigratedAt: Date;
     },
   ): Promise<number> {
@@ -195,6 +197,17 @@ export class MedicalDocumentRepository {
       updateData,
     );
     return result.affected ?? 0;
+  }
+
+  /** Record which master key a pre-column document uses (only if still unknown). */
+  async setManifestKeyVersionIfUnset(documentId: string, version: string): Promise<void> {
+    await this.medicalDocumentRepository
+      .createQueryBuilder()
+      .update()
+      .set({ manifestKeyVersion: version })
+      .where('id = :id', { id: documentId })
+      .andWhere('manifest_key_version IS NULL')
+      .execute();
   }
 
   async archiveDocument(documentId: string): Promise<MedicalDocumentEntity> {

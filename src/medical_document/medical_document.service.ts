@@ -17,7 +17,7 @@ import {
   uploader_type,
   permission_type,
 } from 'src/common/enum/all.enum';
-import { FileEncryptionService } from 'src/encryption/file-encryption.service';
+import { FileEncryptionService, DATA_KEY_TAG } from 'src/encryption/file-encryption.service';
 import { DocumentPermissionService } from 'src/document_permission/document_permission.service';
 import { UserRepository } from 'src/user/user.repository';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
@@ -136,22 +136,22 @@ export class MedicalDocumentService {
     const uniqueId = crypto.randomUUID();
     const storagePath = `medoc/${uniqueId}`;
 
-    // ─── v2 chunked encryption ───────────────────────────────────────────
-    const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
+    // ─── v2 chunked encryption with this file's own data key ─────────────
+    const dataKey = this.fileEncryptionService.createDataKey();
     const { ciphertext, manifest } =
-      this.fileEncryptionService.encryptBufferChunked(
-        file.buffer,
-        activeKeyVersion,
-      );
+      this.fileEncryptionService.encryptBufferChunkedWithKey(file.buffer, dataKey.key);
 
     const {
       encrypted: encManifest,
       iv: manifestIv,
       tag: manifestTag,
-    } = this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
+    } = this.fileEncryptionService.encryptManifest(manifest, DATA_KEY_TAG, dataKey.key);
 
-    // Upload BOTH objects to Supabase Storage.
-    // If either fails, the DB record is not created.
+    // Upload BOTH objects (each verified in storage), then the DB row.
+    // If anything fails, whatever was stored is removed again: a document
+    // either exists completely or not at all.
+    let document: MedicalDocumentEntity;
+    try {
     await this.storageService.uploadExactBuffer(
       'medoc',
       `${storagePath}.enc`,
@@ -174,7 +174,7 @@ export class MedicalDocumentService {
     const publicTokenCreatedAt = isPublic ? new Date() : null;
 
     // Create document record in database
-    const document = await this.documentRepository.createDocument({
+    document = await this.documentRepository.createDocument({
       userId: metadata.userId || null,
       patientId: metadata.patientId || null,
       branchId: metadata.branchId || null,
@@ -188,7 +188,8 @@ export class MedicalDocumentService {
       formatVersion: 2,
       manifestIv,
       manifestTag,
-      manifestKeyVersion: activeKeyVersion,
+      manifestKeyVersion: DATA_KEY_TAG,
+      dataKey: dataKey.stored,
       fileHash,
       fileSize: file.size,
       fileExtension,
@@ -200,6 +201,10 @@ export class MedicalDocumentService {
       publicToken,
       publicTokenCreatedAt,
     });
+    } catch (e) {
+      await this.removeStoredObjects(storagePath);
+      throw e;
+    }
 
     // Auto-grant VIEW + DOWNLOAD permissions to the uploader so they can
     // immediately access the document without a separate permission request.
@@ -290,7 +295,9 @@ export class MedicalDocumentService {
 
     const isZip = ext === 'zip';
     const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
-    if (fileSize > maxFileSize) {
+    // `fileSize` is the whole multipart request (fields included) → small margin;
+    // the exact file size is enforced while streaming below.
+    if (fileSize > maxFileSize + 1024 * 1024) {
       throw new BadRequestException(
         `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`,
       );
@@ -309,14 +316,26 @@ export class MedicalDocumentService {
     const storagePath = `medoc/${uniqueId}`;
 
     // ── Step 1: encrypt the incoming stream, collecting ciphertext + hash ───
-    const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
-    const chunkStream =
-      this.fileEncryptionService.createChunkEncryptionStream(activeKeyVersion);
+    const dataKey = this.fileEncryptionService.createDataKey();
+    const chunkStream = this.fileEncryptionService.createChunkEncryptionStream(
+      DATA_KEY_TAG,
+      dataKey.key,
+    );
     const hashCtx = crypto.createHash('sha256');
     let firstBytes: Buffer = Buffer.alloc(0);
 
-    // Tee: hash the plaintext bytes as they flow into the encrypt transform
+    // Tee: hash + count the plaintext bytes as they flow into the encrypt
+    // transform, and stop as soon as the file is over the size limit (the
+    // client-declared length can't be trusted).
+    let receivedBytes = 0;
     fileStream.on('data', (chunk: Buffer) => {
+      receivedBytes += chunk.length;
+      if (receivedBytes > maxFileSize) {
+        fileStream.destroy(
+          new BadRequestException(`File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`),
+        );
+        return;
+      }
       if (firstBytes.length < 4) {
         firstBytes = Buffer.concat([
           firstBytes,
@@ -326,7 +345,10 @@ export class MedicalDocumentService {
       hashCtx.update(chunk);
     });
 
-    // Pipe file into chunk stream
+    // Pipe file into chunk stream — and forward errors (client disconnect,
+    // size limit…) so the upload fails instead of hanging or saving a
+    // truncated file. `.pipe()` alone does not propagate errors.
+    fileStream.on('error', (err) => chunkStream.destroy(err));
     fileStream.pipe(chunkStream);
 
     // ── Step 2: stream ciphertext directly to storage ──────────────────────
@@ -340,13 +362,27 @@ export class MedicalDocumentService {
 
     try {
       // This waits for the stream to fully encrypt and upload to SeaweedFS
-      await this.storageService.uploadExactStream(
+      const stored = await this.storageService.uploadExactStream(
         'medoc',
         `${storagePath}.enc`,
         chunkStream,
         'application/octet-stream',
       );
       uploadedEnc = true;
+
+      // Everything the client sent was encrypted and stored, nothing more or less
+      if (manifestReceived) {
+        const expectedCipher = (manifestReceived.chunks ?? []).reduce(
+          (a: number, c: any) => a + c.ciphertextLength,
+          0,
+        );
+        if (manifestReceived.originalSize !== receivedBytes || expectedCipher !== stored.bytes) {
+          throw new Error(
+            `Upload integrity check failed (received ${receivedBytes} B, encrypted ${manifestReceived.originalSize} B, stored ${stored.bytes}/${expectedCipher} B)`,
+          );
+        }
+      }
+      if (receivedBytes === 0) throw new BadRequestException('The file is empty.');
 
       const fileHash = hashCtx.digest('hex');
 
@@ -381,7 +417,8 @@ export class MedicalDocumentService {
         tag: manifestTag,
       } = this.fileEncryptionService.encryptManifest(
         manifestReceived,
-        activeKeyVersion,
+        DATA_KEY_TAG,
+        dataKey.key,
       );
 
       await this.storageService.uploadExactBuffer(
@@ -413,9 +450,10 @@ export class MedicalDocumentService {
         formatVersion: 2,
         manifestIv,
         manifestTag,
-        manifestKeyVersion: activeKeyVersion,
+        manifestKeyVersion: DATA_KEY_TAG,
+        dataKey: dataKey.stored,
         fileHash,
-        fileSize,
+        fileSize: receivedBytes, // the real size, not the multipart Content-Length
         fileExtension: ext,
         description: metadata.description || null,
         securityLevel: metadata.securityLevel || security_level.PRIVATE,
@@ -501,6 +539,15 @@ export class MedicalDocumentService {
         }
       }
       throw e;
+    }
+  }
+
+  /** Remove both stored objects of a chunked document (best effort). */
+  private async removeStoredObjects(storagePath: string) {
+    for (const suffix of ['.enc', '.manifest.enc']) {
+      await this.storageService
+        .deleteExactFile('medoc', `${storagePath}${suffix}`)
+        .catch((err) => this.logger.error(`Failed to clean up ${storagePath}${suffix}: ${err.message}`));
     }
   }
 
@@ -667,15 +714,50 @@ export class MedicalDocumentService {
       'medoc',
       `${doc.storagePath}.manifest.enc`,
     );
-    // Use the key version stored at upload time. Fall back to 'v1' for old records
-    // that predate the manifestKeyVersion column.
-    const keyVersion = doc.manifestKeyVersion || 'v1';
-    return this.fileEncryptionService.decryptManifest(
-      encManifest,
-      doc.manifestIv,
-      doc.manifestTag,
-      keyVersion,
+    // Use the key stored at upload time: the file's own data key ('dek'), or a
+    // master key version.
+    if (doc.manifestKeyVersion) {
+      return this.fileEncryptionService.decryptManifest(
+        encManifest,
+        doc.manifestIv,
+        doc.manifestTag,
+        doc.manifestKeyVersion,
+        this.fileKeyFor(doc, doc.manifestKeyVersion),
+      );
+    }
+    // Records older than the column don't say which master key was used (it
+    // was whichever was active at upload). Try each loaded key — AES-GCM
+    // authentication guarantees only the right one succeeds — then record it.
+    const candidates = this.fileEncryptionService.getLoadedKeyVersions();
+    for (const version of candidates) {
+      try {
+        const manifest = this.fileEncryptionService.decryptManifest(
+          encManifest,
+          doc.manifestIv,
+          doc.manifestTag,
+          version,
+        );
+        await this.documentRepository
+          .setManifestKeyVersionIfUnset(doc.id, version)
+          .catch((e) => this.logger.warn(`Could not record key version of ${doc.id}: ${e.message}`));
+        doc.manifestKeyVersion = version;
+        return manifest;
+      } catch {
+        /* not this key */
+      }
+    }
+    throw new Error(
+      `Document ${doc.id}: no loaded encryption key (${candidates.join(', ')}) opens this file`,
     );
+  }
+
+  /** Key for a v2 file: its data key when tagged 'dek', else the master key of that version. */
+  private fileKeyFor(doc: MedicalDocumentEntity, keyVersionTag: string): Buffer {
+    if (keyVersionTag === DATA_KEY_TAG) {
+      if (!doc.dataKey) throw new Error(`Document ${doc.id} has no data key`);
+      return this.fileEncryptionService.dataKeyFromStored(doc.dataKey);
+    }
+    return this.fileEncryptionService.getKeyByVersionTag(keyVersionTag);
   }
 
   /**
@@ -754,11 +836,7 @@ export class MedicalDocumentService {
     const manifest = await this.loadAndDecryptManifest(doc);
     const baseIv = Buffer.from(manifest.baseIv, 'base64');
 
-    // We assume the active key matches the keyVersionTag.
-    // Ideally inject KeyManagementService to fetch by tag.
-    const key = this.fileEncryptionService.getKeyByVersionTag(
-      manifest.keyVersionTag,
-    );
+    const key = this.fileKeyFor(doc, manifest.keyVersionTag);
 
     const totalSize = manifest.originalSize;
     const { start, end } = this.parseRangeHeader(rangeHeader, totalSize);
@@ -831,19 +909,16 @@ export class MedicalDocumentService {
   ) {
     const uniqueId = crypto.randomUUID();
     const storagePath = `medoc/${uniqueId}`;
-    const activeKeyVersion = this.fileEncryptionService.getActiveKeyVersion();
+    const dataKey = this.fileEncryptionService.createDataKey();
 
     const { ciphertext, manifest } =
-      this.fileEncryptionService.encryptBufferChunked(
-        plaintext,
-        activeKeyVersion,
-      );
+      this.fileEncryptionService.encryptBufferChunkedWithKey(plaintext, dataKey.key);
 
     const {
       encrypted: encManifest,
       iv: manifestIv,
       tag: manifestTag,
-    } = this.fileEncryptionService.encryptManifest(manifest, activeKeyVersion);
+    } = this.fileEncryptionService.encryptManifest(manifest, DATA_KEY_TAG, dataKey.key);
 
     await this.storageService.uploadExactBuffer(
       'medoc',
@@ -873,7 +948,8 @@ export class MedicalDocumentService {
         storagePath,
         manifestIv,
         manifestTag,
-        manifestKeyVersion: activeKeyVersion,
+        manifestKeyVersion: DATA_KEY_TAG,
+        dataKey: dataKey.stored,
         v1MigratedAt: new Date(),
       },
     );
@@ -917,37 +993,21 @@ export class MedicalDocumentService {
       );
     }
 
-    // Encrypt file before storing (if local file path provided)
-    let encryptionMetadata = null;
-    let encryptedFileUrl = createDto.fileUrl;
-
-    if (createDto.fileUrl && createDto.fileUrl.startsWith('/')) {
-      try {
-        const fileMetadata = await this.fileEncryptionService.encryptFile(
-          createDto.fileUrl,
-          `${createDto.fileUrl}.encrypted`,
-          {
-            originalName: createDto.title,
-            mimeType: this.getMimeType(createDto.fileExtension),
-          },
-        );
-        encryptionMetadata = fileMetadata;
-        // Update file URL to point to encrypted file
-        encryptedFileUrl = `${createDto.fileUrl}.encrypted`;
-      } catch (error: any) {
-        throw new BadRequestException(
-          `File encryption failed: ${error.message}`,
-        );
-      }
+    // A client must never make the server read (and register) a file from its
+    // own disk: local paths / file URLs / traversal are refused. Real uploads
+    // go through upload-stream (encrypted on the fly into storage).
+    if (
+      createDto.fileUrl &&
+      (/^(\/|\\|[a-zA-Z]:|file:)/.test(createDto.fileUrl) || createDto.fileUrl.includes('..'))
+    ) {
+      throw new BadRequestException('Local file paths are not accepted. Upload the file instead.');
     }
 
-    // Create document
+    // Create document (metadata only — the file itself is referenced by URL)
     const document = await this.documentRepository.createDocument({
       ...createDto,
-      fileUrl: encryptedFileUrl,
-      encryptionMetadata: encryptionMetadata
-        ? (encryptionMetadata as any)
-        : null,
+      fileUrl: createDto.fileUrl,
+      encryptionMetadata: null,
       securityLevel: createDto.securityLevel || security_level.PRIVATE,
       expiresAt: createDto.expiresAt ? new Date(createDto.expiresAt) : null,
       documentDate: new Date(createDto.documentDate),

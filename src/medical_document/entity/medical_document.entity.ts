@@ -196,7 +196,21 @@ export class MedicalDocumentEntity {
   })
   manifestTag: string | null;
 
-  /** Key version tag used to encrypt the manifest (e.g. 'v1', 'v2'). Needed to decrypt. */
+  /**
+   * This file's own random data key (base64), encrypted at rest with the master
+   * key like any sensitive column. Set when manifestKeyVersion = 'dek'.
+   * Rotating the master key only re-encrypts this value.
+   */
+  @Column({
+    name: 'data_key',
+    type: 'text',
+    nullable: true,
+    transformer: getEncryptionTransformer(),
+    select: false,
+  })
+  dataKey: string | null;
+
+  /** Key used for the manifest + chunks: a master key version ('v1', 'v2'…) or 'dek' (= dataKey). */
   @Column({
     name: 'manifest_key_version',
     type: 'text',
