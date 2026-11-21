@@ -9,7 +9,9 @@ import {
   Query,
   UseGuards,
   Req,
+  ForbiddenException,
 } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { CalendarService } from './calendar.service';
 import { CreateClinicEventDto } from './dto/create-clinic-event.dto';
 import { UpdateClinicEventDto } from './dto/update-clinic-event.dto';
@@ -19,7 +21,20 @@ import { RolesGuard } from '../common/guards/roles.guard';
 @Controller('calendar')
 @UseGuards(AuthGuard, RolesGuard)
 export class CalendarController {
-  constructor(private readonly calendarService: CalendarService) {}
+  constructor(
+    private readonly calendarService: CalendarService,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  /** Calendar events are personal: only their owner / creator may change them. */
+  private async assertOwnEvent(id: string, userId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id ?? ''))) throw new ForbiddenException('Not your event');
+    const rows = await this.dataSource.query(
+      `SELECT 1 FROM clinic_events WHERE id = $1 AND (user_id = $2 OR created_by = $2) LIMIT 1`,
+      [id, userId],
+    );
+    if (!rows.length) throw new ForbiddenException('Not your event');
+  }
 
   @Get('events')
   async findAll(
@@ -52,12 +67,19 @@ export class CalendarController {
   async update(
     @Param('id') id: string,
     @Body() updateDto: UpdateClinicEventDto,
+    @Req() req: any,
   ) {
+    await this.assertOwnEvent(id, req.user.sub);
     return this.calendarService.update(id, updateDto);
   }
 
   @Delete('events/:id')
-  async remove(@Param('id') id: string, @Query('scope') scope?: string) {
+  async remove(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Query('scope') scope?: string,
+  ) {
+    await this.assertOwnEvent(id, req.user.sub);
     await this.calendarService.remove(id, scope);
     return { success: true };
   }

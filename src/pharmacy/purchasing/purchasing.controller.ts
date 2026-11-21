@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { staff_permission as P } from 'src/common/enum/all.enum';
@@ -25,6 +26,7 @@ import {
 /** Suppliers, purchase orders, goods receipts, supplier returns (plan step 04). */
 @ApiTags('Pharmacy · Purchasing')
 @ApiBearerAuth()
+@RequireFeature('pharmacy_purchasing')
 @Controller('pharmacy')
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.PHARMACY_PURCHASING)

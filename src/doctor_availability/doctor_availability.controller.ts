@@ -63,7 +63,8 @@ export class DoctorAvailabilityController {
     if (clinicId) {
       return this.doctorAvailabilityService.findByClinicId(clinicId);
     }
-    return this.doctorAvailabilityService.findAll();
+    // no unfiltered dump of every facility's schedules
+    return [];
   }
 
   @Get(':id')

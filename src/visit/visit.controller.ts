@@ -18,6 +18,7 @@ import {
   BadRequestException,
   Req,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { Request, Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { VisitService } from './visit.service';
@@ -58,6 +59,7 @@ export class VisitController {
   // --- Live previews & digital signatures ---------------------------------
 
   /** Live PDF preview of a letter being written. Nothing is saved. */
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post('letter/preview')
   async previewLetter(
     @GetUserClinicId() clinicId: string,
@@ -161,6 +163,7 @@ export class VisitController {
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('clinical', { source: 'body', paramName: 'patientId' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post()
   create(
     @GetUserClinicId() clinicId: string,
@@ -170,6 +173,7 @@ export class VisitController {
     return this.visitService.create(clinicId, userId, dto);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get()
   findAll(
     @GetUserClinicId() clinicId: string,
@@ -180,6 +184,7 @@ export class VisitController {
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('read', { source: 'param', paramName: 'patientId' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get('patient/:patientId')
   getByPatient(
     @GetUserClinicId() clinicId: string,
@@ -188,6 +193,7 @@ export class VisitController {
     return this.visitService.getVisitsByPatient(clinicId, patientId);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id')
   findOne(
     @GetUserClinicId() clinicId: string,
@@ -198,6 +204,7 @@ export class VisitController {
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'visit' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Patch(':id')
   update(
     @GetUserClinicId() clinicId: string,
@@ -210,6 +217,7 @@ export class VisitController {
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('manage', { source: 'param', paramName: 'id', via: 'visit' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(
@@ -221,6 +229,7 @@ export class VisitController {
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'visit' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post(':id/letter')
   createLetter(
     @GetUserClinicId() clinicId: string,
@@ -231,6 +240,7 @@ export class VisitController {
     return this.visitService.createLetter(clinicId, visitId, userId, dto);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id/letters')
   getLetters(
     @GetUserClinicId() clinicId: string,
@@ -239,11 +249,13 @@ export class VisitController {
     return this.visitService.getLettersByVisit(clinicId, visitId);
   }
 
+  @Scope({ kind: 'patient_letter', key: 'letterId' })
   @Get('letter/:letterId')
   getLetterById(@Param('letterId', ParseUUIDPipe) letterId: string) {
     return this.visitService.getLetterById(letterId);
   }
 
+  @Scope({ kind: 'patient_letter', key: 'letterId', patient: 'clinical' })
   @Put('letter/:letterId')
   updateLetter(
     @Param('letterId', ParseUUIDPipe) letterId: string,
@@ -252,6 +264,7 @@ export class VisitController {
     return this.visitService.updateLetter(letterId, dto);
   }
 
+  @Scope({ kind: 'patient_letter', key: 'letterId', patient: 'clinical' })
   @Delete('letter/:letterId')
   async deleteLetter(@Param('letterId', ParseUUIDPipe) letterId: string) {
     await this.visitService.deleteLetter(letterId);
@@ -259,6 +272,7 @@ export class VisitController {
   }
 
   /** Create a letter directly for a patient (no visit context required) */
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post('patient-letter')
   createStandaloneLetter(
     @GetUserClinicId() clinicId: string,
@@ -271,6 +285,7 @@ export class VisitController {
   /** All letters for a patient (from all visits + standalone) */
   @UseGuards(PatientAccessGuard)
   @PatientAccess('read', { source: 'param', paramName: 'patientId' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get('patient/:patientId/letters')
   getLettersByPatient(
     @GetUserClinicId() clinicId: string,
@@ -288,6 +303,7 @@ export class VisitController {
   /** Live PDF preview of the consultation report with unsaved edits. */
   @UseGuards(PatientAccessGuard)
   @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'visit' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Post(':id/report/preview')
   async previewReport(
     @GetUserClinicId() clinicId: string,
@@ -305,6 +321,7 @@ export class VisitController {
   /** Digitally sign the consultation report (visit doctor only). */
   @UseGuards(PatientAccessGuard)
   @PatientAccess('clinical', { source: 'param', paramName: 'id', via: 'visit' })
+  @Scope({ kind: 'clinic', in: 'context' })
   @Patch(':id/sign-report')
   signReport(
     @GetUserClinicId() clinicId: string,
@@ -314,6 +331,7 @@ export class VisitController {
     return this.visitService.signReport(clinicId, id, userId);
   }
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id/pdf')
   async getVisitReportPdf(
     @GetUserClinicId() clinicId: string,
@@ -330,6 +348,7 @@ export class VisitController {
     res.end(pdfBuffer);
   }
 
+  @Scope({ kind: 'patient_letter', key: 'letterId' })
   @Get('letter/:letterId/pdf')
   async getLetterPdf(
     @Param('letterId', ParseUUIDPipe) letterId: string,

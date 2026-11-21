@@ -13,6 +13,7 @@ import {
   SetMetadata,
   UseGuards,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { ConflictException, ParseUUIDPipe } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -98,6 +99,7 @@ export class PrescriptionController {
     );
   }
 
+  @Scope({ kind: 'queue_ticket', key: 'ticketId' })
   @Post('from-ticket/:ticketId')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromTicket(
@@ -111,6 +113,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'appointment', key: 'appointmentId' })
   @Post('from-appointment/:appointmentId')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromAppointment(
@@ -125,6 +128,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'queue_ticket', key: 'ticketId' })
   @Get('by-ticket/:ticketId')
   findByTicket(
     @Param('ticketId', new ParseUUIDPipe({ version: '4' })) ticketId: string,
@@ -132,6 +136,7 @@ export class PrescriptionController {
     return this.prescriptionService.getPrescriptionByTicket(ticketId);
   }
 
+  @Scope({ kind: 'appointment', key: 'appointmentId' })
   @Get('by-appointment/:appointmentId')
   findByAppointmentNullable(
     @Param('appointmentId', new ParseUUIDPipe({ version: '4' }))
@@ -221,6 +226,7 @@ export class PrescriptionController {
     return prescription;
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   update(
@@ -235,6 +241,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/cancel')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   cancel(
@@ -249,6 +256,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/refill')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   refill(
@@ -291,6 +299,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/print')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   markAsPrinted(
@@ -304,6 +313,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/finalize')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   finalize(
@@ -317,6 +327,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/sign')
   @Roles(role_type.DOCTOR)
   sign(
@@ -330,6 +341,7 @@ export class PrescriptionController {
     });
   }
 
+  @Scope({ kind: 'prescription' })
   @Get(':id/history')
   getHistory(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.prescriptionService.getHistory(id);
@@ -337,6 +349,7 @@ export class PrescriptionController {
 
   // ─── Prescription Item endpoints ───────────────────────────
 
+  @Scope({ kind: 'prescription' })
   @Post(':id/items')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   addItem(
@@ -346,6 +359,7 @@ export class PrescriptionController {
     return this.prescriptionService.addItemWithWarnings(id, dto);
   }
 
+  @Scope({ kind: 'prescription_item', key: 'itemId' })
   @Patch('items/:itemId')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   updateItem(
@@ -355,6 +369,7 @@ export class PrescriptionController {
     return this.prescriptionItemService.updateItem(itemId, dto);
   }
 
+  @Scope({ kind: 'prescription_item', key: 'itemId' })
   @Delete('items/:itemId')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   removeItem(
@@ -365,6 +380,7 @@ export class PrescriptionController {
 
   // ─── Quick Clone (renewal) ─────────────────────────────────
 
+  @Scope({ kind: 'prescription' })
   @Post(':id/clone')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   clone(
@@ -380,6 +396,7 @@ export class PrescriptionController {
 
   // ─── Create from Template ──────────────────────────────────
 
+  @Scope({ kind: 'clinic', in: 'body', key: 'clinicId' }, { kind: 'clinic', in: 'body', key: 'branchId', optional: true })
   @Post('from-template')
   @Roles(role_type.DOCTOR, role_type.PHARMACIST, role_type.ADMIN)
   createFromTemplate(
@@ -518,6 +535,7 @@ export class PrescriptionController {
 
   // ─── Revocation Flow ────────────────────────────────────────
 
+  @Scope({ kind: 'prescription' })
   @Patch(':id/revoke')
   @Roles(role_type.DOCTOR, role_type.ADMIN)
   async revoke(

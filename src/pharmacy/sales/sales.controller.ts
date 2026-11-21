@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { staff_permission as P } from 'src/common/enum/all.enum';
@@ -25,6 +26,7 @@ export class SalesController {
     return this.sales.create(ctx, dto);
   }
 
+  @RequireFeature('pharmacy_sales')
   @Get('sales')
   @PharmacyPermission(P.PHARMACY_POS, P.PHARMACY_REPORTS)
   list(@PharmacyCtx() ctx: PharmacyContext, @Query() q: SaleQueryDto) {
@@ -64,21 +66,25 @@ export class SalesController {
     return this.sales.ticket(ctx.clinicId, id);
   }
 
+  @RequireFeature('pharmacy_sales')
   @Post('sales/:id/void')
   void(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidSaleDto) {
     return this.sales.void(ctx, id, dto.reason);
   }
 
+  @RequireFeature('pharmacy_returns')
   @Get('returns')
   returns(@PharmacyCtx() ctx: PharmacyContext, @Query() q: ReturnQueryDto) {
     return this.sales.listReturns(ctx.clinicId, q);
   }
 
+  @RequireFeature('pharmacy_returns')
   @Get('returns/:id')
   getReturn(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.sales.getReturn(ctx.clinicId, id);
   }
 
+  @RequireFeature('pharmacy_returns')
   @Post('returns')
   createReturn(@PharmacyCtx() ctx: PharmacyContext, @Body() dto: CreateCustomerReturnDto) {
     return this.sales.createReturn(ctx, dto);

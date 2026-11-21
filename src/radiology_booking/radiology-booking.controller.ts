@@ -14,6 +14,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { radiology_modality } from 'src/common/enum/all.enum';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -90,6 +91,7 @@ export class RadiologyDepartmentController {
   }
 
   // Desk
+  @RequireFeature('radiology_scheduling')
   @Get('slots')
   async slots(@Param('clinicId', uuid) clinicId: string, @Query('examId', uuid) examId: string, @Query('date') date: string, @Req() req: any) {
     await this.member(req, clinicId);
@@ -100,6 +102,7 @@ export class RadiologyDepartmentController {
     await this.member(req, clinicId);
     return this.svc.dayList(clinicId, date || localDay());
   }
+  @RequireFeature('radiology_scheduling')
   @Post('bookings')
   async deskBook(@Param('clinicId', uuid) clinicId: string, @Body() dto: BookExamDto, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_IMAGING_ORDERS');
@@ -107,6 +110,7 @@ export class RadiologyDepartmentController {
     if (!(await this.access.canReadPatient(req.user, dto.patientId))) throw new ForbiddenException('Unknown patient for this center');
     return this.svc.book(clinicId, dto, { userId: req.user.sub, patientId: dto.patientId, online: false });
   }
+  @RequireFeature('radiology_scheduling')
   @Post('orders/:orderId/check-in')
   async checkIn(@Param('clinicId', uuid) clinicId: string, @Param('orderId', uuid) orderId: string, @Body() dto: CheckInDto, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_IMAGING_ORDERS');
@@ -123,6 +127,7 @@ export class RadiologyDepartmentController {
     await this.member(req, clinicId);
     return { policy: await this.billing.getPolicy(clinicId) };
   }
+  @RequireFeature('billing')
   @Put('billing/settings')
   async setBillingSettings(@Param('clinicId', uuid) clinicId: string, @Body() body: { policy: any }, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_SETTINGS');
@@ -133,16 +138,19 @@ export class RadiologyDepartmentController {
     await this.member(req, clinicId);
     return this.billing.listConventions(clinicId, all === 'true');
   }
+  @RequireFeature('billing')
   @Post('billing/conventions')
   async createConvention(@Param('clinicId', uuid) clinicId: string, @Body() dto: ConventionDto, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.saveConvention(clinicId, dto as any);
   }
+  @RequireFeature('billing')
   @Patch('billing/conventions/:id')
   async updateConvention(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Body() dto: ConventionDto, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.saveConvention(clinicId, dto as any, id);
   }
+  @RequireFeature('billing')
   @Get('billing/conventions/:id/statement')
   async statement(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Query('month') month: string, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
@@ -165,11 +173,13 @@ export class RadiologyDepartmentController {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.day(clinicId, date || localDay());
   }
+  @RequireFeature('analytics')
   @Get('analytics')
   async centerAnalytics(@Param('clinicId', uuid) clinicId: string, @Query('from') from: string, @Query('to') to: string, @Req() req: any) {
     await this.can(req, clinicId, 'VIEW_ANALYTICS');
     return this.analytics.overview(clinicId, from, to);
   }
+  @RequireFeature('billing')
   @Get('billing/invoices')
   async billingInvoices(
     @Param('clinicId', uuid) clinicId: string,
@@ -181,16 +191,19 @@ export class RadiologyDepartmentController {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.invoices(clinicId, from, to, status);
   }
+  @RequireFeature('billing')
   @Get('billing/report')
   async billingReport(@Param('clinicId', uuid) clinicId: string, @Query('from') from: string, @Query('to') to: string, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.report(clinicId, from, to);
   }
+  @RequireFeature('billing')
   @Get('billing/unpaid')
   async unpaid(@Param('clinicId', uuid) clinicId: string, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.unpaid(clinicId);
   }
+  @RequireFeature('billing')
   @Post('billing/invoices/:invoiceId/collect')
   async collect(@Param('clinicId', uuid) clinicId: string, @Param('invoiceId', uuid) invoiceId: string, @Body() dto: CollectDto, @Req() req: any) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
@@ -198,28 +211,33 @@ export class RadiologyDepartmentController {
   }
 
   // Center queue (one per day, called by exam type)
+  @RequireFeature('queue_management')
   @Get('queue')
   async board(@Param('clinicId', uuid) clinicId: string, @Query('date') date: string, @Req() req: any) {
     await this.member(req, clinicId);
     return this.svc.board(clinicId, date || undefined);
   }
+  @RequireFeature('queue_management')
   @Get('queue/history')
   async queueHistory(@Param('clinicId', uuid) clinicId: string, @Query('days') days: string, @Req() req: any) {
     await this.member(req, clinicId);
     return this.svc.queueHistory(clinicId, Number(days) || 30);
   }
+  @RequireFeature('queue_management')
   @Post('queue/call-next')
   async callNext(@Param('clinicId', uuid) clinicId: string, @Body() body: { modality: string }, @Req() req: any) {
     await this.canQueue(req, clinicId);
     if (!MODALITIES.includes(body?.modality)) throw new BadRequestException('modality is required');
     return this.svc.callNext(clinicId, body.modality, req.user.sub);
   }
+  @RequireFeature('queue_management')
   @Post('queue/state/:action')
   async queueState(@Param('clinicId', uuid) clinicId: string, @Param('action') action: string, @Req() req: any) {
     await this.canQueue(req, clinicId);
     if (!['pause', 'resume', 'close'].includes(action)) throw new BadRequestException('Unknown action');
     return this.svc.setQueueState(clinicId, action as any);
   }
+  @RequireFeature('queue_management')
   @Post('tickets/:ticketId/:action')
   async ticket(
     @Param('clinicId', uuid) clinicId: string,

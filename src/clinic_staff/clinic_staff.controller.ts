@@ -12,6 +12,8 @@ import {
   Req,
   Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ClinicStaffService } from './clinic_staff.service';
 import { CreateClinicStaffDto } from './dto/create-clinic-staff.dto';
@@ -63,6 +65,7 @@ export class ClinicStaffController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('claim-invitation')
   @ApiOperation({ summary: 'Claim a staff invitation' })
   async claimInvitation(@Body() dto: ClaimInvitationDto) {
@@ -70,6 +73,7 @@ export class ClinicStaffController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('invitation/:token')
   @ApiOperation({ summary: 'Get details of a staff invitation' })
   async getInvitationDetails(@Param('token') token: string) {
@@ -118,6 +122,7 @@ export class ClinicStaffController {
     return this.staffService.getAuditLogsByClinic(clinicId, userId);
   }
 
+  @Scope({ kind: 'staff', key: 'staffId' })
   @Get('audit/staff/:staffId')
   @Roles(
     role_type.SUPER_ADMIN,
@@ -142,6 +147,7 @@ export class ClinicStaffController {
     return this.staffService.createRole(dto.clinicId, dto, adminId);
   }
 
+  @Scope({ kind: 'clinic' })
   @Get('roles/clinic/:clinicId')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -153,6 +159,7 @@ export class ClinicStaffController {
     return this.staffService.getRolesByClinic(clinicId);
   }
 
+  @Scope({ kind: 'clinic' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Get('staff-roles/:clinicId')
   @Roles(role_type.SUPER_ADMIN, role_type.DOCTOR, ...ALL_CLINIC_ROLES)
   // No strict permission required - read-only endpoint for task routing UI
@@ -302,6 +309,7 @@ export class ClinicStaffController {
   }
 
   // Leave Credits
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', level: 'manage' })
   @Post('leave/credits/renew-annual')
   @Roles(role_type.SUPER_ADMIN, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -464,6 +472,7 @@ export class ClinicStaffController {
     );
   }
 
+  @Scope({ kind: 'staff' })
   @Get(':id')
   @Roles(role_type.SUPER_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)

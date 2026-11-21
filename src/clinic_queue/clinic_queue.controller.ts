@@ -12,6 +12,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -64,6 +66,7 @@ export class ClinicQueueController {
 
   // ==================== Session Endpoints ====================
 
+  @Scope({ kind: 'clinic', in: 'body', key: 'branchId' })
   @Post('session/open')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -78,6 +81,7 @@ export class ClinicQueueController {
     return this.queueService.openQueue(dto, req['user'].sub);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/pause')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -92,6 +96,7 @@ export class ClinicQueueController {
     return this.queueService.pauseQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/resume')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -105,6 +110,7 @@ export class ClinicQueueController {
     return this.queueService.resumeQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/close')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -118,6 +124,7 @@ export class ClinicQueueController {
     return this.queueService.closeQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Get('session/:id')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Get session with tickets' })
@@ -134,6 +141,7 @@ export class ClinicQueueController {
 
   // ==================== Ticket Endpoints ====================
 
+  @Scope({ kind: 'queue_session', in: 'body', key: 'queueSessionId', optional: true }, { kind: 'clinic', in: 'body', key: 'branchId', optional: true })
   @Post('join')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -161,6 +169,7 @@ export class ClinicQueueController {
 
   // check-in endpoint removed — online tickets now join as WAITING directly.
 
+  @Scope({ kind: 'queue_session', key: 'sessionId' })
   @Post('call-next/:sessionId')
   @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)
@@ -176,6 +185,7 @@ export class ClinicQueueController {
     return this.queueService.callNext(sessionId, req['user'].sub);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/start')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -260,6 +270,7 @@ export class ClinicQueueController {
     return this.queueService.completeService(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/no-show')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -274,6 +285,7 @@ export class ClinicQueueController {
     return this.queueService.markNoShow(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/skip')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -288,6 +300,7 @@ export class ClinicQueueController {
     return this.queueService.skipTicket(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/hold')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -302,6 +315,7 @@ export class ClinicQueueController {
     return this.queueService.putOnHold(id, dto);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/resume-hold')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -316,6 +330,7 @@ export class ClinicQueueController {
     return this.queueService.resumeFromHold(id);
   }
 
+  @Scope({ kind: 'queue_ticket' }, { kind: 'queue_session', in: 'body', key: 'targetQueueSessionId', optional: true })
   @Patch('ticket/:id/transfer')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
@@ -324,6 +339,7 @@ export class ClinicQueueController {
     return this.queueService.transferTicket(id, dto);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/cancel')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -339,6 +355,7 @@ export class ClinicQueueController {
     return this.queueService.cancelTicket(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Get('ticket/:id')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Get ticket detail' })
@@ -360,6 +377,7 @@ export class ClinicQueueController {
     return this.queueService.getTicketHistory(req['user'].sub);
   }
 
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Get('ticket/:ticketId/public')
   @Public()
   @ApiOperation({ summary: 'Public ticket tracking page (real-time position)' })
@@ -395,6 +413,7 @@ export class ClinicQueueController {
     return this.queueService.getDisplayData(branchId, doctorId);
   }
 
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Get('position/:ticketId')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Real-time position & ETA' })
@@ -404,6 +423,7 @@ export class ClinicQueueController {
 
   // ==================== Priority Category Endpoints ====================
 
+  @Scope({ kind: 'clinic', in: 'body', key: 'clinicId', level: 'manage' })
   @Post('priority-category')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -412,6 +432,7 @@ export class ClinicQueueController {
     return this.priorityService.create(dto);
   }
 
+  @Scope({ kind: 'clinic' })
   @Get('priority-categories/:clinicId')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'List priority categories for clinic' })
@@ -419,6 +440,7 @@ export class ClinicQueueController {
     return this.priorityService.findAll(clinicId);
   }
 
+  @Scope({ kind: 'priority_category', level: 'manage' })
   @Patch('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -430,6 +452,7 @@ export class ClinicQueueController {
     return this.priorityService.update(id, dto);
   }
 
+  @Scope({ kind: 'priority_category', level: 'manage' })
   @Delete('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -440,6 +463,7 @@ export class ClinicQueueController {
 
   // ==================== Branch Settings ====================
 
+  @Scope({ kind: 'clinic', key: 'branchId', level: 'manage' })
   @Patch('branch-settings/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -461,6 +485,7 @@ export class ClinicQueueController {
 
   // ==================== Stats & Analytics Endpoints ====================
 
+  @Scope({ kind: 'queue_session', key: 'sessionId' })
   @Get('stats/session/:sessionId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_ADMIN)
@@ -469,6 +494,7 @@ export class ClinicQueueController {
     return this.analyticsService.getDailyReport(sessionId);
   }
 
+  @Scope({ kind: 'doctor', key: 'doctorId', level: 'access' })
   @Get('stats/doctor/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_ADMIN)
@@ -484,6 +510,7 @@ export class ClinicQueueController {
     );
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/branch/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -495,6 +522,7 @@ export class ClinicQueueController {
     return this.analyticsService.getBranchReport(branchId, query);
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/peak-hours/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -510,6 +538,7 @@ export class ClinicQueueController {
     );
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/trends/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -523,6 +552,7 @@ export class ClinicQueueController {
 
   // ==================== Schedule Endpoints ====================
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)
@@ -534,6 +564,7 @@ export class ClinicQueueController {
     return this.queueService.getSchedule(doctorId, branchId);
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Put('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)

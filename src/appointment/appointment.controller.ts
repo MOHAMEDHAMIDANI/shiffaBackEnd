@@ -15,6 +15,7 @@ import {
   Res,
   SetMetadata,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { Request, Response } from 'express';
 import { AppointmentService } from './appointment.service';
 import { BookAppointmentDto } from './dto/book-appointment.dto';
@@ -155,6 +156,7 @@ export class AppointmentController {
   }
 
   // Doctor / Clinic only — role enforcement in service layer
+  @Scope({ kind: 'appointment' })
   @Patch('no-show/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -166,6 +168,7 @@ export class AppointmentController {
     return this.appointmentService.markNoShow(id, req, res);
   }
 
+  @Scope({ kind: 'appointment' })
   @Patch('complete/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -177,6 +180,7 @@ export class AppointmentController {
     return this.appointmentService.markComplete(id, req, res);
   }
 
+  @Scope({ kind: 'appointment' })
   @Patch('doctor-cancel/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -194,6 +198,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'appointment' })
   @Patch('doctor-reschedule/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -287,6 +292,7 @@ export class AppointmentController {
   // DOCTOR & CLINIC ENDPOINTS
   // ==========================================
 
+  @Scope({ kind: 'doctor', in: 'body', key: 'doctorId', level: 'access', optional: true }, { kind: 'clinic', in: 'body', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'body', key: 'branchId', optional: true })
   @Post('schedule-reset')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -304,6 +310,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Get('schedule-reset/status')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -319,6 +326,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'doctor', key: 'doctorId', level: 'access' }, { kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Get('doctor/:doctorId/appointments')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -347,6 +355,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'clinic' })
   @Get('clinic/:clinicId/appointments')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -373,6 +382,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'doctor', key: 'doctorId', level: 'access' })
   @Get('stats/doctor/:doctorId')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -395,6 +405,7 @@ export class AppointmentController {
   // AVAILABILITY & SLOTS
   // ==========================================
 
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
   @Get('calendar/month')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -417,6 +428,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
   @Get('calendar/week')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -437,6 +449,7 @@ export class AppointmentController {
     );
   }
 
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
   @Get('calendar/day')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -520,6 +533,7 @@ export class AppointmentController {
       res,
     );
   }
+  @Scope({ kind: 'appointment_slot' })
   @Patch('slots/:id/toggle-block')
   @UseGuards(AuthGuard, RolesGuard)
   // @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
@@ -542,6 +556,7 @@ export class AppointmentController {
       .send({ message: 'Failed to update slot status' });
   }
 
+  @Scope({ kind: 'appointment' })
   @Patch(':id/notes')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)

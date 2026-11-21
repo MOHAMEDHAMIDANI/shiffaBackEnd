@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -10,6 +11,7 @@ import { CreateExternalPrescriptionDto, DispenseDto, DispenseHistoryQueryDto, Pa
 /** Prescription dispensing — 4 intake channels, partial, substitution, register (plan step 07). */
 @ApiTags('Pharmacy · Dispensing')
 @ApiBearerAuth()
+@RequireFeature('dispensing')
 @Controller('pharmacy/dispensing')
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.DISPENSE_MEDICATION)

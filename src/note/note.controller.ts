@@ -11,6 +11,7 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { AuthGuard } from '../auth/auth.guard';
 import { NoteService } from './note.service';
 import { CreateNoteDto } from './dto/create-note.dto';
@@ -101,6 +102,7 @@ export class NoteController {
    * Get all notes in a branch
    * GET /note/branch/:branchId?page=1&limit=10
    */
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('branch/:branchId')
   async getNotesByBranchId(
     @Param('branchId') branchId: string,
@@ -121,6 +123,7 @@ export class NoteController {
    * Get notes created by a doctor
    * GET /note/doctor/:doctorId?branchId=branchId
    */
+  @Scope({ kind: 'doctor', key: 'doctorId' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
   @Get('doctor/:doctorId')
   async getNotesByDoctorId(
     @Param('doctorId') doctorId: string,
@@ -133,6 +136,7 @@ export class NoteController {
    * Get notes by appointment
    * GET /note/appointment/:appointmentId
    */
+  @Scope({ kind: 'appointment', key: 'appointmentId' })
   @Get('appointment/:appointmentId')
   async getNotesByAppointmentId(
     @Param('appointmentId') appointmentId: string,
@@ -144,6 +148,7 @@ export class NoteController {
    * Search notes in a branch
    * GET /note/branch/:branchId/search?searchTerm=diagnosis&limit=20
    */
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('branch/:branchId/search')
   async searchNotes(
     @Param('branchId') branchId: string,
