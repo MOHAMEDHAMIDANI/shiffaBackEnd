@@ -932,4 +932,73 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       body: '{{doctorName}} needs you to send the document: {{documentName}}',
     },
   },
+  // ==================== Subscription (platform) ====================
+  'subscription.expiry.warning': {
+    ar: {
+      title: 'اشتراكك ينتهي قريبًا',
+      body: 'ينتهي اشتراك {{planName}} خلال {{daysLeft}} يوم. جدّد الآن لتفادي توقف الخدمة.',
+    },
+    fr: {
+      title: 'Votre abonnement expire bientôt',
+      body: "Votre abonnement {{planName}} expire dans {{daysLeft}} jour(s). Renouvelez-le pour éviter toute interruption.",
+    },
+    en: {
+      title: 'Your subscription ends soon',
+      body: 'Your {{planName}} subscription ends in {{daysLeft}} day(s). Renew now to avoid any interruption.',
+    },
+  },
+  'subscription.expired': {
+    ar: {
+      title: 'انتهى اشتراكك',
+      body: 'انتهى اشتراك {{clinicName}}. جدّد اشتراكك لاستعادة الوصول.',
+    },
+    fr: {
+      title: 'Abonnement expiré',
+      body: "L'abonnement de {{clinicName}} a expiré. Renouvelez-le pour retrouver l'accès.",
+    },
+    en: {
+      title: 'Subscription expired',
+      body: "{{clinicName}}'s subscription has expired. Renew it to restore access.",
+    },
+  },
+  'subscription.renewed': {
+    ar: {
+      title: 'تم تجديد الاشتراك',
+      body: 'تم تأكيد الدفع. اشتراك {{clinicName}} ساري حتى {{endDate}}.',
+    },
+    fr: {
+      title: 'Abonnement renouvelé',
+      body: "Paiement confirmé. L'abonnement de {{clinicName}} est actif jusqu'au {{endDate}}.",
+    },
+    en: {
+      title: 'Subscription renewed',
+      body: "Payment confirmed. {{clinicName}}'s subscription is active until {{endDate}}.",
+    },
+  },
+  'subscription.renewal.rejected': {
+    ar: {
+      title: 'تعذّر تأكيد طلب التجديد',
+      body: 'لم يتم قبول طلب تجديد اشتراك {{clinicName}}: {{reason}}',
+    },
+    fr: {
+      title: 'Demande de renouvellement refusée',
+      body: "La demande de renouvellement de {{clinicName}} n'a pas été validée : {{reason}}",
+    },
+    en: {
+      title: 'Renewal request declined',
+      body: "{{clinicName}}'s renewal request was not confirmed: {{reason}}",
+    },
+  },
+
+  // ==================== Platform admin alerts ====================
+  'admin.application_submitted': {
+    ar: { title: 'طلب انضمام جديد', body: '{{clinicName}} أرسل طلب انضمام.' },
+    fr: { title: "Nouvelle demande d'adhésion", body: "{{clinicName}} a envoyé une demande d'adhésion." },
+    en: { title: 'New join application', body: '{{clinicName}} sent a join application.' },
+  },
+  'admin.renewal_requested': {
+    ar: { title: 'طلب تجديد اشتراك', body: '{{clinicName}} طلب تجديد اشتراكه لمدة {{months}} شهر.' },
+    fr: { title: 'Demande de renouvellement', body: '{{clinicName}} demande un renouvellement de {{months}} mois.' },
+    en: { title: 'Renewal request', body: '{{clinicName}} asked to renew for {{months}} month(s).' },
+  },
 };

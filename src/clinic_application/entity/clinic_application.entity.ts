@@ -72,6 +72,23 @@ export class ClinicApplication {
   })
   status: ClinicApplicationStatus;
 
+  @Column({ type: 'uuid', nullable: true })
+  reviewedById?: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  reviewedAt?: Date | null;
+
+  @Column({ type: 'text', nullable: true })
+  rejectionReason?: string | null;
+
+  /** Owner account created when the application was approved */
+  @Column({ type: 'uuid', nullable: true })
+  createdOwnerId?: string | null;
+
+  /** Facility created when the application was approved */
+  @Column({ type: 'uuid', nullable: true })
+  createdClinicId?: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

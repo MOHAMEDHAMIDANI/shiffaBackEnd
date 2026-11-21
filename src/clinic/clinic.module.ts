@@ -34,6 +34,6 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
   controllers: [ClinicController],
   // PatientAccessService only needs DataSource; provided directly like other modules.
   providers: [ClinicService, ClinicRepository, PatientAccessService],
-  exports: [ClinicRepository],
+  exports: [ClinicRepository, ClinicService],
 })
 export class ClinicModule {}

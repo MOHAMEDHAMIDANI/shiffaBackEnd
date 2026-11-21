@@ -47,6 +47,12 @@ export class NotificationService {
       qb.andWhere('n.category = :category', { category: query.category });
     }
 
+    if (query.categories?.length) {
+      qb.andWhere('n.category IN (:...categories)', {
+        categories: query.categories,
+      });
+    }
+
     if (query.type) {
       qb.andWhere('n.type = :type', { type: query.type });
     }
@@ -111,6 +117,7 @@ export class NotificationService {
   async markAllRead(
     userId: string,
     category?: notification_category,
+    categories?: notification_category[],
   ): Promise<{ affected: number }> {
     const qb = this.repo
       .createQueryBuilder()
@@ -121,6 +128,12 @@ export class NotificationService {
 
     if (category) {
       qb.andWhere('category = :category', { category });
+    }
+    const valid = (categories || []).filter((c) =>
+      Object.values(notification_category).includes(c),
+    );
+    if (valid.length) {
+      qb.andWhere('category IN (:...categories)', { categories: valid });
     }
 
     const result = await qb.execute();

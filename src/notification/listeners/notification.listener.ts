@@ -10,6 +10,7 @@ import {
   NotificationChannel,
   notification_category,
   notification_priority,
+  role_type,
   staff_status,
 } from 'src/common/enum/all.enum';
 import {
@@ -931,7 +932,8 @@ export class NotificationListener {
 
   // ==================== Subscription ====================
 
-  @OnEvent('subscription.*')
+  // '**' — event names have three segments (subscription.expiry.warning)
+  @OnEvent('subscription.**')
   async handleSubscriptionEvent(event: SubscriptionNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);
@@ -968,6 +970,65 @@ export class NotificationListener {
         groupKey: `subscription:${event.clinicId}:${event.eventName}`,
         priority: notification_priority.URGENT,
       });
+    }
+  }
+
+  // ==================== Platform admin alerts ====================
+
+  /**
+   * `admin.alert` { kind, context } — tells every platform admin about
+   * something waiting for them (new join application, renewal request).
+   */
+  @OnEvent('admin.alert')
+  async handleAdminAlert(event: {
+    kind: 'application_submitted' | 'renewal_requested';
+    context: Record<string, any>;
+  }) {
+    if (!event?.kind) return;
+    try {
+      const admins = await this.userRepo.find({
+        where: [
+          { role: role_type.ADMIN, isActive: true },
+          { role: role_type.SUPER_ADMIN, isActive: true },
+        ],
+        select: ['id', 'preferredLanguage'],
+      });
+      if (!admins.length) return;
+
+      const context = { ...event.context };
+      if (!context.clinicName && context.clinicId) {
+        const [row] = await this.userRepo.manager.query(
+          'SELECT name FROM clinic WHERE id = $1',
+          [context.clinicId],
+        );
+        context.clinicName = row?.name ?? '';
+      }
+      const type = `admin.${event.kind}`;
+      for (const admin of admins) {
+        const { title, body } = this.templateService.render(
+          type,
+          admin.preferredLanguage || 'fr',
+          context,
+        );
+        await this.orchestrator.dispatch({
+          type,
+          category: notification_category.SYSTEM_UPDATE,
+          recipientIds: [admin.id],
+          channels: [NotificationChannel.IN_APP],
+          title,
+          message: body,
+          data: {
+            link:
+              event.kind === 'renewal_requested'
+                ? '/Admin/Renewals'
+                : '/Admin/Applications',
+          },
+          groupKey: `admin:${type}`,
+          priority: notification_priority.NORMAL,
+        });
+      }
+    } catch (e) {
+      this.logger.warn(`admin.alert failed: ${(e as Error).message}`);
     }
   }
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Rating } from './rating.entity';
 
 @Injectable()
@@ -37,6 +37,7 @@ export class RatingRepository {
           : 'r.branch_id = :targetId',
         { targetId },
       )
+      .andWhere('r.hidden_at IS NULL')
       .getRawOne();
 
     return {
@@ -55,8 +56,8 @@ export class RatingRepository {
     const [rows, total] = await this.repo.findAndCount({
       where:
         type === 'doctor'
-          ? { doctor: { id: targetId } }
-          : { branch: { id: targetId } },
+          ? { doctor: { id: targetId }, hiddenAt: IsNull() }
+          : { branch: { id: targetId }, hiddenAt: IsNull() },
       relations: ['user'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
@@ -84,7 +85,7 @@ export class RatingRepository {
 
   async findByBranch(branchId: string) {
     return await this.repo.find({
-      where: { branch: { id: branchId } },
+      where: { branch: { id: branchId }, hiddenAt: IsNull() },
       relations: ['user'],
       order: { createdAt: 'DESC' },
     });

@@ -1,5 +1,5 @@
 import { IsOptional, IsEnum, IsString, IsBoolean, IsInt, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ArticleCategory } from '../entity/health-article.entity';
 
 export class QueryHealthArticleDto {
@@ -20,7 +20,8 @@ export class QueryHealthArticleDto {
   tag?: string;
 
   @IsOptional()
-  @Type(() => Boolean)
+  // Query strings: "false" must stay false (Boolean("false") is true)
+  @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   isPublished?: boolean;
 
