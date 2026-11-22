@@ -291,7 +291,8 @@ export class RadiologyBookingController {
     return {
       id: center.id,
       name: center.name,
-      onlineBooking: exams.length > 0 && schedule.length > 0,
+      // a hospital's radiology takes tickets, not appointments
+      onlineBooking: !center.inHospital && exams.length > 0 && schedule.length > 0,
       hours: [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([dayOfWeek, h]) => ({ dayOfWeek, ...h })),
       modalities: [...new Set((schedule as any[]).map((r) => r.modality))],
       conventions: (conventions as any[]).map((c) => ({ name: c.name, type: c.type })),

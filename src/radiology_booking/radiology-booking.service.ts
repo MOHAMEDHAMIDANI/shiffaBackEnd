@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   BadRequestException,
   ConflictException,
@@ -77,6 +78,7 @@ export class RadiologyBookingService {
     private readonly dataSource: DataSource,
     private readonly events: EventEmitter2,
     private readonly billingSvc: RadiologyBillingService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   // ─── Center ──────────────────────────────────────────────────────────────
@@ -84,13 +86,14 @@ export class RadiologyBookingService {
   async getCenter(clinicId: string) {
     const rows = await this.dataSource.query(
       `SELECT c.id, c.name, c.facility_type AS "facilityType",
-              (SELECT b.id FROM clinic_branch b WHERE b.clinic_id = c.id ORDER BY b."isMainBranch" DESC NULLS LAST LIMIT 1) AS "branchId"
-       FROM clinic c WHERE c.id = $1`,
+              (SELECT b.id FROM clinic_branch b WHERE b.clinic_id = c.id ORDER BY b."isMainBranch" DESC NULLS LAST LIMIT 1) AS "branchId",
+              (p.facility_type = 'HOSPITAL') AS "inHospital"
+       FROM clinic c LEFT JOIN clinic p ON p.id = c.parent_clinic_id WHERE c.id = $1`,
       [clinicId],
     );
     const c = rows?.[0];
     if (!c) throw new NotFoundException('Center not found');
-    return c as { id: string; name: string; facilityType: string; branchId: string | null };
+    return c as { id: string; name: string; facilityType: string; branchId: string | null; inHospital: boolean };
   }
 
   /** Radiology centers taking online bookings (patient search). */
@@ -106,7 +109,8 @@ export class RadiologyBookingService {
     const rows: any[] = await this.dataSource.query(
       `SELECT c.id, c.name, c.subdomain, b.id AS "branchId", b.address, b.commune, b.wilaya,
               p.name AS "parentName", p.subdomain AS "parentSubdomain",
-              (EXISTS (SELECT 1 FROM radiology_exam e WHERE e.clinic_id = c.id AND e.is_active AND e.online_bookable)
+              (p.facility_type IS DISTINCT FROM 'HOSPITAL'
+               AND EXISTS (SELECT 1 FROM radiology_exam e WHERE e.clinic_id = c.id AND e.is_active AND e.online_bookable)
                AND EXISTS (SELECT 1 FROM radiology_exam_schedule s WHERE s.clinic_id = c.id)) AS "onlineBooking"
          FROM clinic c
          LEFT JOIN clinic p ON p.id = c.parent_clinic_id
@@ -225,6 +229,7 @@ export class RadiologyBookingService {
   async getSlots(clinicId: string, examId: string, day: string): Promise<ExamSlot[]> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new BadRequestException('date must be YYYY-MM-DD');
     const exam = await this.getExam(clinicId, examId);
+    if ((await this.availability.closure({ clinicId }, day)).closed) return [];
     const dow = atLocal(day, '12:00').getDay();
     const windows = await this.scheduleRepo.find({ where: { clinicId, modality: exam.modality, dayOfWeek: dow } });
     if (!windows.length) return [];
@@ -286,6 +291,13 @@ export class RadiologyBookingService {
     const start = new Date(dto.slotStart);
     if (isNaN(start.getTime())) throw new BadRequestException('Invalid slot');
     const center = await this.getCenter(clinicId);
+    if (center.inHospital) {
+      throw new BadRequestException({
+        code: 'HOSPITAL_NO_APPOINTMENTS',
+        message: 'Hospitals work with tickets: take a ticket for the service instead',
+      });
+    }
+    await this.availability.assertOpen({ clinicId, branchId: center.branchId }, localDay(start));
 
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();

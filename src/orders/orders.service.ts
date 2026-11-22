@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { v4 as uuidv4 } from 'uuid';
 import * as crypto from 'crypto';
 import {
@@ -75,6 +76,7 @@ export class OrdersService implements OnModuleInit {
     private readonly messageService: MessageService,
     private readonly eventEmitter: EventEmitter2,
     private readonly signing: DocumentSigningService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   async onModuleInit() {
@@ -117,6 +119,16 @@ export class OrdersService implements OnModuleInit {
     data: Partial<AncillaryOrderEntity>,
     detail?: any,
   ): Promise<AncillaryOrderEntity> {
+    // A request is never sent to a facility that is closed (vacation, suspended…)
+    if (
+      data.destinationClinicId &&
+      data.destinationMode !== destination_mode.EXTERNAL &&
+      data.destinationMode !== destination_mode.PATIENT
+    ) {
+      const when = data.scheduledFor && new Date(data.scheduledFor) > new Date() ? new Date(data.scheduledFor) : new Date();
+      await this.availability.assertOpen({ clinicId: data.destinationClinicId }, when);
+    }
+
     // Generate accession number
     data.accessionNumber = this.generateAccessionNumber(data.type);
 

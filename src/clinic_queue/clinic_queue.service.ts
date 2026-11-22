@@ -1,7 +1,9 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Logger,
   ConflictException,
 } from '@nestjs/common';
@@ -55,6 +57,7 @@ export class ClinicQueueService {
     private readonly patientResolver: PatientResolverService,
     private readonly dataSource: DataSource,
     private readonly hours: QueueHoursService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   /** Last time the hours sync ran — transitions happen when a boundary is crossed since then. */
@@ -171,6 +174,20 @@ export class ClinicQueueService {
 
     for (const { branch, doctorId } of owners) {
       try {
+        const closedToday = await this.availability.closure(
+          { clinicId: branch.clinicId, branchId: branch.id, doctorId },
+          t.date,
+        );
+        if (closedToday.closed) {
+          const open = doctorId
+            ? await this.queueRepo.findSessionByDoctorBranchDate(doctorId, branch.id, t.date)
+            : await this.queueRepo.findSharedSessionOfDay(branch.id, t.date);
+          if (open && (open.status === queue_session_status.OPEN || open.status === queue_session_status.PAUSED)) {
+            await this.closeQueue(open.id);
+            stats.closed++;
+          }
+          continue;
+        }
         const windows = await this.windowsToday(branch, doctorId, t.weekday, t.date);
         const phaseNow = phaseOf(windows, t.hhmm);
         const phasePrev = prev.date === t.date ? phaseOf(windows, prev.hhmm) : windows.length ? 'before' : 'off';
@@ -263,9 +280,16 @@ export class ClinicQueueService {
       expectedAt = `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
     }
 
+    const closedToday = isToday
+      ? null
+      : await this.availability.closure({ clinicId: branch.clinicId, branchId: branch.id, doctorId: owner }, t.date);
     return {
       date: target.date,
       isToday,
+      /** why today is skipped (vacation, holiday, leave), when it is */
+      closedToday: closedToday?.closed
+        ? { reason: closedToday.reason, until: closedToday.until ?? null, kind: closedToday.kind ?? null }
+        : null,
       /** open | not_open_yet | on_break */
       state: target.phase === 'in' && isToday ? 'open' : target.phase === 'gap' && isToday ? 'on_break' : 'not_open_yet',
       windows,
@@ -297,6 +321,12 @@ export class ClinicQueueService {
     // anyDoctor: reception calls the next patient without giving him to anyone
     // (even when the caller is also a doctor).
     const myDoctorId = doctorId || (anyDoctor ? null : await this.doctorIdOfUser(callerUserId));
+    if (myDoctorId) {
+      const leave = await this.availability.closure({ branchId, doctorId: myDoctorId });
+      if (leave.closed && leave.reason === 'DOCTOR_ON_LEAVE') {
+        throw new ForbiddenException({ code: 'DOCTOR_ON_LEAVE', until: leave.until ?? null, message: 'You are on leave' });
+      }
+    }
     const session = await this.getOrOpenBranchSession(branchId, callerUserId);
     if (session.status !== queue_session_status.OPEN) {
       throw new BadRequestException('Queue session is not open');
@@ -625,6 +655,15 @@ export class ClinicQueueService {
     if (session.status === queue_session_status.CLOSED) {
       throw new BadRequestException({ code: 'QUEUE_CLOSED', message: 'Queue session is closed' });
     }
+    await this.availability.assertOpen(
+      {
+        clinicId: session.clinicId,
+        branchId: session.branchId,
+        doctorId: session.doctorId || null,
+        serviceId: (session as any).serviceId || null,
+      },
+      String(session.date).slice(0, 10),
+    );
 
     const branch = await this.branchRepo.findOne({
       where: { id: session.branchId },

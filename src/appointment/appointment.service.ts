@@ -1,3 +1,5 @@
+import { AvailabilityService, addIsoDays, closedMessage } from 'src/working_hours/availability.service';
+import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { isSharedBranch } from 'src/clinic_branch/scheduling-mode';
 import { PatientAccessService } from 'src/patient/patient-access.service';
@@ -118,6 +120,7 @@ export class AppointmentService {
     private readonly eventEmitter: EventEmitter2,
     private readonly patientResolver: PatientResolverService,
     private readonly patientAccess: PatientAccessService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   /**
@@ -202,6 +205,53 @@ export class AppointmentService {
     }
   }
 
+  /**
+   * Can this slot still be booked? Facility / doctor closures (vacation,
+   * approved leave, suspension) always apply; for a patient booking online
+   * the branch's online-booking switch and booking horizon apply too.
+   * Returns an HTTP error body, or null when the slot can be booked.
+   */
+  private async slotBookingBlock(
+    slotId: string,
+    opts: { byPatient: boolean },
+  ): Promise<{ status: number; body: any } | null> {
+    const [row] = await this.dataSource.query(
+      `SELECT COALESCE(s.clinic_id, d.clinic_id) AS "clinicId", COALESCE(s.branch_id, d.branch_id) AS "branchId",
+              COALESCE(s.doctor_id, d.doctor_id) AS "doctorId", to_char(d.date, 'YYYY-MM-DD') AS date,
+              b."appointmentPreferences" AS prefs
+         FROM appointment_slot s
+         JOIN appointment_day d ON d.id = s.appointment_day_id
+         LEFT JOIN clinic_branch b ON b.id = COALESCE(s.branch_id, d.branch_id)
+        WHERE s.id = $1`,
+      [slotId],
+    );
+    if (!row) return null; // the booking itself answers "slot not found"
+    const closed = await this.availability.closure(
+      { clinicId: row.clinicId, branchId: row.branchId, doctorId: row.doctorId },
+      row.date,
+    );
+    if (closed.closed) {
+      return { status: 409, body: { code: closed.reason, until: closed.until ?? null, message: closedMessage(closed) } };
+    }
+    if (opts.byPatient) {
+      const prefs = row.prefs || {};
+      if (prefs.onlineBookingEnabled === false) {
+        return { status: 409, body: { code: 'ONLINE_BOOKING_DISABLED', message: 'This facility does not take online bookings' } };
+      }
+      const horizon = Number(prefs.advanceBookingDays) || 0;
+      if (horizon > 0) {
+        const limit = addIsoDays(algeriaNow().date, horizon);
+        if (row.date > limit) {
+          return {
+            status: 409,
+            body: { code: 'BOOKING_TOO_FAR', days: horizon, message: `Appointments can be booked ${horizon} days ahead at most` },
+          };
+        }
+      }
+    }
+    return null;
+  }
+
   async userBookAppointment(
     bookAppointmentDto: BookAppointmentDto,
     req: Request,
@@ -245,6 +295,9 @@ export class AppointmentService {
       if (!isStaffBooking && !patient) {
         throw new BadRequestException('Patient profile not found for user');
       }
+
+      const block = await this.slotBookingBlock(bookAppointmentDto.slotId, { byPatient: !isStaffOrDoctor });
+      if (block) return res.status(block.status).send(block.body);
 
       // ── These will be populated after the transaction for post-tx work ──
       let slotDate: Date;
@@ -914,6 +967,8 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
+      const block = await this.slotBookingBlock(newSlotId, { byPatient: true });
+      if (block) return res.status(block.status).send(block.body);
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) {
         return res.status(404).send({ message: 'User not found' });
@@ -1440,6 +1495,10 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
+      const closed = await this.availability.closure({ clinicId, branchId, doctorId }, date);
+      if (closed.closed) {
+        return res.send({ slots: [], date, closed: { reason: closed.reason, until: closed.until ?? null, kind: closed.kind ?? null } });
+      }
       // A branch running one book for the facility: always its shared slots
       // (a doctor's own page must not reopen per-doctor slots).
       if (doctorId && branchId) {
@@ -1462,9 +1521,8 @@ export class AppointmentService {
             branchId,
           );
         if (!createdDay) {
-          return res
-            .status(500)
-            .send({ message: 'Failed to create appointment day' });
+          // not a working day (weekly hours)
+          return res.send({ slots: [], date, closed: { reason: 'OFF_DAY', until: null, kind: null } });
         }
         const slots = await this.appointmentSlotRepository.findSlotsByDay(
           createdDay.id,
@@ -1515,6 +1573,8 @@ export class AppointmentService {
 
   async guestBookAppointment(dto: GuestBookAppointmentDto, res: Response) {
     let appointment = null;
+    const block = await this.slotBookingBlock(dto.slotId, { byPatient: true });
+    if (block) return res.status(block.status).send(block.body);
     try {
       appointment = await this.dataSource.transaction(
         'SERIALIZABLE',
@@ -1529,6 +1589,7 @@ export class AppointmentService {
           if (!slot) {
             throw new Error('Slot not found');
           }
+          if (slot.isBlocked) throw new Error('Slot is blocked');
           if (slot.isBooked || slot.status !== appointment_status.AVAILABLE) {
             throw new Error('Slot is no longer available');
           }
@@ -1573,6 +1634,7 @@ export class AppointmentService {
             .set({ isBooked: true, status: appointment_status.BOOKED })
             .where('id = :id', { id: dto.slotId })
             .andWhere('isBooked = :isBooked', { isBooked: false })
+            .andWhere('isBlocked = :isBlocked', { isBlocked: false })
             .execute();
 
           // Create appointment with guest fields (no userId)
@@ -1910,6 +1972,99 @@ export class AppointmentService {
   // DOCTOR-INITIATED CANCEL & RESCHEDULE
   // ==========================================
 
+  /**
+   * Cancel an appointment for the patient: frees the slot, refreshes the
+   * calendar cache, and notifies the patient (in-app + SMS). Used by the
+   * doctor cancel and by closures / approved leave (cancelledBy SYSTEM).
+   */
+  async cancelAndNotify(
+    appointment: AppointmentEntity,
+    reason: string,
+    cancelledBy: 'DOCTOR' | 'SYSTEM' = 'DOCTOR',
+  ): Promise<void> {
+      await this.dataSource.transaction(async (manager) => {
+        // Cancel the appointment
+        await manager.update(AppointmentEntity, { id: appointment.id }, {
+          status: appointment_status.CANCELLED,
+          userId: null,
+          guestName: null,
+          guestPhone: null,
+          notes: null,
+          symptoms: null,
+          statusChangedAt: new Date(),
+          rescheduledReason: reason,
+        } as any);
+
+        // Free the slot
+        if (appointment.slotId) {
+          await manager
+            .createQueryBuilder()
+            .update(AppointmentSlotEntity)
+            .set({
+              isBooked: false,
+              userId: null,
+              status: appointment_status.AVAILABLE,
+            })
+            .where('id = :id', { id: appointment.slotId })
+            .execute();
+        }
+      });
+
+      // Invalidate calendar cache
+      await this.invalidateCacheForAppointment(appointment);
+
+      // Emit events
+      this.events.emitCancelled({
+        appointmentId: appointment.id,
+        userId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+      });
+
+      const appointmentWithRelations = await this.dataSource.manager.findOne(
+        AppointmentEntity,
+        {
+          where: { id: appointment.id },
+          relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
+        },
+      );
+
+      let doctorName = '';
+      let formattedDate = '';
+      if (appointmentWithRelations) {
+        if (appointmentWithRelations.doctor?.user) {
+          doctorName =
+            `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
+        }
+        if (appointmentWithRelations.slot?.appointmentDay?.date) {
+          formattedDate =
+            typeof appointmentWithRelations.slot.appointmentDay.date ===
+            'string'
+              ? appointmentWithRelations.slot.appointmentDay.date
+              : new Date(appointmentWithRelations.slot.appointmentDay.date)
+                  .toISOString()
+                  .split('T')[0];
+        }
+      }
+
+      this.eventEmitter.emit('appointment.cancelled', {
+        eventName: 'appointment.cancelled',
+        appointmentId: appointment.id,
+        patientId: appointment.userId,
+        doctorId: appointment.doctorId,
+        clinicId: appointment.clinicId,
+        branchId: appointmentWithRelations?.slot?.branchId || undefined,
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+        context: {
+          doctorName,
+          date: formattedDate,
+          cancelledBy,
+          reason: reason,
+        },
+        data: { appointmentId: appointment.id },
+      });
+  }
+
   async doctorCancelAppointment(
     id: string,
     reason: string | undefined,
@@ -1957,87 +2112,7 @@ export class AppointmentService {
         });
       }
 
-      await this.dataSource.transaction(async (manager) => {
-        // Cancel the appointment
-        await manager.update(AppointmentEntity, { id }, {
-          status: appointment_status.CANCELLED,
-          userId: null,
-          guestName: null,
-          guestPhone: null,
-          notes: null,
-          symptoms: null,
-          statusChangedAt: new Date(),
-          rescheduledReason: reason || 'Cancelled by doctor',
-        } as any);
-
-        // Free the slot
-        if (appointment.slotId) {
-          await manager
-            .createQueryBuilder()
-            .update(AppointmentSlotEntity)
-            .set({
-              isBooked: false,
-              userId: null,
-              status: appointment_status.AVAILABLE,
-            })
-            .where('id = :id', { id: appointment.slotId })
-            .execute();
-        }
-      });
-
-      // Invalidate calendar cache
-      await this.invalidateCacheForAppointment(appointment);
-
-      // Emit events
-      this.events.emitCancelled({
-        appointmentId: id,
-        userId: appointment.userId,
-        doctorId: appointment.doctorId,
-        clinicId: appointment.clinicId,
-      });
-
-      const appointmentWithRelations = await this.dataSource.manager.findOne(
-        AppointmentEntity,
-        {
-          where: { id },
-          relations: ['doctor', 'doctor.user', 'slot', 'slot.appointmentDay'],
-        },
-      );
-
-      let doctorName = '';
-      let formattedDate = '';
-      if (appointmentWithRelations) {
-        if (appointmentWithRelations.doctor?.user) {
-          doctorName =
-            `${appointmentWithRelations.doctor.user.firstName || ''} ${appointmentWithRelations.doctor.user.lastName || ''}`.trim();
-        }
-        if (appointmentWithRelations.slot?.appointmentDay?.date) {
-          formattedDate =
-            typeof appointmentWithRelations.slot.appointmentDay.date ===
-            'string'
-              ? appointmentWithRelations.slot.appointmentDay.date
-              : new Date(appointmentWithRelations.slot.appointmentDay.date)
-                  .toISOString()
-                  .split('T')[0];
-        }
-      }
-
-      this.eventEmitter.emit('appointment.cancelled', {
-        eventName: 'appointment.cancelled',
-        appointmentId: id,
-        patientId: appointment.userId,
-        doctorId: appointment.doctorId,
-        clinicId: appointment.clinicId,
-        branchId: appointmentWithRelations?.slot?.branchId || undefined,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
-        context: {
-          doctorName,
-          date: formattedDate,
-          cancelledBy: 'DOCTOR',
-          reason: reason || 'Cancelled by doctor',
-        },
-        data: { appointmentId: id },
-      });
+      await this.cancelAndNotify(appointment, reason || 'Cancelled by doctor', 'DOCTOR');
 
       return res.send({
         message: 'Appointment cancelled by doctor successfully',
@@ -2059,6 +2134,8 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
+      const block = await this.slotBookingBlock(newSlotId, { byPatient: false });
+      if (block) return res.status(block.status).send(block.body);
       const role = String((req.user as any)?.role || '');
       const isPrivileged = [
         'CLINIC_OWNER',

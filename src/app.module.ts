@@ -85,6 +85,7 @@ import { OnboardingModule } from './onboarding/onboarding.module';
 import { StorageModule } from './storage/storage.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
+import { FacilityTypeGuard } from './common/guards/facility-type.guard';
 import { AuthGuard } from './auth/auth.guard';
 import { SecurityAuditGuard } from './common/guards/security-audit.guard';
 // import Redis from 'ioredis'; // COMMENTED OUT
@@ -97,6 +98,7 @@ import { PdfThemeModule } from './common/pdf/pdf-theme.module';
 // (The old PharmacyModule was removed; the new ./pharmacy module is the XpertPharm-style back office.)
 // import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
+import { FacilityClosureModule } from './facility_closure/facility-closure.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
 import { CommunityRequestModule } from './community_request/community-request.module';
@@ -203,6 +205,7 @@ import { OrdersModule } from './orders/orders.module';
     // LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
     // LaboratoryModule,
     HospitalModule,
+    FacilityClosureModule,
     ServiceRequestModule,
     VitalsModule,
     CommunityRequestModule,
@@ -242,6 +245,11 @@ import { OrdersModule } from './orders/orders.module';
     {
       provide: APP_GUARD,
       useClass: SubscriptionPlanGuard,
+    },
+    {
+      // @RequireFacilityType(...) — e.g. beds / inpatient are hospital-only
+      provide: APP_GUARD,
+      useClass: FacilityTypeGuard,
     },
     {
       provide: APP_GUARD,

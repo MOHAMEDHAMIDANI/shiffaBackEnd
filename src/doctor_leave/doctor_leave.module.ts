@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
+import { FacilityClosureModule } from 'src/facility_closure/facility-closure.module';
 import { DoctorLeaveController } from './doctor_leave.controller';
 import { DoctorLeaveService } from './doctor_leave.service';
 import { DoctorLeaveRepository } from './doctor_leave.repository';
@@ -37,6 +38,7 @@ import { LeaveConflictRepository } from './repositories/leave_conflict.repositor
     DoctorBranchAssociationModule,
     ClinicStaffModule,
     ClinicBranchModule,
+    forwardRef(() => FacilityClosureModule),
   ],
   controllers: [DoctorLeaveController],
   providers: [

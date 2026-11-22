@@ -55,7 +55,7 @@ describe('PatientRxService.sendFromDoctor (consultation -> chosen pharmacy)', ()
   const build = (rx: any) => {
     const findOne = jest.fn().mockResolvedValue(rx);
     const dataSource = { getRepository: () => ({ findOne }) } as any;
-    const svc = new PatientRxService(dataSource, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new PatientRxService(dataSource, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, { assertOpen: async () => undefined } as any);
     return svc;
   };
 

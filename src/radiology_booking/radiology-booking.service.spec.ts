@@ -23,7 +23,7 @@ function make(windows: any[], busy: Array<{ hhmm: string; duration?: number }>, 
       }),
   };
   const none: any = {};
-  return new RadiologyBookingService(examRepo, scheduleRepo, none, none, none, none, none, none, dataSource, none, none);
+  return new RadiologyBookingService(examRepo, scheduleRepo, none, none, none, none, none, none, dataSource, none, none, { closure: async () => ({ closed: false }) } as any);
 }
 
 const hhmm = (iso: string) => {
