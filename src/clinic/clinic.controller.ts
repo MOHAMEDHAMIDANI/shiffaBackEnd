@@ -1,3 +1,4 @@
+import { Scope } from 'src/common/scope/scope.decorator';
 import {
   BadRequestException,
   ForbiddenException,
@@ -84,6 +85,7 @@ export class ClinicController {
 
   @Get('child-facilities/:parentClinicId')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  @Scope({ kind: 'clinic', key: 'parentClinicId' })
   getChildFacilities(
     @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
     parentClinicId: string,

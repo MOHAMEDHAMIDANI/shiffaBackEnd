@@ -9,6 +9,9 @@ export const SCOPE_KEY = 'facilityScope';
 export type ScopeKind =
   | 'clinic' // a clinic id OR a branch id
   | 'department'
+  | 'service_member' // → its service (department)
+  | 'facility_closure'
+  | 'queue_target' // a hospital service id, or an internal lab / radiology clinic id
   | 'ward'
   | 'room'
   | 'bed'
