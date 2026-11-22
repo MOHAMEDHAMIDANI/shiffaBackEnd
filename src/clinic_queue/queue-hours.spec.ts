@@ -12,9 +12,10 @@ const algeria = (date: string, hhmm: string) => {
 const branch: any = { id: 'b1', clinicId: 'c1', schedulingMode: 'SHARED', openDays: ['lun', 'mar', 'mer', 'jeu', 'dim'], openingTime: '08:00', closingTime: '16:00' };
 
 describe('QueueHoursService.ticketDay (tickets any time)', () => {
-  const svc = new QueueHoursService({
-    context: async () => ({ branch, doctorId: null, rows: [], queueSchedule: null }),
-  } as any);
+  const svc = new QueueHoursService(
+    { context: async () => ({ branch, doctorId: null, rows: [], queueSchedule: null }) } as any,
+    { closedDates: async () => new Set<string>() } as any,
+  );
 
   it('before opening → today (waits for the opening)', async () => {
     const r = await svc.ticketDay(branch, null, algeria('2026-11-23', '03:00'));
@@ -60,6 +61,7 @@ describe('ClinicQueueService.syncQueuesWithHours (open / pause / close at the bo
       {} as any,
       { query: jest.fn(async () => []) } as any,
       hours,
+      { closure: jest.fn(async () => ({ closed: false })) } as any,
     );
     const pause = jest.spyOn(svc, 'pauseQueue').mockResolvedValue({} as any);
     const close = jest.spyOn(svc, 'closeQueue').mockResolvedValue({} as any);
@@ -101,5 +103,45 @@ describe('ClinicQueueService.syncQueuesWithHours (open / pause / close at the bo
     await svc.syncQueuesWithHours(algeria('2026-11-23', '14:00'));
     expect(queueRepo.updateSession).not.toHaveBeenCalled();
     expect(queueRepo.findOrCreateBranchSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('closures (vacation / holidays / leave) and queues', () => {
+  it('a ticket taken during a closure goes to the first open day after it', async () => {
+    const svc = new QueueHoursService(
+      { context: async () => ({ branch, doctorId: null, rows: [], queueSchedule: null }) } as any,
+      { closedDates: async () => new Set(['2026-11-23', '2026-11-24']) } as any,
+    );
+    // Monday 10:00 during a 2-day closure → Wednesday
+    expect((await svc.ticketDay(branch, null, algeria('2026-11-23', '10:00'))).date).toBe('2026-11-25');
+  });
+
+  it('the hours sync never opens a closed queue, and closes one still open', async () => {
+    const session = { id: 's1', status: queue_session_status.OPEN, openedAt: new Date() };
+    const queueRepo: any = {
+      findSharedSessionOfDay: jest.fn(async () => session),
+      findSessionByDoctorBranchDate: jest.fn(async () => null),
+      findOrCreateBranchSession: jest.fn(),
+      updateSession: jest.fn(),
+    };
+    const svc = new ClinicQueueService(
+      queueRepo,
+      { publishQueue: jest.fn() } as any,
+      { emit: jest.fn() } as any,
+      {} as any,
+      { find: jest.fn(async () => [branch]) } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { query: jest.fn(async () => []) } as any,
+      { windowsFor: jest.fn(async () => [{ start: '08:00', end: '16:00' }]) } as any,
+      { closure: jest.fn(async () => ({ closed: true, reason: 'FACILITY_CLOSED', until: '2026-11-30' })) } as any,
+    );
+    const close = jest.spyOn(svc, 'closeQueue').mockResolvedValue({} as any);
+    await svc.syncQueuesWithHours(algeria('2026-11-23', '08:00'));
+    expect(close).toHaveBeenCalledWith('s1');
+    expect(queueRepo.findOrCreateBranchSession).not.toHaveBeenCalled();
+    expect(queueRepo.updateSession).not.toHaveBeenCalled();
   });
 });

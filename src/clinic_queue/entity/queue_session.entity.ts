@@ -40,6 +40,11 @@ export class QueueSessionEntity {
   @Column({ type: 'varchar', length: 20, name: 'owner_type', default: 'DOCTOR' })
   ownerType: string;
 
+  /** owner_type 'SERVICE': the hospital service (department row) this daily queue belongs to. */
+  @Index()
+  @Column({ name: 'service_id', type: 'uuid', nullable: true })
+  serviceId: string | null;
+
   @ManyToOne(() => ClinicBranchEntity)
   @JoinColumn({ name: 'branch_id' })
   branch: ClinicBranchEntity;

@@ -15,6 +15,8 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { PrescriptionModule } from 'src/prescription/prescription.module';
 import { VisitModule } from 'src/visit/visit.module';
 import { ClinicQueueController } from './clinic_queue.controller';
+import { ServiceQueueController } from './service-queue.controller';
+import { ServiceQueueService } from './service-queue.service';
 import { ClinicQueueService } from './clinic_queue.service';
 import { QueueHoursService } from './queue-hours.service';
 import { QueuePriorityService } from './queue_priority.service';
@@ -48,9 +50,10 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
     forwardRef(() => VisitModule),
     PatientResolverModule,
   ],
-  controllers: [ClinicQueueController],
+  controllers: [ClinicQueueController, ServiceQueueController],
   providers: [
     ClinicQueueService,
+    ServiceQueueService,
     QueueHoursService,
     QueuePriorityService,
     QueueAnalyticsService,

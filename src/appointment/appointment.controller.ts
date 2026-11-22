@@ -1,3 +1,4 @@
+import { NoHospitalAppointmentsGuard } from './no-hospital-appointments.guard';
 import {
   Body,
   Controller,
@@ -48,6 +49,7 @@ export class AppointmentController {
 
   @Post('book-appointment')
   @UseGuards(AuthGuard)
+  @UseGuards(NoHospitalAppointmentsGuard)
   async userBookAppointment(
     @Body() bookAppointmentDto: BookAppointmentDto,
     @Req() req: Request,
@@ -147,6 +149,7 @@ export class AppointmentController {
   // Public endpoint — no AuthGuard. Rate-limit via @Throttle once ThrottlerModule is added.
   @Post('guest-book')
   @Public()
+  @UseGuards(NoHospitalAppointmentsGuard)
   // @Throttle({ default: { limit: 5, ttl: 60000 } })
   async guestBookAppointment(
     @Body() dto: GuestBookAppointmentDto,
@@ -223,6 +226,7 @@ export class AppointmentController {
 
   @Post('recurring')
   @UseGuards(AuthGuard)
+  @UseGuards(NoHospitalAppointmentsGuard)
   async createRecurringAppointment(
     @Body() createRecurringPatternDto: CreateRecurringPatternDto,
     @Req() req?: Request,
