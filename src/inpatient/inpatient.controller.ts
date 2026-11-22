@@ -1,3 +1,5 @@
+import { RequireFacilityType } from 'src/common/guards/facility-type.guard';
+import { FacilityType } from 'src/common/enum/all.enum';
 import {
   Controller,
   Get,
@@ -21,6 +23,7 @@ import {
   AdmitPatientDto,
   UpdateInpatientDto,
   AddDailyNoteDto,
+  TransferBedDto,
 } from './dto/inpatient.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserClinicId, GetUserId } from 'src/common/decorators';
@@ -29,12 +32,14 @@ import { RequireFeature } from 'src/common/decorators/require-feature.decorator'
 @ApiTags('Inpatient')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
-@RequireFeature('inpatient')
 @Controller('inpatient')
 export class InpatientController {
   constructor(private readonly inpatientService: InpatientService) {}
 
   @Scope({ kind: 'clinic', in: 'context' })
+  // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
+  @RequireFacilityType(FacilityType.HOSPITAL)
+  @RequireFeature('inpatient')
   @Post('admit')
   admit(
     @GetUserClinicId() clinicId: string,
@@ -73,6 +78,9 @@ export class InpatientController {
   }
 
   @Scope({ kind: 'clinic', in: 'context' })
+  // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
+  @RequireFacilityType(FacilityType.HOSPITAL)
+  @RequireFeature('inpatient')
   @Patch(':id')
   update(
     @GetUserClinicId() clinicId: string,
@@ -84,6 +92,9 @@ export class InpatientController {
   }
 
   @Scope({ kind: 'clinic', in: 'context' })
+  // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
+  @RequireFacilityType(FacilityType.HOSPITAL)
+  @RequireFeature('inpatient')
   @Post(':id/daily-note')
   addDailyNote(
     @GetUserClinicId() clinicId: string,
@@ -95,6 +106,24 @@ export class InpatientController {
   }
 
   @Scope({ kind: 'clinic', in: 'context' })
+  // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
+  @RequireFacilityType(FacilityType.HOSPITAL)
+  @RequireFeature('inpatient')
+  @Post(':id/transfer')
+  @HttpCode(HttpStatus.OK)
+  transfer(
+    @GetUserClinicId() clinicId: string,
+    @GetUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TransferBedDto,
+  ) {
+    return this.inpatientService.transfer(clinicId, id, userId, dto);
+  }
+
+  @Scope({ kind: 'clinic', in: 'context' })
+  // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
+  @RequireFacilityType(FacilityType.HOSPITAL)
+  @RequireFeature('inpatient')
   @Post(':id/discharge')
   @HttpCode(HttpStatus.OK)
   discharge(

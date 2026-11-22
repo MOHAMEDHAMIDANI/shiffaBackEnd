@@ -108,7 +108,6 @@ export const PLAN_TIER_DEFAULTS: Record<
     features: on(
       ...CARE,
       'online_consultancy',
-      'inpatient',
       ...ORDERS,
       'staff_management',
       'billing',
@@ -118,13 +117,14 @@ export const PLAN_TIER_DEFAULTS: Record<
     ),
   },
   // A hospital's internal pharmacy and imaging departments run on its plan.
+  // Beds / inpatient are hospital-only; hospitals work with tickets, not appointments.
   [SubscriptionPlanTier.HOSPITAL]: {
     maxDoctors: 50,
     maxBranches: 5,
     maxPharmacies: 1,
     maxLaboratories: 2,
     maxRadiologies: 1,
-    features: on(...PLAN_FEATURE_KEYS),
+    features: on(...PLAN_FEATURE_KEYS.filter((k) => k !== 'appointments')),
   },
   [SubscriptionPlanTier.PHARMACY]: {
     maxDoctors: 0,

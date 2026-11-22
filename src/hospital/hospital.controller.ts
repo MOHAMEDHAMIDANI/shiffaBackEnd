@@ -1,7 +1,11 @@
+import { RequireFacilityType } from 'src/common/guards/facility-type.guard';
+import { FacilityType } from 'src/common/enum/all.enum';
 import { Controller, Get, Post, Put, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Scope } from 'src/common/scope/scope.decorator';
 import { HospitalService } from './hospital.service';
+import { AssignBedDto, AssignBedNewPatientDto } from './dto/bed.dto';
+import { GetUserId } from 'src/common/decorators/user.decorator';
 
 import { ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
@@ -10,6 +14,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 @Controller('hospital')
 @UseGuards(RolesGuard)
 @Roles(...ALL_CLINIC_ROLES)
+@RequireFacilityType(FacilityType.HOSPITAL)
 @RequireFeature('inpatient')
 export class HospitalController {
   constructor(private readonly hospitalService: HospitalService) {}
@@ -158,20 +163,20 @@ export class HospitalController {
 
   @Scope({ kind: 'bed', in: 'body', key: 'bedId' })
   @Post('bed/assign')
-  async assignBed(@Body() body: any) {
-    return this.hospitalService.assignBed(body);
+  async assignBed(@Body() body: AssignBedDto, @GetUserId() userId: string) {
+    return this.hospitalService.assignBed({ ...body, assignedById: userId });
   }
 
   @Scope({ kind: 'bed', in: 'body', key: 'bedId' }, { kind: 'clinic', in: 'body', key: 'clinicId' })
   @Post('bed/assign-with-new-patient')
-  async assignBedWithNewPatient(@Body() body: any) {
-    return this.hospitalService.assignBedWithNewPatient(body);
+  async assignBedWithNewPatient(@Body() body: AssignBedNewPatientDto, @GetUserId() userId: string) {
+    return this.hospitalService.assignBedWithNewPatient({ ...body, assignedById: userId });
   }
 
   @Scope({ kind: 'bed_assignment', key: 'assignmentId' })
   @Put('bed/discharge/:assignmentId')
-  async dischargeBed(@Param('assignmentId') assignmentId: string) {
-    return this.hospitalService.dischargeBed(assignmentId);
+  async dischargeBed(@Param('assignmentId') assignmentId: string, @GetUserId() userId: string) {
+    return this.hospitalService.dischargeBed(assignmentId, userId);
   }
 
   @Scope({ kind: 'clinic' })
@@ -187,6 +192,9 @@ export class HospitalController {
   }
 
   @Scope({ kind: 'clinic', in: 'query', key: 'clinicId' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
+  // A patient's past stays are readable in any facility (clinics keep their old history)
+  @RequireFacilityType()
+  @RequireFeature('')
   @Get('bed/patient-history/:patientId')
   async getPatientBedHistory(
     @Param('patientId') patientId: string,

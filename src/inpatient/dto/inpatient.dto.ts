@@ -28,6 +28,16 @@ export class AdmitPatientDto {
   @IsUUID()
   visitId?: string;
 
+  /** Hospital bed taken by the stay — room/bed numbers are then filled from it. */
+  @IsOptional()
+  @IsUUID()
+  bedId?: string;
+
+  /** Responsible service; defaults to the service owning the bed's ward. */
+  @IsOptional()
+  @IsUUID()
+  serviceId?: string;
+
   @IsOptional()
   @IsString()
   roomNumber?: string;
@@ -70,4 +80,18 @@ export class AddDailyNoteDto {
   @ApiPropertyOptional()
   @IsOptional()
   vitals?: Record<string, any>;
+}
+
+export class TransferBedDto {
+  @IsUUID()
+  bedId: string;
+
+  /** Change the responsible service too (optional). */
+  @IsOptional()
+  @IsUUID()
+  serviceId?: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
 }
