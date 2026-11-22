@@ -1,3 +1,4 @@
+import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
   BadRequestException,
@@ -127,6 +128,35 @@ export class PrescriptionService {
     return warnings;
   }
 
+  /**
+   * Hospital service a new prescription belongs to: the service queue of its
+   * ticket, else the doctor's only active service in that hospital. Null in
+   * clinics or when the doctor works in several services.
+   */
+  private async resolveServiceId(data: {
+    doctorId?: string;
+    clinicId?: string;
+    queueTicketId?: string;
+  }): Promise<string | null> {
+    if (data.queueTicketId) {
+      const [row] = await this.dataSource.query(
+        `SELECT s.service_id AS id FROM queue_ticket t JOIN queue_session s ON s.id = t.queue_session_id
+          WHERE t.id = $1 AND s.service_id IS NOT NULL`,
+        [data.queueTicketId],
+      );
+      if (row?.id) return row.id;
+    }
+    if (!data.doctorId || !data.clinicId) return null;
+    const rows = await this.dataSource.query(
+      `SELECT DISTINCT m.service_id AS id
+         FROM service_member m JOIN department d ON d.id = m.service_id
+        WHERE m.doctor_id = $1 AND m.is_active AND d."isActive"
+          AND d.clinic_id = COALESCE((SELECT clinic_id FROM clinic_branch WHERE id = $2), $2::uuid)`,
+      [data.doctorId, data.clinicId],
+    );
+    return rows.length === 1 ? rows[0].id : null;
+  }
+
   // ─── Create ────────────────────────────────────────────────
 
   async createPrescription(
@@ -162,8 +192,11 @@ export class PrescriptionService {
       prescriptionData.patientId = null;
     }
 
+    const serviceId = await this.resolveServiceId(prescriptionData as any).catch(() => null);
+
     const prescription = await this.prescriptionRepository.create({
       ...prescriptionData,
+      ...(serviceId ? { serviceId } : {}),
       createdById: audit?.performedBy ?? dto.doctorId,
     } as any);
 
@@ -1032,7 +1065,7 @@ export class PrescriptionService {
         (prescription.clinic as any)?.city ||
         (prescription.clinic as any)?.address ||
         '',
-      phone: branchPhone || (prescription.clinic as any)?.phone || '',
+      phone: branchPhone || (await facilityMainPhone(this.dataSource, prescription.clinicId)),
       logoImageUrl:
         branchLogo || prescription.clinic?.logoImageUrl || undefined,
     };

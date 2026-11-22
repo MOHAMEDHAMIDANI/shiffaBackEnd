@@ -812,6 +812,80 @@ export function drawStampBlock(
   doc.y = boxY + boxH + 8;
 }
 
+export interface StampRowBox {
+  label: string;
+  /** Images drawn side by side inside the box (e.g. stamp + signature). */
+  images?: Array<Buffer | null | undefined>;
+  /** Digitally signed: an electronic-signature seal goes in this box. */
+  signedAt?: Date | string | null;
+}
+
+/**
+ * A row of N equal stamp boxes (e.g. doctor | facility | pharmacist). Images
+ * fill the box under its label; a signed box also gets a compact one-line
+ * "Signé électroniquement" seal at its bottom (or the full seal when the box
+ * has no image). Keeps the row height = boxH, so page layouts do not move.
+ */
+export function drawStampRow(
+  doc: PDFKit.PDFDocument,
+  layout: LayoutCtx,
+  boxes: StampRowBox[],
+  opts: { y?: number; boxH?: number; gap?: number } = {},
+): void {
+  const { margin, contentW, fonts } = layout;
+  const gap = opts.gap ?? 8;
+  const boxH = opts.boxH ?? 58;
+  const boxY = opts.y ?? doc.y;
+  const boxW = (contentW - gap * (boxes.length - 1)) / boxes.length;
+
+  boxes.forEach((box, i) => {
+    const x = margin + i * (boxW + gap);
+    doc.roundedRect(x, boxY, boxW, boxH, 4).lineWidth(0.8).strokeColor(DEFAULT_PALETTE.stampBorder).stroke();
+    doc.fillColor(DEFAULT_PALETTE.textLight).fontSize(7).font(fonts.regular)
+      .text(box.label, x + 2, boxY + 5, { width: boxW - 4, align: 'center', lineBreak: false, ellipsis: true });
+
+    const imgs = (box.images ?? []).filter(Boolean) as Buffer[];
+    if (!imgs.length) {
+      if (box.signedAt) drawSignatureSeal(doc, fonts, x, boxY, boxW, boxH, box.signedAt);
+      return;
+    }
+    const sealH = box.signedAt ? 10 : 0;
+    const areaTop = boxY + 14;
+    const areaH = boxH - 14 - 3 - sealH;
+    const cellW = (boxW - 6) / imgs.length;
+    imgs.forEach((img, k) => {
+      try {
+        doc.image(img, x + 3 + k * cellW, areaTop, { fit: [cellW - 3, areaH], align: 'center', valign: 'center' });
+      } catch {
+        /* unreadable image: the electronic signature still proves it */
+      }
+    });
+    if (box.signedAt) drawCompactSeal(doc, fonts, x, boxY + boxH - sealH - 2, boxW, box.signedAt);
+  });
+  doc.y = boxY + boxH + 8;
+}
+
+/** One-line seal for boxes that also hold images. */
+function drawCompactSeal(doc: PDFKit.PDFDocument, fonts: FontSet, x: number, y: number, w: number, signedAt: Date | string) {
+  const green = '#15803D';
+  const dt = new Date(signedAt);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const text = isNaN(dt.getTime())
+    ? 'Signé électroniquement'
+    : `Signé électroniquement · ${p(dt.getDate())}/${p(dt.getMonth() + 1)}/${dt.getFullYear()}`;
+  doc.font(fonts.bold).fontSize(5.8);
+  const r = 2.6;
+  const tw = doc.widthOfString(text);
+  const gx = x + (w - (r * 2 + 3 + tw)) / 2;
+  const cy = y + 4;
+  doc.save();
+  doc.circle(gx + r, cy, r).fill(green);
+  doc.lineWidth(0.8).strokeColor('#FFFFFF')
+    .moveTo(gx + r - 1.3, cy).lineTo(gx + r - 0.3, cy + 1).lineTo(gx + r + 1.4, cy - 1.2).stroke();
+  doc.restore();
+  doc.fillColor(green).font(fonts.bold).fontSize(5.8).text(text, gx + r * 2 + 3, cy - 2.6, { lineBreak: false });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  DRAWING: QR BLOCK (bottom-left)
 //  Identical layout to ancillary-order QR — reused by all document types.

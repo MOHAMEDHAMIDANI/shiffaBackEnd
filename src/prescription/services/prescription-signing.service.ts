@@ -1,3 +1,4 @@
+import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import {
   Injectable,
   Logger,
@@ -40,6 +41,8 @@ export interface VerificationResult {
   doctorName?: string;
   doctorSpecialty?: string;
   clinicName?: string;
+  /** Hospital service the prescription was written in */
+  serviceName?: string;
   clinicAddress?: string;
   clinicPhone?: string;
   patientName?: string;
@@ -111,7 +114,25 @@ export class PrescriptionSigningService {
    * Produces a deterministic canonical JSON string representing the tamper-evident
    * fields of a prescription.
    */
-  canonicalize(prescription: PrescriptionEntity): string {
+  /**
+   * Canonical JSON of what the doctor signs. v2 (current) also binds WHERE the
+   * prescription was issued — facility, branch and hospital service — so the
+   * facility stamp printed next to the signature cannot be moved to another
+   * facility. v1 (no marker) stays verifiable for prescriptions signed before.
+   */
+  canonicalize(prescription: PrescriptionEntity, version: 1 | 2 = 2): string {
+    if (version === 1) return this.canonicalizeV1(prescription);
+    const v1 = JSON.parse(this.canonicalizeV1(prescription));
+    return JSON.stringify({
+      ...v1,
+      branchId: prescription.branchId || null,
+      canonicalVersion: 2,
+      issuingFacilityId: prescription.clinicId || null,
+      serviceId: prescription.serviceId || null,
+    });
+  }
+
+  private canonicalizeV1(prescription: PrescriptionEntity): string {
     const items = (prescription.items || [])
       .map((item) => ({
         dosage: item.dosage ? String(item.dosage).trim() : null,
@@ -238,6 +259,11 @@ export class PrescriptionSigningService {
     const doctorSpecialty = (rx.doctor as any)?.specialty || undefined;
 
     const clinicName = (rx.clinic as any)?.name || undefined;
+    let serviceName: string | undefined;
+    if (rx.serviceId) {
+      const [svc] = await this.prescriptionRepo.manager.query(`SELECT name FROM department WHERE id = $1`, [rx.serviceId]);
+      serviceName = svc?.name || undefined;
+    }
     const clinicAddress =
       rx.adresseBranche ||
       (rx.branch as any)?.address ||
@@ -245,8 +271,8 @@ export class PrescriptionSigningService {
       undefined;
     const clinicPhone =
       rx.numeroBranche ||
-      (rx.branch as any)?.phone ||
-      (rx.clinic as any)?.phone ||
+      (rx.branch as any)?.phoneNumber ||
+      (await facilityMainPhone(this.prescriptionRepo.manager?.connection as any, rx.clinicId).catch(() => '')) ||
       undefined;
 
     let patientName: string | undefined = undefined;
@@ -304,6 +330,7 @@ export class PrescriptionSigningService {
       doctorName: doctorName,
       doctorSpecialty,
       clinicName,
+      serviceName,
       clinicAddress,
       clinicPhone,
       patientName,
@@ -352,9 +379,11 @@ export class PrescriptionSigningService {
       return { status: 'INVALID', reason: 'Signing key unavailable', ...baseFields };
     }
 
-    // 1. Content integrity
-    const expectedHash = this.computeHash(this.canonicalize(rx));
-    if (expectedHash !== rx.canonicalHash) {
+    // 1. Content integrity (current format, else the v1 format of older signatures)
+    const matches =
+      this.computeHash(this.canonicalize(rx, 2)) === rx.canonicalHash ||
+      this.computeHash(this.canonicalize(rx, 1)) === rx.canonicalHash;
+    if (!matches) {
       return {
         status: 'INVALID',
         reason: 'Prescription content has been modified after signing',

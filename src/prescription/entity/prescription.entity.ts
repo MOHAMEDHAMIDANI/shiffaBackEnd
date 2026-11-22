@@ -65,6 +65,10 @@ export class PrescriptionEntity {
   @Column({ name: 'branch_id', type: 'uuid', nullable: true })
   branchId: string;
 
+  /** Hospital service the prescription was written in (shown on the verify page, signed in v2). */
+  @Column({ name: 'service_id', type: 'uuid', nullable: true })
+  serviceId: string | null;
+
   @ManyToOne(() => AppointmentEntity, { nullable: true })
   @JoinColumn({ name: 'appointment_id' })
   appointment: AppointmentEntity;

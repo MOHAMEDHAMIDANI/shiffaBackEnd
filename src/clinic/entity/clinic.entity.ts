@@ -88,6 +88,14 @@ export class ClinicEntity {
   @Column({ type: 'text', nullable: true })
   bannerImageUrl: string | null;
 
+  /**
+   * Facility stamp (cachet de l'établissement), private storage key. Printed
+   * on prescriptions next to the doctor's signature. Internal facilities use
+   * their parent's stamp. Never selected by default.
+   */
+  @Column({ type: 'varchar', length: 300, name: 'stamp_image_key', nullable: true, select: false })
+  stampImageKey: string | null;
+
   @Column({ type: 'jsonb', nullable: true })
   faqs: any[];
 

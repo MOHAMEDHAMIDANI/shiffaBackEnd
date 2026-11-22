@@ -217,4 +217,30 @@ describe('PrescriptionSigningService', () => {
     expect(result.status).toBe('REVOKED');
     expect(result.reason).toContain('revoked or cancelled');
   });
+  // ── Test 10: v2 binds the issuing facility ───────────────────────────────
+  it('10. should return INVALID if the prescription is moved to another facility after signing', async () => {
+    const rx = createSamplePrescription({ clinicId: 'hospital-A' } as any);
+    await service.signPrescription(rx);
+    expect((await service.verifyToken(rx.verificationToken)).status).toBe('VALID');
+
+    (rx as any).clinicId = 'hospital-B';
+    const result = await service.verifyToken(rx.verificationToken);
+    expect(result.status).toBe('INVALID');
+    expect(result.reason).toContain('modified after signing');
+  });
+
+  // ── Test 11: prescriptions signed before v2 stay valid ────────────────────
+  it('11. should still verify a prescription signed with the v1 format', async () => {
+    const crypto = require('crypto');
+    const rx = createSamplePrescription({ clinicId: 'clinic-1' } as any);
+    const { privateKey } = await service.getOrCreateKeyPair(rx.doctorId);
+    const hash = service.computeHash(service.canonicalize(rx, 1));
+    rx.canonicalHash = hash;
+    rx.rxSignature = crypto.sign(null, Buffer.from(hash, 'utf8'), privateKey).toString('base64');
+    rx.verificationToken = 'legacy-token';
+    rx.signedAt = new Date();
+    prescriptions.set(rx.id, rx);
+
+    expect((await service.verifyToken('legacy-token')).status).toBe('VALID');
+  });
 });
