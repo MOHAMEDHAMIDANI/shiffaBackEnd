@@ -56,8 +56,8 @@ export class KeyManagementService implements OnModuleInit {
     if (!this.keys.has(this.activeVersion)) {
       // Provide a graceful fallback to v1 if it exists so the app doesn't crash during rollout
       if (this.keys.has('v1')) {
-        this.logger.warn(
-          `ENCRYPTION_KEY_ACTIVE_VERSION is set to "${this.activeVersion}", but no corresponding key was found. Defaulting to v1!`,
+        this.logger.error(
+          `ENCRYPTION_KEY_ACTIVE_VERSION is set to "${this.activeVersion}", but no corresponding key was found. New data will be encrypted with v1 until this is fixed!`,
         );
         this.activeVersion = 'v1';
       } else {
@@ -77,6 +77,11 @@ export class KeyManagementService implements OnModuleInit {
    */
   getActiveVersionTag(): string {
     return this.activeVersion;
+  }
+
+  /** Every key version currently loaded (e.g. ['v1', 'v2']). */
+  getLoadedVersionTags(): string[] {
+    return Array.from(this.keys.keys());
   }
 
   /**

@@ -11,7 +11,7 @@ import {
   IsUUID,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { blood_type, gender_type } from 'src/common/enum/all.enum';
 import {
   IsAlgerianPhoneNumber,
@@ -35,9 +35,11 @@ export class CreateUserInfoDto {
   @IsAlgerianPhoneNumber()
   phoneNumber: string;
 
+  // Empty string from forms means "no email" (was a 400 before).
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEmail()
-  email: string;
+  email?: string;
 }
 
 /**

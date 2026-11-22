@@ -14,7 +14,10 @@ import {
   Headers,
   ForbiddenException,
   BadRequestException,
+  NotFoundException,
+  ParseUUIDPipe,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { OrdersService } from './orders.service';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -22,8 +25,8 @@ import {
   ancillary_order_status,
   ancillary_order_type,
 } from 'src/common/enum/all.enum';
-import { DicomWorklistService } from './dicom-worklist.service';
 import { AncillaryOrderPdfService } from './services/ancillary-order-pdf.service';
+import { RadiologyReportPdfService } from './services/radiology-report-pdf.service';
 import { PatientAccessService } from 'src/patient/patient-access.service';
 
 import { Public } from 'src/common/decorators/public.decorator';
@@ -34,9 +37,9 @@ import { GetUserId } from 'src/common/decorators';
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
-    private readonly dicomWorklistService: DicomWorklistService,
     private readonly ancillaryOrderPdfService: AncillaryOrderPdfService,
     private readonly patientAccessService: PatientAccessService,
+    private readonly radiologyReportPdf: RadiologyReportPdfService,
   ) {}
 
   // --- Live preview & digital signature ---------------------------------
@@ -77,7 +80,6 @@ export class OrdersController {
       priority,
       destinationMode,
       externalDestinationName,
-      serviceUnitId,
       scheduledFor,
       clinicalIndication,
       specialInstructions,
@@ -124,7 +126,6 @@ export class OrdersController {
       priority,
       destinationMode,
       externalDestinationName,
-      serviceUnitId: serviceUnitId || null,
       scheduledFor: scheduledFor ? new Date(scheduledFor) : null,
       clinicalIndication,
       specialInstructions,
@@ -159,6 +160,7 @@ export class OrdersController {
 
   // ─── Public Tracking & PDF Endpoints ───────────────────────
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('track/:id')
   @Public()
   async getPublicOrderTrack(@Param('id') id: string) {
@@ -203,6 +205,24 @@ export class OrdersController {
     };
   }
 
+  /** Signed report of a publicly shared imaging document (share link must be valid). */
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Get('public-report/:token')
+  @Public()
+  async getPublicReportPdf(@Param('token') token: string, @Res() res: Response) {
+    const orderId = await this.ordersService.findOrderOfPublicDocument(token);
+    if (!orderId) throw new NotFoundException('No signed report for this document');
+    const { buffer, fileName } = await this.radiologyReportPdf.generateForOrder(orderId);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${fileName}"`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'private, no-store',
+    });
+    res.end(buffer);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Get('track/:id/pdf')
   @Public()
   async getPublicOrderTrackPdf(@Param('id') id: string, @Res() res: Response) {
@@ -217,6 +237,40 @@ export class OrdersController {
       'Content-Length': pdfBuffer.length,
     });
     res.end(pdfBuffer);
+  }
+
+  // ─── Radiology: find a request from any doctor, take it over ──
+
+  /** Reception of a radiology center: the code on the paper, or phone + date of birth. */
+  @Get('radiology-requests/find')
+  async findRadiologyRequests(
+    @Req() req: any,
+    @Query('facilityId', new ParseUUIDPipe()) facilityId: string,
+    @Query('code') code?: string,
+    @Query('phone') phone?: string,
+    @Query('name') name?: string,
+    @Query('civilId') civilId?: string,
+    @Query('birthDate') birthDate?: string,
+  ) {
+    if (!(await this.patientAccessService.canActOnImagingFacility(req.user, facilityId, 'perform'))) {
+      throw new ForbiddenException('You cannot receive patients at this center');
+    }
+    return this.ordersService.findMovableRadiologyRequests(facilityId, { code, phone, name, civilId, birthDate });
+  }
+
+  /** This center will do the exam (the patient came here instead). */
+  @Post(':id/take-over')
+  async takeOverRadiologyRequest(
+    @Req() req: any,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: { facilityId: string },
+  ) {
+    const facilityId = String(body?.facilityId || '');
+    if (!/^[0-9a-f-]{36}$/i.test(facilityId)) throw new BadRequestException('facilityId required');
+    if (!(await this.patientAccessService.canActOnImagingFacility(req.user, facilityId, 'perform'))) {
+      throw new ForbiddenException('You cannot receive patients at this center');
+    }
+    return this.ordersService.takeOverRadiologyRequest(id, facilityId, req.user?.userId || req.user?.id || req.user?.sub);
   }
 
   // ─── Static Subpaths Before Parameterized Routes ──────────
@@ -258,20 +312,56 @@ export class OrdersController {
     );
   }
 
-  // ─── DICOM Modality Worklist (MWL) ─────────────────────────
+  // ─── RIS: what the caller may do at a radiology facility ────
 
-  @Get('mwl/:serviceUnitId')
-  async getDicomWorklist(
-    @Param('serviceUnitId') serviceUnitId: string,
-    @Query('date') date?: string,
+  /**
+   * Lets the UI show only the actions the API will accept:
+   * perform (exam / check-in), report (draft), sign (doctor of the facility).
+   */
+  @Get('imaging-capabilities/:facilityId')
+  async imagingCapabilities(
+    @Param('facilityId', new ParseUUIDPipe()) facilityId: string,
+    @Req() req: any,
   ) {
-    return this.dicomWorklistService.getWorklistForFacility(
-      serviceUnitId,
-      date,
-    );
+    if (!(await this.patientAccessService.canAccessClinic(req.user, facilityId))) {
+      throw new ForbiddenException('No access to this facility');
+    }
+    const [perform, report, sign, doctorId] = await Promise.all([
+      this.patientAccessService.canActOnImagingFacility(req.user, facilityId, 'perform'),
+      this.patientAccessService.canActOnImagingFacility(req.user, facilityId, 'report'),
+      this.patientAccessService.canActOnImagingFacility(req.user, facilityId, 'sign'),
+      this.patientAccessService.getFacilityDoctorId(req.user, facilityId),
+    ]);
+    return { perform, report, sign, doctorId };
   }
 
   // ─── Parameterized Routes & PDFs ───────────────────────────
+
+  /**
+   * Radiology report PDF of an order (signed, or the draft watermarked for the
+   * reporting team). Referring doctors and patients only get signed reports.
+   */
+  @Get(':id/radiology-report.pdf')
+  async getRadiologyReportPdf(@Param('id') id: string, @Req() req: any, @Res() res: Response) {
+    if (!(await this.patientAccessService.canAccessOrder(req.user, id, 'read'))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+    const result = await this.ordersService.getRadiologyResult(id);
+    if (!result) throw new NotFoundException('No report for this order');
+    if (!['FINAL', 'ADDENDUM'].includes(result.reportStatus)) {
+      const isTeam =
+        (await this.patientAccessService.canActOnImagingOrder(req.user, id, 'report')) ||
+        (await this.patientAccessService.canActOnImagingOrder(req.user, id, 'perform'));
+      if (!isTeam) throw new NotFoundException('The report is not signed yet');
+    }
+    const { buffer, fileName } = await this.radiologyReportPdf.generateForOrder(id);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${fileName}"`,
+      'Content-Length': buffer.length,
+    });
+    res.end(buffer);
+  }
 
   @Get(':id/pdf')
   async getOrderPdf(
@@ -378,7 +468,6 @@ export class OrdersController {
     @Query('userId') userId?: string,
     @Query('branchId') branchId?: string,
     @Query('clinicId') clinicId?: string,
-    @Query('serviceUnitId') serviceUnitId?: string,
     @Query('destinationClinicId') destinationClinicId?: string,
     @Query('requesterId') requesterId?: string,
     @Query('status') status?: ancillary_order_status,
@@ -470,13 +559,6 @@ export class OrdersController {
         clinicId,
       );
     }
-    if (serviceUnitId) {
-      return this.ordersService.getOrdersForserviceUnit(
-        serviceUnitId,
-        status,
-        type,
-      );
-    }
     if (requesterId) {
       const callerId = req.user?.sub || req.user?.id;
       if (
@@ -505,11 +587,11 @@ export class OrdersController {
     },
     @Req() req: any,
   ) {
-    const canAccess = await this.patientAccessService.canAccessOrder(
-      req.user,
-      id,
-      'clinical',
-    );
+    // Clinical team of the order, or the radiology team performing it
+    // (front desk checks patients in, technicians start/complete exams).
+    const canAccess =
+      (await this.patientAccessService.canAccessOrder(req.user, id, 'clinical')) ||
+      (await this.patientAccessService.canActOnImagingOrder(req.user, id, 'perform'));
     if (!canAccess) {
       throw new ForbiddenException(
         'You do not have permission to access this resource',
@@ -549,53 +631,70 @@ export class OrdersController {
     @Body() body: any,
     @Req() req: any,
   ) {
-    const canAccess = await this.patientAccessService.canAccessOrder(
+    const canReport = await this.patientAccessService.canActOnImagingOrder(
       req.user,
       id,
-      'clinical',
+      'report',
     );
-    if (!canAccess) {
+    if (!canReport) {
       throw new ForbiddenException(
-        'You do not have permission to access this resource',
+        'Only the radiology team of the performing facility can write this report',
       );
     }
-    return this.ordersService.submitRadiologyResult(id, body);
+    return this.ordersService.submitRadiologyResult(
+      id,
+      body,
+      req.user?.sub || req.user?.id,
+    );
   }
 
+  /** `:id` is the radiology RESULT id. Signing doctors only. */
   @Post(':id/radiology-results/notify-critical')
-  async notifyCritical(@Param('id') id: string, @Req() req: any) {
-    const canAccess = await this.patientAccessService.canAccessOrder(
-      req.user,
-      id,
-      'clinical',
-    );
-    if (!canAccess) {
-      throw new ForbiddenException(
-        'You do not have permission to access this resource',
-      );
-    }
-    await this.ordersService.notifyCriticalFinding(id);
+  async notifyCritical(@Param('id') resultId: string, @Req() req: any) {
+    await this.assertCanSignResult(req.user, resultId);
+    await this.ordersService.notifyCriticalFinding(resultId);
     return { message: 'Critical finding notification sent' };
   }
 
+  /** `:id` is the radiology RESULT id. Signing doctors only. */
   @Post(':id/radiology-results/finalize')
   async finalizeRadiologyResult(
     @Param('id') resultId: string,
     @Req() req: any,
   ) {
+    const doctorId = await this.assertCanSignResult(req.user, resultId);
     const radiologistId = req.user?.sub || req.user?.id;
-    return this.ordersService.finalizeResult(resultId, radiologistId);
+    return this.ordersService.finalizeResult(resultId, radiologistId, doctorId);
   }
 
+  /** `:id` is the original radiology RESULT id. Signing doctors only. */
   @Post(':id/radiology-results/addendum')
   async createAddendum(
     @Param('id') resultId: string,
     @Body() body: any,
     @Req() req: any,
   ) {
+    const doctorId = await this.assertCanSignResult(req.user, resultId);
     const radiologistId = req.user?.sub || req.user?.id;
-    return this.ordersService.createAddendum(resultId, radiologistId, body);
+    return this.ordersService.createAddendum(resultId, radiologistId, body, doctorId);
   }
+
+  /** Returns the signing doctor's id (a doctor linked to the performing facility). */
+  private async assertCanSignResult(user: any, resultId: string): Promise<string> {
+    const orderId = await this.ordersService.getOrderIdForResult(resultId);
+    if (!orderId) throw new NotFoundException('Radiology result not found');
+    const facilityId = await this.ordersService.getPerformingFacilityId(orderId);
+    const doctorId = facilityId
+      ? await this.patientAccessService.getFacilityDoctorId(user, facilityId)
+      : null;
+    if (!doctorId) {
+      throw new ForbiddenException(
+        'Only a radiologist doctor of the performing facility can sign this report',
+      );
+    }
+    return doctorId;
+  }
+
 
   @Get(':id/radiology-result')
   async getRadiologyResult(
@@ -614,7 +713,38 @@ export class OrdersController {
         'You do not have permission to access this resource',
       );
     }
-    return this.ordersService.getRadiologyResult(id, clinicId || xClinicId);
+    const result = await this.ordersService.getRadiologyResult(
+      id,
+      clinicId || xClinicId,
+    );
+    if (!result) return null;
+    // Only the performing radiology team sees drafts. Referring doctors and
+    // patients see a report once it is signed.
+    const isFinal = ['FINAL', 'ADDENDUM'].includes(result.reportStatus);
+    if (!isFinal) {
+      const isTeam = await this.patientAccessService.canActOnImagingOrder(
+        req.user,
+        id,
+        'perform',
+      ) || await this.patientAccessService.canActOnImagingOrder(
+        req.user,
+        id,
+        'report',
+      );
+      if (!isTeam) {
+        // Images may be available before the report is signed.
+        return {
+          id: result.id,
+          orderId: result.orderId,
+          reportStatus: result.reportStatus,
+          resultDocumentId: result.resultDocumentId,
+          dicomStudyInstanceUid: result.dicomStudyInstanceUid,
+          studyDate: result.studyDate,
+          addenda: [],
+        };
+      }
+    }
+    return result;
   }
 
   @Get(':id/radiology-detail')

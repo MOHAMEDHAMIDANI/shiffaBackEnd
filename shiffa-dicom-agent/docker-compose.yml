@@ -1,36 +1,52 @@
+# Shiffa imaging gateway: Orthanc (DICOM server) + Shiffa agent.
+# Configuration lives in .env (written by the installer):
+#   SHIFFA_API_URL, ACTIVATION_CODE (first boot only), ORTHANC_PASS,
+#   HOST_LAN_IPS, ORTHANC_IMAGE (optional pin, see below).
+#
+# Scanners connect to this PC on port 4242 (DICOM: worklist + storage).
+# The Orthanc web/REST port 8042 is bound to localhost only: it is never
+# reachable from the clinic network.
 
 services:
   orthanc:
-    image: orthancteam/orthanc:latest
+    # Needs Orthanc with the Worklists plugin >= 1.12.10 (worklist REST API).
+    # Pin a tested version in .env, e.g. ORTHANC_IMAGE=orthancteam/orthanc:<tag>
+    image: ${ORTHANC_IMAGE:-orthancteam/orthanc:latest}
     container_name: shiffa_orthanc
-    restart: unless-stopped
+    restart: always
     ports:
-      - "4242:4242"   # DICOM C-STORE port (MRI machine connects here)
-      - "8042:8042"   # Orthanc REST API
+      - "4242:4242"
+      - "127.0.0.1:8042:8042"
+    environment:
+      WORKLISTS_PLUGIN_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"shiffa": "${ORTHANC_PASS:?Set ORTHANC_PASS in .env (the installer generates it)}"}'
+      VERBOSE_ENABLED: "false"
     volumes:
       - orthanc_data:/var/lib/orthanc/db
-      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
-    # NOTE: Do NOT set ORTHANC_JSON env var — it expects raw JSON content, not a file path.
-    # The volume mount above is the correct way to pass the config file.
+      - ./orthanc.json:/etc/orthanc/shiffa.json:ro
 
   agent:
-    image: node:20-alpine
+    build: .
+    image: shiffa/dicom-agent:local
     container_name: shiffa_agent
-    restart: unless-stopped
-    working_dir: /app
-    volumes:
-      - ./:/app
-      - agent_data:/app/data   # persists config.json + queue.db
+    restart: always
     env_file:
       - .env
     environment:
-      - ORTHANC_URL=http://orthanc:8042
-      - SHIFFA_API_URL=http://host.docker.internal:3000
-    command: sh -c "npm install --omit=dev && node agent.js"
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USER: shiffa
+      DATA_DIR: /data
+      LOCAL_APP_PORT: "0"   # the local app is for the Windows app, not Docker
+    volumes:
+      - agent_data:/data   # config.json (credentials) + agent.db (queues)
     depends_on:
       - orthanc
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   orthanc_data:
   agent_data:
-

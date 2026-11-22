@@ -55,8 +55,27 @@ export class PatientDoctorResponseDto {
   branchId?: string;
   isActive: boolean;
   linkedAt: Date;
+  doctor?: {
+    id: string;
+    userId: string;
+    firstName?: string;
+    lastName?: string;
+    specialization?: string;
+    profileImageUrl?: string;
+  };
   static fromEntity(entity: PatientDoctorEntity): PatientDoctorResponseDto {
+    const d: any = (entity as any).doctor;
     return {
+      doctor: d
+        ? {
+            id: d.id,
+            userId: d.userId,
+            firstName: d.user?.firstName,
+            lastName: d.user?.lastName,
+            specialization: d.specialization,
+            profileImageUrl: d.profileImageUrl,
+          }
+        : undefined,
       id: entity.id,
       patientId: entity.patientId,
       doctorId: entity.doctorId,

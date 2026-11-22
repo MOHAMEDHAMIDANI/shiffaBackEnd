@@ -1,3 +1,5 @@
+import { DataSource } from 'typeorm';
+import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import {
   BadRequestException,
   ForbiddenException,
@@ -49,6 +51,7 @@ export class DoctorService {
     private readonly subscriptionService: SubscriptionLifecycleService,
     private readonly clinicBranchRepository: ClinicBranchRepository,
     private readonly clinicStaffRepository: ClinicStaffRepository,
+    private readonly dataSource: DataSource,
   ) {}
   logger = new Logger(DoctorService.name);
   async create(
@@ -81,7 +84,11 @@ export class DoctorService {
         );
       }
       const existingDoctors = await this.findByClinic(clinicId);
-      const doctorLimit = sub.plan?.maxDoctors ?? 1;
+      // Base plan + this facility's custom terms (clinic_plan_override)
+      const effective = await this.subscriptionService
+        .resolveEffectivePlan(clinicId)
+        .catch(() => null);
+      const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
         throw new ForbiddenException(
           `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,
@@ -185,7 +192,11 @@ export class DoctorService {
         );
       }
       const existingDoctors = await this.findByClinic(clinicId);
-      const doctorLimit = sub.plan?.maxDoctors ?? 1;
+      // Base plan + this facility's custom terms (clinic_plan_override)
+      const effective = await this.subscriptionService
+        .resolveEffectivePlan(clinicId)
+        .catch(() => null);
+      const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
         throw new ForbiddenException(
           `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${doctorLimit} doctors Clinic-wide.`,
@@ -249,6 +260,19 @@ export class DoctorService {
 
   async findAll(): Promise<DoctorEntity[]> {
     return this.DoctorRepository.findAll();
+  }
+
+  /** Doctors of every facility the caller owns / works at (no global listing). */
+  async findForCaller(userId: string): Promise<DoctorEntity[]> {
+    let ctx: OwnerContext;
+    try {
+      ctx = await this.resolveOwnerContext(userId);
+    } catch {
+      return [];
+    }
+    const ids = await this.DoctorRepository.findIdsByClinicIds([...ctx.clinicIds]);
+    const doctors = await Promise.all(ids.map((id) => this.DoctorRepository.findOne(id)));
+    return doctors.filter(Boolean) as DoctorEntity[];
   }
 
   async findByClinic(clinicId: string): Promise<DoctorEntity[]> {
@@ -339,27 +363,80 @@ export class DoctorService {
     return doctor;
   }
 
-  async remove(id: string): Promise<void> {
-    await this.DoctorRepository.remove(id);
-    this.eventEmitter.emit('doctor.deleted', { doctorId: id });
+  /**
+   * Removes a doctor FROM THE CALLER'S FACILITIES. A doctor is a platform-wide
+   * account that may work elsewhere: only the associations with the caller's
+   * branches are deleted. The doctor record itself is deleted only when it was
+   * never activated (pending invitation) and no other facility uses it.
+   */
+  async remove(id: string, ownerId?: string): Promise<void> {
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const doctor = await this.findOne(id);
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
 
-    // Auto-remove from index
-    try {
-      await this.searchIndexer.removeDoctorById(id);
-    } catch (err) {
-      this.logger.error(
-        `Failed to remove doctor ${id} from index: ${err.message}`,
+    const ownBranchIds = [...ownerContext.branchToClinic.keys()];
+    if (ownBranchIds.length) {
+      await this.dataSource.query(
+        `DELETE FROM doctor_branch_associations WHERE doctor_id = $1 AND branch_id = ANY($2::uuid[])`,
+        [doctor.id, ownBranchIds],
       );
+    }
+    const remaining = await this.dataSource.query(
+      `SELECT 1 FROM doctor_branch_associations WHERE doctor_id = $1 LIMIT 1`,
+      [doctor.id],
+    );
+    const neverActivated = doctor.user && doctor.user.isActive === false;
+
+    if (!remaining.length && neverActivated) {
+      await this.DoctorRepository.remove(doctor.id);
+      this.eventEmitter.emit('doctor.deleted', { doctorId: doctor.id });
+      try {
+        await this.searchIndexer.removeDoctorById(doctor.id);
+      } catch (err) {
+        this.logger.error(`Failed to remove doctor ${doctor.id} from index: ${err.message}`);
+      }
+      return;
+    }
+
+    // Still a doctor elsewhere: keep the account, detach the primary branch if it was ours.
+    if (doctor.primaryBranchId && ownerContext.branchToClinic.has(doctor.primaryBranchId)) {
+      await this.dataSource.query(`UPDATE doctor SET primary_branch_id = NULL WHERE id = $1`, [doctor.id]);
+    }
+    try {
+      await this.searchIndexer.reindexDoctorById(doctor.id);
+    } catch (err) {
+      this.logger.error(`Failed to reindex doctor ${doctor.id}: ${err.message}`);
     }
   }
 
   async updateRaw(
     id: string,
     payload: Record<string, any>,
+    ownerId?: string,
   ): Promise<DoctorEntity> {
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const doctor = await this.findOne(id);
+    if (!(await this.isDoctorOwnedByClinics(doctor, ownerContext))) {
+      throw new ForbiddenException('Doctor not assigned to your clinics');
+    }
+    // Identity, verification and signature fields are never writable here.
+    const {
+      id: _id,
+      userId: _u,
+      user: _usr,
+      isVerified: _v,
+      verifiedAt: _va,
+      signatureImageKey: _s,
+      stampImageKey: _st,
+      createdAt: _c,
+      updatedAt: _up,
+      ...safe
+    } = payload ?? {};
     const updated = await this.DoctorRepository.update(
-      id,
-      payload as UpdateDoctorDto,
+      doctor.id,
+      safe as UpdateDoctorDto,
     );
 
     // Auto-reindex
@@ -714,6 +791,8 @@ export class DoctorService {
     user.invitationExpiresAt = null;
 
     const savedUser = await this.userRepository.save(user);
+    // A doctor is also a patient: two profiles, one account
+    await ensurePatientProfile(this.dataSource.manager, savedUser);
 
     const { otp, invitationToken, invitationExpiresAt, ...safeUser } =
       savedUser as any;

@@ -56,6 +56,14 @@ export class DocumentPermissionEntity {
   @Column({ type: 'text', nullable: true })
   revokeReason: string;
 
+  /** Who revoked it (the grantor column is never overwritten on revoke). */
+  @Column({ type: 'uuid', nullable: true })
+  revokedById: string | null;
+
+  /** Set by the expiry job. Expired ≠ revoked: expiry must not block fallback access. */
+  @Column({ type: 'timestamptz', nullable: true })
+  expiredAt: Date | null;
+
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 

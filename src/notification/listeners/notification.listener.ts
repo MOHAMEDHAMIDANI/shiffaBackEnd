@@ -10,6 +10,7 @@ import {
   NotificationChannel,
   notification_category,
   notification_priority,
+  role_type,
   staff_status,
 } from 'src/common/enum/all.enum';
 import {
@@ -67,61 +68,60 @@ export class NotificationListener {
       `[handleQueueTicketAdded] Session fetch result: ${session ? 'found' : 'NOT found'}`,
     );
     if (!session) return;
-    if (!session.doctor) {
-      this.logger.warn(
-        `[handleQueueTicketAdded] Session has no doctor relation. Session: ${JSON.stringify(session)}`,
+    // 1. Notify the doctor (doctor sessions only: a department room, e.g. a
+    //    radiology scanner, has no doctor; its patient is still notified below).
+    const notifyDoctor = async () => {
+      if (!session.doctor.userId) {
+        this.logger.warn(
+          `[handleQueueTicketAdded] Doctor relation has no userId. Doctor: ${JSON.stringify(session.doctor)}`,
+        );
+        return;
+      }
+      // Get the doctor user (by userId from doctor relation)
+      const doctorUser = await this.userRepo.findOne({
+        where: { id: session.doctor.userId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+      this.logger.log(
+        `[handleQueueTicketAdded] Doctor user lookup for userId=${session.doctor.userId}: ${doctorUser ? 'found' : 'NOT found'}`,
       );
-      return;
-    }
-    if (!session.doctor.userId) {
-      this.logger.warn(
-        `[handleQueueTicketAdded] Doctor relation has no userId. Doctor: ${JSON.stringify(session.doctor)}`,
+      if (!doctorUser) return;
+      // Force French for doctor notification
+      const lang = 'fr';
+      const { title, body } = this.templateService.render(
+        'queue.ticket.added',
+        lang,
+        {
+          ticketNumber: event.ticketDisplay,
+          position: event.position,
+          patientName: event.patientName,
+        },
       );
-      return;
-    }
-    // Get the doctor user (by userId from doctor relation)
-    const doctorUser = await this.userRepo.findOne({
-      where: { id: session.doctor.userId },
-      select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
-    });
-    this.logger.log(
-      `[handleQueueTicketAdded] Doctor user lookup for userId=${session.doctor.userId}: ${doctorUser ? 'found' : 'NOT found'}`,
-    );
-    if (!doctorUser) return;
-    // Force French for doctor notification
-    const lang = 'fr';
-    const { title, body } = this.templateService.render(
-      'queue.ticket.added',
-      lang,
-      {
-        ticketNumber: event.ticketDisplay,
-        position: event.position,
-        patientName: event.patientName,
-      },
-    );
-    this.logger.log(
-      `[handleQueueTicketAdded] Dispatching notification to doctorUser.id=${doctorUser.id}`,
-    );
-    await this.orchestrator.dispatch({
-      type: 'queue.ticket.added',
-      category: notification_category.QUEUE_CALLED,
-      recipientIds: [doctorUser.id],
-      channels: [NotificationChannel.IN_APP],
-      title,
-      message: body,
-      data: {
-        ticketId: event.ticketId,
-        sessionId: event.sessionId,
-        branchId: event.branchId,
-        email: doctorUser.email,
-        phoneNumber: doctorUser.phoneNumber,
-      },
-      groupKey: `queue:${event.sessionId}:ticketAdded`,
-      priority: notification_priority.NORMAL,
-    });
-    this.logger.log(
-      `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`,
-    );
+      this.logger.log(
+        `[handleQueueTicketAdded] Dispatching notification to doctorUser.id=${doctorUser.id}`,
+      );
+      await this.orchestrator.dispatch({
+        type: 'queue.ticket.added',
+        category: notification_category.QUEUE_CALLED,
+        recipientIds: [doctorUser.id],
+        channels: [NotificationChannel.IN_APP],
+        title,
+        message: body,
+        data: {
+          ticketId: event.ticketId,
+          sessionId: event.sessionId,
+          branchId: event.branchId,
+          email: doctorUser.email,
+          phoneNumber: doctorUser.phoneNumber,
+        },
+        groupKey: `queue:${event.sessionId}:ticketAdded`,
+        priority: notification_priority.NORMAL,
+      });
+      this.logger.log(
+        `[handleQueueTicketAdded] Notification dispatch complete for doctorUser.id=${doctorUser.id}`,
+      );
+    };
+    if (session.doctor) await notifyDoctor();
 
     // 2. Notify Patient if registered
     const ticket = await this.queueRepo.getTicket(event.ticketId);
@@ -523,6 +523,31 @@ export class NotificationListener {
     }
   }
 
+  // ==================== Referrals ====================
+
+  @OnEvent('referral.*')
+  async handleReferralEvent(event: DocumentNotificationPayload & { referralId?: string }) {
+    if (!event?.eventName || !event?.channels) return;
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(event.eventName, user.preferredLanguage || 'ar', event.context);
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: notification_category.NEW_PATIENT_ASSIGNED,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: { ...event.data, email: user.email },
+        groupKey: `referral:${event.data?.referralId}:${event.eventName}`,
+      });
+    }
+  }
+
   // ==================== Doctor ====================
 
   @OnEvent('doctor.*')
@@ -726,6 +751,65 @@ export class NotificationListener {
     }
   }
 
+  // ==================== Pharmacy cash register ====================
+
+  @OnEvent('cash.*')
+  async handleCashEvent(event: StockNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(
+        event.eventName,
+        user.preferredLanguage || 'ar',
+        event.context,
+      );
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: notification_category.GENERAL_ALERT,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: { ...event.data },
+        groupKey: `cash:${event.clinicId}:${(event.data as any)?.sessionId ?? ''}`,
+      });
+    }
+  }
+
+  // ==================== Pharmacy: patient requests (plan step 08) ====================
+
+  @OnEvent('rx_journey.*')
+  async handleRxJourneyEvent(event: StockNotificationPayload) {
+    if (!event?.eventName || !event?.channels) return;
+    const toPatient = event.eventName !== 'rx_journey.request_new' && event.eventName !== 'rx_journey.request_cancelled';
+    for (const recipientId of event.recipientIds) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(
+        event.eventName,
+        user.preferredLanguage || 'ar',
+        event.context,
+      );
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: toPatient ? notification_category.PRESCRIPTION_READY : notification_category.GENERAL_ALERT,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: { ...event.data },
+        groupKey: `rx_journey:${(event.data as any)?.requestId ?? (event.data as any)?.prescriptionId ?? ''}:${event.eventName}`,
+      });
+    }
+  }
+
   // ==================== Security ====================
 
   @OnEvent('security.*')
@@ -848,7 +932,8 @@ export class NotificationListener {
 
   // ==================== Subscription ====================
 
-  @OnEvent('subscription.*')
+  // '**' — event names have three segments (subscription.expiry.warning)
+  @OnEvent('subscription.**')
   async handleSubscriptionEvent(event: SubscriptionNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);
@@ -885,6 +970,65 @@ export class NotificationListener {
         groupKey: `subscription:${event.clinicId}:${event.eventName}`,
         priority: notification_priority.URGENT,
       });
+    }
+  }
+
+  // ==================== Platform admin alerts ====================
+
+  /**
+   * `admin.alert` { kind, context } — tells every platform admin about
+   * something waiting for them (new join application, renewal request).
+   */
+  @OnEvent('admin.alert')
+  async handleAdminAlert(event: {
+    kind: 'application_submitted' | 'renewal_requested';
+    context: Record<string, any>;
+  }) {
+    if (!event?.kind) return;
+    try {
+      const admins = await this.userRepo.find({
+        where: [
+          { role: role_type.ADMIN, isActive: true },
+          { role: role_type.SUPER_ADMIN, isActive: true },
+        ],
+        select: ['id', 'preferredLanguage'],
+      });
+      if (!admins.length) return;
+
+      const context = { ...event.context };
+      if (!context.clinicName && context.clinicId) {
+        const [row] = await this.userRepo.manager.query(
+          'SELECT name FROM clinic WHERE id = $1',
+          [context.clinicId],
+        );
+        context.clinicName = row?.name ?? '';
+      }
+      const type = `admin.${event.kind}`;
+      for (const admin of admins) {
+        const { title, body } = this.templateService.render(
+          type,
+          admin.preferredLanguage || 'fr',
+          context,
+        );
+        await this.orchestrator.dispatch({
+          type,
+          category: notification_category.SYSTEM_UPDATE,
+          recipientIds: [admin.id],
+          channels: [NotificationChannel.IN_APP],
+          title,
+          message: body,
+          data: {
+            link:
+              event.kind === 'renewal_requested'
+                ? '/Admin/Renewals'
+                : '/Admin/Applications',
+          },
+          groupKey: `admin:${type}`,
+          priority: notification_priority.NORMAL,
+        });
+      }
+    } catch (e) {
+      this.logger.warn(`admin.alert failed: ${(e as Error).message}`);
     }
   }
 

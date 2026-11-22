@@ -48,8 +48,17 @@ export class CreateClinicApplicationDto {
 
   @IsOptional()
   subscription?: {
+    /** All-inclusive plan of this facility type (CLINIC, HOSPITAL, RADIOLOGY, PHARMACY, LABORATORY) */
+    facilityType?: string;
+    extraBranches?: number;
+    extraDepartments?: number;
+    /** Internal departments added to a clinic or hospital (monthlyPrice null = on quote) */
+    departments?: { type: string; monthlyPrice: number | null }[];
     duration?: any;
+    /** Number of doctor accounts the facility needs */
     doctors?: number;
+    /** Number of staff accounts the facility needs */
+    staff?: number;
     branches?: number;
     addons?: any[];
     monthlyPrice?: number;

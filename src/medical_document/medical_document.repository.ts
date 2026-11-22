@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, SelectQueryBuilder, Between, IsNull } from 'typeorm';
+import { Repository, SelectQueryBuilder, Between, IsNull, Raw } from 'typeorm';
 import { MedicalDocumentEntity } from './entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
 
@@ -36,6 +36,7 @@ export class MedicalDocumentRepository {
         'doc.manifestIv',
         'doc.manifestTag',
         'doc.manifestKeyVersion',
+        'doc.dataKey',
         'doc.encryptionMetadata',
       ])
       .leftJoinAndSelect('doc.user', 'user')
@@ -51,9 +52,14 @@ export class MedicalDocumentRepository {
     page: number = 1,
     limit: number = 10,
   ): Promise<{ data: MedicalDocumentEntity[]; total: number }> {
+    // Also include documents a clinic attached only to the patient record
+    // (patient_id set, user_id empty) — e.g. uploaded before the account was linked.
     const [data, total] = await this.medicalDocumentRepository.findAndCount({
-      where: { userId },
-      relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader'],
+      where: [
+        { userId, isArchived: false },
+        { userId: IsNull(), isArchived: false, patientId: Raw((alias) => `${alias} IN (SELECT id FROM patient WHERE user_id = :uid)`, { uid: userId }) },
+      ],
+      relations: ['user', 'patient', 'appointment', 'verifiedBy', 'uploader', 'branch', 'branch.clinic'],
       order: { createdAt: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -182,6 +188,7 @@ export class MedicalDocumentRepository {
       manifestIv: string;
       manifestTag: string;
       manifestKeyVersion: string;
+      dataKey?: string | null;
       v1MigratedAt: Date;
     },
   ): Promise<number> {
@@ -190,6 +197,17 @@ export class MedicalDocumentRepository {
       updateData,
     );
     return result.affected ?? 0;
+  }
+
+  /** Record which master key a pre-column document uses (only if still unknown). */
+  async setManifestKeyVersionIfUnset(documentId: string, version: string): Promise<void> {
+    await this.medicalDocumentRepository
+      .createQueryBuilder()
+      .update()
+      .set({ manifestKeyVersion: version })
+      .where('id = :id', { id: documentId })
+      .andWhere('manifest_key_version IS NULL')
+      .execute();
   }
 
   async archiveDocument(documentId: string): Promise<MedicalDocumentEntity> {
@@ -339,12 +357,64 @@ export class MedicalDocumentRepository {
   async findDocumentByPublicToken(
     token: string,
   ): Promise<MedicalDocumentEntity | null> {
-    return this.medicalDocumentRepository.findOne({
-      where: {
-        publicToken: token,
-        securityLevel: security_level.PUBLIC,
-        isArchived: false,
-      },
+    if (!token || token.length > 64) return null;
+    const doc = await this.medicalDocumentRepository.findOne({
+      where: { publicToken: token, isArchived: false },
     });
+    if (!doc) return null;
+    // Time-limited share link (private document shared on purpose).
+    if (doc.publicTokenExpiresAt) return doc.publicTokenExpiresAt > new Date() ? doc : null;
+    // Legacy: token of a PUBLIC document.
+    return doc.securityLevel === security_level.PUBLIC ? doc : null;
+  }
+
+  /**
+   * Signed radiology report that goes with a shared document (the study
+   * images or the report itself). Only FINAL / ADDENDUM reports, never drafts.
+   */
+  async findSignedReportForDocument(documentId: string): Promise<{
+    findings: string | null;
+    impression: string | null;
+    recommendations: string | null;
+    addendum: string | null;
+    addendumAt: Date | null;
+    signedAt: Date | null;
+    isCritical: boolean;
+    radiologist: string | null;
+    facility: string | null;
+    accessionNumber: string | null;
+  } | null> {
+    const rows = await this.medicalDocumentRepository
+      .query(
+        `SELECT r.findings, r.impression, r.recommendations, r.addendum_text, r.addendum_at,
+                r.finalized_at, r.is_critical, u."firstName" AS rad_first, u."lastName" AS rad_last,
+                c.name AS facility, o.accession_number
+           FROM radiology_result r
+           JOIN ancillary_order o ON o.id = r.order_id
+           LEFT JOIN "user" u ON u.id = r.radiologist_id
+           LEFT JOIN clinic c ON c.id = COALESCE(o.destination_clinic_id, o.clinic_id)
+          WHERE r.report_status IN ('FINAL', 'ADDENDUM')
+            AND (r.result_document_id = $1
+                 OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = $1 AND s.order_id IS NOT NULL))
+          ORDER BY r.version DESC, r.finalized_at DESC NULLS LAST
+          LIMIT 1`,
+        [documentId],
+      )
+      .catch(() => []);
+    const r = rows?.[0];
+    if (!r) return null;
+    const name = [r.rad_first, r.rad_last].filter(Boolean).join(' ').trim();
+    return {
+      findings: r.findings ?? null,
+      impression: r.impression ?? null,
+      recommendations: r.recommendations ?? null,
+      addendum: r.addendum_text ?? null,
+      addendumAt: r.addendum_at ?? null,
+      signedAt: r.finalized_at ?? null,
+      isCritical: !!r.is_critical,
+      radiologist: name || null,
+      facility: r.facility ?? null,
+      accessionNumber: r.accession_number ?? null,
+    };
   }
 }

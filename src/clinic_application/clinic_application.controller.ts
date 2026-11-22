@@ -10,7 +10,7 @@ import {
   ParseUUIDPipe,
   Query,
 } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ClinicApplicationService } from './clinic_application.service';
 import { CreateClinicApplicationDto } from './dto/create-clinic-application.dto';
 import { UpdateClinicApplicationDto } from './dto/update-clinic-application.dto';
@@ -28,6 +28,7 @@ export class ClinicApplicationController {
 
   @Post()
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 600000 } })
   async createApplication(@Body() dto: CreateClinicApplicationDto) {
     const application = await this.service.createApplication(dto);
     return {
@@ -56,6 +57,7 @@ export class ClinicApplicationController {
 
   @Patch(':id/status')
   @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async updateStatus(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

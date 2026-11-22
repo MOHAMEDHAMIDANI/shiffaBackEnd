@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { DoctorLeaveService } from './doctor_leave.service';
 import { CreateDoctorLeaveRequestDto } from './dto/create-doctor_leave.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -84,6 +85,10 @@ export class DoctorLeaveController {
   /**
    * Get leave requests for clinics owned by the current owner
    */
+  @Scope(
+    { kind: 'clinic', in: 'query', key: 'clinicId', optional: true },
+    { kind: 'clinic', in: 'query', key: 'branchId', optional: true },
+  )
   @Get('owner')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -114,6 +119,7 @@ export class DoctorLeaveController {
   /**
    * Get a single leave request with all conflicts
    */
+  @Scope({ kind: 'doctor_leave' })
   @Get(':id')
   getLeaveWithConflicts(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -131,6 +137,7 @@ export class DoctorLeaveController {
    *  Only PENDING requests can be approved
    * 💰 Credits will be deducted upon approval
    */
+  @Scope({ kind: 'doctor_leave' })
   @Patch(':id/approve')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -145,6 +152,7 @@ export class DoctorLeaveController {
    * Reject a leave request
    *  Only PENDING requests can be rejected
    */
+  @Scope({ kind: 'doctor_leave' })
   @Patch(':id/reject')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -160,6 +168,7 @@ export class DoctorLeaveController {
    * Cancel a leave request (by doctor or owner)
    * 💰 If already approved, credits will be refunded
    */
+  @Scope({ kind: 'doctor_leave' })
   @Patch(':id/cancel')
   cancel(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -176,6 +185,7 @@ export class DoctorLeaveController {
    * Get all conflicts for a leave request
    * Returns conflicts with patient info and resolution status
    */
+  @Scope({ kind: 'doctor_leave' })
   @Get(':id/conflicts')
   getConflicts(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.getConflicts(id);
@@ -185,6 +195,7 @@ export class DoctorLeaveController {
    * Refresh conflicts for a leave request
    * Re-detects conflicts if appointments were modified externally
    */
+  @Scope({ kind: 'doctor_leave' })
   @Post(':id/conflicts/refresh')
   refreshConflicts(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -196,6 +207,7 @@ export class DoctorLeaveController {
    * Resolve a single conflict
    * Options: CANCELLED, RESCHEDULED, REASSIGNED, WAIVED
    */
+  @Scope({ kind: 'doctor_leave' })
   @Patch(':id/conflicts/:conflictId')
   resolveConflict(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -210,6 +222,7 @@ export class DoctorLeaveController {
   /**
    * Bulk resolve multiple conflicts at once
    */
+  @Scope({ kind: 'doctor_leave' })
   @Patch(':id/conflicts')
   bulkResolveConflicts(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -223,6 +236,7 @@ export class DoctorLeaveController {
    * Cancel all conflicting appointments at once
    * Convenient bulk operation for "cancel all and approve"
    */
+  @Scope({ kind: 'doctor_leave' })
   @Post(':id/conflicts/cancel-all')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -241,6 +255,7 @@ export class DoctorLeaveController {
   /**
    * Get credit balance for a doctor at a specific branch
    */
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('credits/:doctorId/:branchId')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -255,6 +270,7 @@ export class DoctorLeaveController {
   /**
    * Get credit transaction history
    */
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('credits/:doctorId/:branchId/history')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -282,6 +298,7 @@ export class DoctorLeaveController {
   /**
    * Add credits to a doctor (accrual, adjustment)
    */
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Post('credits/:doctorId/:branchId/add')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
@@ -305,6 +322,7 @@ export class DoctorLeaveController {
    * Evaluates doctors whose join/creation anniversary is due as of the target date.
    * Safe to call multiple times — already-renewed cycles and maxed balances are skipped (idempotent).
    */
+  @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', level: 'manage' })
   @Post('credits/renew-annual')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN)
   @Permissions(staff_permission.MANAGE_STAFF)

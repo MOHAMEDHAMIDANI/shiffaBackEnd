@@ -45,20 +45,27 @@ export class SubscriptionPlanGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const userRole = request?.user?.role;
-    if (
-      userRole === role_type.PATIENT ||
-      userRole === role_type.USER ||
-      userRole === role_type.ADMIN ||
-      userRole === role_type.SUPER_ADMIN ||
-      userRole === 'PATIENT' ||
-      userRole === 'USER' ||
-      userRole === 'ADMIN' ||
-      userRole === 'SUPER_ADMIN'
-    ) {
+    if (userRole === role_type.ADMIN || userRole === role_type.SUPER_ADMIN) {
+      return true;
+    }
+    // Patients don't pay facility plans — but a staff member invited on a
+    // patient/user account who is working inside a facility does.
+    const isPatientAccount = userRole === role_type.PATIENT || userRole === role_type.USER;
+    const activeRole = request?.user?.activeRole;
+    const actsForFacility =
+      !!request?.user?.activeFacilityId &&
+      !!activeRole &&
+      activeRole !== role_type.PATIENT &&
+      activeRole !== role_type.USER;
+    if (isPatientAccount && !actsForFacility) {
       return true;
     }
 
     const subscription = request.subscription;
+    if (isPatientAccount && (!subscription || !subscription.plan)) {
+      // Context could not be resolved for this account: keep the old behaviour.
+      return true;
+    }
 
     // Block if no subscription is resolved at all
     if (!subscription || !subscription.plan) {

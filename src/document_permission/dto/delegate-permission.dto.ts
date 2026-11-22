@@ -23,8 +23,9 @@ export class DelegatePermissionDto {
   @IsEnum(permission_type)
   permission: permission_type;
 
+  /** Ignored from clients: set from the session. */
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   delegatedById: string;
 
   @IsOptional()

@@ -1,3 +1,6 @@
+// PatientAccessService only needs DataSource; provided directly to avoid the
+// module cycle Patient → Notification → ClinicQueue → Prescription → this module.
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClinicMedicationStockController } from './clinic_medication_stock.controller';
@@ -18,7 +21,11 @@ import { ClinicOwnerModule } from 'src/clinic_owner/clinic_owner.module';
     ClinicOwnerModule,
   ],
   controllers: [ClinicMedicationStockController],
-  providers: [ClinicMedicationStockService, ClinicMedicationStockRepository],
+  providers: [
+    ClinicMedicationStockService,
+    ClinicMedicationStockRepository,
+    PatientAccessService,
+  ],
   exports: [ClinicMedicationStockService, ClinicMedicationStockRepository],
 })
 export class ClinicMedicationStockModule {}

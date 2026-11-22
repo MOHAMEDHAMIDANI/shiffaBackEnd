@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PermissionRequestEntity } from './entity/permission_request.entity';
 
 @Injectable()
@@ -65,5 +65,26 @@ export class PermissionRequestRepository {
       where: { patientId, status: 'PENDING' },
       order: { requestedAt: 'DESC' },
     });
+  }
+
+  async findByIds(ids: string[]): Promise<PermissionRequestEntity[]> {
+    if (!ids.length) return [];
+    return this.permissionRequestRepository.find({
+      where: { id: In(ids) },
+      order: { requestedAt: 'DESC' },
+    });
+  }
+
+  /** PENDING → EXPIRED after 30 days or once the requested end date passed. */
+  async expireStale(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const res = await this.permissionRequestRepository
+      .createQueryBuilder()
+      .update(PermissionRequestEntity)
+      .set({ status: 'EXPIRED' })
+      .where('status = :pending', { pending: 'PENDING' })
+      .andWhere('("requestedAt" < :cutoff OR ("requestedExpiryDate" IS NOT NULL AND "requestedExpiryDate" < :now))', { cutoff, now })
+      .execute();
+    return res.affected ?? 0;
   }
 }

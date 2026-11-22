@@ -29,58 +29,33 @@ export class MedicalCatalogService {
     requestedClinicId?: string,
   ): Promise<string> {
     if (requestedClinicId) {
-      // 1. Direct Clinic Owner check
-      const ownerCheck = await this.dataSource.query(
-        `SELECT 1 FROM clinic c
-         JOIN clinic_owner co ON co.id = c.owner_id
-         WHERE c.id = $1 AND co.user_id = $2
-         LIMIT 1`,
+      // The user must belong to the facility (or to its parent, for internal
+      // departments): owner, ownership, member, active staff or linked doctor.
+      // Platform admins may act on any facility.
+      const [row] = await this.dataSource.query(
+        `WITH target AS (
+           SELECT id FROM clinic WHERE id = $1
+           UNION SELECT parent_clinic_id FROM clinic WHERE id = $1 AND parent_clinic_id IS NOT NULL
+         )
+         SELECT
+              EXISTS (SELECT 1 FROM "user" u WHERE u.id = $2 AND u.role IN ('ADMIN','SUPER_ADMIN'))
+           OR EXISTS (SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id
+                       WHERE c.id IN (SELECT id FROM target) AND co.user_id = $2)
+           OR EXISTS (SELECT 1 FROM facility_ownership fo
+                       WHERE fo.clinic_id IN (SELECT id FROM target) AND fo.user_id = $2 AND fo.is_active = true)
+           OR EXISTS (SELECT 1 FROM clinic_member m
+                       WHERE m.clinic_id IN (SELECT id FROM target) AND m.user_id = $2)
+           OR EXISTS (SELECT 1 FROM clinic_staff cs
+                       WHERE cs.clinic_id IN (SELECT id FROM target) AND cs.user_id = $2 AND cs.status = 'ACTIVE')
+           OR EXISTS (SELECT 1 FROM doctor d
+                       JOIN doctor_branch_associations dba ON dba.doctor_id = d.id
+                       JOIN clinic_branch cb ON cb.id = dba.branch_id
+                       WHERE d.user_id = $2 AND cb.clinic_id IN (SELECT id FROM target))
+           OR EXISTS (SELECT 1 FROM clinic c WHERE c.id IN (SELECT id FROM target) AND c.solo_doctor_user_id = $2)
+           AS ok`,
         [requestedClinicId, userId],
       );
-      if (ownerCheck.length > 0) return requestedClinicId;
-
-      // 2. FacilityOwnership check
-      const ownershipCheck = await this.dataSource.query(
-        `SELECT 1 FROM facility_ownership
-         WHERE clinic_id = $1 AND user_id = $2 AND is_active = true
-         LIMIT 1`,
-        [requestedClinicId, userId],
-      );
-      if (ownershipCheck.length > 0) return requestedClinicId;
-
-      // 3. ClinicMember check
-      const member = await this.clinicMemberRepository.findByClinicAndUser(
-        requestedClinicId,
-        userId,
-      );
-      if (member) return member.clinicId;
-
-      // 4. ClinicStaff check
-      const staffCheck = await this.dataSource.query(
-        `SELECT 1 FROM clinic_staff
-         WHERE clinic_id = $1 AND user_id = $2 AND is_active = true
-         LIMIT 1`,
-        [requestedClinicId, userId],
-      );
-      if (staffCheck.length > 0) return requestedClinicId;
-
-      // 5. Doctor check via doctor_branch_associations -> clinic_branch
-      const docCheck = await this.dataSource.query(
-        `SELECT 1 FROM doctor d
-         JOIN doctor_branch_associations dba ON dba.doctor_id = d.id
-         JOIN clinic_branch cb ON cb.id = dba.branch_id
-         WHERE d.user_id = $2 AND cb.clinic_id = $1
-         LIMIT 1`,
-        [requestedClinicId, userId],
-      );
-      if (docCheck.length > 0) return requestedClinicId;
-
-      // 6. Last-resort: clinic exists -> allow (handles newly-registered owners)
-      const clinicExists = await this.dataSource.query(
-        `SELECT id FROM clinic WHERE id = $1 LIMIT 1`,
-        [requestedClinicId],
-      );
-      if (clinicExists.length > 0) return requestedClinicId;
+      if (row?.ok) return requestedClinicId;
 
       throw new ForbiddenException(
         'User is not authorized for the specified clinic',
@@ -119,7 +94,7 @@ export class MedicalCatalogService {
     // D. ClinicStaff
     const staff = await this.dataSource.query(
       `SELECT clinic_id FROM clinic_staff
-       WHERE user_id = $1 AND is_active = true
+       WHERE user_id = $1 AND status = 'ACTIVE'
        LIMIT 1`,
       [userId],
     );

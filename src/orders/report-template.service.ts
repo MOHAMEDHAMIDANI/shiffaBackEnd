@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { sanitizeRichHtml } from 'src/common/html/sanitize-rich-html';
+import { htmlToPlainText } from 'src/common/pdf/rich-text';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ReportTemplateEntity } from './entity/report_template.entity';
@@ -24,16 +26,24 @@ export class ReportTemplateService {
   }
 
   async findOne(id: string, clinicId: string): Promise<ReportTemplateEntity> {
-    return this.templateRepo.findOneOrFail({
+    const t = await this.templateRepo.findOne({
       where: { id, clinicId, isActive: true },
     });
+    if (!t) throw new NotFoundException('Template not found');
+    return t;
   }
 
   async create(
     clinicId: string,
     dto: CreateReportTemplateDto,
   ): Promise<ReportTemplateEntity> {
-    const template = this.templateRepo.create({ ...dto, clinicId });
+    const { clinicId: _ignored, id: _id, ...data } = this.clean(dto);
+    const template = this.templateRepo.create({
+      templateSchema: [],
+      ...(data as Partial<ReportTemplateEntity>),
+      findingsBase: data.findingsBase ?? '',
+      clinicId,
+    });
     return this.templateRepo.save(template);
   }
 
@@ -42,8 +52,25 @@ export class ReportTemplateService {
     clinicId: string,
     dto: UpdateReportTemplateDto,
   ): Promise<ReportTemplateEntity> {
-    await this.templateRepo.update({ id, clinicId }, dto);
+    const { clinicId: _ignored, id: _id, ...data } = this.clean(dto);
+    await this.findOne(id, clinicId);
+    await this.templateRepo.update({ id, clinicId }, data);
     return this.findOne(id, clinicId);
+  }
+
+  /** Sanitize the rich body and keep the legacy plain-text base in step. */
+  private clean(dto: any): any {
+    const out: any = { ...dto };
+    if (out.bodyHtml !== undefined) {
+      try {
+        out.bodyHtml = sanitizeRichHtml(out.bodyHtml) || null;
+      } catch (e: any) {
+        throw new BadRequestException(e.message);
+      }
+      if (!out.findingsBase) out.findingsBase = out.bodyHtml ? htmlToPlainText(out.bodyHtml) : '';
+    }
+    if (out.templateSchema === undefined) delete out.templateSchema;
+    return out;
   }
 
   async delete(id: string, clinicId: string): Promise<void> {

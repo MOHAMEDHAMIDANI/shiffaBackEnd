@@ -1,3 +1,4 @@
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
   BadRequestException,
   ForbiddenException,
@@ -207,19 +208,21 @@ export class PrescriptionService {
 
     const full = await this.prescriptionRepository.findOne(prescription.id);
 
-    // Emit notification event for patient
-    this.eventEmitter.emit('prescription.created.notification', {
-      eventName: 'prescription.created',
-      prescriptionId: prescription.id,
-      patientId: dto.userId,
-      doctorId: dto.doctorId,
-      channels: [NotificationChannel.IN_APP],
-      context: {
-        doctorName: '',
-        medicationNames: items?.map((i) => i.medicationName) || [],
-      },
-      data: { prescriptionId: prescription.id },
-    });
+    // Notify the patient. Event names must have exactly 2 segments to match
+    // the notification listener's `prescription.*` wildcard.
+    if (dto.userId) {
+      this.eventEmitter.emit('prescription.created', {
+        eventName: 'prescription.created',
+        prescriptionId: prescription.id,
+        patientId: dto.userId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          doctorName: await this.getDoctorDisplayName(dto.doctorId),
+          medicationNames: items?.map((i) => i.medicationName) || [],
+        },
+        data: { prescriptionId: prescription.id, doctorId: dto.doctorId },
+      });
+    }
 
     return { prescription: full, warnings };
   }
@@ -482,19 +485,20 @@ export class PrescriptionService {
       audit.userAgent,
     );
 
-    // Emit notification for patient
-    this.eventEmitter.emit('prescription.created.notification', {
-      eventName: 'prescription.finalized',
-      prescriptionId: prescription.id,
-      patientId: prescription.userId,
-      doctorId: prescription.doctorId,
-      channels: [NotificationChannel.IN_APP],
-      context: {
-        doctorName: '',
-        medicationNames: prescription.items?.map((i) => i.medicationName) || [],
-      },
-      data: { prescriptionId: prescription.id },
-    });
+    // Notify the patient (2-segment event name, see create()).
+    if (prescription.userId) {
+      this.eventEmitter.emit('prescription.finalized', {
+        eventName: 'prescription.finalized',
+        prescriptionId: prescription.id,
+        patientId: prescription.userId,
+        channels: [NotificationChannel.IN_APP],
+        context: {
+          doctorName: await this.getDoctorDisplayName(prescription.doctorId),
+          medicationNames: prescription.items?.map((i) => i.medicationName) || [],
+        },
+        data: { prescriptionId: prescription.id, doctorId: prescription.doctorId },
+      });
+    }
 
     return this.prescriptionRepository.findOne(id);
   }
@@ -754,6 +758,8 @@ export class PrescriptionService {
     prescription.status = prescription_status.REVOKED;
     prescription.rxSignature = null as any;
     await this.prescriptionRepository.save(prescription);
+    // Pharmacy side: stop reminders, cancel open pharmacy requests (releases reserved stock)
+    this.eventEmitter.emit('prescription.revoked', { prescriptionId: id, byUserId: audit.performedBy });
 
     await this.prescriptionHistoryService.logAction(
       id,
@@ -819,6 +825,11 @@ export class PrescriptionService {
     return prescription;
   }
 
+  /**
+   * @deprecated Deducts from the *prescriber's* clinic stock and has no partial
+   * dispensing. Replaced by the pharmacy DispensingService (XpertPharm plan,
+   * step 07); this method will become a backward-compatible wrapper.
+   */
   async dispensePrescription(
     id: string,
     dispensedBy: string,
@@ -1054,5 +1065,19 @@ export class PrescriptionService {
       hasPsychotropic,
       printConfig,
     );
+  }
+
+  private async getDoctorDisplayName(doctorId?: string): Promise<string> {
+    if (!doctorId) return '';
+    try {
+      const doctor = await this.dataSource
+        .getRepository(DoctorEntity)
+        .findOne({ where: { id: doctorId }, relations: ['user'] });
+      return [doctor?.user?.firstName, doctor?.user?.lastName]
+        .filter(Boolean)
+        .join(' ');
+    } catch {
+      return '';
+    }
   }
 }

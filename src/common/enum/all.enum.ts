@@ -385,6 +385,11 @@ export enum ConversationType {
   CLINIC_DOCTOR = 'CLINIC_DOCTOR', // One-on-one clinic manager-doctor chat
   CLINIC_PATIENT = 'CLINIC_PATIENT', // One-on-one clinic-patient chat
   APPOINTMENT = 'APPOINTMENT', // Chat linked to appointment
+  PHARMACY_DOCTOR = 'PHARMACY_DOCTOR', // Pharmacist ↔ prescriber about a prescription
+  PHARMACY_PATIENT = 'PHARMACY_PATIENT', // Pharmacy ↔ patient (requests, delivery)
+  DOCTOR_DOCTOR = 'DOCTOR_DOCTOR', // Doctor ↔ doctor (coworkers, Shiffa network, referrals)
+  STAFF_DIRECT = 'STAFF_DIRECT', // 1:1 clinic manager ↔ staff member
+  SUPPORT = 'SUPPORT', // Facility ↔ Shiffa team (platform admins), one per facility
 }
 export enum ParticipantType {
   PATIENT = 'PATIENT',
@@ -560,8 +565,23 @@ export enum staff_permission {
   MANAGE_PRESCRIPTIONS = 'MANAGE_PRESCRIPTIONS',
   DISPENSE_MEDICATION = 'DISPENSE_MEDICATION',
   MANAGE_PHARMACY_STOCK = 'MANAGE_PHARMACY_STOCK',
-  MANAGE_IMAGING_ORDERS = 'MANAGE_IMAGING_ORDERS',
-  UPLOAD_IMAGING_RESULTS = 'UPLOAD_IMAGING_RESULTS',
+  MANAGE_IMAGING_ORDERS = 'MANAGE_IMAGING_ORDERS', // radiology front desk: requests, booking, check-in
+  UPLOAD_IMAGING_RESULTS = 'UPLOAD_IMAGING_RESULTS', // legacy, treated as PERFORM_IMAGING
+  // Radiology (RIS v2)
+  PERFORM_IMAGING = 'PERFORM_IMAGING', // technician: run exams, attach/upload images
+  REPORT_IMAGING = 'REPORT_IMAGING', // draft reports (signing is reserved to doctors)
+  MANAGE_DICOM_AGENT = 'MANAGE_DICOM_AGENT', // control the facility's imaging gateway
+  VIEW_ANALYTICS = 'VIEW_ANALYTICS', // see the facility's statistics (owners/managers always can)
+  // Pharmacy module (XpertPharm plan, step 01)
+  PHARMACY_POS = 'PHARMACY_POS',
+  PHARMACY_CASH = 'PHARMACY_CASH',
+  PHARMACY_PURCHASING = 'PHARMACY_PURCHASING',
+  PHARMACY_PRICING = 'PHARMACY_PRICING',
+  PHARMACY_CHIFA = 'PHARMACY_CHIFA',
+  PHARMACY_CREDITS = 'PHARMACY_CREDITS',
+  PHARMACY_INVENTORY = 'PHARMACY_INVENTORY',
+  PHARMACY_REPORTS = 'PHARMACY_REPORTS',
+  PHARMACY_IMPORT = 'PHARMACY_IMPORT',
 }
 
 export enum staff_status {
@@ -885,16 +905,30 @@ export enum destination_mode {
 }
 
 export enum mwl_sync_status {
-  PENDING = 'PENDING',
-  SYNCED = 'SYNCED',
-  FAILED = 'FAILED',
+  PENDING = 'PENDING', // entry must be created on the scanner worklist
+  SYNCED = 'SYNCED', // entry exists in the gateway's Orthanc
+  FAILED = 'FAILED', // last push failed; retried by the agent
+  REMOVE_PENDING = 'REMOVE_PENDING', // order cancelled/finished, entry must be deleted
+  REMOVED = 'REMOVED',
 }
 
-export enum ServiceUnitType {
-  PHARMACY = 'PHARMACY',
-  LABORATORY = 'LABORATORY',
-  RADIOLOGY = 'RADIOLOGY',
-  IMAGING = 'IMAGING',
+export enum dicom_agent_command_type {
+  PAUSE = 'PAUSE',
+  RESUME = 'RESUME',
+  RESTART = 'RESTART',
+  RESYNC_WORKLIST = 'RESYNC_WORKLIST',
+  UPDATE = 'UPDATE',
+  ROTATE_SECRET = 'ROTATE_SECRET',
+  ECHO_TEST = 'ECHO_TEST',
+  UPLOAD_LOGS = 'UPLOAD_LOGS',
+}
+
+export enum dicom_agent_command_status {
+  PENDING = 'PENDING',
+  SENT = 'SENT',
+  DONE = 'DONE',
+  FAILED = 'FAILED',
+  EXPIRED = 'EXPIRED',
 }
 
 /**

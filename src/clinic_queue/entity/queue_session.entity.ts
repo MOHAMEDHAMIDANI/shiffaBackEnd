@@ -33,13 +33,12 @@ export class QueueSessionEntity {
   @Column({ name: 'doctor_id', nullable: true })
   doctorId: string;
 
-  @ManyToOne('ServiceUnitEntity', { nullable: true, onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'service_unit_id' })
-  serviceUnit: any;
-
-  @Index()
-  @Column({ name: 'service_unit_id', nullable: true })
-  serviceUnitId: string;
+  /**
+   * 'DOCTOR' (default, every doctor queue) or 'DEPARTMENT': the queue of a
+   * whole center for a day (radiology), owned by the center, no doctor.
+   */
+  @Column({ type: 'varchar', length: 20, name: 'owner_type', default: 'DOCTOR' })
+  ownerType: string;
 
   @ManyToOne(() => ClinicBranchEntity)
   @JoinColumn({ name: 'branch_id' })

@@ -45,4 +45,8 @@ export class Rating {
 
   @Column({ type: 'uuid', name: 'branch_id', nullable: true })
   branchId?: string;
+
+  /** Hidden by platform moderation: excluded from public reviews and averages. */
+  @Column({ type: 'timestamptz', name: 'hidden_at', nullable: true })
+  hiddenAt?: Date | null;
 }

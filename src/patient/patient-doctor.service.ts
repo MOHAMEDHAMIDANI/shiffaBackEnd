@@ -62,19 +62,46 @@ export class PatientDoctorService {
     return this.patientDoctorRepo.save(newRelation);
   }
 
+  /** Accepts a patient id or a user id; returns the patient id (or null). */
+  async resolvePatientId(patientOrUserId: string): Promise<string | null> {
+    const rows = await this.patientDoctorRepo.manager.query(
+      `SELECT id FROM patient WHERE id = $1 OR user_id = $1 ORDER BY (id = $1) DESC LIMIT 1`,
+      [patientOrUserId],
+    );
+    return rows?.[0]?.id ?? null;
+  }
+
+  /** Accepts a doctor id or the doctor's user id; returns the doctor id (or null). */
+  async resolveDoctorId(doctorOrUserId: string): Promise<string | null> {
+    const rows = await this.patientDoctorRepo.manager.query(
+      `SELECT id FROM doctor WHERE id = $1 OR user_id = $1 ORDER BY (id = $1) DESC LIMIT 1`,
+      [doctorOrUserId],
+    );
+    return rows?.[0]?.id ?? null;
+  }
+
+  async isDoctorUser(doctorId: string, userId?: string): Promise<boolean> {
+    if (!userId) return false;
+    const rows = await this.patientDoctorRepo.manager.query(
+      `SELECT 1 FROM doctor WHERE id = $1 AND user_id = $2 LIMIT 1`,
+      [doctorId, userId],
+    );
+    return rows?.length > 0;
+  }
+
   async findAllForPatient(patientId: string): Promise<PatientDoctorEntity[]> {
-    const patient = await this.userrepository.findOneById(patientId);
     return this.patientDoctorRepo.find({
-      where: { patientId: patient.id },
-      relations: ['doctor'],
+      where: { patientId, isActive: true },
+      relations: ['doctor', 'doctor.user'],
+      order: { linkedAt: 'DESC' },
     });
   }
 
   async findAllForDoctor(doctorId: string): Promise<PatientDoctorEntity[]> {
-    const doctor = await this.userrepository.findOneById(doctorId);
     return this.patientDoctorRepo.find({
-      where: { doctorId: doctor.id },
+      where: { doctorId, isActive: true },
       relations: ['patient'],
+      order: { linkedAt: 'DESC' },
     });
   }
 

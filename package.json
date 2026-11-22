@@ -23,6 +23,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "admin:create": "ts-node -r tsconfig-paths/register scripts/create-super-admin.ts",
     "seed": "node dist/scripts/seed-everything.js",
     "seed:staff": "node dist/scripts/seed-clinic-staff-test.js",
     "seed:medications": "node dist/scripts/import-algerian-nomenclature.js",

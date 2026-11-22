@@ -1,0 +1,59 @@
+import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { ImagingStudyService } from './imaging-study.service';
+import { AttachStudyDto, PublicLinkDto, RegisterStudyDto, StudySharingDto } from './dto/imaging-study.dto';
+
+const uuid = new ParseUUIDPipe();
+
+/**
+ * Patient imaging. The facility acted from is the `x-clinic-id` header
+ * (selected facility in the portal); every route re-checks access.
+ */
+@Controller('imaging-studies')
+@UseGuards(AuthGuard)
+export class ImagingStudyController {
+  constructor(private readonly svc: ImagingStudyService) {}
+
+  /** The logged-in patient's studies. */
+  @Get('my')
+  my(@Req() req: any) {
+    return this.svc.listMine(req.user.sub);
+  }
+
+  @Get('patient/:patientId')
+  forPatient(@Param('patientId', uuid) patientId: string, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.listForPatient(req.user, clinicId, patientId);
+  }
+
+  /** Gateway studies waiting to be attached to an exam. */
+  @Get('unmatched')
+  unmatched(@Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.unmatched(req.user, clinicId);
+  }
+
+  /** Images imported from a CD/USB/ZIP or a clinic device (archive uploaded first). */
+  @Post()
+  register(@Body() dto: RegisterStudyDto, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.register(req.user, clinicId, dto as any);
+  }
+
+  @Post(':id/attach')
+  attach(@Param('id', uuid) id: string, @Body() dto: AttachStudyDto, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.attach(req.user, clinicId, id, dto);
+  }
+
+  @Patch(':id/sharing')
+  sharing(@Param('id', uuid) id: string, @Body() dto: StudySharingDto, @Req() req: any) {
+    return this.svc.setSharing(req.user, id, dto.shared);
+  }
+
+  @Post(':id/public-link')
+  publicLink(@Param('id', uuid) id: string, @Body() dto: PublicLinkDto, @Req() req: any) {
+    return this.svc.createPublicLink(req.user, id, dto?.days);
+  }
+
+  @Delete(':id/public-link')
+  revokePublicLink(@Param('id', uuid) id: string, @Req() req: any) {
+    return this.svc.revokePublicLink(req.user, id);
+  }
+}

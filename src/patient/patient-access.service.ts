@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { getEffectiveStaffPermissions } from 'src/common/permissions/staff-permission-catalog';
+import { staff_permission } from 'src/common/enum/all.enum';
 
 export type AccessScope = 'read' | 'contribute' | 'clinical' | 'write' | 'manage';
 
@@ -28,6 +30,8 @@ export interface UserAccessContext {
  *
  * Patients may always read & contribute to their own data.
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class PatientAccessService implements OnModuleInit {
   private readonly logger = new Logger(PatientAccessService.name);
@@ -95,27 +99,58 @@ export class PatientAccessService implements OnModuleInit {
   }
 
   /**
-   * True if the user is an active affiliated staff/doctor for the clinic.
-   * Covers: clinic_staff (ACTIVE), facility_ownership, clinic_owner, doctor_branch_associations ("isActive" = true).
+   * Split a facility reference into { clinicId, branchId }: the id may be a
+   * branch (branchId set) or a clinic. Also returns the parent facility of an
+   * internal department, whose team may work in it.
    */
-  async isClinicAffiliate(user: UserAccessContext, clinicId: string): Promise<boolean> {
-    const resolvedClinicId = await this.resolveToClinicId(clinicId);
+  private async resolveScope(
+    clinicOrBranchId: string,
+  ): Promise<{ clinicId: string; branchId: string | null; parentId: string | null }> {
+    const [row] = await this.dataSource.query(
+      `SELECT b.id AS branch_id, b.clinic_id, c.parent_clinic_id
+         FROM clinic_branch b JOIN clinic c ON c.id = b.clinic_id
+        WHERE b.id = $1
+       UNION ALL
+       SELECT NULL, c.id, c.parent_clinic_id FROM clinic c WHERE c.id = $1
+       LIMIT 1`,
+      [clinicOrBranchId],
+    );
+    return {
+      clinicId: row?.clinic_id ?? clinicOrBranchId,
+      branchId: row?.branch_id ?? null,
+      parentId: row?.parent_clinic_id ?? null,
+    };
+  }
+
+  /**
+   * True if the user works for the facility (or for the hospital it is a
+   * department of): owner, active facility ownership, linked doctor, or active
+   * staff. Staff assigned to one branch only reach THAT branch when a branch
+   * id is given (branch-scoped staff); clinic-wide staff (no branch) reach all.
+   */
+  async isClinicAffiliate(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
+    if (!user?.sub || !UUID_RE.test(String(clinicOrBranchId ?? ''))) return false;
+    const scope = await this.resolveScope(clinicOrBranchId);
+    const targets = [scope.clinicId, scope.parentId].filter(Boolean);
     const rows = await this.dataSource.query(
       `SELECT 1 FROM clinic_staff
-       WHERE user_id = $1 AND clinic_id = $2 AND status = 'ACTIVE'
-       UNION
+        WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND status = 'ACTIVE'
+          AND (branch_id IS NULL OR $3::uuid IS NULL OR branch_id = $3::uuid)
+       UNION ALL
        SELECT 1 FROM facility_ownership
-       WHERE user_id = $1 AND clinic_id = $2
-       UNION
-       SELECT 1 FROM clinic
-       WHERE owner_id IN (SELECT id FROM clinic_owner WHERE user_id = $1) AND id = $2
-       UNION
+        WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND is_active = true
+       UNION ALL
+       SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id
+        WHERE co.user_id = $1 AND c.id = ANY($2::uuid[])
+       UNION ALL
+       SELECT 1 FROM clinic c WHERE c.id = ANY($2::uuid[]) AND c.solo_doctor_user_id = $1
+       UNION ALL
        SELECT 1 FROM doctor_branch_associations dba
-       JOIN clinic_branch cb ON cb.id = dba.branch_id
-       JOIN doctor d ON d.id = dba.doctor_id
-       WHERE d.user_id = $1 AND cb.clinic_id = $2 AND dba."isActive" = true
+         JOIN clinic_branch cb ON cb.id = dba.branch_id
+         JOIN doctor d ON d.id = dba.doctor_id
+        WHERE d.user_id = $1 AND cb.clinic_id = ANY($2::uuid[]) AND dba."isActive" = true
        LIMIT 1`,
-      [user.sub, resolvedClinicId],
+      [user.sub, targets, scope.branchId],
     );
     return rows?.length > 0;
   }
@@ -200,6 +235,10 @@ export class PatientAccessService implements OnModuleInit {
     if (this.isPlatformAdmin(user)) return true;
     try {
       if (await this.isOwnPatient(user, patientId)) return true;
+      // Treating / referred-to doctors (patient_doctor) can read even when the
+      // patient isn't attached to one of their clinics (standalone practice,
+      // "Mes patients" across branches, referrals).
+      if (await this.isTreatingDoctor(user, patientId)) return true;
 
       // Gather all clinics the patient belongs to, and check affiliation
       const clinicRows = await this.dataSource.query(
@@ -272,6 +311,27 @@ export class PatientAccessService implements OnModuleInit {
   }
 
   /**
+   * True if the user may link a no-account (guest) patient to a user account
+   * or create an account for them. Clinic managers always can; doctors who
+   * treat the patient (or work in one of their clinics) can too, but only for
+   * guest records — never re-point an already-linked patient.
+   */
+  async canLinkAccount(user: UserAccessContext, patientId: string): Promise<boolean> {
+    if (await this.canManagePatient(user, patientId)) return true;
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT 1 FROM patient WHERE id = $1 AND user_id IS NULL LIMIT 1`,
+        [patientId],
+      );
+      if (!rows?.length) return false;
+      return this.canClinicalPatient(user, patientId);
+    } catch (e: any) {
+      this.logger.error(`canLinkAccount error for user=${user.sub} patient=${patientId}: ${e.message}`, e.stack);
+      return false;
+    }
+  }
+
+  /**
    * True if the user can read records of this patient.
    */
   async canReadPatientRecords(user: UserAccessContext, patientId: string): Promise<boolean> {
@@ -290,19 +350,25 @@ export class PatientAccessService implements OnModuleInit {
    */
   async canManageClinic(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
     if (this.isPlatformAdmin(user)) return true;
+    if (!user?.sub || !UUID_RE.test(String(clinicOrBranchId ?? ''))) return false;
     try {
-      const clinicId = await this.resolveToClinicId(clinicOrBranchId);
+      const scope = await this.resolveScope(clinicOrBranchId);
+      const targets = [scope.clinicId, scope.parentId].filter(Boolean);
       const rows = await this.dataSource.query(
         `SELECT 1 FROM clinic_staff
-         WHERE user_id = $1 AND clinic_id = $2 AND status = 'ACTIVE'
-           AND role = 'CLINIC_ADMIN'
-         UNION
-         SELECT 1 FROM facility_ownership WHERE user_id = $1 AND clinic_id = $2
-         UNION
-         SELECT 1 FROM clinic
-         WHERE owner_id IN (SELECT id FROM clinic_owner WHERE user_id = $1) AND id = $2
+          WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND status = 'ACTIVE'
+            AND role = 'CLINIC_ADMIN'
+            AND (branch_id IS NULL OR $3::uuid IS NULL OR branch_id = $3::uuid)
+         UNION ALL
+         SELECT 1 FROM facility_ownership
+          WHERE user_id = $1 AND clinic_id = ANY($2::uuid[]) AND is_active = true
+         UNION ALL
+         SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id
+          WHERE co.user_id = $1 AND c.id = ANY($2::uuid[])
+         UNION ALL
+         SELECT 1 FROM clinic c WHERE c.id = ANY($2::uuid[]) AND c.solo_doctor_user_id = $1
          LIMIT 1`,
-        [user.sub, clinicId],
+        [user.sub, targets, scope.branchId],
       );
       return rows?.length > 0;
     } catch (e: any) {
@@ -317,8 +383,13 @@ export class PatientAccessService implements OnModuleInit {
    */
   async canAccessClinic(user: UserAccessContext, clinicOrBranchId: string): Promise<boolean> {
     if (this.isPlatformAdmin(user)) return true;
-    const clinicId = await this.resolveToClinicId(clinicOrBranchId);
-    return this.isClinicAffiliate(user, clinicId);
+    if (!clinicOrBranchId) return false;
+    try {
+      return await this.isClinicAffiliate(user, clinicOrBranchId);
+    } catch (e: any) {
+      this.logger.error(`canAccessClinic error for user=${user.sub} clinic=${clinicOrBranchId}: ${e.message}`);
+      return false;
+    }
   }
 
   /**
@@ -573,6 +644,154 @@ export class PatientAccessService implements OnModuleInit {
       this.logger.error(`canAccessOrder error: ${e.message}`, e.stack);
       return false;
     }
+  }
+
+  // ── Imaging (RIS) ─────────────────────────────────────────────────────────
+
+  /**
+   * Who may act on an imaging order at the facility that performs it
+   * (destination_clinic_id, or clinic_id for walk-ins):
+   *
+   *   'perform' : run the exam (check-in, start, complete, attach/upload images)
+   *               owner/manager, or staff with MANAGE_IMAGING_ORDERS / PERFORM_IMAGING
+   *               (legacy UPLOAD_IMAGING_RESULTS)
+   *   'report'  : write/save a DRAFT report
+   *               owner/manager, a doctor linked to the facility, or staff with REPORT_IMAGING
+   *   'sign'    : finalize, addendum, critical alert. Like prescriptions and letters,
+   *               reports are signed by DOCTORS only: a doctor actively linked to the
+   *               facility. Staff (even a RADIOLOGIST without a doctor profile) and
+   *               non-doctor owners cannot sign.
+   *
+   * The referring doctor (requester) never gets these rights through this check.
+   */
+  async canActOnImagingOrder(
+    user: UserAccessContext,
+    orderId: string,
+    action: 'perform' | 'report' | 'sign',
+  ): Promise<boolean> {
+    if (this.isPlatformAdmin(user) && action !== 'sign') return true;
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT type, clinic_id, destination_clinic_id FROM ancillary_order WHERE id = $1 LIMIT 1`,
+        [orderId],
+      );
+      const order = rows?.[0];
+      if (!order || order.type !== 'RADIOLOGY') return false;
+      const facilityId: string | null = order.destination_clinic_id || order.clinic_id;
+      if (!facilityId) return false;
+      return this.canActOnImagingFacility(user, facilityId, action);
+    } catch (e: any) {
+      this.logger.error(`canActOnImagingOrder error: ${e.message}`, e.stack);
+      return false;
+    }
+  }
+
+  /** A doctor's user id and the facilities they are actively linked to. */
+  async getDoctorLinks(doctorId: string): Promise<{ userId: string | null; clinicIds: string[] }> {
+    const rows: Array<{ user_id: string; clinic_id: string | null }> = await this.dataSource.query(
+      `SELECT d.user_id, cb.clinic_id FROM doctor d
+       LEFT JOIN doctor_branch_associations dba ON dba.doctor_id = d.id AND dba."isActive" = true
+       LEFT JOIN clinic_branch cb ON cb.id = dba.branch_id
+       WHERE d.id = $1`,
+      [doctorId],
+    );
+    return {
+      userId: rows[0]?.user_id ?? null,
+      clinicIds: [...new Set(rows.map((r) => r.clinic_id).filter((v): v is string => !!v))],
+    };
+  }
+
+  /** The doctor id of `user` if they are actively linked to the facility, else null. */
+  async getFacilityDoctorId(user: UserAccessContext, facilityId: string): Promise<string | null> {
+    const clinicId = await this.resolveToClinicId(facilityId);
+    const rows = await this.dataSource.query(
+      `SELECT d.id FROM doctor_branch_associations dba
+       JOIN clinic_branch cb ON cb.id = dba.branch_id
+       JOIN doctor d ON d.id = dba.doctor_id
+       WHERE d.user_id = $1 AND cb.clinic_id = $2 AND dba."isActive" = true
+       LIMIT 1`,
+      [user.sub, clinicId],
+    );
+    return rows?.[0]?.id ?? null;
+  }
+
+  /** Same rules as canActOnImagingOrder, for a facility (worklist, uploads, templates). */
+  async canActOnImagingFacility(
+    user: UserAccessContext,
+    facilityId: string,
+    action: 'perform' | 'report' | 'sign',
+  ): Promise<boolean> {
+    if (this.isPlatformAdmin(user) && action !== 'sign') return true;
+    const clinicId = await this.resolveToClinicId(facilityId);
+
+    const doctorId = await this.getFacilityDoctorId(user, clinicId);
+    if (action === 'sign') return !!doctorId;
+    // A linked doctor reads and also performs (ultrasound in a radiology center,
+    // a gynaecologist's own ultrasound in a clinic).
+    if (doctorId && (action === 'report' || action === 'perform')) return true;
+
+    const staffRows: Array<{ role: string; permissions: string | string[] | null; role_permissions: string | string[] | null }> =
+      await this.dataSource.query(
+        `SELECT cs.role, cs.permissions, cr.permissions AS role_permissions
+         FROM clinic_staff cs
+         LEFT JOIN clinic_role cr ON cr.id = cs.custom_role_id
+         WHERE cs.user_id = $1 AND cs.clinic_id = $2 AND cs.status = 'ACTIVE'`,
+        [user.sub, clinicId],
+      );
+    for (const row of staffRows ?? []) {
+      if (row.role === 'CLINIC_ADMIN') return true;
+      const perms = new Set<string>(
+        getEffectiveStaffPermissions({
+          role: row.role,
+          permissions: this.parsePgArray(row.permissions) as staff_permission[] | null,
+          customRole: { permissions: (this.parsePgArray(row.role_permissions) ?? []) as staff_permission[] },
+        }),
+      );
+      if (
+        action === 'perform' &&
+        (perms.has('PERFORM_IMAGING') || perms.has('UPLOAD_IMAGING_RESULTS') || perms.has('MANAGE_IMAGING_ORDERS'))
+      ) return true;
+      if (action === 'report' && perms.has('REPORT_IMAGING')) return true;
+    }
+
+    return this.canManageClinic(user, clinicId);
+  }
+
+  /**
+   * True if the user holds a granular staff permission at a facility
+   * (owners/managers always do).
+   */
+  async hasFacilityPermission(
+    user: UserAccessContext,
+    facilityId: string,
+    permission: string,
+  ): Promise<boolean> {
+    if (this.isPlatformAdmin(user)) return true;
+    const clinicId = await this.resolveToClinicId(facilityId);
+    if (await this.canManageClinic(user, clinicId)) return true;
+    const rows: Array<{ role: string; permissions: any; role_permissions: any }> =
+      await this.dataSource.query(
+        `SELECT cs.role, cs.permissions, cr.permissions AS role_permissions
+         FROM clinic_staff cs
+         LEFT JOIN clinic_role cr ON cr.id = cs.custom_role_id
+         WHERE cs.user_id = $1 AND cs.clinic_id = $2 AND cs.status = 'ACTIVE'`,
+        [user.sub, clinicId],
+      );
+    return (rows ?? []).some((row) =>
+      getEffectiveStaffPermissions({
+        role: row.role,
+        permissions: this.parsePgArray(row.permissions) as staff_permission[] | null,
+        customRole: { permissions: (this.parsePgArray(row.role_permissions) ?? []) as staff_permission[] },
+      }).includes(permission as staff_permission),
+    );
+  }
+
+  /** node-postgres returns enum[] columns as '{A,B}' strings. */
+  private parsePgArray(v: string | string[] | null | undefined): string[] | null {
+    if (v === null || v === undefined) return null;
+    if (Array.isArray(v)) return v;
+    const inner = v.replace(/^\{|\}$/g, '').trim();
+    return inner ? inner.split(',').map((x) => x.replace(/"/g, '').trim()) : [];
   }
 }
 

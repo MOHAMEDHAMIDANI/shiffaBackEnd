@@ -19,6 +19,7 @@ export enum DoseStatus {
 
 @Entity('medication_log')
 @Index(['userId', 'scheduledFor'])
+@Index('UQ_medication_log_reminder_scheduled', ['reminderId', 'scheduledFor'], { unique: true })
 export class MedicationLogEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -52,6 +53,10 @@ export class MedicationLogEntity {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   notes: string;
+
+  /** When the dose reminder notification was sent (guards against duplicates) */
+  @Column({ type: 'timestamptz', nullable: true })
+  notifiedAt: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

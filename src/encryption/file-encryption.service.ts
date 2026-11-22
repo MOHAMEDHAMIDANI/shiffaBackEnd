@@ -6,13 +6,24 @@ import { createReadStream, createWriteStream } from 'fs';
 import { Transform, TransformCallback } from 'stream';
 import { pipeline } from 'stream/promises';
 import { KeyManagementService } from './key-management.service';
+import { EncryptionService } from './encryption.service';
 import { ChunkManifest, ChunkMeta } from './chunk-manifest.interface';
 import { join } from 'path';
 const Piscina = require('piscina');
 import type { DecryptChunkArgs } from './decryption.worker';
 
-interface EncryptedFileMetadata {
-  versionTag: string; // Changed from version: number to versionTag: string
+/**
+ * Marker used instead of a master-key version when a file is encrypted with its
+ * own random data key (envelope encryption). The data key itself is stored
+ * encrypted with the master key (DB column or `wrappedKey`), so a master-key
+ * rotation only re-wraps 32 bytes per file instead of re-encrypting the file.
+ */
+export const DATA_KEY_TAG = 'dek';
+
+export interface EncryptedFileMetadata {
+  versionTag: string; // master key version (v1, v2…) or 'dek'
+  /** Data key encrypted with the master key ("vX:iv:tag:data"). Present when versionTag = 'dek'. */
+  wrappedKey?: string;
   algorithm: string;
   iv: string;
   authTag: string;
@@ -31,7 +42,10 @@ export class FileEncryptionService {
   private readonly CHUNK_SIZE = 1_048_576;
   private readonly pool: any;
 
-  constructor(private readonly keyManagementService: KeyManagementService) {
+  constructor(
+    private readonly keyManagementService: KeyManagementService,
+    private readonly encryptionService: EncryptionService,
+  ) {
     this.pool = new Piscina({
       filename: join(
         __dirname,
@@ -45,9 +59,39 @@ export class FileEncryptionService {
     return this.keyManagementService.getActiveVersionTag();
   }
 
+  /** Master key versions currently loaded, active first. */
+  getLoadedKeyVersions(): string[] {
+    const active = this.keyManagementService.getActiveVersionTag();
+    return [active, ...this.keyManagementService.getLoadedVersionTags().filter((v) => v !== active)];
+  }
+
   /** Returns the raw key buffer for a given version tag. */
   getKeyByVersionTag(versionTag: string): Buffer {
     return this.keyManagementService.getKeyByVersionTag(versionTag);
+  }
+
+  // ─── Envelope encryption (per-file data keys) ──────────────────────────────
+
+  /** A fresh random 256-bit data key for one file. `stored` = base64, to put in an encrypted column. */
+  createDataKey(): { key: Buffer; stored: string } {
+    const key = crypto.randomBytes(32);
+    return { key, stored: key.toString('base64') };
+  }
+
+  /** Data key from its stored base64 form (the encrypted column already decrypted it). */
+  dataKeyFromStored(stored: string): Buffer {
+    const key = Buffer.from(String(stored ?? ''), 'base64');
+    if (key.length !== 32) throw new Error('Invalid file data key');
+    return key;
+  }
+
+  /** Data key → master-key-encrypted string ("vX:…"), for places without an encrypted column. */
+  wrapDataKey(key: Buffer): string {
+    return this.encryptionService.encrypt(key.toString('base64'));
+  }
+
+  unwrapDataKey(wrapped: string): Buffer {
+    return this.dataKeyFromStored(this.encryptionService.decrypt(wrapped));
   }
 
   // ─── Chunked encryption (v2 format) ────────────────────────────────────────
@@ -79,7 +123,19 @@ export class FileEncryptionService {
     plaintext: Buffer,
     keyVersionTag: string,
   ): { ciphertext: Buffer; manifest: ChunkManifest } {
-    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    return this.encryptBufferChunkedWithKey(
+      plaintext,
+      this.keyManagementService.getKeyByVersionTag(keyVersionTag),
+      keyVersionTag,
+    );
+  }
+
+  /** Same as encryptBufferChunked, with an explicit key (e.g. a file data key → tag 'dek'). */
+  encryptBufferChunkedWithKey(
+    plaintext: Buffer,
+    key: Buffer,
+    keyVersionTag: string = DATA_KEY_TAG,
+  ): { ciphertext: Buffer; manifest: ChunkManifest } {
     const baseIv = crypto.randomBytes(12); // 12-byte GCM nonce
     const chunkCount = Math.ceil(plaintext.length / this.CHUNK_SIZE);
     const chunkMetas: ChunkMeta[] = [];
@@ -130,8 +186,8 @@ export class FileEncryptionService {
    * encrypts them, appends the auth tag, and emits the ciphertext downstream.
    * On finish (`_flush`), it emits a 'manifest-ready' event containing the ChunkManifest.
    */
-  createChunkEncryptionStream(keyVersionTag: string): Transform {
-    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+  createChunkEncryptionStream(keyVersionTag: string, explicitKey?: Buffer): Transform {
+    const key = explicitKey ?? this.keyManagementService.getKeyByVersionTag(keyVersionTag);
     const baseIv = crypto.randomBytes(12);
     const chunkSize = this.CHUNK_SIZE;
     const chunkMetas: ChunkMeta[] = [];
@@ -291,8 +347,9 @@ export class FileEncryptionService {
   encryptManifest(
     manifest: ChunkManifest,
     keyVersionTag: string,
+    explicitKey?: Buffer,
   ): { encrypted: Buffer; iv: string; tag: string } {
-    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const key = explicitKey ?? this.keyManagementService.getKeyByVersionTag(keyVersionTag);
     const iv = crypto.randomBytes(this.ivLength);
     const cipher = crypto.createCipheriv(this.algorithm, key, iv);
     const plaintext = Buffer.from(JSON.stringify(manifest));
@@ -313,8 +370,9 @@ export class FileEncryptionService {
     iv: string,
     tag: string,
     keyVersionTag: string,
+    explicitKey?: Buffer,
   ): ChunkManifest {
-    const key = this.keyManagementService.getKeyByVersionTag(keyVersionTag);
+    const key = explicitKey ?? this.keyManagementService.getKeyByVersionTag(keyVersionTag);
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
       key,
@@ -418,7 +476,8 @@ export class FileEncryptionService {
     encrypted: Buffer;
     metadata: EncryptedFileMetadata;
   } {
-    const key = this.keyManagementService.getActiveKey();
+    // Own data key per file, wrapped with the master key (rotation = re-wrap only)
+    const { key } = this.createDataKey();
     const iv = crypto.randomBytes(this.ivLength);
 
     const cipher = crypto.createCipheriv(this.algorithm, key, iv);
@@ -428,7 +487,8 @@ export class FileEncryptionService {
     const authTag = cipher.getAuthTag();
 
     const fileMetadata: EncryptedFileMetadata = {
-      versionTag: this.keyManagementService.getActiveVersionTag(),
+      versionTag: DATA_KEY_TAG,
+      wrappedKey: this.wrapDataKey(key),
       algorithm: this.algorithm,
       iv: iv.toString('base64'),
       authTag: authTag.toString('base64'),
@@ -520,6 +580,11 @@ export class FileEncryptionService {
   private getEncryptionKeyFromMetadata(
     metadata: EncryptedFileMetadata,
   ): Buffer {
+    if (metadata.versionTag === DATA_KEY_TAG || metadata.wrappedKey) {
+      if (!metadata.wrappedKey) throw new Error('File data key is missing');
+      return this.unwrapDataKey(metadata.wrappedKey);
+    }
+
     let versionTag = metadata.versionTag;
 
     // Handle legacy metadata where version was a number (e.g. 1)

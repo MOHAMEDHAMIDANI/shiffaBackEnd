@@ -94,6 +94,16 @@ export class UserEntity {
   @Column({ type: 'timestamptz', nullable: true, name: 'password_set_at' })
   passwordSetAt: Date | null;
 
+  /**
+   * Set by a platform admin: the account cannot sign in or refresh its
+   * session anywhere. Separate from isActive, which clinics use for staff.
+   */
+  @Column({ type: 'timestamptz', nullable: true, name: 'suspended_at' })
+  suspendedAt: Date | null;
+
+  @Column({ type: 'text', nullable: true, name: 'suspension_reason' })
+  suspensionReason: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

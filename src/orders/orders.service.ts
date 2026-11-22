@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import * as crypto from 'crypto';
 import {
   Injectable,
   NotFoundException,
@@ -9,7 +10,8 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
+import { isFullNameQuery, matchesFullName, matchesPhone, phoneKey } from 'src/common/utils/patient-match';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AncillaryOrderEntity } from './entity/ancillary_order.entity';
 import { RadiologyOrderDetailEntity } from './entity/radiology_order_detail.entity';
@@ -25,6 +27,7 @@ import {
   ancillary_order_status,
   destination_mode,
   radiology_report_status,
+  mwl_sync_status,
   NotificationChannel,
   ParticipantType,
 } from 'src/common/enum/all.enum';
@@ -34,9 +37,12 @@ import { ConversationService } from 'src/chat_message/conversation.service';
 import { MessageService } from 'src/chat_message/message.service';
 import { VisitEntity } from 'src/visit/entity/visit.entity';
 import { DocumentSigningService } from 'src/common/signing/document-signing.service';
+import { sanitizeRichHtml } from 'src/common/html/sanitize-rich-html';
+import { htmlToPlainText } from 'src/common/pdf/rich-text';
 import {
   computeCanonicalHash,
   orderCanonical,
+  radiologyReportCanonical,
   signatureState,
 } from 'src/common/signing/canonical';
 
@@ -78,6 +84,8 @@ export class OrdersService implements OnModuleInit {
 
   // ─── Accession Number ──────────────────────────────────────
 
+  private static accessionSeq = crypto.randomInt(0, 46656);
+
   private generateAccessionNumber(type: ancillary_order_type): string {
     const prefix =
       {
@@ -90,13 +98,17 @@ export class OrdersService implements OnModuleInit {
         [ancillary_order_type.OTHER]: 'OTH',
       }[type] || 'ORD';
 
-    const year = new Date().getFullYear();
-    // Use timestamp (ms) + random 3-digit suffix to guarantee uniqueness across restarts
-    const ts = Date.now().toString(36).toUpperCase(); // base-36 timestamp
-    const rnd = Math.floor(Math.random() * 1000)
-      .toString()
-      .padStart(3, '0');
-    return `SHF-${prefix}-${year}-${ts}${rnd}`;
+    // DICOM AccessionNumber (VR SH) is limited to 16 characters; scanners
+    // truncate longer values and the study can no longer be matched to its
+    // order. Format: PREFIX(<=3) + YY(2) + base36 ms timestamp(8) + counter(3)
+    // <= 16. The counter is unique inside this process (46 656 per ms) and
+    // starts at a random value so two server instances do not collide;
+    // createOrder retries on the rare cross-instance clash.
+    const yy = String(new Date().getFullYear() % 100).padStart(2, '0');
+    const ts = Date.now().toString(36).toUpperCase().padStart(8, '0');
+    OrdersService.accessionSeq = (OrdersService.accessionSeq + 1) % 46656;
+    const seq = OrdersService.accessionSeq.toString(36).toUpperCase().padStart(3, '0');
+    return `${prefix}${yy}${ts}${seq}`;
   }
 
   // ─── Create Order ──────────────────────────────────────────
@@ -119,9 +131,27 @@ export class OrdersService implements OnModuleInit {
       data.externalQrToken = uuidv4();
     }
 
-    // Save the main order
-    const order = this.orderRepo.create(data);
-    const savedOrder = await this.orderRepo.save(order);
+    // Only radiology orders go to the DICOM modality worklist. The agent only
+    // pushes them once the patient is checked in (RECEIVED / IN_PROGRESS).
+    data.mwlSyncStatus =
+      data.type === ancillary_order_type.RADIOLOGY
+        ? mwl_sync_status.PENDING
+        : null;
+
+    // Save the main order (retry on an accession-number clash between instances)
+    let savedOrder: AncillaryOrderEntity;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        savedOrder = await this.orderRepo.save(this.orderRepo.create(data));
+        break;
+      } catch (e: any) {
+        if (e?.code === '23505' && /accession/i.test(e?.detail ?? e?.message ?? '') && attempt < 3) {
+          data.accessionNumber = this.generateAccessionNumber(data.type);
+          continue;
+        }
+        throw e;
+      }
+    }
 
     // Save the type-specific detail record
     if (detail) {
@@ -195,7 +225,6 @@ export class OrdersService implements OnModuleInit {
       relations: [
         'patient',
         'requester',
-        'serviceUnit',
         'visit',
         'visit.clinic',
         'visit.branch',
@@ -213,7 +242,6 @@ export class OrdersService implements OnModuleInit {
       relations: [
         'patient',
         'requester',
-        'serviceUnit',
         'visit',
         'visit.clinic',
         'visit.branch',
@@ -404,7 +432,7 @@ export class OrdersService implements OnModuleInit {
   async getOrdersForVisit(visitId: string): Promise<AncillaryOrderEntity[]> {
     const orders = await this.orderRepo.find({
       where: { visitId },
-      relations: ['patient', 'requester', 'serviceUnit'],
+      relations: ['patient', 'requester'],
       order: { createdAt: 'DESC' },
     });
 
@@ -437,7 +465,6 @@ export class OrdersService implements OnModuleInit {
     const qb = this.orderRepo
       .createQueryBuilder('order')
       .leftJoinAndSelect('order.requester', 'requester')
-      .leftJoinAndSelect('order.serviceUnit', 'serviceUnit')
       .leftJoinAndSelect('order.visit', 'visit');
 
     if (patientId && userId) {
@@ -520,42 +547,12 @@ export class OrdersService implements OnModuleInit {
     );
   }
 
-  async getOrdersForserviceUnit(
-    serviceUnitId: string,
-    status?: ancillary_order_status,
-    type?: ancillary_order_type,
-  ): Promise<AncillaryOrderEntity[]> {
-    const where: any = { serviceUnitId };
-    if (status) where.status = status;
-    if (type) where.type = type;
-
-    const orders = await this.orderRepo.find({
-      where,
-      relations: ['patient', 'requester'],
-      order: { createdAt: 'DESC' },
-    });
-
-    // Hydrate type-specific detail so the worklist can show procedure info
-    for (const order of orders) {
-      if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({
-          where: { orderId: order.id },
-        });
-      } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({
-          where: { orderId: order.id },
-        });
-      }
-    }
-    return orders;
-  }
-
   async getOrdersForRequester(
     requesterId: string,
   ): Promise<AncillaryOrderEntity[]> {
     return this.orderRepo.find({
       where: { requesterId },
-      relations: ['patient', 'serviceUnit'],
+      relations: ['patient'],
       order: { createdAt: 'DESC' },
     });
   }
@@ -575,19 +572,61 @@ export class OrdersService implements OnModuleInit {
       order: { createdAt: 'DESC' },
     });
 
-    // Hydrate type-specific detail records
+    await this.hydrateOrders(orders);
+    return orders;
+  }
+
+  /**
+   * Attaches `detail` (type-specific) and, for radiology orders, `result`:
+   * a summary of the original report (status, findings, critical flag,
+   * radiologist name, images) used by the RIS worklist / reports pages.
+   * Batched: 3 queries whatever the number of orders.
+   */
+  private async hydrateOrders(orders: AncillaryOrderEntity[]): Promise<void> {
+    const radIds = orders.filter((o) => o.type === ancillary_order_type.RADIOLOGY).map((o) => o.id);
+    const labIds = orders.filter((o) => o.type === ancillary_order_type.LAB).map((o) => o.id);
+    const [radDetails, labDetails, results] = await Promise.all([
+      radIds.length ? this.radiologyDetailRepo.find({ where: { orderId: In(radIds) } }) : [],
+      labIds.length ? this.labDetailRepo.find({ where: { orderId: In(labIds) } }) : [],
+      radIds.length
+        ? this.radiologyResultRepo.find({
+            where: { orderId: In(radIds), parentResultId: IsNull() },
+            relations: ['radiologist'],
+          })
+        : [],
+    ]);
+    const radMap = new Map<string, RadiologyOrderDetailEntity>(
+      (radDetails as RadiologyOrderDetailEntity[]).map((d) => [d.orderId, d] as const),
+    );
+    const labMap = new Map<string, LabOrderDetailEntity>(
+      (labDetails as LabOrderDetailEntity[]).map((d) => [d.orderId, d] as const),
+    );
+    const resMap = new Map<string, RadiologyResultEntity>(
+      (results as RadiologyResultEntity[]).map((r) => [r.orderId, r] as const),
+    );
     for (const order of orders) {
       if (order.type === ancillary_order_type.RADIOLOGY) {
-        order['detail'] = await this.radiologyDetailRepo.findOne({
-          where: { orderId: order.id },
-        });
+        order['detail'] = radMap.get(order.id) ?? null;
+        const r = resMap.get(order.id);
+        order['result'] = r
+          ? {
+              id: r.id,
+              reportStatus: r.reportStatus,
+              findings: r.findings,
+              impression: r.impression,
+              isCritical: r.isCritical,
+              finalizedAt: r.finalizedAt,
+              resultDocumentId: r.resultDocumentId,
+              dicomStudyInstanceUid: r.dicomStudyInstanceUid,
+              radiologistName: r.radiologist
+                ? [r.radiologist.firstName, r.radiologist.lastName].filter(Boolean).join(' ')
+                : null,
+            }
+          : null;
       } else if (order.type === ancillary_order_type.LAB) {
-        order['detail'] = await this.labDetailRepo.findOne({
-          where: { orderId: order.id },
-        });
+        order['detail'] = labMap.get(order.id) ?? null;
       }
     }
-    return orders;
   }
 
   // ─── Update Order Status ───────────────────────────────────
@@ -603,6 +642,8 @@ export class OrdersService implements OnModuleInit {
     ],
     [ancillary_order_status.SCHEDULED]: [
       ancillary_order_status.SUBMITTED,
+      // Patient arrives for a booked exam: check-in directly.
+      ancillary_order_status.RECEIVED,
       ancillary_order_status.CANCELLED,
     ],
     [ancillary_order_status.SUBMITTED]: [
@@ -643,6 +684,17 @@ export class OrdersService implements OnModuleInit {
       return order; // Idempotent success
     }
 
+    // A radiology order is completed by signing its report (finalizeResult),
+    // never by a bare status change: otherwise nothing is locked or delivered.
+    if (
+      order.type === ancillary_order_type.RADIOLOGY &&
+      newStatus === ancillary_order_status.COMPLETED
+    ) {
+      throw new BadRequestException(
+        'A radiology order is completed by signing its report.',
+      );
+    }
+
     // Validate transition
     const allowed = OrdersService.VALID_TRANSITIONS[currentStatus] || [];
     if (!allowed.includes(newStatus)) {
@@ -665,6 +717,10 @@ export class OrdersService implements OnModuleInit {
 
     const saved = await this.orderRepo.save(order);
 
+    if (saved.type === ancillary_order_type.RADIOLOGY) {
+      await this.syncMwlWithStatus(saved.id, newStatus);
+    }
+
     if (
       saved.type === ancillary_order_type.PATIENT_DOCUMENT_REQUEST &&
       newStatus === ancillary_order_status.RESULT_READY
@@ -679,6 +735,48 @@ export class OrdersService implements OnModuleInit {
     this.emitStatusChangeNotification(saved, currentStatus);
 
     return saved;
+  }
+
+  /**
+   * Keeps the scanner worklist (MWL) in step with the order:
+   *  - check-in (RECEIVED) / IN_PROGRESS: entry must exist -> PENDING unless already SYNCED
+   *  - cancelled / rejected / completed: an existing entry must be deleted
+   */
+  private async syncMwlWithStatus(
+    orderId: string,
+    status: ancillary_order_status,
+  ): Promise<void> {
+    // Best effort: the worklist must never block check-in, a result or a signature.
+    try {
+      if (
+        status === ancillary_order_status.RECEIVED ||
+        status === ancillary_order_status.IN_PROGRESS
+      ) {
+        await this.orderRepo.query(
+          `UPDATE ancillary_order SET mwl_sync_status = 'PENDING', mwl_retry_count = 0
+           WHERE id = $1 AND (mwl_sync_status IS NULL OR mwl_sync_status IN ('REMOVED','REMOVE_PENDING'))`,
+          [orderId],
+        );
+      } else if (
+        status === ancillary_order_status.CANCELLED ||
+        status === ancillary_order_status.REJECTED ||
+        status === ancillary_order_status.COMPLETED
+      ) {
+        // (no explicit enum cast: the column type name changed between migrations)
+        await this.orderRepo.query(
+          `UPDATE ancillary_order SET mwl_sync_status = 'REMOVE_PENDING'
+           WHERE id = $1 AND mwl_sync_status = 'SYNCED'`,
+          [orderId],
+        );
+        await this.orderRepo.query(
+          `UPDATE ancillary_order SET mwl_sync_status = NULL
+           WHERE id = $1 AND mwl_sync_status IN ('PENDING','FAILED')`,
+          [orderId],
+        );
+      }
+    } catch (e: any) {
+      this.logger.warn(`MWL sync for order ${orderId} skipped: ${e?.message}`);
+    }
   }
 
   async acknowledgeResult(
@@ -700,66 +798,336 @@ export class OrdersService implements OnModuleInit {
 
   // ─── Radiology Results ─────────────────────────────────────
 
+  /** Fields a client may write on a radiology report. Everything else is server-controlled. */
+  private static readonly REPORT_WRITABLE_FIELDS = [
+    'reportHtml',
+    'findings',
+    'impression',
+    'recommendations',
+    'isCritical',
+    'criticalFindingNote',
+    'technicianId',
+    'dicomSeriesCount',
+    'dicomImageCount',
+  ] as const;
+
+  private pickReportFields(data: any): Partial<RadiologyResultEntity> {
+    const out: any = {};
+    for (const k of OrdersService.REPORT_WRITABLE_FIELDS) {
+      if (data && data[k] !== undefined) out[k] = data[k];
+    }
+    if (out.reportHtml !== undefined) {
+      try {
+        out.reportHtml = sanitizeRichHtml(out.reportHtml) || null;
+      } catch (e: any) {
+        throw new BadRequestException(e.message);
+      }
+      // Plain-text copy for lists, notifications and older clients.
+      out.findings = out.reportHtml ? htmlToPlainText(out.reportHtml).trim() : out.findings ?? null;
+    }
+    return out;
+  }
+
+  /** Loads the order + radiology detail a report signature covers. */
+  private async signingContext(orderId: string) {
+    const order = await this.orderRepo.findOne({ where: { id: orderId } });
+    const detail = await this.radiologyDetailRepo.findOne({ where: { orderId } });
+    return { order, detail };
+  }
+
+  private static newQrToken(): string {
+    return crypto.randomBytes(16).toString('hex');
+  }
+
+  /** The original (non-addendum) report row of an order. */
+  private findOriginalResult(orderId: string) {
+    return this.radiologyResultRepo.findOne({
+      where: { orderId, parentResultId: IsNull() },
+    });
+  }
+
+  /**
+   * Save (create or update) the draft report of a radiology order.
+   * A FINAL report is immutable: changes go through an addendum.
+   */
   async submitRadiologyResult(
     orderId: string,
-    data: Partial<RadiologyResultEntity>,
+    data: any,
+    authorId?: string,
   ): Promise<RadiologyResultEntity> {
     const order = await this.findOrderById(orderId);
     if (order.type !== ancillary_order_type.RADIOLOGY) {
       throw new BadRequestException('Order is not a radiology order');
     }
-
-    data.orderId = orderId;
-
-    let saved;
-    // Check if result already exists (e.g. created by DICOM agent)
-    const existing = await this.radiologyResultRepo.findOne({
-      where: { orderId },
-    });
-    if (existing) {
-      // Merge new data
-      Object.assign(existing, data);
-      saved = await this.radiologyResultRepo.save(existing);
-    } else {
-      const result = this.radiologyResultRepo.create(data);
-      saved = await this.radiologyResultRepo.save(result);
+    if (
+      order.status === ancillary_order_status.CANCELLED ||
+      order.status === ancillary_order_status.REJECTED
+    ) {
+      throw new BadRequestException(`Order is ${order.status}`);
     }
 
-    // Update order status to RESULT_READY
-    await this.updateOrderStatus(
-      orderId,
-      ancillary_order_status.RESULT_READY,
-      data.radiologistId,
+    const fields = this.pickReportFields(data);
+    const existing = await this.findOriginalResult(orderId);
+    let saved: RadiologyResultEntity;
+    if (existing) {
+      if (existing.reportStatus === radiology_report_status.FINAL) {
+        throw new ConflictException(
+          'This report is already finalized. Create an addendum instead.',
+        );
+      }
+      Object.assign(existing, fields);
+      if (authorId) existing.radiologistId = authorId;
+      saved = await this.radiologyResultRepo.save(existing);
+    } else {
+      saved = await this.radiologyResultRepo.save(
+        this.radiologyResultRepo.create({
+          ...fields,
+          orderId,
+          radiologistId: authorId ?? null,
+          reportStatus: radiology_report_status.DRAFT,
+        }),
+      );
+    }
+
+    // Writing a report means the exam is done.
+    if (order.status === ancillary_order_status.IN_PROGRESS) {
+      await this.updateOrderStatus(
+        orderId,
+        ancillary_order_status.RESULT_READY,
+        authorId ?? order.requesterId,
+      );
+    }
+
+    // Critical findings are announced through notifyCriticalFinding() only,
+    // so the referring doctor gets exactly one alert.
+    return saved;
+  }
+
+  /**
+   * Order whose SIGNED radiology report goes with a publicly shared document
+   * (the images or the report itself), for a share link that is still valid.
+   */
+  async findOrderOfPublicDocument(token: string): Promise<string | null> {
+    if (!token || token.length > 64) return null;
+    const rows = await this.orderRepo
+      .query(
+        `SELECT r.order_id
+           FROM medical_document d
+           JOIN radiology_result r
+             ON r.result_document_id = d.id
+             OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = d.id AND s.order_id IS NOT NULL)
+          WHERE d.public_token = $1
+            AND d."isArchived" = false
+            AND ((d.public_token_expires_at IS NOT NULL AND d.public_token_expires_at > now())
+                 OR (d.public_token_expires_at IS NULL AND d."securityLevel" = 'PUBLIC'))
+            AND r.report_status IN ('FINAL', 'ADDENDUM')
+          ORDER BY r.version DESC
+          LIMIT 1`,
+        [token],
+      )
+      .catch((e: any) => {
+        this.logger.warn(`public report lookup failed: ${e?.message}`);
+        return [];
+      });
+    return rows?.[0]?.order_id ?? null;
+  }
+
+  // ─── Radiology requests: any center can find & take over ──────
+
+  /**
+   * A doctor's radiology request is not bound to the center it was sent to:
+   * the patient may go wherever he wants. These can move to another center
+   * while nobody has started them. Orders a center created itself (walk-in,
+   * own device, a paper prescription it typed in) never move.
+   */
+  private static readonly MOVABLE_MODES = ['PATIENT', 'EXTERNAL', 'SHIFFA_RADIOLOGY'];
+
+  /**
+   * Radiology reception looks for a patient's open requests, from any doctor:
+   *  - by the code on the paper (accession number or QR), or
+   *  - by the patient: phone number, or full name (2+ words, all must match),
+   *    optionally narrowed by date of birth / national ID.
+   * Names and phones are encrypted: SQL narrows to open requests, the match
+   * is done after decryption. Returns only what reception needs.
+   */
+  async findMovableRadiologyRequests(
+    facilityId: string,
+    q: { code?: string; phone?: string; name?: string; civilId?: string; birthDate?: string },
+  ) {
+    const code = String(q.code || '').trim();
+    const phone = String(q.phone || '');
+    const name = String(q.name || '').trim();
+    const civilId = String(q.civilId || '').trim();
+    const birth = String(q.birthDate || '').trim();
+    const where: string[] = [
+      `o.type = 'RADIOLOGY'`,
+      `o.status IN ('SUBMITTED', 'SCHEDULED')`,
+      `o.destination_mode::text = ANY($1)`,
+      `o.created_at > now() - interval '180 days'`,
+    ];
+    const params: any[] = [OrdersService.MOVABLE_MODES];
+    let match: ((p: any) => boolean) | null = null;
+    if (code) {
+      if (code.length > 100) throw new BadRequestException('Invalid code');
+      params.push(code);
+      where.push(`(upper(o.accession_number) = upper($2) OR lower(o.external_qr_token) = lower($2) OR lower(o.qr_token) = lower($2))`);
+    } else {
+      const byPhone = phoneKey(phone).length >= 8;
+      const byName = isFullNameQuery(name);
+      const byCivil = civilId.length >= 6;
+      if (!byPhone && !byName && !byCivil) {
+        throw new BadRequestException('Give the code on the request, the patient phone number, or the patient full name');
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(birth)) {
+        params.push(birth);
+        where.push(`p."dateOfBirth"::date = $${params.length}::date`);
+      }
+      if (byCivil) {
+        params.push(civilId);
+        where.push(`p."civilId" = $${params.length}`);
+      }
+      match = (p: any) =>
+        (!byPhone || matchesPhone(phone, p?.phoneNumber)) && (!byName || matchesFullName(name, p?.firstName, p?.lastName));
+    }
+
+    const raw = await this.orderRepo.query(
+      `SELECT o.id, o.accession_number AS "accessionNumber", o.status, o.priority, o.created_at AS "createdAt",
+              o.scheduled_for AS "scheduledFor", o.destination_mode AS "destinationMode",
+              o.destination_clinic_id AS "destinationClinicId", o.clinical_indication AS "clinicalIndication",
+              o.patient_id AS "patientId",
+              u."firstName" AS "doctorFirstName", u."lastName" AS "doctorLastName",
+              oc.name AS "orderingFacility", dc.name AS "destinationFacility",
+              d.modality, d.body_region AS "bodyRegion"
+         FROM ancillary_order o
+         JOIN patient p ON p.id = o.patient_id
+         LEFT JOIN "user" u ON u.id = o.requester_id
+         LEFT JOIN clinic oc ON oc.id = COALESCE(o.ordering_clinic_id, o.clinic_id)
+         LEFT JOIN clinic dc ON dc.id = o.destination_clinic_id
+         LEFT JOIN radiology_order_detail d ON d.order_id = o.id
+        WHERE ${where.join(' AND ')}
+        ORDER BY o.created_at DESC
+        LIMIT ${code ? 200 : 3000}`,
+      params,
+    );
+    // Decrypted patients (names, phone), matched in the app
+    const patientIds = [...new Set(raw.map((r: any) => r.patientId))] as string[];
+    const patients = patientIds.length ? await this.patientRepo.find({ where: { id: In(patientIds) } }) : [];
+    const byId = new Map(patients.map((p) => [p.id, p]));
+    const rows = raw
+      .filter((r: any) => !match || match(byId.get(r.patientId)))
+      .slice(0, 20)
+      .map((r: any) => {
+        const p: any = byId.get(r.patientId) || {};
+        return { ...r, patientFirstName: p.firstName, patientLastName: p.lastName, patientBirthDate: p.dateOfBirth };
+      });
+    return rows.map((r: any) => ({
+      id: r.id,
+      accessionNumber: r.accessionNumber,
+      status: r.status,
+      priority: r.priority,
+      createdAt: r.createdAt,
+      scheduledFor: r.scheduledFor,
+      clinicalIndication: r.clinicalIndication,
+      exam: { modality: r.modality, bodyRegion: r.bodyRegion },
+      patient: {
+        id: r.patientId,
+        firstName: r.patientFirstName,
+        lastName: r.patientLastName,
+        birthYear: r.patientBirthDate ? new Date(r.patientBirthDate).getFullYear() : null,
+      },
+      requestingDoctor: [r.doctorFirstName, r.doctorLastName].filter(Boolean).join(' ') || null,
+      orderingFacility: r.orderingFacility,
+      /** where it was sent (null = given to the patient / on paper) */
+      sentTo: r.destinationFacility,
+      alreadyHere: r.destinationClinicId === facilityId,
+    }));
+  }
+
+  /**
+   * This center takes the request over. Refused once another center has
+   * started it. A booking elsewhere is released; the requesting doctor (and
+   * the center it was sent to) are told. The report later reaches the doctor
+   * on this same order, as usual.
+   */
+  async takeOverRadiologyRequest(orderId: string, facilityId: string, userId: string) {
+    const order = await this.orderRepo.findOne({ where: { id: orderId } });
+    if (!order || order.type !== ancillary_order_type.RADIOLOGY) throw new NotFoundException('Request not found');
+    if (!OrdersService.MOVABLE_MODES.includes(order.destinationMode as string)) {
+      throw new BadRequestException('This exam belongs to the center that created it');
+    }
+    if (order.destinationClinicId === facilityId) return order;
+    if (![ancillary_order_status.SUBMITTED, ancillary_order_status.SCHEDULED].includes(order.status)) {
+      throw new BadRequestException('Another center has already started this exam');
+    }
+    const previousCenterId = order.destinationClinicId;
+
+    await this.orderRepo.update(order.id, {
+      destinationClinicId: facilityId,
+      destinationMode: destination_mode.SHIFFA_RADIOLOGY,
+      status: ancillary_order_status.SUBMITTED,
+      scheduledFor: null,
+      examId: null,
+      onlineBooked: false,
+      mwlSyncStatus: mwl_sync_status.PENDING,
+    } as any);
+
+    // The patient becomes a patient of this center (its lists, its file).
+    await this.orderRepo
+      .query(
+        `INSERT INTO patient_clinic (patient_id, branch_id)
+         SELECT $1, b.id FROM clinic_branch b WHERE b.clinic_id = $2
+          ORDER BY b."isMainBranch" DESC, b."createdAt" ASC LIMIT 1
+         ON CONFLICT (patient_id, branch_id) DO NOTHING`,
+        [order.patientId, facilityId],
+      )
+      .catch((e: any) => this.logger.warn(`patient link on take-over failed: ${e?.message}`));
+
+    const [center] = await this.orderRepo.query('SELECT name FROM clinic WHERE id = $1', [facilityId]);
+    const centerName = center?.name || 'another radiology center';
+    this.logger.log(
+      `Radiology request ${order.accessionNumber} taken over by ${facilityId} (was ${previousCenterId ?? 'patient/paper'}) by user ${userId}`,
     );
 
-    // If critical finding, fire urgent notification
-    if (data.isCritical) {
-      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_CRITICAL_FINDING, {
-        eventName: NOTIFICATION_EVENTS.ORDER_CRITICAL_FINDING,
+    // Requesting doctor + the staff of the center it was sent to.
+    const staff: Array<{ user_id: string }> = previousCenterId
+      ? await this.orderRepo
+          .query(`SELECT DISTINCT user_id FROM clinic_staff WHERE clinic_id = $1 AND status = 'ACTIVE' LIMIT 50`, [previousCenterId])
+          .catch(() => [])
+      : [];
+    const recipientIds = [...new Set([order.requesterId, ...staff.map((s) => s.user_id)].filter(Boolean))];
+    if (recipientIds.length) {
+      this.eventEmitter.emit('order.transferred', {
+        eventName: 'order.transferred',
         orderId: order.id,
-        accessionNumber: order.accessionNumber,
-        orderType: order.type,
-        patientId: order.patientId,
-        requesterId: order.requesterId,
-        recipientIds: [order.requesterId],
-        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+        recipientIds,
+        channels: [NotificationChannel.IN_APP],
         context: {
-          orderDescription: `CRITICAL: Radiology result for ${order.accessionNumber}`,
-          reason: data.criticalFindingNote,
+          orderDescription: `L'examen ${order.accessionNumber} sera réalisé à ${centerName}.`,
+          accessionNumber: order.accessionNumber,
+          centerName,
         },
         data: { orderId: order.id },
       });
     }
-
-    return saved;
+    return this.orderRepo.findOne({ where: { id: order.id } });
   }
 
+  /**
+   * Returns the original report of an order with its addenda attached
+   * (`addenda`, oldest first).
+   */
   async getRadiologyResult(
     orderId: string,
     requestingClinicId?: string, // optional for internal legacy calls
-  ): Promise<RadiologyResultEntity | null> {
+  ): Promise<
+    | (RadiologyResultEntity & {
+        addenda?: RadiologyResultEntity[];
+        radiologistName?: string | null;
+      })
+    | null
+  > {
     const result = await this.radiologyResultRepo.findOne({
-      where: { orderId },
+      where: { orderId, parentResultId: IsNull() },
       relations: ['radiologist', 'technician'],
     });
     if (!result) return null;
@@ -773,7 +1141,7 @@ export class OrdersService implements OnModuleInit {
         order.clinicId !== requestingClinicId &&
         order.destinationClinicId !== requestingClinicId
       ) {
-        // Cross-clinic share access
+        // Cross-clinic share access (only exists for signed reports)
         const share = await this.resultShareRepo.findOne({
           where: {
             resultId: result.id,
@@ -787,7 +1155,19 @@ export class OrdersService implements OnModuleInit {
       }
     }
 
-    return result;
+    const addenda = await this.radiologyResultRepo.find({
+      where: { parentResultId: result.id },
+      relations: ['radiologist'],
+      order: { version: 'ASC' },
+    });
+    const nameOf = (r: RadiologyResultEntity) =>
+      r.radiologist
+        ? [r.radiologist.firstName, r.radiologist.lastName].filter(Boolean).join(' ')
+        : null;
+    return Object.assign(result, {
+      radiologistName: nameOf(result),
+      addenda: addenda.map((a) => Object.assign(a, { radiologistName: nameOf(a) })),
+    });
   }
 
   async getRadiologyDetail(
@@ -838,35 +1218,83 @@ export class OrdersService implements OnModuleInit {
     return saved;
   }
 
+  /** Facility performing an imaging order (destination, or ordering clinic for walk-ins). */
+  async getPerformingFacilityId(orderId: string): Promise<string | null> {
+    const o = await this.orderRepo.findOne({
+      where: { id: orderId },
+      select: ['id', 'clinicId', 'destinationClinicId'],
+    });
+    return o ? o.destinationClinicId || o.clinicId : null;
+  }
+
+  /** Order id of a result row (used by the controller for access checks). */
+  async getOrderIdForResult(resultId: string): Promise<string | null> {
+    const r = await this.radiologyResultRepo.findOne({
+      where: { id: resultId },
+      select: ['id', 'orderId'],
+    });
+    return r?.orderId ?? null;
+  }
+
+  /**
+   * Signs and locks a draft report. Like prescriptions and letters, the
+   * report is signed with the doctor's Ed25519 key over a canonical payload;
+   * any later change shows as MODIFIED on the public verification page.
+   * `signerDoctorId` is the doctor (linked to the facility) who signs.
+   */
   async finalizeResult(
     resultId: string,
     radiologistId: string,
+    signerDoctorId: string,
   ): Promise<RadiologyResultEntity> {
-    const result = await this.radiologyResultRepo.findOneOrFail({
+    if (!signerDoctorId) {
+      throw new ForbiddenException('Only a doctor can sign a radiology report');
+    }
+    const result = await this.radiologyResultRepo.findOne({
       where: { id: resultId },
       relations: ['order'],
     });
-
+    if (!result) throw new NotFoundException('Radiology result not found');
+    if (result.parentResultId) {
+      throw new BadRequestException('An addendum cannot be finalized');
+    }
     if (result.reportStatus === radiology_report_status.FINAL) {
       throw new ConflictException(
         'This report is already finalized. Create an addendum instead.',
+      );
+    }
+    if (!result.findings?.trim() && !result.impression?.trim() && !result.reportHtml?.trim()) {
+      throw new BadRequestException(
+        'The report is empty. Write the findings or the conclusion before signing.',
       );
     }
 
     result.reportStatus = radiology_report_status.FINAL;
     result.finalizedAt = new Date();
     result.radiologistId = radiologistId;
+    result.qrToken = result.qrToken || OrdersService.newQrToken();
+    const ctx = await this.signingContext(result.orderId);
+    Object.assign(
+      result,
+      await this.signing.sign(signerDoctorId, radiologyReportCanonical(result, ctx.order, ctx.detail)),
+    );
     const saved = await this.radiologyResultRepo.save(result);
 
     // Mark order as COMPLETED — radiologist has written and locked the final report
     await this.orderRepo.update(result.orderId, {
       status: ancillary_order_status.COMPLETED,
     });
+    await this.syncMwlWithStatus(result.orderId, ancillary_order_status.COMPLETED);
 
     const order = result.order;
 
-    // Always notify the requesting doctor regardless of order mode
-    if (order?.requesterId) {
+    if (
+      order?.destinationMode === destination_mode.SHIFFA_RADIOLOGY &&
+      order.orderingClinicId
+    ) {
+      // Share record + one notification to the referring doctor
+      await this.handleResultReadyDelivery(result.orderId, saved);
+    } else if (order?.requesterId) {
       this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_RESULT_READY, {
         eventName: NOTIFICATION_EVENTS.ORDER_RESULT_READY,
         orderId: order.id,
@@ -884,38 +1312,137 @@ export class OrdersService implements OnModuleInit {
       });
     }
 
-    // Cross-clinic share record for SHIFFA_RADIOLOGY orders
-    await this.handleResultReadyDelivery(result.orderId, saved);
-
     return saved;
   }
 
   async createAddendum(
     originalResultId: string,
     radiologistId: string,
-    addendumData: Partial<RadiologyResultEntity>,
+    addendumData: any,
+    signerDoctorId: string,
   ): Promise<RadiologyResultEntity> {
-    const original = await this.radiologyResultRepo.findOneOrFail({
+    if (!signerDoctorId) {
+      throw new ForbiddenException('Only a doctor can sign an addendum');
+    }
+    const original = await this.radiologyResultRepo.findOne({
       where: { id: originalResultId },
     });
-
+    if (!original) throw new NotFoundException('Radiology result not found');
+    if (original.parentResultId) {
+      throw new BadRequestException('Add the addendum to the original report.');
+    }
     if (original.reportStatus !== radiology_report_status.FINAL) {
       throw new BadRequestException(
         'Can only create addendum on a FINAL report.',
       );
     }
+    const text = String(addendumData?.addendumText ?? '').trim();
+    if (!text) throw new BadRequestException('Addendum text is required');
 
-    // Create new version row — original row is NEVER mutated
-    const addendum = this.radiologyResultRepo.create({
-      ...addendumData,
-      orderId: original.orderId,
-      parentResultId: original.id,
-      version: original.version + 1,
-      reportStatus: radiology_report_status.ADDENDUM,
-      radiologistId,
+    const last = await this.radiologyResultRepo.findOne({
+      where: { parentResultId: original.id },
+      order: { version: 'DESC' },
     });
 
-    return this.radiologyResultRepo.save(addendum);
+    // New version row — the original row is never mutated
+    const addendum = this.radiologyResultRepo.create({
+      orderId: original.orderId,
+      parentResultId: original.id,
+      version: (last?.version ?? original.version) + 1,
+      reportStatus: radiology_report_status.ADDENDUM,
+      addendumText: text,
+      addendumAt: new Date(),
+      finalizedAt: new Date(),
+      isCritical: !!addendumData?.isCritical,
+      criticalFindingNote: addendumData?.criticalFindingNote ?? null,
+      radiologistId,
+      qrToken: OrdersService.newQrToken(),
+    });
+    // The addendum needs its id inside the signed payload: save, sign, save.
+    const saved = await this.radiologyResultRepo.save(addendum);
+    const ctx = await this.signingContext(saved.orderId);
+    Object.assign(
+      saved,
+      await this.signing.sign(signerDoctorId, radiologyReportCanonical(saved, ctx.order, ctx.detail)),
+    );
+    const signed = await this.radiologyResultRepo.save(saved);
+
+    // Tell the referring doctor the signed report changed.
+    const order = ctx.order;
+    if (order?.requesterId) {
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_RESULT_READY, {
+        eventName: NOTIFICATION_EVENTS.ORDER_RESULT_READY,
+        orderId: order.id,
+        accessionNumber: order.accessionNumber,
+        orderType: order.type,
+        patientId: order.orderingClinicPatientId || order.patientId,
+        requesterId: order.requesterId,
+        recipientIds: [order.requesterId],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        context: {
+          orderDescription: `Addendum to the radiology report of order ${order.accessionNumber}`,
+          resultId: signed.id,
+        },
+        data: { orderId: order.id, resultId: signed.id, addendum: true },
+      });
+    }
+    return signed;
+  }
+
+  /** Signature state of a report row for the UI (cheap hash comparison). */
+  async reportSignatureState(result: RadiologyResultEntity) {
+    const ctx = await this.signingContext(result.orderId);
+    return signatureState(result, radiologyReportCanonical(result, ctx.order, ctx.detail));
+  }
+
+  /**
+   * Public verification (QR on the printed report). Returns only what is
+   * needed to trust the paper: who signed, when, for which exam, and whether
+   * the content still matches. No report text, no patient name.
+   */
+  async verifyRadiologyReportPublic(token: string) {
+    if (!/^[0-9a-f]{32}$/i.test(token || '')) throw new NotFoundException('Report not found');
+    const result = await this.radiologyResultRepo.findOne({
+      where: { qrToken: token },
+      relations: ['radiologist'],
+    });
+    if (!result) throw new NotFoundException('Report not found');
+    const ctx = await this.signingContext(result.orderId);
+    const order: any = ctx.order
+      ? await this.orderRepo.findOne({ where: { id: ctx.order.id }, relations: ['patient'] })
+      : null;
+    const facilityId = order?.destinationClinicId || order?.clinicId;
+    const facility = facilityId
+      ? await this.orderRepo.manager
+          .query(`SELECT name FROM clinic WHERE id = $1`, [facilityId])
+          .then((r: any[]) => r?.[0])
+      : null;
+    const signature = await this.signing.verify(
+      result,
+      radiologyReportCanonical(result, ctx.order, ctx.detail),
+    );
+    const doctor = result.signedByDoctorId
+      ? await this.orderRepo.manager.query(
+          `SELECT u."firstName", u."lastName" FROM doctor d JOIN "user" u ON u.id = d.user_id WHERE d.id = $1`,
+          [result.signedByDoctorId],
+        ).then((r: any[]) => r?.[0]).catch(() => null)
+      : null;
+    const signer = doctor || result.radiologist;
+    const p = order?.patient;
+    return {
+      status: signature === 'VALID' || signature === 'LEGACY' ? 'VERIFIED' : 'NOT_VERIFIED',
+      signatureStatus: signature,
+      documentType: result.parentResultId ? 'RADIOLOGY_ADDENDUM' : 'RADIOLOGY_REPORT',
+      signedAt: result.signedAt ?? result.finalizedAt ?? null,
+      doctorName: signer ? `Dr. ${signer.firstName ?? ''} ${signer.lastName ?? ''}`.trim() : null,
+      facilityName: facility?.name ?? null,
+      patientInitials: p ? `${p.firstName?.[0] || ''}.${p.lastName?.[0] || ''}.` : null,
+      accessionNumber: order?.accessionNumber ?? null,
+      modality: ctx.detail?.modality ?? null,
+      bodyRegion: ctx.detail?.bodyRegion ?? null,
+      version: result.version,
+      verifiedAt: new Date().toISOString(),
+    };
   }
 
   private async handleResultReadyDelivery(
@@ -966,20 +1493,18 @@ export class OrdersService implements OnModuleInit {
   }
 
   async notifyCriticalFinding(resultId: string): Promise<void> {
-    const result = await this.radiologyResultRepo.findOneOrFail({
+    const result = await this.radiologyResultRepo.findOne({
       where: { id: resultId },
       relations: ['order'],
     });
+    if (!result) throw new NotFoundException('Radiology result not found');
 
     if (!result.isCritical) return;
 
     const order = result.order;
-    if (
-      order.destinationMode !== destination_mode.SHIFFA_RADIOLOGY ||
-      !order.orderingClinicId
-    ) {
-      return; // Standalone: handled locally by the radiologist
-    }
+    // Walk-ins and paper referrals have no Shiffa doctor to alert; the
+    // radiologist calls the outside doctor directly.
+    if (!order?.requesterId) return;
 
     // Fire high-priority emergency notification
     this.eventEmitter.emit(NOTIFICATION_EVENTS.CRITICAL_FINDING_ALERT, {
@@ -1173,7 +1698,7 @@ export class OrdersService implements OnModuleInit {
       order.destinationMode === destination_mode.PAPER_REFERRAL
     ) {
       // Notify the facility service staff
-      // The listener will resolve the staff members from the serviceUnitId or destinationClinicId
+      // The listener will resolve the staff members from the destinationClinicId
       this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
         eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
         orderId: order.id,
@@ -1181,8 +1706,7 @@ export class OrdersService implements OnModuleInit {
         orderType: order.type,
         patientId: order.patientId,
         requesterId: order.requesterId,
-        serviceUnitId: order.serviceUnitId,
-        recipientIds: [], // Resolved by listener based on serviceUnitId or destinationClinicId
+        recipientIds: [], // Resolved by listener based on destinationClinicId
         channels: [NotificationChannel.IN_APP],
         context: {
           orderDescription:
@@ -1197,8 +1721,7 @@ export class OrdersService implements OnModuleInit {
         },
         data: {
           orderId: order.id,
-          serviceUnitId: order.serviceUnitId,
-          destinationClinicId: order.destinationClinicId,
+            destinationClinicId: order.destinationClinicId,
         },
       });
     } else if (order.destinationMode === destination_mode.SHIFFA_RADIOLOGY) {

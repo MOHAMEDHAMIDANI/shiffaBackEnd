@@ -197,6 +197,14 @@ export class PrescriptionEntity {
   @Column({ type: 'varchar', length: 200, nullable: true })
   dispensedBy: string;
 
+  /** Pharmacy (clinic) that last dispensed this prescription (pharmacy module) */
+  @Column({ type: 'uuid', name: 'dispensing_pharmacy_id', nullable: true })
+  dispensingPharmacyId: string | null;
+
+  /** User who last dispensed (the free-text `dispensedBy` is kept for compatibility) */
+  @Column({ type: 'uuid', name: 'dispensed_by_user_id', nullable: true })
+  dispensedByUserId: string | null;
+
   @Column({
     type: 'enum',
     enum: dispensing_status,

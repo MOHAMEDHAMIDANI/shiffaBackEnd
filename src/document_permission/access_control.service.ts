@@ -11,6 +11,7 @@ import { AccessPolicyEntity } from './entity/access_policy.entity';
 import { AccessVerificationDto } from './dto/access-verification.dto';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { security_level } from 'src/common/enum/all.enum';
+import { hasCareRelation, levelOf, RELATION_VISIBLE_LEVELS, STAFF_VISIBLE_LEVELS } from './access-rules';
 
 interface PolicyCheckResult {
   passed: boolean;
@@ -52,7 +53,7 @@ export class AccessControlService {
       try {
         const doc = await this.medicalDocumentRepository.findOne({
           where: { id: params.documentId },
-          select: ['id', 'userId', 'uploaderId', 'branchId', 'securityLevel'],
+          select: ['id', 'userId', 'patientId', 'uploaderId', 'branchId', 'securityLevel'] as any,
         });
 
         if (doc) {
@@ -71,8 +72,9 @@ export class AccessControlService {
           ) {
             hasFallbackAccess = true;
             this.logger.debug(`[fallback] GRANTED via owner/uploader match`);
-          } else if (doc.branchId) {
+          } else if (doc.branchId && STAFF_VISIBLE_LEVELS.includes(levelOf(doc))) {
             // Check if user is active staff or doctor in the document's branch.
+            // RESTRICTED documents are never shared branch-wide.
             // Three cases are handled:
             //   1. Staff directly assigned to this branch (s.branch_id = doc.branchId)
             //   2. Staff with a branch-association record for this branch
@@ -134,48 +136,20 @@ export class AccessControlService {
                 }
               }
             }
-          } else {
-            // No branchId: check if the user (doctor) has an active patient relationship
-            // with the document's owner patient — valid for EHR external history access
+          } else if (RELATION_VISIBLE_LEVELS.includes(levelOf(doc))) {
+            // No branchId (patient's personal upload / external import): a doctor
+            // with a care relation (treating link or visit) may view PUBLIC/PRIVATE
+            // documents. CONFIDENTIAL/RESTRICTED always need an explicit grant.
             try {
-              const hasPatientRelation = await this.medicalDocumentRepository.manager.query(
-                `SELECT 1 FROM patient_doctor pd
-                 JOIN patient p ON p.id = pd.patient_id
-                 WHERE p.user_id = $1 AND pd.doctor_id IN (
-                   SELECT id FROM doctor WHERE user_id = $2
-                 )
-                 AND pd.status = 'ACTIVE'
-                 LIMIT 1`,
-                [doc.userId, params.userId],
-              );
-              if (hasPatientRelation.length > 0) {
-                hasFallbackAccess = true;
-                this.logger.debug(`[fallback] GRANTED via active patient-doctor relationship (no branchId)`);
-              } else {
-                // Also check via visit: doctor requested EHR for this patient
-                const hasVisitRelation = await this.medicalDocumentRepository.manager.query(
-                  `SELECT 1 FROM visit v
-                   JOIN doctor d ON d.id = v.doctor_id
-                   WHERE d.user_id = $1 AND v.patient_id IN (
-                     SELECT id FROM patient WHERE user_id = $2
-                   )
-                   LIMIT 1`,
-                  [params.userId, doc.userId],
-                );
-                if (hasVisitRelation.length > 0) {
-                  hasFallbackAccess = true;
-                  this.logger.debug(`[fallback] GRANTED via visit relationship (no branchId)`);
-                } else {
-                  this.logger.warn(
-                    `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader or patient-related`,
-                  );
-                }
+              hasFallbackAccess = await hasCareRelation(this.medicalDocumentRepository.manager, params.userId, {
+                patientId: (doc as any).patientId ?? null,
+                patientUserId: doc.userId ?? null,
+              });
+              if (!hasFallbackAccess) {
+                this.logger.warn(`[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} has no care relation`);
               }
             } catch (relErr) {
-              this.logger.warn(`[fallback] patient-relation check error: ${relErr.message}`);
-              this.logger.warn(
-                `[fallback] DENIED - doc ${params.documentId} has no branchId and user ${params.userId} is not owner/uploader`,
-              );
+              this.logger.warn(`[fallback] care-relation check error: ${relErr.message}`);
             }
           }
 

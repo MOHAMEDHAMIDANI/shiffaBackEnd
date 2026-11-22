@@ -139,6 +139,9 @@ export class BillingService {
       where: { id: payload.orderId, type: ancillary_order_type.RADIOLOGY },
     });
     if (!order) return;
+    // Exams from a center's catalog are billed by the cashier at check-in
+    // (RadiologyBillingService). This handler only covers older orders.
+    if ((order as any).examId) return;
 
     // Fetch the detail explicitly since the relation isn't on the parent entity
     const detailRepo = this.orderRepo.manager.getRepository(
@@ -149,53 +152,65 @@ export class BillingService {
     });
 
     const billingClinicId = order.destinationClinicId || order.clinicId;
-    if (!billingClinicId) {
-      this.logger.warn(
-        `Order ${order.id} has no destinationClinicId or clinicId. Cannot bill.`,
-      );
+    if (!billingClinicId || !order.patientId) {
+      this.logger.warn(`Order ${order.id} has no facility or patient. Cannot bill.`);
       return;
     }
 
-    // Find the price list item for this exam
-    const priceItem = await this.priceListRepo.findOne({
-      where: {
-        clinicId: billingClinicId,
-        isActive: true,
-        serviceCode: radiologyDetail?.['modality'],
-      },
-    });
-
-    // Find or create an invoice for this patient/clinic
-    let invoice = await this.invoiceRepo.findOne({
-      where: {
-        clinicId: billingClinicId,
-        patientId: order.patientId,
-        status: invoice_status.DRAFT,
-      },
-    });
-
-    if (!invoice) {
-      invoice = await this.createInvoice(
-        billingClinicId,
-        order.requesterId || 'system',
-        {
-          patientId: order.patientId,
-          visitId: order.visitId || undefined,
-        },
-      );
-      // Set the orderId as idempotency key
-      invoice.orderId = order.id;
-      await this.invoiceRepo.save(invoice);
+    // Per-exam price when configured, otherwise per modality. Never query with
+    // an undefined code: TypeORM would drop the filter and pick any price.
+    const modality = radiologyDetail?.['modality'];
+    const priceItem = modality
+      ? await this.priceListRepo.findOne({
+          where: { clinicId: billingClinicId, isActive: true, serviceCode: modality },
+        })
+      : null;
+    if (!priceItem) {
+      // No price configured: never create a silent 0 DA invoice (in-clinic
+      // ultrasound is usually part of the consultation fee).
+      this.logger.log(`No price for ${modality ?? 'radiology'} at ${billingClinicId}: order ${order.id} not invoiced`);
+      return;
     }
+
+    // One invoice per order (invoice.order_id is unique). Never append to an
+    // unrelated draft of the same patient.
+    let invoice = await this.invoiceRepo.findOne({
+      where: { clinicId: billingClinicId, orderId: order.id },
+    });
+    if (invoice) {
+      this.logger.log(`Order ${order.id} already invoiced (${invoice.id})`);
+      return;
+    }
+
+    // Creator: a member of the billing facility (owner), never a random string
+    // and never the referring doctor of another clinic.
+    const ownerRows: Array<{ user_id: string }> = await this.orderRepo.query(
+      `SELECT co.user_id FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id WHERE c.id = $1
+       UNION SELECT fo.user_id FROM facility_ownership fo WHERE fo.clinic_id = $1 LIMIT 1`,
+      [billingClinicId],
+    );
+    const creatorId = ownerRows?.[0]?.user_id;
+    if (!creatorId) {
+      this.logger.warn(`No owner found for facility ${billingClinicId}. Cannot bill order ${order.id}.`);
+      return;
+    }
+
+    invoice = await this.createInvoice(billingClinicId, creatorId, {
+      patientId: order.patientId,
+      // visitId of a referring clinic must not leak onto the center's invoice
+      visitId:
+        order.clinicId === billingClinicId ? order.visitId || undefined : undefined,
+    } as any);
+    invoice.orderId = order.id;
+    await this.invoiceRepo.save(invoice);
 
     // Add item idempotently (unique index on invoice_id + source_type + source_id prevents duplicates)
     try {
       await this.addItem(billingClinicId, invoice.id, {
-        description:
-          priceItem?.serviceName || `Radiology Exam - ${order.accessionNumber}`,
-        unitPrice: Number(priceItem?.unitPrice ?? 0),
+        description: priceItem.serviceName || `Radiology Exam - ${order.accessionNumber}`,
+        unitPrice: Number(priceItem.unitPrice ?? 0),
         quantity: 1,
-        priceListItemId: priceItem?.id ?? undefined,
+        priceListItemId: priceItem.id,
         sourceType: 'ORDER',
         sourceId: order.id,
       });
@@ -301,7 +316,17 @@ export class BillingService {
       throw new BadRequestException('Only DRAFT invoices can be edited');
     }
 
-    Object.assign(invoice, dto);
+    // Ownership / identity fields are never client-editable.
+    const {
+      clinicId: _c,
+      id: _i,
+      invoiceNumber: _n,
+      status: _s,
+      paidAmount: _p,
+      createdById: _cb,
+      ...editable
+    } = dto as any;
+    Object.assign(invoice, editable);
     invoice.updatedById = userId;
 
     await this.recalculateInvoice(invoice);
@@ -352,6 +377,8 @@ export class BillingService {
   }
 
   async findInvoice(clinicId: string, id: string): Promise<InvoiceEntity> {
+    // Never query with an undefined tenant key (TypeORM would drop the filter).
+    if (!clinicId) throw new BadRequestException('Facility is required');
     const invoice = await this.invoiceRepo.findOne({
       where: { id, clinicId },
       relations: ['items', 'patient', 'doctor', 'doctor.user'],
@@ -459,14 +486,26 @@ export class BillingService {
     await this.invoiceRepo.save(invoice);
   }
 
+  /** Set (or clear) the stored-PDF reference. Returns the previous one. */
   async updateInvoicePdfUrl(
     clinicId: string,
     invoiceId: string,
-    pdfUrl: string,
-  ): Promise<void> {
+    pdfUrl: string | null,
+  ): Promise<string | null> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
-    invoice.pdfUrl = pdfUrl;
-    await this.invoiceRepo.save(invoice);
+    const previous = invoice.pdfUrl ?? null;
+    await this.invoiceRepo.update({ id: invoice.id }, { pdfUrl });
+    return previous;
+  }
+
+  /** Delete a stored invoice PDF, current ("medoc:…") or old (invoice-bucket URL) format. */
+  private async deleteInvoicePdf(ref: string | null | undefined) {
+    if (!ref) return;
+    if (ref.startsWith('medoc:')) {
+      await this.storageService.deleteExactFile('medoc', ref.slice('medoc:'.length));
+    } else {
+      await this.storageService.deleteFromUrl('invoice', ref);
+    }
   }
 
   async finalizeInvoice(
@@ -535,7 +574,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.deleteInvoicePdf(invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }
@@ -728,7 +767,7 @@ export class BillingService {
 
     if (invoice.pdfUrl) {
       try {
-        await this.storageService.deleteFromUrl('invoice', invoice.pdfUrl);
+        await this.deleteInvoicePdf(invoice.pdfUrl);
       } catch (err) {
         this.logger.warn(`Failed to delete old PDF: ${err.message}`);
       }

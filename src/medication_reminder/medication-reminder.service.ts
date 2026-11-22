@@ -66,6 +66,8 @@ export class MedicationReminderService {
   ): Promise<MedicationReminderEntity> {
     const reminder = await this.findOne(userId, id);
     Object.assign(reminder, dto);
+    // A reminder created from a prescription is "reviewed" once the patient saves it
+    reminder.needsReview = false;
     return this.reminderRepo.save(reminder);
   }
 
@@ -225,10 +227,13 @@ export class MedicationReminderService {
       },
     });
 
-    const totalLogged = logs.length;
-    const taken = logs.filter((l) => l.status === DoseStatus.TAKEN).length;
-    const skipped = logs.filter((l) => l.status === DoseStatus.SKIPPED).length;
-    const missed = logs.filter((l) => l.status === DoseStatus.MISSED).length;
+    // PENDING rows are placeholders created when a reminder notification is sent;
+    // only doses the user acted on (or that were marked missed) count.
+    const actedLogs = logs.filter((l) => l.status !== DoseStatus.PENDING);
+    const totalLogged = actedLogs.length;
+    const taken = actedLogs.filter((l) => l.status === DoseStatus.TAKEN).length;
+    const skipped = actedLogs.filter((l) => l.status === DoseStatus.SKIPPED).length;
+    const missed = actedLogs.filter((l) => l.status === DoseStatus.MISSED).length;
 
     return {
       days,
@@ -282,17 +287,16 @@ export class MedicationReminderService {
             // Build as local time (no Z) so it matches what getTodayDoses stores
             const scheduledFor = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
 
-            // Check if user already took or skipped this dose
-            const existingLog = await this.logRepo.findOne({
-              where: {
-                reminderId: reminder.id,
-                scheduledFor,
-              },
-            });
-
-            if (existingLog && existingLog.status === DoseStatus.TAKEN) {
-              continue; // Already taken
-            }
+            // Claim this dose atomically so it is notified exactly once, even though
+            // the cron runs every minute over a 0–6 min window and may run on several
+            // instances. A log row (PENDING) is ensured, then `notifiedAt` is set only
+            // if it was still null and the dose was not already taken/skipped.
+            const claimed = await this.claimDoseNotification(
+              reminder.id,
+              reminder.userId,
+              scheduledFor,
+            );
+            if (!claimed) continue;
 
             // Dispatch in-app notification & WebSocket push
             await this.inAppChannel.send({
@@ -316,5 +320,35 @@ export class MedicationReminderService {
     } catch (err) {
       this.logger.error(`Error in handleDoseRemindersCron: ${err.message}`, err.stack);
     }
+  }
+
+  /**
+   * Returns true if the caller won the right to notify this dose.
+   * Relies on the unique index (reminderId, scheduledFor) on medication_log.
+   */
+  private async claimDoseNotification(
+    reminderId: string,
+    userId: string,
+    scheduledFor: Date,
+  ): Promise<boolean> {
+    await this.logRepo
+      .createQueryBuilder()
+      .insert()
+      .into(MedicationLogEntity)
+      .values({ reminderId, userId, scheduledFor, status: DoseStatus.PENDING })
+      .orIgnore()
+      .execute();
+
+    const result = await this.logRepo
+      .createQueryBuilder()
+      .update(MedicationLogEntity)
+      .set({ notifiedAt: () => 'now()' })
+      .where('"reminderId" = :reminderId', { reminderId })
+      .andWhere('"scheduledFor" = :scheduledFor', { scheduledFor })
+      .andWhere('"notifiedAt" IS NULL')
+      .andWhere('status = :pending', { pending: DoseStatus.PENDING })
+      .execute();
+
+    return (result.affected ?? 0) > 0;
   }
 }

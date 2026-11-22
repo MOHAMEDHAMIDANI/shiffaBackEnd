@@ -18,7 +18,6 @@ import { Repository } from 'typeorm';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
 import { role_type } from 'src/common/enum/all.enum';
-import { TEST_USERS_EMAILS } from 'src/common/constants/test-users';
 
 @Injectable()
 export class UserService {
@@ -178,10 +177,7 @@ export class UserService {
     }
 
     const { newEmail, otp: hashedOtp } = JSON.parse(raw);
-    const isTestOtp =
-      dto.otp === '000000' &&
-      TEST_USERS_EMAILS.includes(newEmail.toLowerCase());
-    const isValid = isTestOtp || (await bcrypt.compare(dto.otp, hashedOtp));
+    const isValid = await bcrypt.compare(dto.otp, hashedOtp);
     if (!isValid) {
       throw new BadRequestException('Code OTP invalide.');
     }
@@ -260,13 +256,7 @@ export class UserService {
     }
 
     const { newPhone, otp: hashedOtp } = JSON.parse(raw);
-    // Note: Phone change bypass is less secure unless we check the user's email, so we fetch it.
-    const user = await this.userRepository.findOneById(userId);
-    const isTestOtp =
-      dto.otp === '000000' &&
-      user &&
-      TEST_USERS_EMAILS.includes(user.email?.toLowerCase());
-    const isValid = isTestOtp || (await bcrypt.compare(dto.otp, hashedOtp));
+    const isValid = await bcrypt.compare(dto.otp, hashedOtp);
     if (!isValid) {
       throw new BadRequestException('Code OTP invalide.');
     }
@@ -334,9 +324,18 @@ export class UserService {
   async updateOwnerProfile(userId: string, dto: UpdateOwnerProfileDto) {
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
-    if (user.role !== role_type.CLINIC_OWNER) {
+    // Every facility type (clinic, pharmacy, lab, radiology, hospital) is owned
+    // through the same clinic_owner record, looked up below.
+    const ownerRoles: string[] = [
+      role_type.CLINIC_OWNER,
+      role_type.PHARMACY_OWNER,
+      role_type.LAB_OWNER,
+      role_type.RADIOLOGY_OWNER,
+      role_type.HOSPITAL_OWNER,
+    ];
+    if (!ownerRoles.includes(user.role)) {
       throw new BadRequestException(
-        'Only clinic owners can update owner profile fields.',
+        'Only facility owners can update owner profile fields.',
       );
     }
 

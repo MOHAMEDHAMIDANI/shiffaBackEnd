@@ -21,6 +21,21 @@ import {
 import { UserEntity } from 'src/user/entity/user.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { StorageService } from 'src/storage/storage.service';
+import { FileEncryptionService } from 'src/encryption/file-encryption.service';
+import { ConversationType } from 'src/common/enum/all.enum';
+import { randomUUID } from 'crypto';
+
+/** Coarse file kind used by every chat client to pick a viewer. */
+export function attachmentKind(mimeType?: string, fileName?: string, isDicom?: boolean): string {
+  const m = (mimeType || '').toLowerCase();
+  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+  if (isDicom || m.includes('dicom') || ext === 'dcm' || ext === 'dicom') return 'dicom';
+  if (m === 'application/pdf' || ext === 'pdf') return 'pdf';
+  if (m.startsWith('image/')) return 'image';
+  if (m.startsWith('video/')) return 'video';
+  if (m.startsWith('audio/')) return 'audio';
+  return 'file';
+}
 
 @Injectable()
 export class MessageService {
@@ -42,6 +57,7 @@ export class MessageService {
     private readonly medicalDocRepo: Repository<MedicalDocumentEntity>,
     private readonly storageService: StorageService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly fileEncryption: FileEncryptionService,
   ) {}
 
   /**
@@ -76,6 +92,7 @@ export class MessageService {
     }>;
     metadata?: { ipAddress?: string; deviceInfo?: string };
   }): Promise<MessageEntity> {
+    await this.assertCanSend(params.conversationId, params.senderId);
     const {
       conversationId,
       senderId,
@@ -85,12 +102,12 @@ export class MessageService {
       mentions,
     } = params;
 
-    await this.verifyParticipant(conversationId, senderId, senderType);
+    const me = await this.verifyParticipant(conversationId, senderId, senderType);
 
     const message = this.messageRepo.create({
       conversationId,
       senderId,
-      senderType,
+      senderType: me.participantType,
       content,
       messageType: MessageType.TEXT,
       replyToId,
@@ -171,16 +188,20 @@ export class MessageService {
     };
     metadata?: { ipAddress?: string; deviceInfo?: string };
   }): Promise<MessageEntity> {
-    await this.verifyParticipant(
+    await this.assertCanSend(params.conversationId, params.senderId);
+    const me = await this.verifyParticipant(
       params.conversationId,
       params.senderId,
       params.senderType,
     );
+    if (params.voiceData?.url?.startsWith('/chat/attachments/')) {
+      await this.claimAttachments(params.conversationId, params.senderId, [params.voiceData.url.split('/').pop()!], null);
+    }
 
     const message = this.messageRepo.create({
       conversationId: params.conversationId,
       senderId: params.senderId,
-      senderType: params.senderType,
+      senderType: me.participantType,
       content: '[Voice Message]',
       messageType: MessageType.VOICE,
       voiceData: params.voiceData,
@@ -210,6 +231,7 @@ export class MessageService {
     senderId: string;
     senderType: ParticipantType;
     attachments: Array<{
+      id?: string;
       url: string;
       fileName: string;
       fileSize: number;
@@ -223,7 +245,8 @@ export class MessageService {
     caption?: string;
     metadata?: { ipAddress?: string; deviceInfo?: string };
   }): Promise<MessageEntity> {
-    await this.verifyParticipant(
+    await this.assertCanSend(params.conversationId, params.senderId);
+    const me = await this.verifyParticipant(
       params.conversationId,
       params.senderId,
       params.senderType,
@@ -236,7 +259,7 @@ export class MessageService {
     const message = this.messageRepo.create({
       conversationId: params.conversationId,
       senderId: params.senderId,
-      senderType: params.senderType,
+      senderType: me.participantType,
       content: params.caption || '[File Attachment]',
       messageType: MessageType.FILE,
       senderIpAddress: params.metadata?.ipAddress,
@@ -245,45 +268,60 @@ export class MessageService {
 
     const saved = await this.messageRepo.save(message);
 
-    const attachmentEntities = params.attachments.map((file) =>
-      this.fileAttachmentRepo.create({
-        messageId: saved.id,
-        conversationId: params.conversationId,
-        uploadedBy: params.senderId,
-        uploadedByType: params.senderType,
-        fileUrl: file.url,
-        fileName: file.fileName,
-        originalFileName: file.fileName,
-        fileSizeBytes: file.fileSize,
-        mimeType: file.mimeType,
-        fileType: file.fileType || 'OTHER',
-        thumbnailUrl: file.thumbnailUrl,
-        isScanned: false,
-        scanResult: null,
-        fileHash: file.fileHash,
-        isEncrypted: true,
-      }),
-    );
+    // Files uploaded through /upload already have a row: attach it to this message.
+    const uploadedIds = params.attachments.map((a) => a.id).filter(Boolean) as string[];
+    const claimed = uploadedIds.length
+      ? await this.claimAttachments(params.conversationId, params.senderId, uploadedIds, saved.id)
+      : new Map<string, FileAttachmentEntity>();
 
-    const savedAttachments =
-      await this.fileAttachmentRepo.save(attachmentEntities);
+    // Anything else (shared medical documents, legacy public URLs) gets a row now.
+    const fresh = params.attachments.filter((a) => !a.id || !claimed.has(a.id));
+    const freshRows = fresh.length
+      ? await this.fileAttachmentRepo.save(
+          fresh.map((file) =>
+            this.fileAttachmentRepo.create({
+              messageId: saved.id,
+              conversationId: params.conversationId,
+              uploadedBy: params.senderId,
+              uploadedByType: me.participantType,
+              fileUrl: file.url,
+              fileName: file.fileName,
+              originalFileName: (file.fileName || 'file').slice(0, 100),
+              fileSizeBytes: file.fileSize || 0,
+              mimeType: (file.mimeType || 'application/octet-stream').slice(0, 100),
+              fileType: (file.fileType || attachmentKind(file.mimeType, file.fileName, file.isDicom)).toUpperCase().slice(0, 20),
+              thumbnailUrl: file.thumbnailUrl,
+              isScanned: false,
+              scanResult: null,
+              fileHash: file.fileHash,
+              isEncrypted: false,
+              isMedicalRecord: !!file.medicalDocumentId,
+            }),
+          ),
+        )
+      : [];
+    const freshByInput = new Map(fresh.map((f, i) => [f, freshRows[i]]));
 
-    saved.attachments = savedAttachments.map((file, idx) => ({
-      id: file.id,
-      url: file.fileUrl,
-      fileName: file.fileName,
-      fileSize: Number(file.fileSizeBytes),
-      mimeType: file.mimeType,
-      thumbnailUrl: file.thumbnailUrl,
-      uploadedBy: file.uploadedBy,
-      uploadedAt: file.uploadedAt.toISOString(),
-      isDicom:
-        params.attachments[idx]?.isDicom ??
-        (file.mimeType === 'application/dicom' ||
-          file.fileName?.toLowerCase().endsWith('.dcm') ||
-          file.fileName?.toLowerCase().endsWith('.dicom')),
-      medicalDocumentId: params.attachments[idx]?.medicalDocumentId,
-    }));
+    saved.attachments = params.attachments.map((input) => {
+      const row = (input.id && claimed.get(input.id)) || freshByInput.get(input)!;
+      const isDicom =
+        input.isDicom ??
+        attachmentKind(row.mimeType, row.fileName) === 'dicom';
+      return {
+        id: row.id,
+        // Uploaded files are served by the membership-checked endpoint.
+        url: row.encryptionMetadata || row.isEncrypted ? `/chat/attachments/${row.id}` : row.fileUrl,
+        fileName: row.fileName,
+        fileSize: Number(row.fileSizeBytes),
+        mimeType: row.mimeType,
+        thumbnailUrl: row.thumbnailUrl,
+        uploadedBy: row.uploadedBy,
+        uploadedAt: (row.uploadedAt || new Date()).toISOString(),
+        isDicom,
+        kind: attachmentKind(row.mimeType, row.fileName, isDicom),
+        medicalDocumentId: input.medicalDocumentId,
+      } as any;
+    });
 
     const savedMessage = await this.messageRepo.save(saved);
     await this.updateConversationLastMessage(
@@ -350,30 +388,93 @@ export class MessageService {
     isDicom: boolean;
     medicalDocumentId: string | null;
   }> {
-    await this.verifyParticipant(
+    const me = await this.verifyParticipant(
       params.conversationId,
       params.userId,
       params.userType,
     );
 
-    const isDicom =
-      params.file.mimetype === 'application/dicom' ||
-      params.file.originalname?.toLowerCase().endsWith('.dcm') ||
-      params.file.originalname?.toLowerCase().endsWith('.dicom');
+    const isDicom = attachmentKind(params.file.mimetype, params.file.originalname) === 'dicom';
 
-    const result = await this.storageService.uploadFile(params.file, {
-      bucket: 'profile',
-      folder: 'chat',
+    // Medical content: encrypted at rest in the private bucket, never a public URL.
+    const { encrypted, metadata } = this.fileEncryption.encryptBuffer(params.file.buffer, {
+      originalName: params.file.originalname,
+      mimeType: params.file.mimetype,
     });
+    const objectKey = `chat/${params.conversationId}/${randomUUID()}.enc`;
+    await this.storageService.uploadExactBuffer('medoc', objectKey, encrypted);
+
+    const row = await this.saveAttachmentOrCleanup(objectKey, () => this.fileAttachmentRepo.save(
+      this.fileAttachmentRepo.create({
+        messageId: null,
+        conversationId: params.conversationId,
+        uploadedBy: params.userId,
+        uploadedByType: me.participantType,
+        fileUrl: objectKey,
+        fileName: params.file.originalname,
+        originalFileName: (params.file.originalname || 'file').slice(0, 100),
+        fileSizeBytes: params.file.size,
+        mimeType: (params.file.mimetype || 'application/octet-stream').slice(0, 100),
+        fileType: attachmentKind(params.file.mimetype, params.file.originalname, isDicom).toUpperCase(),
+        isScanned: false,
+        isEncrypted: true,
+        encryptionMetadata: metadata as any,
+      }),
+    ));
 
     return {
-      url: result.publicUrl,
+      id: row.id,
+      url: `/chat/attachments/${row.id}`,
       fileName: params.file.originalname,
       fileSize: params.file.size,
       mimeType: params.file.mimetype,
       isDicom,
+      kind: attachmentKind(params.file.mimetype, params.file.originalname, isDicom),
       medicalDocumentId: null,
-    };
+    } as any;
+  }
+
+  /** Save an attachment row; if that fails, remove the file that was just stored. */
+  private async saveAttachmentOrCleanup<T>(objectKey: string, save: () => Promise<T>): Promise<T> {
+    try {
+      return await save();
+    } catch (e) {
+      await this.storageService.deleteExactFile('medoc', objectKey).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** Link uploaded rows (no message yet) to a message; only the uploader, only this conversation. */
+  private async claimAttachments(
+    conversationId: string,
+    userId: string,
+    ids: string[],
+    messageId: string | null,
+  ): Promise<Map<string, FileAttachmentEntity>> {
+    const rows = await this.fileAttachmentRepo.find({ where: { id: In(ids), conversationId, uploadedBy: userId } });
+    for (const r of rows) {
+      if (messageId && !r.messageId) r.messageId = messageId;
+    }
+    if (messageId) await this.fileAttachmentRepo.save(rows);
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+
+  /** Decrypted bytes of a chat attachment — members of the conversation only. */
+  async getAttachmentFile(attachmentId: string, userId: string): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+    const row = await this.fileAttachmentRepo.findOne({ where: { id: attachmentId } });
+    if (!row || row.isDeleted) throw new NotFoundException('Attachment not found');
+    await this.verifyParticipant(row.conversationId, userId);
+    let buffer: Buffer;
+    if (row.encryptionMetadata) {
+      const enc = await this.storageService.downloadFile('medoc', row.fileUrl);
+      buffer = this.fileEncryption.decryptBuffer(enc, row.encryptionMetadata as any);
+    } else if (/^https?:\/\//i.test(row.fileUrl)) {
+      buffer = await this.storageService.downloadFromUrl(row.fileUrl);
+    } else {
+      buffer = await this.storageService.downloadFile('medoc', row.fileUrl);
+    }
+    await this.fileAttachmentRepo.increment({ id: row.id }, 'downloadCount', 1).catch(() => undefined);
+    return { buffer, mimeType: row.mimeType || 'application/octet-stream', fileName: row.fileName || 'file' };
   }
 
   async shareMedicalDocument(params: {
@@ -382,11 +483,13 @@ export class MessageService {
     userId: string;
     userType: ParticipantType;
   }): Promise<MessageEntity> {
-    await this.verifyParticipant(
+    await this.assertCanSend(params.conversationId, params.userId);
+    const me = await this.verifyParticipant(
       params.conversationId,
       params.userId,
       params.userType,
     );
+    params.userType = me.participantType;
 
     const doc = await this.medicalDocRepo.findOne({
       where: { id: params.medicalDocumentId },
@@ -400,7 +503,9 @@ export class MessageService {
     // The document must belong to the requesting user.
     // Doctors/clinic managers sharing a patient document go through a different
     // flow (they have explicit access granted via the medical_document service).
-    if (doc.userId && doc.userId !== params.userId) {
+    // The patient (owner) or whoever uploaded it may share it. Recipients
+    // still need access to open it: /medical-documents/:id/view is access-checked.
+    if (doc.userId && doc.userId !== params.userId && doc.uploaderId !== params.userId) {
       throw new ForbiddenException(
         'You do not have permission to share this document',
       );
@@ -466,17 +571,7 @@ export class MessageService {
     // (e.g. a doctor-who-is-clinic-owner sends CLINIC_MANAGER but was added as
     // DOCTOR). We verify the caller is a member, then use the DB's actual type
     // for all subsequent writes so we always hit the right row.
-    await this.verifyParticipant(conversationId, userId, params.userType);
-
-    const participant = await this.participantRepo.findOne({
-      where: {
-        conversationId,
-        participantId: userId,
-        isActive: true,
-      },
-    });
-
-    if (!participant) return; // verifyParticipant would have thrown already
+    const participant = await this.verifyParticipant(conversationId, userId, params.userType);
 
     const resolvedUserType = participant.participantType;
 
@@ -635,10 +730,7 @@ export class MessageService {
       throw new NotFoundException('Message not found');
     }
 
-    if (
-      message.senderId !== params.userId ||
-      message.senderType !== params.userType
-    ) {
+    if (message.senderId !== params.userId) {
       throw new ForbiddenException('Cannot delete this message');
     }
 
@@ -671,10 +763,7 @@ export class MessageService {
       throw new NotFoundException('Message not found');
     }
 
-    if (
-      message.senderId !== params.userId ||
-      message.senderType !== params.userType
-    ) {
+    if (message.senderId !== params.userId) {
       throw new ForbiddenException('Cannot edit this message');
     }
 
@@ -696,67 +785,72 @@ export class MessageService {
     return saved;
   }
 
+  /**
+   * The caller's membership row (one per user per conversation). Throws if the
+   * user is not a member. The only self-repair is for the two parties of a
+   * 1:1 conversation whose row was lost (they ARE the conversation); nobody
+   * else is ever auto-added.
+   */
+  /**
+   * Chat requests: while a patient's request is PENDING the patient may only
+   * send the request message itself; after a decline, nothing. When the doctor
+   * side writes in a pending/declined request, that accepts it.
+   */
+  private async assertCanSend(conversationId: string, senderId: string): Promise<void> {
+    const conv = await this.conversationRepo.findOne({
+      where: { id: conversationId },
+      select: ['id', 'requestStatus', 'requestedBy', 'patientId', 'doctorId'] as any,
+    });
+    if (!conv || !conv.requestStatus || conv.requestStatus === 'ACTIVE') return;
+    if (conv.requestedBy && conv.requestedBy === senderId) {
+      if (conv.requestStatus === 'DECLINED') {
+        throw new ForbiddenException('The doctor declined this chat request');
+      }
+      const sent = await this.messageRepo.count({ where: { conversationId, senderId } as any });
+      if (sent >= 1) throw new ForbiddenException('Waiting for the doctor to accept your chat request');
+      return;
+    }
+    await this.conversationRepo.update(conv.id, { requestStatus: 'ACTIVE', respondedAt: new Date() } as any);
+    this.eventEmitter.emit('chat.request.accepted', { conversationId: conv.id, by: senderId });
+  }
+
   private async verifyParticipant(
     conversationId: string,
     userId: string,
-    userType?: ParticipantType,
-  ): Promise<void> {
-    // 1. Check exact match with userType
-    let participant = userType
-      ? await this.participantRepo.findOne({
-          where: {
-            conversationId,
-            participantId: userId,
-            participantType: userType,
-            isActive: true,
-          },
-        })
-      : null;
+    _userType?: ParticipantType,
+  ): Promise<ConversationParticipantEntity> {
+    const participant = await this.participantRepo.findOne({
+      where: { conversationId, participantId: userId, isActive: true },
+    });
+    if (participant) return participant;
 
-    // 2. If not found, check any active participation for this userId in this conversation
-    if (!participant) {
-      participant = await this.participantRepo.findOne({
-        where: {
-          conversationId,
-          participantId: userId,
-          isActive: true,
-        },
-      });
-    }
-
-    // 3. Fallback: check if user is the conversation creator or directly referenced as doctor/patient
-    if (!participant) {
-      const conv = await this.conversationRepo.findOne({
-        where: { id: conversationId },
-      });
-      if (
-        conv &&
-        (conv.createdBy === userId ||
-          conv.patientId === userId ||
-          conv.doctorId === userId)
-      ) {
-        try {
-          const newPart = this.participantRepo.create({
-            conversationId,
-            participantId: userId,
-            participantType: userType || ParticipantType.CLINIC_MANAGER,
-            isActive: true,
-            role:
-              conv.createdBy === userId
-                ? ParticipantRole.OWNER
-                : ParticipantRole.MEMBER,
-          });
-          await this.participantRepo.save(newPart);
-          return;
-        } catch {
-          return;
-        }
+    const conv = await this.conversationRepo.findOne({ where: { id: conversationId } });
+    const oneToOne = new Set<string>([
+      ConversationType.PATIENT_DOCTOR,
+      ConversationType.CLINIC_DOCTOR,
+      ConversationType.CLINIC_PATIENT,
+      ConversationType.DOCTOR_DOCTOR,
+      ConversationType.STAFF_DIRECT,
+    ]);
+    if (conv && !conv.isGroup && oneToOne.has(conv.type) && (conv.patientId === userId || conv.doctorId === userId)) {
+      const type =
+        conv.type === ConversationType.PATIENT_DOCTOR
+          ? conv.patientId === userId ? ParticipantType.PATIENT : ParticipantType.DOCTOR
+          : conv.type === ConversationType.CLINIC_PATIENT && conv.doctorId === userId
+            ? ParticipantType.PATIENT
+            : conv.type === ConversationType.DOCTOR_DOCTOR
+              ? ParticipantType.DOCTOR
+              : conv.patientId === userId ? ParticipantType.CLINIC_MANAGER : ParticipantType.DOCTOR;
+      const existing = await this.participantRepo.findOne({ where: { conversationId, participantId: userId } });
+      if (existing) {
+        existing.isActive = true;
+        return this.participantRepo.save(existing);
       }
+      return this.participantRepo.save(
+        this.participantRepo.create({ conversationId, participantId: userId, participantType: type, isActive: true, role: ParticipantRole.MEMBER }),
+      );
     }
-
-    if (!participant) {
-      throw new ForbiddenException('Not a participant of this conversation');
-    }
+    throw new ForbiddenException('Not a participant of this conversation');
   }
 
   private async updateConversationLastMessage(

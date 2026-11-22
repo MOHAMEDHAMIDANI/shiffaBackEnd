@@ -17,7 +17,6 @@ import { UserEntity } from 'src/user/entity/user.entity';
 import { UserRepository } from 'src/user/user.repository';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
-import { TEST_USERS_EMAILS } from 'src/common/constants/test-users';
 import { Response } from 'express';
 import { EmailChannel } from 'src/notification/channels/email.channel';
 import { SmsChannel } from 'src/notification/channels/sms.channel';
@@ -211,9 +210,7 @@ export class OtpService {
       if (user.verificationExpiresAt < new Date()) {
         throw new OTPExpiredException();
       }
-      const isTestOtp =
-        otp === '000000' && TEST_USERS_EMAILS.includes(email.toLowerCase());
-      const isValidOtp = isTestOtp || (await bcrypt.compare(otp, user.otp));
+      const isValidOtp = await bcrypt.compare(otp, user.otp);
       if (!isValidOtp) {
         throw new InvalidOTPException();
       }

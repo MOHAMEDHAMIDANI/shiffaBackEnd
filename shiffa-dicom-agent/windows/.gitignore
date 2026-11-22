@@ -1,0 +1,4 @@
+# build.ps1 output
+.cache/
+stage/
+dist/

@@ -14,12 +14,14 @@ export class RequestPermissionDto {
   @IsNotEmpty()
   documentIds: string[];
 
+  /** Ignored from clients: set from the session. */
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   requestedBy: string;
 
+  /** Ignored from clients: set from the session. */
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   granteeId: string;
 
   @IsEnum(uploader_type)

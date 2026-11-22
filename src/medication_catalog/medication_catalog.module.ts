@@ -1,3 +1,4 @@
+import { MedicalCatalogModule } from 'src/medical_catalog/medical_catalog.module';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -11,6 +12,7 @@ import { MedicationCatalogRepository } from './medication_catalog.repository';
   imports: [
     TypeOrmModule.forFeature([MedicationCatalogEntity, ClinicMedicationEntity]),
     JwtModule.register({}),
+    MedicalCatalogModule,
   ],
   controllers: [MedicationCatalogController],
   providers: [MedicationCatalogService, MedicationCatalogRepository],

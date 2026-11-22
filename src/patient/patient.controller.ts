@@ -14,11 +14,14 @@ import {
   ParseUUIDPipe,
   SetMetadata,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PatientService } from './patient.service';
 import { PatientAccessService } from './patient-access.service';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { CreatePatientDto } from './dto/create-patient.dto';
-import { UpdatePatientDto } from './dto/update-patient.dto';
+import { UpdateClinicPatientDto, IDENTITY_FIELDS } from './dto/update-clinic-patient.dto';
+import { CreatePatientAccountDto } from './dto/create-patient-account.dto';
+import { PatientListStatus } from './patient.repository';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
 import { CreatePatientWithUserDto } from './dto/create-patient-with-user.dto';
 import { LinkPatientToUserDto } from './dto/link-patient-to-user.dto';
@@ -27,6 +30,10 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { Request } from 'express';
 import { PatientAccessGuard, PatientAccess } from './patient-access.guard';
 import { ClinicAccessGuard, ClinicAccess } from './clinic-access.guard';
+
+function parseListStatus(status?: string): PatientListStatus {
+  return status === 'archived' || status === 'all' ? status : 'active';
+}
 
 @Controller('patient')
 @UseGuards(AuthGuard)
@@ -130,6 +137,7 @@ export class PatientController {
    * Find a user by phone number or email (restricted to authenticated clinical staff / doctors)
    * GET /patient/find-user-by-contact?contact=...
    */
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('find-user-by-contact')
   async findUserByContact(
     @Query('contact') contact: string,
@@ -153,6 +161,22 @@ export class PatientController {
   async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
     const userId = req.user?.sub;
     return this.patientService.getPatientByUserId(userId);
+  }
+
+  /**
+   * Patient record of a given user account (chat → open the patient record).
+   * Same read rule as GET /patient/:id.
+   */
+  @Get('by-user/:userId')
+  async getPatientOfUser(
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Req() req: Request,
+  ): Promise<PatientEntity> {
+    const patient = await this.patientService.getPatientByUserId(userId);
+    if (!(await this.patientAccessService.canReadPatient(req.user as any, patient.id))) {
+      throw new ForbiddenException('You cannot view this patient');
+    }
+    return patient;
   }
 
   /**
@@ -213,6 +237,7 @@ export class PatientController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('doctorId') doctorId?: string,
+    @Query('status') status?: string,
   ): Promise<{ data: PatientEntity[]; total?: number }> {
     const pageNum = page ? parseInt(page, 10) : undefined;
     const limitNum = limit ? parseInt(limit, 10) : undefined;
@@ -226,6 +251,7 @@ export class PatientController {
       pageNum,
       limitNum,
       doctorId,
+      parseListStatus(status),
     );
   }
 
@@ -238,10 +264,27 @@ export class PatientController {
   @Put(':id')
   async updatePatient(
     @Param('id', new ParseUUIDPipe()) patientId: string,
-    @Body() updatePatientDto: UpdatePatientDto,
+    @Body() updatePatientDto: UpdateClinicPatientDto,
     @Req() req: Request,
   ): Promise<PatientEntity> {
-    return this.patientService.updatePatient(patientId, updatePatientDto, req.user?.sub);
+    const existing = await this.patientService.getPatientById(patientId);
+    if (existing.userId) {
+      const isSelf = existing.userId === req.user?.sub;
+      const isPlatformAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role ?? '');
+      const touched = IDENTITY_FIELDS.filter(
+        (k) => {
+          if (updatePatientDto[k] === undefined) return false;
+          const norm = (v: any) => (v instanceof Date ? v.toISOString().slice(0, 10) : v == null ? '' : String(v).slice(0, k === 'dateOfBirth' ? 10 : undefined));
+          return norm(updatePatientDto[k]) !== norm((existing as any)[k]);
+        },
+      );
+      if (touched.length && !isSelf && !isPlatformAdmin) {
+        throw new ForbiddenException(
+          `This patient has a Shiffa account and manages their own identity (${touched.join(', ')}).`,
+        );
+      }
+    }
+    return this.patientService.updatePatient(patientId, updatePatientDto as any, req.user?.sub);
   }
 
   /**
@@ -281,7 +324,7 @@ export class PatientController {
     @Body() linkPatientToUserDto: LinkPatientToUserDto,
     @Req() req: Request,
   ): Promise<PatientEntity> {
-    const allowed = await this.patientAccessService.canManagePatient(req.user, linkPatientToUserDto.patientId);
+    const allowed = await this.patientAccessService.canLinkAccount(req.user, linkPatientToUserDto.patientId);
     if (!allowed) {
       throw new ForbiddenException('You do not have permission to link this patient record');
     }
@@ -292,13 +335,16 @@ export class PatientController {
    * Create a new user account for an existing clinic patient and link them
    * POST /patient/:patientId/create-account
    */
-  @UseGuards(PatientAccessGuard)
-  @PatientAccess('manage', { source: 'param', paramName: 'patientId' })
   @Post(':patientId/create-account')
   async createAccountForPatient(
     @Param('patientId', new ParseUUIDPipe()) patientId: string,
-    @Body() body: { phoneNumber: string; email?: string },
+    @Body() body: CreatePatientAccountDto,
+    @Req() req: Request,
   ) {
+    const allowed = await this.patientAccessService.canLinkAccount(req.user, patientId);
+    if (!allowed) {
+      throw new ForbiddenException('You do not have permission to create an account for this patient');
+    }
     return this.patientService.createAccountForPatient(
       patientId,
       body.phoneNumber,
@@ -358,6 +404,7 @@ export class PatientController {
     @Query('searchTerm') searchTerm: string,
     @Query('limit') limit?: string,
     @Query('doctorId') doctorId?: string,
+    @Query('status') status?: string,
   ): Promise<PatientEntity[]> {
     const limitNum = limit ? parseInt(limit, 10) : undefined;
     if (limitNum && isNaN(limitNum)) {
@@ -368,6 +415,7 @@ export class PatientController {
       searchTerm,
       limitNum,
       doctorId,
+      parseListStatus(status),
     );
   }
 
@@ -412,6 +460,7 @@ export class PatientController {
   async getDoctorPatients(
     @Param('doctorId', new ParseUUIDPipe()) doctorId: string,
     @Req() req: Request,
+    @Query('status') status?: string,
   ): Promise<PatientEntity[]> {
     const allowed = await this.patientAccessService.canAccessDoctorPatients(
       req.user,
@@ -420,6 +469,6 @@ export class PatientController {
     if (!allowed) {
       throw new ForbiddenException('You do not have permission to access this doctor\'s patients');
     }
-    return this.patientService.getDoctorPatients(doctorId);
+    return this.patientService.getDoctorPatients(doctorId, parseListStatus(status));
   }
 }

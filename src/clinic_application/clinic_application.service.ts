@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   ClinicApplication,
   ClinicApplicationStatus,
@@ -17,6 +18,7 @@ export class ClinicApplicationService {
   constructor(
     @InjectRepository(ClinicApplication)
     private readonly applicationRepository: Repository<ClinicApplication>,
+    private readonly events: EventEmitter2,
   ) {}
 
   async createApplication(
@@ -48,6 +50,20 @@ export class ClinicApplicationService {
         if (typeof sub.branches === 'number') {
           payload.branchesCount = sub.branches;
         }
+        if (typeof sub.staff === 'number') {
+          payload.staffCount = sub.staff;
+        }
+        if (typeof sub.facilityType === 'string') {
+          payload.facilityType = sub.facilityType.slice(0, 30);
+        }
+        if (Array.isArray(sub.departments)) {
+          payload.departments = sub.departments
+            .filter((d: any) => d && typeof d.type === 'string')
+            .map((d: any) => ({
+              type: String(d.type).slice(0, 30),
+              monthlyPrice: typeof d.monthlyPrice === 'number' ? d.monthlyPrice : null,
+            }));
+        }
         if (Array.isArray(sub.addons)) {
           payload.selectedAddons = sub.addons.map((a: any) =>
             typeof a === 'string' ? a : a.id || a.name,
@@ -67,7 +83,12 @@ export class ClinicApplicationService {
       delete (payload as any).subscription;
 
       const application = this.applicationRepository.create(payload);
-      return await this.applicationRepository.save(application);
+      const saved = await this.applicationRepository.save(application);
+      this.events.emit('admin.alert', {
+        kind: 'application_submitted',
+        context: { clinicName: saved.clinicName },
+      });
+      return saved;
     } catch (error) {
       console.error('Error creating clinic application:', error);
       throw new InternalServerErrorException('Failed to submit application');

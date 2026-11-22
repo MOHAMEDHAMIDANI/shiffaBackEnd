@@ -1,16 +1,4 @@
-import {
-  IsString,
-  IsNumber,
-  IsBoolean,
-  IsOptional,
-  IsArray,
-  MinLength,
-  MaxLength,
-  Min,
-  Max,
-  IsEmail,
-  Matches,
-} from 'class-validator';
+import { IsString, IsNumber, IsBoolean, IsOptional, IsArray, MinLength, MaxLength, Min, Max, IsEmail, Matches, IsIn, IsObject } from 'class-validator';
 import {
   IsAlgerianPhoneNumber,
   NormalizeAlgerianPhone,
@@ -97,4 +85,14 @@ export class CreateBranchDto {
 
   @IsOptional()
   appointmentPreferences?: any;
+
+  /** PER_DOCTOR (each doctor his own queue + book) or SHARED (one for the branch). */
+  @IsOptional()
+  @IsIn(['PER_DOCTOR', 'SHARED'])
+  schedulingMode?: 'PER_DOCTOR' | 'SHARED';
+
+  /** Queue options (max size, online join, auto-call, display). */
+  @IsOptional()
+  @IsObject()
+  branchQueueSettings?: any;
 }

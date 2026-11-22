@@ -7,6 +7,14 @@ import { role_type } from 'src/common/enum/all.enum';
  * Answers "what clinic does this entity belong to?" using QueryBuilder
  * via DataSource.getRepository() to avoid cross-module entity injection.
  */
+const OWNER_ROLES = new Set<string>([
+  role_type.CLINIC_OWNER,
+  role_type.PHARMACY_OWNER,
+  role_type.LAB_OWNER,
+  role_type.RADIOLOGY_OWNER,
+  role_type.HOSPITAL_OWNER,
+]);
+
 @Injectable()
 export class ClinicContextService {
   private readonly logger = new Logger(ClinicContextService.name);
@@ -45,6 +53,9 @@ export class ClinicContextService {
         .from('clinic', 'c')
         .innerJoin('clinic_owner', 'co', 'c.owner_id = co.id')
         .where('co.user_id = :userId', { userId })
+        .andWhere('c.deleted_at IS NULL')
+        .orderBy('c.parent_clinic_id IS NULL', 'DESC')
+        .addOrderBy('c."createdAt"', 'ASC')
         .limit(1)
         .getRawOne();
       return result?.id ?? null;
@@ -52,6 +63,25 @@ export class ClinicContextService {
       this.logger.warn(
         `Could not resolve owner clinic for user ${userId}: ${error.message}`,
       );
+      return null;
+    }
+  }
+
+  /** The facility id if this user owns it (directly or via facility_ownership). */
+  async ownsFacility(userId: string, clinicId: string): Promise<string | null> {
+    try {
+      const [row] = await this.dataSource.query(
+        `SELECT c.id FROM clinic c
+           LEFT JOIN clinic_owner co ON co.id = c.owner_id
+          WHERE c.id = $2 AND c.deleted_at IS NULL
+            AND (co.user_id = $1 OR EXISTS (
+                 SELECT 1 FROM facility_ownership fo
+                  WHERE fo.clinic_id = c.id AND fo.user_id = $1 AND fo.is_active))
+          LIMIT 1`,
+        [userId, clinicId],
+      );
+      return row?.id ?? null;
+    } catch {
       return null;
     }
   }
@@ -193,10 +223,14 @@ export class ClinicContextService {
       clinicId = await this.resolveFromBranch(branchId);
     }
 
-    // 2. From clinic owner
-    if (!clinicId && user && user.role === role_type.CLINIC_OWNER) {
+    // 2. From an owner (any facility type): the facility the session works
+    //    in when the token carries it, else the owner's first facility.
+    if (!clinicId && user && OWNER_ROLES.has(user.role)) {
       const userId = user.sub || user.id;
-      clinicId = await this.resolveFromOwner(userId);
+      clinicId =
+        (user.activeFacilityId &&
+          (await this.ownsFacility(userId, user.activeFacilityId))) ||
+        (await this.resolveFromOwner(userId));
     }
 
     // 3. From doctorId (entity ID)

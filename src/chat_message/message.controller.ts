@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -16,8 +17,19 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../auth/auth.guard';
 import { MessageService } from './message.service';
-import { ParticipantType } from 'src/common/enum/all.enum';
+import { CHAT_UPLOAD_OPTIONS } from './chat-upload.options';
 
+function me(req: any): string {
+  const id = req?.user?.sub;
+  if (!id) throw new BadRequestException('Not authenticated');
+  return id;
+}
+
+/**
+ * Messages. The sender / reader is always the authenticated user; their role
+ * in the conversation is resolved server-side from their membership row, so
+ * one person with several hats (doctor + clinic owner) just works.
+ */
 @Controller('conversations/:conversationId/messages')
 @UseGuards(AuthGuard)
 export class MessageController {
@@ -25,25 +37,19 @@ export class MessageController {
 
   @Get()
   async getMessages(
-    @Param('conversationId') conversationId: string,
-    @Query('userId') userId: string,
-    @Query('userType') userType: ParticipantType,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Req() req: any,
     @Query('limit') limit?: string,
     @Query('before') before?: string,
   ) {
-    if (!userId || !userType) {
-      throw new BadRequestException('userId and userType are required');
-    }
-
     const limitNum = limit ? parseInt(limit, 10) : undefined;
-    if (limitNum && isNaN(limitNum)) {
-      throw new BadRequestException('limit must be a valid number');
+    if (limitNum !== undefined && (isNaN(limitNum) || limitNum < 1 || limitNum > 200)) {
+      throw new BadRequestException('limit must be between 1 and 200');
     }
-
     return this.messageService.getMessages({
       conversationId,
-      userId,
-      userType,
+      userId: me(req),
+      userType: undefined as any,
       limit: limitNum,
       before,
     });
@@ -51,50 +57,35 @@ export class MessageController {
 
   @Post('text')
   async sendTextMessage(
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Req() req: any,
     @Body()
     dto: {
-      senderId: string;
-      senderType: ParticipantType;
       content: string;
       replyToId?: string;
-      mentions?: Array<{
-        userId: string;
-        userName: string;
-        offset: number;
-        length: number;
-      }>;
-      ipAddress?: string;
+      mentions?: Array<{ userId: string; userName: string; offset: number; length: number }>;
       deviceInfo?: string;
     },
   ) {
-    if (!dto?.senderId || !dto?.senderType || !dto?.content) {
-      throw new BadRequestException(
-        'senderId, senderType and content are required',
-      );
-    }
-
+    if (!dto?.content?.trim()) throw new BadRequestException('content is required');
     return this.messageService.sendTextMessage({
       conversationId,
-      senderId: dto.senderId,
-      senderType: dto.senderType,
+      senderId: me(req),
+      senderType: undefined as any,
       content: dto.content,
       replyToId: dto.replyToId,
       mentions: dto.mentions,
-      metadata: {
-        ipAddress: dto.ipAddress,
-        deviceInfo: dto.deviceInfo,
-      },
+      metadata: { ipAddress: req?.ip, deviceInfo: dto.deviceInfo },
     });
   }
 
+  /** voiceData.url should be an uploaded attachment (/chat/attachments/:id). */
   @Post('voice')
   async sendVoiceMessage(
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Req() req: any,
     @Body()
     dto: {
-      senderId: string;
-      senderType: ParticipantType;
       voiceData: {
         url: string;
         duration: number;
@@ -103,36 +94,27 @@ export class MessageController {
         mimeType: string;
         transcription?: string;
       };
-      ipAddress?: string;
       deviceInfo?: string;
     },
   ) {
-    if (!dto?.senderId || !dto?.senderType || !dto?.voiceData) {
-      throw new BadRequestException(
-        'senderId, senderType and voiceData are required',
-      );
-    }
-
+    if (!dto?.voiceData?.url) throw new BadRequestException('voiceData is required');
     return this.messageService.sendVoiceMessage({
       conversationId,
-      senderId: dto.senderId,
-      senderType: dto.senderType,
+      senderId: me(req),
+      senderType: undefined as any,
       voiceData: dto.voiceData,
-      metadata: {
-        ipAddress: dto.ipAddress,
-        deviceInfo: dto.deviceInfo,
-      },
+      metadata: { ipAddress: req?.ip, deviceInfo: dto.deviceInfo },
     });
   }
 
   @Post('files')
   async sendFileMessage(
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Req() req: any,
     @Body()
     dto: {
-      senderId: string;
-      senderType: ParticipantType;
       attachments: Array<{
+        id?: string;
         url: string;
         fileName: string;
         fileSize: number;
@@ -140,144 +122,82 @@ export class MessageController {
         thumbnailUrl?: string;
         fileHash?: string;
         fileType?: string;
+        isDicom?: boolean;
       }>;
       caption?: string;
-      ipAddress?: string;
       deviceInfo?: string;
     },
   ) {
-    if (!dto?.senderId || !dto?.senderType || !dto?.attachments) {
-      throw new BadRequestException(
-        'senderId, senderType and attachments are required',
-      );
-    }
-
+    if (!dto?.attachments?.length) throw new BadRequestException('attachments are required');
     return this.messageService.sendFileMessage({
       conversationId,
-      senderId: dto.senderId,
-      senderType: dto.senderType,
+      senderId: me(req),
+      senderType: undefined as any,
       attachments: dto.attachments,
       caption: dto.caption,
-      metadata: {
-        ipAddress: dto.ipAddress,
-        deviceInfo: dto.deviceInfo,
-      },
+      metadata: { ipAddress: req?.ip, deviceInfo: dto.deviceInfo },
     });
   }
 
   @Patch(':messageId')
   async editMessage(
-    @Param('messageId') messageId: string,
-    @Body() dto: { userId: string; userType: ParticipantType; content: string },
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Req() req: any,
+    @Body() dto: { content: string },
   ) {
-    if (!dto?.userId || !dto?.userType || !dto?.content) {
-      throw new BadRequestException(
-        'userId, userType and content are required',
-      );
-    }
-
+    if (!dto?.content?.trim()) throw new BadRequestException('content is required');
     return this.messageService.editMessage({
       messageId,
-      userId: dto.userId,
-      userType: dto.userType,
+      userId: me(req),
+      userType: undefined as any,
       newContent: dto.content,
     });
   }
 
   @Delete(':messageId')
-  async deleteMessage(
-    @Param('messageId') messageId: string,
-    @Body() dto: { userId: string; userType: ParticipantType },
-  ) {
-    if (!dto?.userId || !dto?.userType) {
-      throw new BadRequestException('userId and userType are required');
-    }
-
-    await this.messageService.deleteMessage({
-      messageId,
-      userId: dto.userId,
-      userType: dto.userType,
-    });
-
+  async deleteMessage(@Param('messageId', ParseUUIDPipe) messageId: string, @Req() req: any) {
+    await this.messageService.deleteMessage({ messageId, userId: me(req), userType: undefined as any });
     return { success: true };
   }
 
   @Post('mark-read')
   async markAsRead(
-    @Param('conversationId') conversationId: string,
-    @Body()
-    dto: { userId: string; userType: ParticipantType; messageIds?: string[] },
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Req() req: any,
+    @Body() dto: { messageIds?: string[] },
   ) {
-    if (!dto?.userId || !dto?.userType) {
-      throw new BadRequestException('userId and userType are required');
-    }
-
     await this.messageService.markAsRead({
       conversationId,
-      userId: dto.userId,
-      userType: dto.userType,
-      messageIds: dto.messageIds,
+      userId: me(req),
+      userType: undefined as any,
+      messageIds: dto?.messageIds,
     });
-
     return { success: true };
   }
 
   @Post('upload')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', CHAT_UPLOAD_OPTIONS))
   async uploadFile(
-    @Param('conversationId') conversationId: string,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
     @UploadedFile() file: Express.Multer.File,
-    @Query('userId') queryUserId?: string,
-    @Query('userType') queryUserType?: ParticipantType,
-    @Body('userId') bodyUserId?: string,
-    @Body('userType') bodyUserType?: ParticipantType,
-    @Req() req?: any,
+    @Req() req: any,
   ) {
-    if (!file) {
-      throw new BadRequestException('file is required');
-    }
-    const userId = bodyUserId || queryUserId || req?.user?.sub || req?.user?.id;
-    const userType =
-      bodyUserType || queryUserType || (req?.user?.role as ParticipantType);
-
-    if (!userId) {
-      throw new BadRequestException('userId is required');
-    }
-
-    return this.messageService.uploadAttachment({
-      conversationId,
-      file,
-      userId,
-      userType,
-    });
+    if (!file) throw new BadRequestException('file is required');
+    return this.messageService.uploadAttachment({ conversationId, file, userId: me(req), userType: undefined as any });
   }
 
   @Post('share-medical-doc')
   async shareMedicalDoc(
-    @Param('conversationId') conversationId: string,
-    @Body()
-    dto: {
-      medicalDocumentId: string;
-      userId?: string;
-      userType?: ParticipantType;
-    },
-    @Req() req?: any,
+    @Param('conversationId', ParseUUIDPipe) conversationId: string,
+    @Body() dto: { medicalDocumentId: string },
+    @Req() req: any,
   ) {
-    if (!dto?.medicalDocumentId) {
-      throw new BadRequestException('medicalDocumentId is required');
-    }
-    const userId = dto.userId || req?.user?.sub || req?.user?.id;
-    const userType = dto.userType || (req?.user?.role as ParticipantType);
-
-    if (!userId) {
-      throw new BadRequestException('userId is required');
-    }
-
+    if (!dto?.medicalDocumentId) throw new BadRequestException('medicalDocumentId is required');
     return this.messageService.shareMedicalDocument({
       conversationId,
       medicalDocumentId: dto.medicalDocumentId,
-      userId,
-      userType,
+      userId: me(req),
+      userType: undefined as any,
     });
   }
 }

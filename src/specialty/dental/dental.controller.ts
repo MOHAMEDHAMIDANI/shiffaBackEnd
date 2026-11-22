@@ -11,6 +11,7 @@ import {
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -338,6 +339,7 @@ export class DentalController {
   }
 
   /** Public endpoint — lab tech opens shared scan without auth */
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('shared/:shareToken')
   @Public()
   async getSharedScan(@Param('shareToken') shareToken: string) {

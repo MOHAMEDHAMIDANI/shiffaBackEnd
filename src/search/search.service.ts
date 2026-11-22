@@ -524,6 +524,8 @@ export class SearchService {
     const query = this.branchRepo
       .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.clinic', 'clinic')
+      // internal pharmacies (departments) open their parent clinic's page
+      .leftJoinAndSelect('clinic.parentClinic', 'parentClinic')
       .where('branch.isActive = :active', { active: true })
       .andWhere('clinic.isActive = :cActive', { cActive: true })
       .andWhere('clinic.facilityType = :fType', { fType: 'PHARMACY' });
@@ -550,10 +552,27 @@ export class SearchService {
       .take(limit)
       .skip(skip)
       .getManyAndCount();
-    const data = results.map((b) => ({
+    const isPublic = (sub?: string | null) => !!sub && !sub.startsWith('internal-');
+    const data = results.map((b) => {
+      const clinic: any = b.clinic;
+      const own = isPublic(clinic?.subdomain);
+      // A pharmacy inside a clinic (department) has no page of its own:
+      // "View pharmacy" opens the parent clinic's branch page instead.
+      const parentSub = clinic?.parentClinic?.subdomain;
+      const page =
+        own
+          ? { subdomain: clinic.subdomain, branchId: b.id }
+          : isPublic(parentSub) && clinic?.parentBranchId
+            ? { subdomain: parentSub, branchId: clinic.parentBranchId }
+            : null;
+      return {
       id: b.id,
       pharmacyId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
+      // Public page /<subdomain>/branches/<pageBranchId>
+      clinicSubdomain: page?.subdomain ?? null,
+      pageBranchId: page?.branchId ?? null,
+      isDepartment: !!clinic?.parentClinicId,
       type: 'pharmacy',
       name: b.clinic.name,
       address: b.address,
@@ -567,7 +586,8 @@ export class SearchService {
       openingTime: b.openingTime,
       closingTime: b.closingTime,
       openDays: b.openDays,
-    }));
+      };
+    });
 
     return { data, total };
   }

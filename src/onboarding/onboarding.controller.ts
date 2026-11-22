@@ -1,60 +1,49 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Body,
-  UseGuards,
-  HttpCode,
-  HttpStatus,
-  SetMetadata,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, SetMetadata, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { OnboardingService } from './onboarding.service';
-import { InitOnboardingDto, CompleteStepDto } from './dto/onboarding.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserId } from 'src/common/decorators/user.decorator';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 
+/** Onboarding v2: page tours + "Getting started" checklist (progress per user / portal / facility). */
 @ApiTags('Onboarding')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 @Controller('onboarding')
 export class OnboardingController {
-  constructor(private readonly onboardingService: OnboardingService) {}
+  constructor(private readonly onboarding: OnboardingService) {}
 
-  @Post('init')
+  /** Tours done/dismissed, facility facts (checklist ticks + order) and prefs. */
+  @Get('state')
+  state(@GetUserId() userId: string, @Query('portal') portal: string, @Query('facilityId') facilityId?: string) {
+    return this.onboarding.getState(userId, portal, facilityId);
+  }
+
+  @Post('tours/:tourId/complete')
   @HttpCode(HttpStatus.OK)
-  init(@GetUserId() userId: string, @Body() dto: InitOnboardingDto) {
-    return this.onboardingService.initializeForUser(
-      userId,
-      dto.track,
-      dto.clinicId,
-    );
+  complete(@GetUserId() userId: string, @Param('tourId') tourId: string, @Body() body: { portal: string; facilityId?: string }) {
+    return this.onboarding.setTour(userId, body?.portal, body?.facilityId, tourId, 'COMPLETED');
   }
 
-  @Get('progress')
-  getProgress(@GetUserId() userId: string) {
-    return this.onboardingService.getProgress(userId);
-  }
-
-  @Patch('advance')
+  @Post('tours/:tourId/dismiss')
   @HttpCode(HttpStatus.OK)
-  completeStep(@GetUserId() userId: string, @Body() dto: CompleteStepDto) {
-    return this.onboardingService.advance(userId, dto.completedStep);
+  dismiss(@GetUserId() userId: string, @Param('tourId') tourId: string, @Body() body: { portal: string; facilityId?: string }) {
+    return this.onboarding.setTour(userId, body?.portal, body?.facilityId, tourId, 'DISMISSED');
   }
 
-  @Patch('skip')
-  @HttpCode(HttpStatus.OK)
-  skip(@GetUserId() userId: string) {
-    return this.onboardingService.skipOnboarding(userId);
-  }
-
-  // Admin only - resets progress for testing
+  /** Replay everything for this portal (and reopen its checklist). */
   @Post('reset')
   @HttpCode(HttpStatus.OK)
-  reset(@GetUserId() userId: string) {
-    return this.onboardingService.resetOnboarding(userId);
+  reset(@GetUserId() userId: string, @Body() body: { portal: string; facilityId?: string }) {
+    return this.onboarding.reset(userId, body?.portal, body?.facilityId);
+  }
+
+  @Patch('prefs')
+  prefs(
+    @GetUserId() userId: string,
+    @Body() body: { autoOffer?: boolean; checklistDismissed?: { portal: string; value: boolean } },
+  ) {
+    return this.onboarding.updatePrefs(userId, body || {});
   }
 }

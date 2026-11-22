@@ -75,6 +75,18 @@ export class AuthController {
     return await this.authService.verifyOtp(verifyOtpDto, request, response);
   }
 
+  /** Resend the code of a sign-in challenge (keeps the same challengeId). */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('/resendChallenge')
+  async resendChallenge(
+    @Body('challengeId') challengeId: string,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    return await this.authService.resendChallenge(challengeId, request, response);
+  }
+
   @Public()
   @Throttle({ default: { limit: 3, ttl: 900000 } }) // 3 OTP regenerations per 15 minutes
   @Post('/regenerateOtp')
@@ -381,6 +393,7 @@ export class AuthController {
     const user = await this.authService.getUserFromToken(
       req?.user.sub!,
       branchId,
+      req?.user?.activeFacilityId ?? null,
     );
     // Re-attach the active context from the JWT payload so the frontend
     // can restore the role/facility on page refresh without re-selecting context.
@@ -396,11 +409,4 @@ export class AuthController {
     };
   }
 
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.ADMIN)
-  @Post('/seed-test-users')
-  async seedTestUsers(@Res() response: Response) {
-    const result = await this.authService.seedTestUsers();
-    return response.json(result);
-  }
 }

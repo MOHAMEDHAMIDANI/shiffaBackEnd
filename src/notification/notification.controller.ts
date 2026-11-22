@@ -14,7 +14,9 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
-import { notification_category } from 'src/common/enum/all.enum';
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { notification_category, role_type } from 'src/common/enum/all.enum';
 import { NotificationService } from './services/notification.service';
 import { NotificationPreferenceService } from './services/notification-preference.service';
 import { NotificationOrchestrator } from './services/notification-orchestrator.service';
@@ -60,8 +62,13 @@ export class NotificationController {
   async markAllRead(
     @Req() req: Request,
     @Body('category') category?: notification_category,
+    @Body('categories') categories?: notification_category[],
   ) {
-    return this.notificationService.markAllRead(req.user!.sub, category);
+    return this.notificationService.markAllRead(
+      req.user!.sub,
+      category,
+      Array.isArray(categories) ? categories : undefined,
+    );
   }
 
   @Delete(':id')
@@ -140,9 +147,15 @@ export class NotificationController {
     return this.quietHoursRepo.save(qh);
   }
 
-  // ==================== Test (Dev Only) ====================
+  // ==================== Test (platform admins only) ====================
 
+  /**
+   * Sends a test notification. Platform admins only: it can target any user
+   * with any text and an email, so it must never be open to everyone.
+   */
   @Post('test')
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async testNotification(
     @Req() req: Request,
     @Body()

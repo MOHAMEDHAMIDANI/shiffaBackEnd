@@ -1,3 +1,4 @@
+import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
@@ -15,6 +16,7 @@ import { PrescriptionModule } from 'src/prescription/prescription.module';
 import { VisitModule } from 'src/visit/visit.module';
 import { ClinicQueueController } from './clinic_queue.controller';
 import { ClinicQueueService } from './clinic_queue.service';
+import { QueueHoursService } from './queue-hours.service';
 import { QueuePriorityService } from './queue_priority.service';
 import { QueueAnalyticsService } from './queue_analytics.service';
 import { QueueRepository } from './clinic_queue.repository';
@@ -44,10 +46,12 @@ import { RealtimeModule } from 'src/realtime/realtime.module';
     forwardRef(() => RealtimeModule),
     forwardRef(() => PrescriptionModule),
     forwardRef(() => VisitModule),
+    PatientResolverModule,
   ],
   controllers: [ClinicQueueController],
   providers: [
     ClinicQueueService,
+    QueueHoursService,
     QueuePriorityService,
     QueueAnalyticsService,
     QueueRepository,

@@ -1,3 +1,4 @@
+import { NavCountsModule } from './nav-counts/nav-counts.module';
 import {
   Module,
   MiddlewareConsumer,
@@ -19,10 +20,12 @@ import { MedicalDocumentModule } from './medical_document/medical_document.modul
 import { MedicalRecordModule } from './medical_record/medical_record.module';
 import { DocumentRecordLinkModule } from './document_record_link/document_record_link.module';
 import { DocumentPermissionModule } from './document_permission/document_permission.module';
+import { ReferralModule } from './referral/referral.module';
 import { PermissionAuditLogModule } from './permission_audit_log/permission_audit_log.module';
 import { CategoryModule } from './category/category.module';
 import { ClinicStockModule } from './clinic_stock/clinic_stock.module';
 import { ClinicMedicationStockModule } from './clinic_medication_stock/clinic_medication_stock.module';
+import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { DoctorLeaveModule } from './doctor_leave/doctor_leave.module';
 import { ChatSystemModule } from './chat_message/chat_system.module';
 import { DoctorAvailabilityModule } from './doctor_availability/doctor_availability.module';
@@ -42,10 +45,14 @@ import { DoctorClinicModule } from './doctor_clinic/doctor_clinic.module';
 import { OtpModule } from './otp/otp.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { DicomAgentModule } from './dicom_agent/dicom-agent.module';
+import { RadiologyBookingModule } from './radiology_booking/radiology-booking.module';
+import { ImagingStudyModule } from './imaging_study/imaging-study.module';
+import { WorkingHoursModule } from './working_hours/working-hours.module';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ClinicJoinRequestModule } from './clinic_join_request/clinic_join_request.module';
 import { ClinicApplicationModule } from './clinic_application/clinic_application.module';
+import { AdminModule } from './admin/admin.module';
 import { DatabaseInitializerService } from './common/database-initializer.service';
 import { EncryptionService } from './encryption/encryption.service';
 import { EncryptionModule } from './encryption/encryption.module';
@@ -60,6 +67,9 @@ import { configValidationSchema } from './config/config.validation';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { CsrfController } from './common/middleware/csrf.middleware';
 import { APP_GUARD } from '@nestjs/core';
+import { ScopeGuard } from './common/scope/scope.guard';
+import { ScopeResolver } from './common/scope/scope-resolver.service';
+import { PatientAccessService } from './patient/patient-access.service';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { DoctorBranchAssociationModule } from './doctor-branch-association/doctor-branch-association.module';
@@ -83,8 +93,8 @@ import { PgBossModule } from './common/pg-boss/pg-boss.module';
 import { PdfThemeModule } from './common/pdf/pdf-theme.module';
 
 // Healthcare Ecosystem Modules
-// PharmacyModule, LaboratoryModule deprecated — unified into ClinicEntity with facilityType
-// import { PharmacyModule } from './pharmacy/pharmacy.module';
+// LaboratoryModule deprecated — unified into ClinicEntity with facilityType.
+// (The old PharmacyModule was removed; the new ./pharmacy module is the XpertPharm-style back office.)
 // import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
@@ -96,7 +106,6 @@ import { MedicationReminderModule } from './medication_reminder/medication-remin
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
 import { OrdersModule } from './orders/orders.module';
-import { ServiceUnitModule } from './service-unit/service-unit.module';
 
 @Module({
   imports: [
@@ -107,6 +116,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     DoctorBranchAssociationModule,
     ClinicJoinRequestModule,
     ClinicApplicationModule,
+    AdminModule,
     EncryptionModule,
     PrescriptionTemplateModule,
     PrescriptionPrintConfigModule,
@@ -160,6 +170,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
       },
     }),
     SearchModule,
+    NavCountsModule,
     AuthModule,
     UserModule,
     forwardRef(() => ClinicModule),
@@ -169,10 +180,12 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     MedicalRecordModule,
     DocumentRecordLinkModule,
     DocumentPermissionModule,
+    ReferralModule,
     PermissionAuditLogModule,
     CategoryModule,
     ClinicStockModule,
     ClinicMedicationStockModule,
+    PharmacyModule,
     DoctorLeaveModule,
     ChatSystemModule,
     DoctorAvailabilityModule,
@@ -197,8 +210,7 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     BillingModule,
     SubscriptionModule,
     OnboardingModule,
-    // PharmacyModule, LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
-    // PharmacyModule,
+    // LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
     // LaboratoryModule,
     HospitalModule,
     ServiceRequestModule,
@@ -218,8 +230,10 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
     }),
 
     OrdersModule,
-    ServiceUnitModule,
     DicomAgentModule,
+    RadiologyBookingModule,
+    ImagingStudyModule,
+    WorkingHoursModule,
   ],
   controllers: [CsrfController],
   providers: [
@@ -243,6 +257,13 @@ import { ServiceUnitModule } from './service-unit/service-unit.module';
       provide: APP_GUARD,
       useClass: SecurityAuditGuard,
     },
+    {
+      // Facility / branch scoping for routes annotated with @Scope(...)
+      provide: APP_GUARD,
+      useClass: ScopeGuard,
+    },
+    ScopeResolver,
+    PatientAccessService,
     DatabaseInitializerService,
   ],
 })

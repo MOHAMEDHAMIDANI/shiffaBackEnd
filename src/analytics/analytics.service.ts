@@ -18,6 +18,7 @@ import { ClinicJoinRequestEntity } from 'src/clinic_join_request/entity/clinic_j
 import { ClinicMemberEntity } from 'src/clinic_member/entity/clinic_member.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 import { InvoiceEntity } from 'src/billing/entity/invoice.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { appointment_status, invoice_status } from 'src/common/enum/all.enum';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
 
@@ -511,13 +512,28 @@ export class AnalyticsService {
   //  CLINIC OWNER DASHBOARD  —  GET /analytics/clinic-owner
   // ══════════════════════════════════════════════════════════════
 
-  async getClinicOwnerAnalytics(userId: string) {
-    const owner = await this.clinicOwnerRepository.findOneById(userId);
-    if (!owner) {
-      return this.emptyClinicOwnerAnalytics();
+  /**
+   * Facility statistics. With `scope.facilityId` only that facility (optionally
+   * one branch) is counted; otherwise every facility the user owns.
+   * The controller checks access to the facility before calling this.
+   */
+  async getClinicOwnerAnalytics(userId: string, scope: { facilityId?: string | null; branchId?: string | null } = {}) {
+    let clinics: any[];
+    if (scope.facilityId) {
+      const clinic = await this.invoiceRepo.manager.getRepository(ClinicEntity).findOne({
+        where: { id: scope.facilityId },
+        relations: ['branches'],
+      });
+      if (!clinic) return this.emptyClinicOwnerAnalytics();
+      const branches = (clinic.branches ?? []).filter((b: any) => !scope.branchId || b.id === scope.branchId);
+      clinics = [{ ...clinic, branches }];
+    } else {
+      const owner = await this.clinicOwnerRepository.findOneById(userId);
+      if (!owner) {
+        return this.emptyClinicOwnerAnalytics();
+      }
+      clinics = owner.clinics ?? [];
     }
-
-    const clinics = owner.clinics ?? [];
     const totalClinics = clinics.length;
     const totalBranches = clinics.reduce(
       (sum, c) => sum + (c.branches?.length ?? 0),

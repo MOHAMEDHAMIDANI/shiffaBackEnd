@@ -1,34 +1,45 @@
 import {
-  Controller,
-  Get,
-  Post,
+  BadRequestException,
   Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
   Headers,
-  Param,
-  Res,
-  UseGuards,
   HttpCode,
   HttpStatus,
-  BadRequestException,
-  Req,
-  Header,
   Logger,
   NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Res,
+  UseGuards,
 } from '@nestjs/common';
-import { DicomAgentService } from './dicom-agent.service';
+import { Throttle } from '@nestjs/throttler';
+import * as fs from 'fs';
+import * as path from 'path';
+import { AGENT_BUNDLE_FILES, AgentHeartbeatBody, DicomAgentService } from './dicom-agent.service';
 import { DicomInstallerService } from './dicom-installer.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Public } from 'src/common/decorators/public.decorator';
 import {
+  dicom_agent_command_type,
   role_type,
-  uploader_type,
   security_level,
+  uploader_type,
 } from 'src/common/enum/all.enum';
 import { MedicalDocumentService } from 'src/medical_document/medical_document.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
-// ── Agent-facing endpoints (authenticated by per-clinic secret in header) ──
+// ═════════════════════════════════════════════════════════════════════════════
+// Agent-facing endpoints.
+// Public at the JWT level; every call except install/assets/bootstrap is
+// authenticated with the facility id + per-facility secret headers.
+// ═════════════════════════════════════════════════════════════════════════════
 
 @Controller('dicom-agent')
 export class DicomAgentController {
@@ -40,118 +51,124 @@ export class DicomAgentController {
     private readonly installerService: DicomInstallerService,
   ) {}
 
-  /**
-   * Serve the Windows PowerShell installer script.
-   * The script itself prompts for the activation code interactively,
-   * so the endpoint is public and has no secrets embedded in the URL.
-   */
+  /** Windows installer. Contains no secret: it asks for the activation code. */
   @Public()
   @Get('install/latest.ps1')
   @Header('Content-Type', 'text/plain; charset=utf-8')
   @Header('Content-Disposition', 'inline; filename="install.ps1"')
   getWindowsInstaller(@Req() req: any) {
-    const protocol = req.protocol || 'https';
-    const host = req.get('host') || 'api.shiffa.dz';
-    const apiBase = `${protocol}://${host}`;
-    return this.installerService.generateWindowsInstaller(apiBase);
+    return this.installerService.generateWindowsInstaller(this.apiBase(req));
   }
 
-  /**
-   * Serve static agent asset files (agent.js, docker-compose.yml, etc.).
-   * Called by the installer script during download phase.
-   */
+  /** Linux installer (recommended for dedicated gateway PCs). */
+  @Public()
+  @Get('install/latest.sh')
+  @Header('Content-Type', 'text/x-shellscript; charset=utf-8')
+  @Header('Content-Disposition', 'inline; filename="install.sh"')
+  getLinuxInstaller(@Req() req: any) {
+    return this.installerService.generateLinuxInstaller(this.apiBase(req));
+  }
+
+  /** Windows app (ShiffaGatewaySetup.exe, built by shiffa-dicom-agent/windows/build.ps1). */
+  private windowsSetupPath(): string | null {
+    const fromEnv = process.env.DICOM_AGENT_WINDOWS_SETUP;
+    if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+    const dir = this.agentService.resolveAgentDir();
+    const built = dir ? path.join(dir, 'windows', 'dist', 'ShiffaGatewaySetup.exe') : null;
+    return built && fs.existsSync(built) ? built : null;
+  }
+
+  /** Is the Windows app available for download? (the page shows the button only then) */
+  @Public()
+  @Get('download/windows/info')
+  getWindowsSetupInfo() {
+    const file = this.windowsSetupPath();
+    if (!file) return { available: false };
+    const st = fs.statSync(file);
+    return { available: true, size: st.size, updatedAt: st.mtime.toISOString() };
+  }
+
+  @Public()
+  @Get('download/windows')
+  getWindowsSetup(@Res() res: any) {
+    const file = this.windowsSetupPath();
+    if (!file) throw new NotFoundException('The Windows app is not available on this server yet');
+    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+    res.setHeader('Content-Disposition', 'attachment; filename="ShiffaGatewaySetup.exe"');
+    res.setHeader('Cache-Control', 'no-cache');
+    fs.createReadStream(file).pipe(res);
+  }
+
+  /** Version + sha256 of every agent file (used by installers and UPDATE). */
+  @Public()
+  @Get('assets/manifest.json')
+  getManifest() {
+    return this.agentService.getAgentManifest();
+  }
+
+  /** Agent bundle files, whitelisted (no path traversal). */
   @Public()
   @Get('assets/:filename')
   async getAgentAsset(@Param('filename') filename: string, @Res() res: any) {
-    // Whitelist of allowed files — prevent path traversal
-    const allowed = [
-      'agent.js',
-      'docker-compose.yml',
-      'orthanc.json',
-      'package.json',
-    ];
-    if (!allowed.includes(filename)) {
+    if (!(AGENT_BUNDLE_FILES as readonly string[]).includes(filename)) {
       throw new NotFoundException('Asset not found');
     }
-
-    const nodePath = require('path');
-    const fs = require('fs');
-
-    // process.cwd() = d:\shiffa (repo root)
-    // Agent files live at d:\shiffa\shiffa-dicom-agent\
-    const candidates = [
-      nodePath.join(process.cwd(), 'shiffa-dicom-agent', filename), // dev (this repo)
-      nodePath.join('/opt/shiffa-agent', filename), // prod Linux
-      nodePath.join(process.cwd(), 'agent-assets', filename), // prod bundle fallback
-    ];
-
-    const filePath = candidates.find((p) => fs.existsSync(p));
-    if (!filePath) {
-      this.logger.error(
-        `Asset '${filename}' not found. Tried:\n${candidates.join('\n')}`,
-      );
-      throw new NotFoundException(
-        `Agent asset '${filename}' not available on this server`,
-      );
+    const dir = this.agentService.resolveAgentDir();
+    const filePath = dir ? path.join(dir, filename) : null;
+    if (!filePath || !fs.existsSync(filePath)) {
+      this.logger.error(`Agent asset '${filename}' not available on this server`);
+      throw new NotFoundException(`Agent asset '${filename}' not available`);
     }
-
-    const contentType = filename.endsWith('.json')
-      ? 'application/json'
-      : 'text/plain; charset=utf-8';
-
-    const content = fs.readFileSync(filePath);
-    res.setHeader('Content-Type', contentType);
-    res.send(content);
+    res.setHeader(
+      'Content-Type',
+      filename.endsWith('.json') ? 'application/json' : 'text/plain; charset=utf-8',
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(fs.readFileSync(filePath));
   }
 
-  /**
-   * First-boot provisioning — the agent exchanges its activation code for
-   * its permanent config. No auth guard needed here (this is the auth mechanism).
-   */
+  /** First boot: activation code -> permanent facility credentials. */
   @Public()
+  @Throttle({ default: { limit: 5, ttl: 600000 } })
   @Post('bootstrap')
   @HttpCode(HttpStatus.OK)
   async bootstrap(@Body() body: { activationCode: string }) {
-    return this.agentService.bootstrapAgent(body.activationCode);
+    return this.agentService.bootstrapAgent(body?.activationCode);
   }
 
-  /**
-   * The agent polls this every 10 seconds to get orders that need
-   * a worklist entry written to local Orthanc.
-   */
+  /** Polled every 10 s: worklist entries to create / delete. */
   @Public()
   @Get('pending-work')
-  @HttpCode(HttpStatus.OK)
   async pendingWork(
     @Headers('x-clinic-id') clinicId: string,
     @Headers('x-agent-secret') secret: string,
   ) {
-    // Secret is validated inside recordHeartbeat and handleStudyReady.
-    // For pending-work, we validate lightly: at least the clinic must exist and be ACTIVE.
-    // Full secret validation happens on write paths (study-ready, mwl-result).
+    await this.agentService.verifyAgentSecret(clinicId, secret);
     return this.agentService.getPendingWork(clinicId);
   }
 
-  /**
-   * Agent calls this after successfully (or unsuccessfully) pushing a
-   * worklist entry to local Orthanc.
-   */
+  /** Outcome of a worklist create/delete on the local Orthanc. */
   @Public()
   @Post('mwl-result')
   @HttpCode(HttpStatus.OK)
   async mwlResult(
     @Headers('x-clinic-id') clinicId: string,
     @Headers('x-agent-secret') secret: string,
-    @Body() body: { orderId: string; success: boolean },
+    @Body()
+    body: {
+      orderId: string;
+      success: boolean;
+      action?: 'CREATE' | 'REMOVE';
+      worklistId?: string | null;
+      error?: string;
+    },
   ) {
-    await this.agentService.markMwlResult(body.orderId, clinicId, body.success);
+    await this.agentService.verifyAgentSecret(clinicId, secret);
+    await this.agentService.markMwlResult(clinicId, body);
     return { ok: true };
   }
 
-  /**
-   * Agent calls this when Orthanc fires OnStableStudy — replaces the
-   * direct Lua-script-to-cloud webhook.
-   */
+  /** A stable study was uploaded (upload-archive) and must be linked. */
   @Public()
   @Post('study-ready')
   @HttpCode(HttpStatus.OK)
@@ -161,24 +178,25 @@ export class DicomAgentController {
     @Body()
     body: {
       studyInstanceUid: string;
-      accessionNumber: string;
-      documentId?: string;
+      accessionNumber?: string | null;
+      documentId?: string | null;
+      seriesCount?: number;
+      imageCount?: number;
+      modality?: string | null;
+      studyDescription?: string | null;
     },
   ) {
-    await this.agentService.handleStudyReady(
-      clinicId,
-      secret,
-      body.studyInstanceUid,
-      body.accessionNumber,
-      body.documentId,
-    );
-    return { ok: true };
+    await this.agentService.verifyAgentSecret(clinicId, secret);
+    if (!body?.studyInstanceUid) {
+      throw new BadRequestException('studyInstanceUid is required');
+    }
+    const res = await this.agentService.handleStudyReady(clinicId, body);
+    return { ok: true, ...res };
   }
 
   /**
-   * Agent uploads the DICOM ZIP archive to this endpoint before calling study-ready.
-   * Uses busboy to stream the file chunk-by-chunk through MedicalDocumentService
-   * directly into Supabase without blowing up the server RAM.
+   * Streams the study ZIP straight into encrypted storage (busboy, no RAM
+   * buffering). The document stays facility-owned until study-ready links it.
    */
   @Public()
   @Post('upload-archive')
@@ -188,35 +206,47 @@ export class DicomAgentController {
     @Headers('x-agent-secret') secret: string,
     @Req() req: any,
   ) {
-    // 1. Verify Agent Auth before starting the stream
     await this.agentService.verifyAgentSecret(clinicId, secret);
 
     const Busboy = require('busboy');
-
     return new Promise((resolve, reject) => {
-      const bb = Busboy({ headers: req.headers });
+      const bb = Busboy({
+        headers: req.headers,
+        limits: { files: 1, fileSize: 500 * 1024 * 1024 + 1, fields: 20 },
+      });
+      let activeFile: any = null;
+      let settled = false;
+      const fail = (err: any) => {
+        if (settled) return;
+        settled = true;
+        if (activeFile && !activeFile.destroyed) activeFile.destroy(err);
+        reject(err);
+      };
       const metadata: any = {
-        uploaderId: null, // CLINIC uploads have no user uploader
+        uploaderId: null,
         uploaderType: uploader_type.CLINIC,
         documentType: 'DICOM_ARCHIVE',
-        title: `DICOM Archive ${new Date().toISOString()}`,
+        title: `DICOM ${new Date().toISOString().slice(0, 10)}`,
         securityLevel: security_level.PRIVATE,
         documentDate: new Date().toISOString(),
+        tags: ['dicom', 'zip'],
       };
-
       let fileUploadPromise: Promise<any> | null = null;
 
-      bb.on('file', (name: string, file: any, info: any) => {
+      bb.on('file', (name: string, file: any) => {
         if (name !== 'file') {
           file.resume();
           return;
         }
-
+        activeFile = file;
+        // Over the parser limit: fail instead of storing a truncated archive
+        file.on('limit', () =>
+          file.destroy(new BadRequestException('Archive exceeds the maximum allowed size.')),
+        );
         try {
           const estimatedSize = req.headers['content-length']
             ? parseInt(req.headers['content-length'], 10)
             : 0;
-
           fileUploadPromise = this.documentService.uploadFileStreamed(
             file,
             estimatedSize,
@@ -228,30 +258,50 @@ export class DicomAgentController {
           reject(err);
         }
       });
-
       bb.on('close', () => {
         if (!fileUploadPromise) {
-          return reject(new BadRequestException('No file provided in stream'));
+          return fail(new BadRequestException('No file provided in stream'));
         }
         fileUploadPromise
-          .then((doc) => resolve({ documentId: doc.id }))
-          .catch(reject);
+          .then((doc) => {
+            if (settled) return;
+            settled = true;
+            resolve({ documentId: doc.id });
+          })
+          .catch(async (err) => {
+            // Retried upload of the same study: return the stored archive.
+            const m = /ID: ([0-9a-f-]{36})/i.exec(err?.message ?? '');
+            if (err?.status === 409 && m) {
+              const existing = await this.agentService.findOwnArchive(m[1], clinicId);
+              if (existing && !settled) {
+                settled = true;
+                return resolve({ documentId: existing, duplicate: true });
+              }
+            }
+            fail(err);
+          });
       });
-
-      bb.on('error', (err: any) => reject(err));
-
+      bb.on('error', (err: any) => fail(err));
       req.on('error', (err: any) => {
         req.unpipe(bb);
-        reject(err);
+        fail(err);
       });
-
+      // Gateway connection dropped mid-upload: abort (it retries the whole archive)
+      const interrupted = () => {
+        req.unpipe(bb);
+        fail(new BadRequestException('Upload interrupted'));
+      };
+      req.on('aborted', interrupted);
+      req.on('close', () => {
+        if (!req.complete) interrupted();
+      });
       req.pipe(bb);
     });
   }
 
   /**
-   * Agent heartbeat — fires every 30 seconds.
-   * Used by fleet dashboard for online/offline status.
+   * Every 30 s. Body: health report + command acks.
+   * Reply: desired state (ACTIVE/PAUSED) + commands to run.
    */
   @Public()
   @Post('heartbeat')
@@ -259,46 +309,120 @@ export class DicomAgentController {
   async heartbeat(
     @Headers('x-clinic-id') clinicId: string,
     @Headers('x-agent-secret') secret: string,
+    @Body() body: AgentHeartbeatBody,
   ) {
-    await this.agentService.recordHeartbeat(clinicId, secret);
-    return { ok: true };
+    const clinic = await this.agentService.verifyAgentSecret(clinicId, secret);
+    return this.agentService.recordHeartbeat(clinic, body ?? {});
+  }
+
+  private apiBase(req: any): string {
+    const configured = process.env.PUBLIC_API_URL || process.env.API_PUBLIC_URL;
+    if (configured) return configured.replace(/\/$/, '');
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.get('host') || 'api.shiffa.dz';
+    return `${proto}://${host}`;
   }
 }
 
-// ── Admin-facing endpoints (authenticated by Shiffa JWT + RADIOLOGY_OWNER role) ──
+// ═════════════════════════════════════════════════════════════════════════════
+// Facility-facing endpoints (Settings page): the facility's own gateway.
+// Any facility type may run a gateway (radiology centers, clinics with
+// imaging devices). Access: facility owner / manager only.
+// ═════════════════════════════════════════════════════════════════════════════
 
-@Controller('admin/radiology-center')
+@Controller('imaging-gateway')
+@UseGuards(AuthGuard)
+export class ImagingGatewayController {
+  constructor(
+    private readonly agentService: DicomAgentService,
+    private readonly access: PatientAccessService,
+  ) {}
+
+  /** Owner / manager, or staff granted MANAGE_DICOM_AGENT at this facility. */
+  private async assertCanManage(user: any, clinicId: string) {
+    if (!(await this.access.hasFacilityPermission(user, clinicId, 'MANAGE_DICOM_AGENT'))) {
+      throw new ForbiddenException(
+        'You are not allowed to manage the imaging gateway of this facility',
+      );
+    }
+  }
+
+  /**
+   * Read-only gateway state for everyone working at the facility (worklist
+   * badge of technicians / reception). Same status as the panel, no details.
+   */
+  @Get(':clinicId/status')
+  async status(
+    @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
+    @Req() req: any,
+  ) {
+    if (!(await this.access.canAccessClinic(req.user, clinicId))) {
+      throw new ForbiddenException('No access to this facility');
+    }
+    const o: any = await this.agentService.getAgentOverview(clinicId);
+    return { status: o?.status ?? 'NOT_INSTALLED', lastHeartbeatAt: o?.lastHeartbeatAt ?? null };
+  }
+
+  @Get(':clinicId')
+  async overview(
+    @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
+    @Req() req: any,
+  ) {
+    await this.assertCanManage(req.user, clinicId);
+    return this.agentService.getAgentOverview(clinicId);
+  }
+
+  @Post(':clinicId/activation-code')
+  async activationCode(
+    @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
+    @Req() req: any,
+  ) {
+    await this.assertCanManage(req.user, clinicId);
+    return this.agentService.generateActivationCode(clinicId);
+  }
+
+  /** Release the gateway of this facility (it can then be connected elsewhere). */
+  @Post(':clinicId/disconnect')
+  async disconnect(
+    @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
+    @Req() req: any,
+  ) {
+    await this.assertCanManage(req.user, clinicId);
+    return this.agentService.disconnectAgent(clinicId);
+  }
+
+  @Post(':clinicId/commands')
+  async command(
+    @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
+    @Body() body: { type: dicom_agent_command_type; payload?: Record<string, any> },
+    @Req() req: any,
+  ) {
+    await this.assertCanManage(req.user, clinicId);
+    if (!Object.values(dicom_agent_command_type).includes(body?.type)) {
+      throw new BadRequestException('Unknown command');
+    }
+    const cmd = await this.agentService.createCommand(
+      clinicId,
+      body.type,
+      req.user?.sub,
+      body.payload ?? {},
+    );
+    return { id: cmd.id, type: cmd.type, status: cmd.status, createdAt: cmd.createdAt };
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Platform admin: fleet of every installed gateway.
+// ═════════════════════════════════════════════════════════════════════════════
+
+@Controller('admin/imaging-fleet')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(role_type.RADIOLOGY_OWNER)
-export class RadiologyCenterAdminController {
+@Roles(role_type.SUPER_ADMIN, role_type.ADMIN)
+export class ImagingFleetAdminController {
   constructor(private readonly agentService: DicomAgentService) {}
 
-  /**
-   * Generate a new activation code for a clinic.
-   * Admin opens fleet dashboard → clicks "Add Clinic" → copies this code
-   * and gives it to the clinic technician to run the install script.
-   */
-  @Post(':id/generate-activation-code')
-  async generateCode(@Param('id') clinicId: string) {
-    return this.agentService.generateActivationCode(clinicId);
-  }
-
-  /**
-   * Rotate a clinic's webhook secret without touching any other clinic.
-   * After rotation, the admin must update the clinic's agent config with the new secret.
-   * The fleet dashboard's "Rotate Secret" button calls this + shows the new value once.
-   */
-  @Post(':id/rotate-secret')
-  async rotateSecret(@Param('id') clinicId: string) {
-    // Rotate is just a re-generate with no activation code
-    return this.agentService.generateActivationCode(clinicId);
-  }
-
-  /**
-   * Fleet status — all radiology centers with live connectivity info.
-   */
-  @Get('fleet-status')
-  async fleetStatus() {
+  @Get()
+  async fleet() {
     return this.agentService.getFleetStatus();
   }
 }

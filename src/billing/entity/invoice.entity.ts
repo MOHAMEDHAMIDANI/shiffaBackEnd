@@ -53,6 +53,10 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'uuid', name: 'patient_insurance_id', nullable: true })
   patientInsuranceId: string | null;
 
+  /** Radiology: third-party payer owing `insuranceCoverage` (billing_convention). */
+  @Column({ type: 'uuid', name: 'convention_id', nullable: true })
+  conventionId: string | null;
+
   @Index()
   @Column({ type: 'uuid', name: 'doctor_id', nullable: true })
   doctorId: string | null;
@@ -176,6 +180,11 @@ export class InvoiceEntity extends BaseClinicScopedEntity {
   @Column({ type: 'timestamptz', name: 'finalized_at', nullable: true })
   finalizedAt: Date | null;
 
+  /**
+   * Legacy: PDFs are now rendered on demand and not stored. Non-null only for
+   * a copy saved by an older version — removed on next download / by the
+   * file re-key job.
+   */
   @Column({ type: 'text', name: 'pdf_url', nullable: true })
   pdfUrl: string | null;
 

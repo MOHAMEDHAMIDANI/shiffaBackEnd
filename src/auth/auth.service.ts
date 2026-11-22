@@ -5,6 +5,7 @@ import {
   Logger,
   OnModuleInit,
   UnauthorizedException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
@@ -50,6 +51,7 @@ import {
 } from 'src/common/services/security-audit.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
+import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import { ClinicStaffEntity } from 'src/clinic_staff/entity/clinic_staff.entity';
 import { ClinicSubscriptionEntity } from 'src/subscription/entity/clinic_subscription.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
@@ -69,7 +71,6 @@ import {
   PROMOTABLE_STAFF_ROLES,
 } from 'src/common/permissions/staff-permission-catalog';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
-import { TEST_USERS_EMAILS, TEST_USERS } from 'src/common/constants/test-users';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -143,6 +144,18 @@ export class AuthService implements OnModuleInit {
   }
 
   private getPasswordAttemptsKey = (identifier: string) => `pwd:attempts:${identifier.toLowerCase()}`;
+
+  /** Wrong code on a recovery challenge: after 5 misses the code is voided (a new one must be requested). */
+  private async failOtpChallenge(challengeKey: string): Promise<void> {
+    const failKey = `${challengeKey}:fails`;
+    const fails = await this.redisCache.incr(failKey);
+    if (fails === 1) await this.redisCache.expire(failKey, 15 * 60);
+    if (fails >= this.MAX_OTP_ATTEMPTS) {
+      await this.redisCache.del(challengeKey);
+      await this.redisCache.del(failKey);
+      throw new OTPExpiredException('Trop de tentatives. Demandez un nouveau code.');
+    }
+  }
   private getPasswordLockKey = (identifier: string) => `pwd:lock:${identifier.toLowerCase()}`;
   private getChallengeKey = (id: string) => `otp:challenge:${id}`;
 
@@ -424,6 +437,11 @@ export class AuthService implements OnModuleInit {
           "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
         );
       }
+      if (user.suspendedAt) {
+      throw new ForbiddenException(
+        "Ce compte a été suspendu par l'administration Shiffa. Contactez le support.",
+      );
+      }
 
       // 4. Check if user has set a password
       if (!user.passwordSetAt) {
@@ -484,6 +502,11 @@ export class AuthService implements OnModuleInit {
     if (!user.isActive && (user.invitationToken || user.invitationExpiresAt)) {
       throw new BadRequestException(
         "Votre compte n'est pas encore activé. Veuillez utiliser le lien d'invitation envoyé à votre email pour activer votre compte.",
+      );
+    }
+    if (user.suspendedAt) {
+    throw new ForbiddenException(
+        "Ce compte a été suspendu par l'administration Shiffa. Contactez le support.",
       );
     }
     const userIdentifier = (
@@ -657,6 +680,14 @@ export class AuthService implements OnModuleInit {
     loginMethod: 'otp' | 'password' | 'carry',
     existingOtpVerifiedAt?: number,
   ): Promise<void> {
+    // Suspended by the platform: no session of any kind (password, OTP, context switch).
+    if (user.suspendedAt) {
+      throw new ForbiddenException(
+        "Ce compte a été suspendu par l'administration Shiffa. Contactez le support.",
+      );
+    }
+    // Accounts created before every user had a patient profile get one at their next login.
+    if (loginMethod !== 'carry') await ensurePatientProfile(this.dataSource.manager, user);
     const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
@@ -679,11 +710,15 @@ export class AuthService implements OnModuleInit {
       : 7 * 24 * 60 * 60 * 1000;
 
     // If context is provided (from selectContext), embed it directly
+    const isPlatformAdmin =
+      user.role === role_type.ADMIN || user.role === role_type.SUPER_ADMIN;
     if (providedContext) {
       payload.activeFacilityId = providedContext.facilityId;
       payload.activeRole = providedContext.role;
       payload.activeFacilityType = providedContext.facilityType;
-    } else {
+    } else if (!isPlatformAdmin) {
+      // Platform admins always sign in as themselves (the /Admin portal),
+      // even when they also hold a staff/owner role in a facility.
       // Find all contexts
       const ownerships = await this.dataSource
         .getRepository(FacilityOwnershipEntity)
@@ -854,6 +889,7 @@ export class AuthService implements OnModuleInit {
     // Enrich with clinic/subscription for frontend UX
     const enrichedUser = await this.getUserFromToken(
       user.id,
+      undefined,
       payload.activeFacilityId,
     );
     res.json({
@@ -878,6 +914,25 @@ export class AuthService implements OnModuleInit {
 
     const user = await this.userRepository.findOneById(userId);
     if (!user) throw new BadRequestException('User not found');
+
+    // Personal health space: every account has a patient profile (no facility).
+    if (role === 'PATIENT') {
+      const profile = await ensurePatientProfile(this.dataSource.manager, user);
+      if (!profile) throw new BadRequestException('Patient profile unavailable');
+      const refresh = req.cookies['refresh_token'];
+      if (refresh) {
+        await this.blacklistRefreshToken(refresh);
+        await this.redisCache.srem(this.getRefreshTokenUserKey(userId), refresh);
+      }
+      return this.issueTokens(
+        user,
+        res,
+        { facilityId: null as any, role: 'PATIENT', facilityType: null as any },
+        req.user?.staySignedIn ?? false,
+        'carry',
+        req.user?.otpVerifiedAt,
+      );
+    }
 
     // Verify user has this context
     const ownership = await this.dataSource
@@ -944,7 +999,7 @@ export class AuthService implements OnModuleInit {
           const branchAssoc = await this.dataSource.query(
             `SELECT dba.id FROM doctor_branch_associations dba
              JOIN clinic_branch cb ON cb.id = dba.branch_id
-             WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 LIMIT 1`,
+             WHERE dba.doctor_id = $1 AND cb.clinic_id = $2 AND dba."isActive" = true LIMIT 1`,
             [doctorAssignment.id, facilityId],
           );
           if (branchAssoc.length > 0) {
@@ -1025,6 +1080,9 @@ export class AuthService implements OnModuleInit {
 
     if (!user) {
       throw new BadRequestException('User no longer exists');
+    }
+    if (user.suspendedAt) {
+      throw new UnauthorizedException('Account suspended');
     }
 
     const staySignedIn = payload.staySignedIn ?? false;
@@ -1109,7 +1167,15 @@ export class AuthService implements OnModuleInit {
     return res.json({ message: 'Token refreshed' });
   }
 
-  async getUserFromToken(id: string, providedBranchId?: string) {
+  /**
+   * @param activeFacilityId facility the session works in (from the signed JWT):
+   *        its subscription and plan are the ones returned.
+   */
+  async getUserFromToken(
+    id: string,
+    providedBranchId?: string,
+    activeFacilityId?: string | null,
+  ) {
     const user = await this.userRepository.findOneById(id);
     if (!user) {
       throw new BadRequestException('User not found');
@@ -1146,13 +1212,15 @@ export class AuthService implements OnModuleInit {
     );
     const context =
       await this.subscriptionService.resolveClinicIdAndSubscription(
-        null,
+        activeFacilityId ?? null,
         providedBranchId,
         null,
         user,
       );
 
-    if (activeStaffRecords.length > 0) {
+    const isPlatformAdminUser =
+      user.role === role_type.ADMIN || user.role === role_type.SUPER_ADMIN;
+    if (activeStaffRecords.length > 0 && !isPlatformAdminUser) {
       const primaryStaff =
         (context.clinicId
           ? activeStaffRecords.find((s) => s.clinicId === context.clinicId)
@@ -1246,6 +1314,11 @@ export class AuthService implements OnModuleInit {
         where: { clinicId },
         relations: ['plan'],
       });
+    const effective = subscription?.plan
+      ? await this.subscriptionService
+          .resolveEffectivePlan(clinicId, false)
+          .catch(() => null)
+      : null;
 
     return {
       id: clinicId,
@@ -1255,13 +1328,16 @@ export class AuthService implements OnModuleInit {
             trialEndsAt: subscription.trialEndsAt,
             endDate: subscription.endDate,
             gracePeriodDays: subscription.gracePeriodDays,
+            // Effective plan = base plan + this facility's custom terms
+            // (clinic_plan_override), same as the backend checks use.
             plan: subscription.plan
               ? {
                   tier: subscription.plan.tier,
                   name: subscription.plan.name,
-                  features: subscription.plan.features,
-                  maxDoctors: subscription.plan.maxDoctors,
-                  maxBranches: subscription.plan.maxBranches,
+                  features: effective?.features ?? subscription.plan.features,
+                  maxDoctors: effective?.maxDoctors ?? subscription.plan.maxDoctors,
+                  maxBranches: effective?.maxBranches ?? subscription.plan.maxBranches,
+                  hasCustomTerms: !!effective?.hasOverride,
                 }
               : null,
           }
@@ -1292,7 +1368,9 @@ export class AuthService implements OnModuleInit {
         throw new OTPExpiredException('OTP challenge expired or invalid.');
       }
       email = cached;
-      await this.redisCache.del(this.getChallengeKey(verifyOtpDto.challengeId)); // single-use
+      // Deleted only once the code is correct (see below): a typo or a double
+      // submit must not burn the challenge. Guessing stays limited by the
+      // OTP-attempt lockout.
     } else if (verifyOtpDto.email) {
       email = verifyOtpDto.email.toLowerCase();
     } else {
@@ -1323,6 +1401,9 @@ export class AuthService implements OnModuleInit {
         throw err;
       }
       await this.resetOtpAttempts(normalizedEmail);
+      if (verifyOtpDto.challengeId) {
+        await this.redisCache.del(this.getChallengeKey(verifyOtpDto.challengeId)); // single-use
+      }
       this.logSecurityEvent({
         eventType: SecurityEventType.LOGIN_SUCCESS,
         userId: existingUser.id,
@@ -1342,16 +1423,16 @@ export class AuthService implements OnModuleInit {
       throw new OTPExpiredException('OTP has expired or is invalid.');
 
     const pending = JSON.parse(pendingRaw);
-    const isTestOtp =
-      String(otp) === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
-    const isValidOtp =
-      isTestOtp || (await bcrypt.compare(String(otp), pending.otpHash));
+    const isValidOtp = await bcrypt.compare(String(otp), pending.otpHash);
     if (!isValidOtp) {
       await this.incrementOtpAttempts(normalizedEmail);
       throw new InvalidOTPException('Invalid OTP.');
     }
 
     await this.resetOtpAttempts(normalizedEmail);
+    if (verifyOtpDto.challengeId) {
+      await this.redisCache.del(this.getChallengeKey(verifyOtpDto.challengeId));
+    }
     const user = await this.userRepository.create({
       firstName: pending.firstName,
       lastName: pending.lastName,
@@ -1379,6 +1460,9 @@ export class AuthService implements OnModuleInit {
           dataConsentExpiresAt: pending.termsAccepted ? consentExpiry : null,
         } as any);
       } catch {}
+    } else {
+      // Doctors, staff and owners have a patient profile too
+      await ensurePatientProfile(this.dataSource.manager, user);
     }
 
     user.isEmailVerified = true;
@@ -1481,10 +1565,7 @@ export class AuthService implements OnModuleInit {
     }
 
     const cached = JSON.parse(cachedRaw);
-    const isTestOtp =
-      dto.otp === '000000' && TEST_USERS_EMAILS.includes(normalizedEmail);
-    const isValidOtp =
-      isTestOtp || (await bcrypt.compare(String(dto.otp), cached.otpHash));
+    const isValidOtp = await bcrypt.compare(String(dto.otp), cached.otpHash);
 
     if (!isValidOtp) {
       await this.incrementOtpAttempts(normalizedEmail);
@@ -1501,6 +1582,11 @@ export class AuthService implements OnModuleInit {
 
     if (!user.isActive && (user.invitationToken || user.invitationExpiresAt)) {
       throw new BadRequestException("Votre compte n'est pas encore activé.");
+    }
+    if (user.suspendedAt) {
+    throw new ForbiddenException(
+        "Ce compte a été suspendu par l'administration Shiffa. Contactez le support.",
+      );
     }
 
     this.logSecurityEvent({
@@ -1690,14 +1776,10 @@ export class AuthService implements OnModuleInit {
     }
 
     const cached = JSON.parse(cachedRaw);
-    const isTestOtp =
-      otp === '000000' &&
-      (phone.includes('0000') ||
-        (cached.userId && TEST_USERS_EMAILS.some((e) => e.includes('test'))));
-    const isValidOtp =
-      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+    const isValidOtp = await bcrypt.compare(String(otp), cached.otpHash);
 
     if (!isValidOtp) {
+      await this.failOtpChallenge(redisKey);
       throw new InvalidOTPException('Code de vérification invalide.');
     }
 
@@ -1836,12 +1918,10 @@ export class AuthService implements OnModuleInit {
     }
 
     const cached = JSON.parse(cachedRaw);
-    const isTestOtp =
-      otp === '000000' && TEST_USERS_EMAILS.includes(email);
-    const isValidOtp =
-      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+    const isValidOtp = await bcrypt.compare(String(otp), cached.otpHash);
 
     if (!isValidOtp) {
+      await this.failOtpChallenge(redisKey);
       throw new InvalidOTPException('Code de vérification invalide.');
     }
 
@@ -2007,14 +2087,10 @@ export class AuthService implements OnModuleInit {
     }
 
     const cached = JSON.parse(cachedRaw);
-    const isTestOtp =
-      otp === '000000' &&
-      (TEST_USERS_EMAILS.includes(normalizedTarget) ||
-        normalizedTarget.includes('0000'));
-    const isValidOtp =
-      isTestOtp || (await bcrypt.compare(String(otp), cached.otpHash));
+    const isValidOtp = await bcrypt.compare(String(otp), cached.otpHash);
 
     if (!isValidOtp) {
+      await this.failOtpChallenge(redisKey);
       throw new InvalidOTPException('Code de vérification invalide.');
     }
 
@@ -2124,6 +2200,62 @@ export class AuthService implements OnModuleInit {
         }
       : undefined;
     await this.issueTokens(user, res, context, staySignedIn, 'password');
+  }
+
+  /**
+   * "Resend code" for any challenge-based sign-in (phone OTP, password login
+   * that requires a code, privileged accounts). Sends a new code to the same
+   * account and keeps the same challengeId alive. Max 5 resends per challenge.
+   */
+  async resendChallenge(challengeId: string, req: Request, res: Response) {
+    if (!challengeId) throw new BadRequestException('challengeId is required.');
+    const key = this.getChallengeKey(challengeId);
+    const identifier = await this.redisCache.get(key);
+    if (!identifier) {
+      throw new OTPExpiredException('OTP challenge expired or invalid.');
+    }
+    const countKey = `otp:challenge:resend:${challengeId}`;
+    const count = await this.redisCache.incr(countKey);
+    if (count === 1) {
+      await this.redisCache.expire(countKey, Math.floor(this.OTP_EXPIRY_MS / 1000));
+    }
+    if (count > 5) {
+      throw new BadRequestException('Too many codes requested. Please sign in again.');
+    }
+
+    const user = await this.userRepository.findByEmailOrPhone(identifier);
+    if (!user) throw new OTPExpiredException('OTP challenge expired or invalid.');
+    if (user.suspendedAt) {
+      throw new ForbiddenException(
+        "Ce compte a été suspendu par l'administration Shiffa. Contactez le support.",
+      );
+    }
+
+    const otp = await this.OtpService.generateOtp();
+    const hashedOtp = await bcrypt.hash(String(otp), 10);
+    const expiresAt = new Date(Date.now() + this.OTP_EXPIRY_MS);
+    await this.userRepository.update(user.id, {
+      otp: hashedOtp,
+      verificationExpiresAt: expiresAt,
+    });
+    await this.OtpService.sendOtpToAllChannels(user, otp, expiresAt);
+    // Keep the challenge valid for the new code's lifetime
+    await this.redisCache.set(key, identifier, 'EX', Math.floor(this.OTP_EXPIRY_MS / 1000));
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId: user.id,
+      email: user.email || user.phoneNumber,
+      ipAddress: req.ip,
+      timestamp: new Date(),
+    });
+    return res.json({
+      challengeId,
+      maskedEmail: user.email
+        ? this.maskEmail(user.email)
+        : user.phoneNumber
+          ? this.maskPhone(user.phoneNumber)
+          : '',
+    });
   }
 
   async regenerateOtp(signUpDto: SendOtpDto, req: Request, res: Response) {
@@ -2244,6 +2376,7 @@ export class AuthService implements OnModuleInit {
     });
 
     await this.userRepository.save(user);
+    await ensurePatientProfile(this.dataSource.manager, user);
 
     const owner = await this.clinicOwnerRepository.createCLinicOwner(
       'AUTO_GENERATED_LICENSE',
@@ -2254,60 +2387,4 @@ export class AuthService implements OnModuleInit {
     return res.send({ message: `${role} user created successfully` });
   }
 
-  async seedTestUsers() {
-    const results = [];
-    for (const testUser of TEST_USERS) {
-      const existing = await this.userRepository.findOneByEmail(testUser.email);
-      if (!existing) {
-        const user = await this.userRepository.create({
-          firstName: testUser.firstName,
-          lastName: testUser.lastName,
-          email: testUser.email.toLowerCase(),
-          role: testUser.role,
-          phoneNumber: testUser.phoneNumber,
-          otp: null,
-          isActive: true,
-        });
-        await this.userRepository.save(user);
-
-        if (testUser.role === role_type.PATIENT) {
-          try {
-            await this.patientRepository.createPatient({
-              userId: user.id,
-              firstName: user.firstName,
-              lastName: user.lastName,
-            } as any);
-          } catch {}
-        } else if (
-          testUser.role === role_type.CLINIC_OWNER ||
-          testUser.role === role_type.PHARMACY_OWNER ||
-          testUser.role === role_type.LAB_OWNER ||
-          testUser.role === role_type.RADIOLOGY_OWNER
-        ) {
-          try {
-            const owner = await this.clinicOwnerRepository.createCLinicOwner(
-              'TEST_LICENSE',
-              user,
-            );
-            await this.clinicOwnerRepository.save(owner);
-          } catch {}
-        } else if (testUser.role === role_type.DOCTOR) {
-          try {
-            const doctor = await this.dataSource
-              .getRepository(DoctorEntity)
-              .create({
-                userId: user.id,
-                specialization: 'GENERAL_MEDICINE' as any,
-              });
-            await this.dataSource.getRepository(DoctorEntity).save(doctor);
-          } catch {}
-        }
-
-        results.push(`Created: ${testUser.role} (${testUser.email})`);
-      } else {
-        results.push(`Exists: ${testUser.role} (${testUser.email})`);
-      }
-    }
-    return { message: 'Test users seeding completed', details: results };
-  }
 }

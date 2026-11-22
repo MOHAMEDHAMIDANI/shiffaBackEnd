@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Delete,
@@ -31,6 +33,7 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 import { ClinicEntity } from './entity/clinic.entity';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { StorageService } from 'src/storage/storage.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
@@ -45,6 +48,7 @@ export class ClinicController {
   constructor(
     private readonly clinicService: ClinicService,
     private readonly storageService: StorageService,
+    private readonly patientAccessService: PatientAccessService,
   ) {}
 
   @Post('createClinicWithFirstBranch')
@@ -133,6 +137,17 @@ export class ClinicController {
     return this.clinicService.findAllBranches(req, clinicId);
   }
 
+  // Static routes must stay above :id (Nest matches in declaration order).
+  /**
+   * Shiffa facilities a doctor can send an order to: radiology centers, labs
+   * or pharmacies (internal departments included), by name or city.
+   */
+  @Get('partner-facilities')
+  @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  findPartnerFacilities(@Query('type') type: string, @Query('q') q?: string) {
+    return this.clinicService.searchPartnerFacilities(type, q);
+  }
+
   @Get(':id')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   findOne(
@@ -146,7 +161,11 @@ export class ClinicController {
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
   async getAgentStatus(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
   ) {
+    if (!(await this.patientAccessService.canAccessClinic(req.user as any, id))) {
+      throw new ForbiddenException('No access to this facility');
+    }
     return this.clinicService.getAgentStatus(id);
   }
 
@@ -189,17 +208,7 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.storageService.uploadFile(file, {
-      bucket: 'profile',
-      folder: 'profile',
-    });
-    return this.clinicService.uploadImage(
-      type,
-      id,
-      publicUrl,
-      req.user.sub,
-      'logo',
-    );
+    return this.storeFacilityImage(type, id, file, req.user.sub, 'logo');
   }
 
   @Post('upload-banner/:type/:id')
@@ -214,17 +223,37 @@ export class ClinicController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: Request,
   ): Promise<{ publicUrl: string }> {
-    const { publicUrl } = await this.storageService.uploadFile(file, {
+    return this.storeFacilityImage(type, id, file, req.user.sub, 'banner');
+  }
+
+  /**
+   * Store a logo / banner safely: upload (verified) → save on the facility
+   * (ownership checked there) → delete the replaced image. If saving fails
+   * (e.g. not the owner), the just-uploaded file is removed again.
+   */
+  private async storeFacilityImage(
+    type: string,
+    id: string,
+    file: Express.Multer.File,
+    userId: string,
+    kind: 'logo' | 'banner',
+  ): Promise<{ publicUrl: string }> {
+    if (!file?.buffer?.length) throw new BadRequestException('No file uploaded');
+    const { publicUrl, path } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
     });
-    return this.clinicService.uploadImage(
-      type,
-      id,
-      publicUrl,
-      req.user.sub,
-      'banner',
-    );
+    let result: { publicUrl: string; previousUrl?: string | null };
+    try {
+      result = await this.clinicService.uploadImage(type, id, publicUrl, userId, kind);
+    } catch (e) {
+      await this.storageService.deleteExactFile('profile', path).catch(() => undefined);
+      throw e;
+    }
+    if (result.previousUrl && result.previousUrl !== publicUrl) {
+      await this.storageService.deleteFromUrl('profile', result.previousUrl).catch(() => undefined);
+    }
+    return { publicUrl };
   }
 
   @Get('radiology-centers/search')

@@ -1,51 +1,51 @@
+/**
+ * Simulates a scanner: sends a sample CT image into the local Orthanc with
+ * the given accession number. The agent then uploads it to Shiffa, which
+ * links it to the order with that accession.
+ *
+ *   node simulate_scan.js <ACCESSION_NUMBER>
+ *
+ * Run it on the gateway PC (Orthanc REST is only reachable from localhost).
+ * Reads ORTHANC_PASS from .env.
+ */
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const axios = require('axios');
-const fs = require('fs');
+
+const ORTHANC = process.env.ORTHANC_LOCAL_URL || 'http://localhost:8042';
+const auth = { username: 'shiffa', password: process.env.ORTHANC_PASS || '' };
 
 async function run() {
   const accession = process.argv[2];
   if (!accession) {
-    console.error("Usage: node simulate_scan.js <ACCESSION_NUMBER>");
+    console.error('Usage: node simulate_scan.js <ACCESSION_NUMBER>');
     process.exit(1);
   }
 
-  console.log("Downloading test DICOM file...");
-  const url = "https://raw.githubusercontent.com/pydicom/pydicom/master/src/pydicom/data/test_files/CT_small.dcm";
-  
-  const response = await axios.get(url, { responseType: 'arraybuffer' });
-  const dicomBuffer = Buffer.from(response.data);
+  console.log('Downloading a sample DICOM file...');
+  const url = 'https://raw.githubusercontent.com/pydicom/pydicom/main/src/pydicom/data/test_files/CT_small.dcm';
+  const { data } = await axios.get(url, { responseType: 'arraybuffer' });
 
-  // Note: Since we can't easily parse and inject DICOM tags in vanilla Node,
-  // we will upload the raw DICOM file to Orthanc first...
-  console.log("Uploading raw file to Orthanc...");
-  const auth = { username: "admin", password: "orthanc" };
-  const uploadRes = await axios.post("http://localhost:8042/instances", dicomBuffer, { auth });
-  
-  const instanceId = uploadRes.data.ID;
-  const parentStudyId = uploadRes.data.ParentStudy;
-  
-  console.log(`Uploaded! Instance ID: ${instanceId}, Study ID: ${parentStudyId}`);
-  
-  // ...and then use Orthanc's REST API to modify the AccessionNumber of the study!
-  console.log(`Injecting Accession Number: ${accession} via Orthanc API...`);
-  const modifyRes = await axios.post(`http://localhost:8042/studies/${parentStudyId}/modify`, {
-    Replace: {
-      AccessionNumber: accession
-    },
-    Force: true
-  }, { auth });
-  
-  const newStudyId = modifyRes.data.ID;
-  console.log(`✅ Success! Created modified study: ${newStudyId}`);
-  
-  // Clean up the original uploaded study so we don't pollute Orthanc
-  await axios.delete(`http://localhost:8042/studies/${parentStudyId}`, { auth });
-  
-  console.log("\nNext Steps:");
-  console.log("1. Watch your agent logs: docker logs -f shiffa_agent");
-  console.log("2. Within ~10 seconds, Orthanc will mark the modified study as Stable, and the agent will stream it to your backend!");
+  console.log('Sending it to Orthanc...');
+  const upload = await axios.post(`${ORTHANC}/instances`, Buffer.from(data), { auth });
+  const studyId = upload.data.ParentStudy;
+
+  // Give the study the order's accession number, as a scanner using the
+  // worklist would, then drop the original.
+  console.log(`Setting AccessionNumber=${accession}...`);
+  const modified = await axios.post(
+    `${ORTHANC}/studies/${studyId}/modify`,
+    { Replace: { AccessionNumber: accession }, Force: true },
+    { auth },
+  );
+  await axios.delete(`${ORTHANC}/studies/${studyId}`, { auth });
+
+  console.log(`Done. Study ${modified.data.ID} created.`);
+  console.log('After about 30 seconds Orthanc marks it stable and the agent uploads it.');
+  console.log('Follow it with: docker logs -f shiffa_agent');
 }
 
-run().catch(err => {
-  console.error("❌ Failed:", err.message);
+run().catch((err) => {
+  console.error('Failed:', err.message);
   if (err.response) console.error(err.response.data);
+  process.exit(1);
 });

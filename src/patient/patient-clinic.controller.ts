@@ -35,6 +35,7 @@ export class PatientClinicController {
     if (!userId) return [];
     const patient = await this.patientService.getPatientByUserId(userId);
     if (!patient) return [];
-    return this.patientClinicRepository.getClinicsForPatient(patient.id);
+    // Every facility type: clinics, radiology centers, labs, pharmacies
+    return this.patientClinicRepository.getFacilitiesForPatient(patient.id, userId);
   }
 }

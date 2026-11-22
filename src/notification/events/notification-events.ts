@@ -240,6 +240,7 @@ export const NOTIFICATION_EVENTS = {
 
   // Prescriptions
   PRESCRIPTION_CREATED: 'prescription.created',
+  PRESCRIPTION_FINALIZED: 'prescription.finalized',
   PRESCRIPTION_DISPENSED: 'prescription.dispensed',
   PRESCRIPTION_EXPIRING: 'prescription.expiring',
   PRESCRIPTION_EXPIRED: 'prescription.expired',
@@ -276,6 +277,8 @@ export const NOTIFICATION_EVENTS = {
 
   // Stock
   STOCK_LOW: 'stock.low',
+  STOCK_OUT: 'stock.out',
+  STOCK_EXPIRING: 'stock.expiring',
 
   // Security
   SECURITY_LOGIN_NEW_DEVICE: 'security.login.new_device',
@@ -324,7 +327,6 @@ export interface OrderNotificationPayload {
   orderType: string;
   patientId: string;
   requesterId: string;
-  serviceUnitId?: string;
   recipientIds: string[];
   channels: NotificationChannel[];
   context: {
@@ -374,6 +376,8 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
 
   [NOTIFICATION_EVENTS.PRESCRIPTION_CREATED]:
     notification_category.PRESCRIPTION_READY,
+  [NOTIFICATION_EVENTS.PRESCRIPTION_FINALIZED]:
+    notification_category.PRESCRIPTION_READY,
   [NOTIFICATION_EVENTS.PRESCRIPTION_DISPENSED]:
     notification_category.PRESCRIPTION_UPDATED,
   [NOTIFICATION_EVENTS.PRESCRIPTION_EXPIRING]:
@@ -421,6 +425,8 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
     notification_category.VIDEO_CALL_REMINDER,
 
   [NOTIFICATION_EVENTS.STOCK_LOW]: notification_category.STOCK_ALERT,
+  [NOTIFICATION_EVENTS.STOCK_OUT]: notification_category.STOCK_ALERT,
+  [NOTIFICATION_EVENTS.STOCK_EXPIRING]: notification_category.STOCK_ALERT,
 
   [NOTIFICATION_EVENTS.SECURITY_LOGIN_NEW_DEVICE]:
     notification_category.LOGIN_ALERT,

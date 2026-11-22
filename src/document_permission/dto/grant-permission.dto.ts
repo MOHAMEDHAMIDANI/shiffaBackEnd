@@ -29,8 +29,9 @@ export class GrantPermissionDto {
   @IsNotEmpty()
   expiresAt: string;
 
+  /** Ignored from clients: set from the session. */
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   grantedById: string;
 
   @IsUUID()

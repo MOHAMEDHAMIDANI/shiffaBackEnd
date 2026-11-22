@@ -1,10 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { ClinicBranchRepository } from './clinic_branch.repository';
 import {
   PublicBranchProfileDto,
   PublicBranchClinicDto,
   PublicSiblingBranchDto,
   PublicBranchDoctorDto,
+  PublicPharmacyInfoDto,
 } from './dto/public-branch.dto';
 import { ClinicBranchEntity } from './entity/clinic_branch.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
@@ -15,12 +17,31 @@ export class ClinicBranchService {
   constructor(
     private readonly repo: ClinicBranchRepository,
     private readonly ratingRepository: RatingRepository,
+    private readonly dataSource: DataSource,
   ) {}
+
+  /** Public pharmacy services (delivery, Chifa, prescription requests). */
+  private async pharmacyInfo(clinicId: string, facilityType?: string): Promise<PublicPharmacyInfoDto | null> {
+    if (facilityType !== 'PHARMACY') return null;
+    const [s] = await this.dataSource.query(
+      `SELECT accepts_rx_requests, delivery_enabled, delivery_radius_km, delivery_fee, chifa_enabled
+         FROM pharmacy_settings WHERE clinic_id = $1`,
+      [clinicId],
+    );
+    return {
+      acceptsRequests: s ? !!s.accepts_rx_requests : true,
+      deliveryEnabled: !!s?.delivery_enabled,
+      deliveryRadiusKm: s?.delivery_enabled ? Number(s.delivery_radius_km) : null,
+      deliveryFee: s?.delivery_enabled ? Number(s.delivery_fee) : null,
+      chifaEnabled: !!s?.chifa_enabled,
+    };
+  }
 
   /**
    * Public branch portfolio — no auth required.
    * Returns branch data + sibling branches + assigned doctors.
-   * Sensitive fields (owner, internal config, lat/lng, financials) are excluded.
+   * Sensitive fields (owner, internal config, financials) are excluded. The position is
+   * public (it is already shown on the search map).
    */
   async getPublicBranchProfile(
     branchId: string,
@@ -54,8 +75,17 @@ export class ClinicBranchService {
       closedDays: branch.closedDays ?? null,
       openState: branch.openState,
       appointmentPreferences: branch.appointmentPreferences ?? null,
+      schedulingMode: branch.schedulingMode ?? 'PER_DOCTOR',
+      queue: {
+        onlineJoinEnabled: branch.branchQueueSettings?.onlineJoinEnabled !== false,
+        maxQueueSize: branch.branchQueueSettings?.maxQueueSize ?? null,
+      },
       acceptedInsurance: branch.acceptedInsurance ?? [],
       clinic: this.mapClinic(branch),
+      latitude: branch.latitude != null ? Number(branch.latitude) : null,
+      longitude: branch.longitude != null ? Number(branch.longitude) : null,
+      pharmacy: await this.pharmacyInfo(branch.clinicId, (branch.clinic as any)?.facilityType),
+      ...(await this.hierarchy(branch.clinicId, (branch.clinic as any)?.parentClinicId)),
       faqs: branch.faqs ?? [],
       avgTime: branch.appointmentDuration ?? null,
       siblingBranches: siblings.map(this.mapSiblingBranch),
@@ -72,6 +102,44 @@ export class ClinicBranchService {
         },
       })),
     };
+  }
+
+  /**
+   * Internal departments of a facility and, for a department, its parent.
+   * Public data only: names, types and the parent's address on Shiffa.
+   */
+  private async hierarchy(clinicId: string, parentClinicId?: string | null) {
+    const ds = this.dataSource;
+    const departments: { id: string; name: string; facilityType: string }[] = await ds.query(
+      `SELECT id, name, facility_type AS "facilityType" FROM clinic
+        WHERE parent_clinic_id = $1 AND "isActive" IS NOT FALSE ORDER BY name`,
+      [clinicId],
+    );
+    let parent = null;
+    if (parentClinicId) {
+      const [p] = await ds.query(
+        `SELECT id, name, subdomain, "logoImageUrl" FROM clinic WHERE id = $1`,
+        [parentClinicId],
+      );
+      parent = p ? { id: p.id, name: p.name, subdomain: p.subdomain, logoImageUrl: p.logoImageUrl ?? null } : null;
+    }
+    return { departments, parent };
+  }
+
+  /**
+   * Public page of an internal department, reached under its parent's address
+   * (/<parentSubdomain>/departments/<id>). The department must belong to that parent.
+   */
+  async getPublicDepartmentProfile(parentSubdomain: string, departmentId: string): Promise<PublicBranchProfileDto> {
+    const parent = await this.repo.findClinicBySubdomain(parentSubdomain);
+    if (!parent) throw new NotFoundException('Clinic not found');
+    const ds = this.dataSource;
+    const [dept] = await ds.query(
+      `SELECT subdomain FROM clinic WHERE id = $1 AND parent_clinic_id = $2 AND "isActive" IS NOT FALSE`,
+      [departmentId, parent.id],
+    );
+    if (!dept) throw new NotFoundException('Department not found');
+    return this.getPublicClinicProfile(dept.subdomain);
   }
 
   /**
@@ -136,7 +204,12 @@ export class ClinicBranchService {
         biography: clinic.biography ?? null,
         isVerified: clinic.isVerified,
         subdomain: clinic.subdomain,
+        facilityType: (clinic as any).facilityType,
       },
+      pharmacy: await this.pharmacyInfo(clinic.id, (clinic as any).facilityType),
+      ...(await this.hierarchy(clinic.id, (clinic as any).parentClinicId)),
+      latitude: mainBranch?.latitude != null ? Number(mainBranch.latitude) : null,
+      longitude: mainBranch?.longitude != null ? Number(mainBranch.longitude) : null,
       siblingBranches: branches.map(this.mapSiblingBranch),
       doctors,
       reviews: reviews.map((r: any) => ({
@@ -171,6 +244,7 @@ export class ClinicBranchService {
       biography: c.biography ?? null,
       isVerified: c.isVerified,
       subdomain: c.subdomain,
+      facilityType: (c as any).facilityType,
     };
   }
 

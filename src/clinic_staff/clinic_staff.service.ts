@@ -1,3 +1,4 @@
+import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import {
   Injectable,
   NotFoundException,
@@ -873,12 +874,17 @@ export class ClinicStaffService {
     return result;
   }
 
-  async getStaffSchedule(staffId: string): Promise<any[]> {
-    await this.findOne(staffId); // ensures staff exists
+  /** Own schedule, or a member of the same facility. */
+  async getStaffSchedule(staffId: string, requesterUserId?: string): Promise<any[]> {
+    const staff = await this.findOne(staffId);
+    if (requesterUserId && staff.userId !== requesterUserId) {
+      await this.verifyClinicAccess(requesterUserId, staff.clinicId);
+    }
     return this.scheduleRepository.findByStaffId(staffId);
   }
 
-  async getClinicSchedules(clinicId: string, branchId?: string): Promise<any[]> {
+  async getClinicSchedules(clinicId: string, branchId?: string, requesterUserId?: string): Promise<any[]> {
+    if (requesterUserId) await this.verifyClinicAccess(requesterUserId, clinicId);
     return this.scheduleRepository.findByClinicId(clinicId, branchId);
   }
 
@@ -1558,6 +1564,8 @@ export class ClinicStaffService {
     user.invitationExpiresAt = null;
 
     const savedUser = await this.userRepository.save(user);
+    // Staff members are patients too: staff profile + patient profile
+    await ensurePatientProfile(this.clinicRepo.manager, savedUser);
 
     // Return sanitized user info
     const { otp, invitationToken, invitationExpiresAt, ...safeUser } =

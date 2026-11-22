@@ -11,7 +11,8 @@ import { ConversationEntity } from './conversation.entity';
 import { ParticipantRole, ParticipantType } from 'src/common/enum/all.enum';
 
 @Entity('conversation_participant')
-@Index(['conversationId', 'participantId', 'participantType'], { unique: true })
+// One row per user per conversation (a doctor who is also clinic owner is ONE member).
+@Index('UQ_conversation_participant_user', ['conversationId', 'participantId'], { unique: true })
 @Index(['participantId', 'participantType', 'isActive'])
 export class ConversationParticipantEntity {
   @PrimaryGeneratedColumn('uuid')

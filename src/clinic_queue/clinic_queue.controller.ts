@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -12,6 +13,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -34,6 +37,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { Public } from 'src/common/decorators';
+import { ForbiddenException } from '@nestjs/common';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @ApiTags('Clinic Queue')
 @Controller('clinic-queue')
@@ -44,10 +49,36 @@ export class ClinicQueueController {
     private readonly analyticsService: QueueAnalyticsService,
     @InjectRepository(ClinicBranchEntity)
     private readonly branchRepo: Repository<ClinicBranchEntity>,
+    private readonly access: PatientAccessService,
   ) {}
+
+  /** Shared-queue routes: caller must work at the facility of the branch. */
+  private async assertBranchStaff(req: Request, branchId: string) {
+    if (!(await this.access.canAccessClinic(req['user'], branchId))) {
+      throw new ForbiddenException('You do not work at this facility');
+    }
+  }
+
+  private async assertTicketStaff(req: Request, ticketId: string) {
+    const t = await this.queueService.getTicket(ticketId);
+    if (!t) throw new ForbiddenException('Ticket not found');
+    await this.assertBranchStaff(req, t.queueSession?.branchId);
+  }
 
   // ==================== Session Endpoints ====================
 
+  /**
+   * Before taking a ticket: the day / hours of the queue the ticket would go
+   * to (tonight → next opening) and its live numbers. Read-only.
+   */
+  @Get('preview')
+  @UseGuards(AuthGuard)
+  previewTicket(@Query('branchId') branchId: string, @Query('doctorId') doctorId?: string) {
+    if (!branchId) throw new BadRequestException('branchId is required');
+    return this.queueService.previewTicket(branchId, doctorId || null);
+  }
+
+  @Scope({ kind: 'clinic', in: 'body', key: 'branchId' })
   @Post('session/open')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -62,6 +93,7 @@ export class ClinicQueueController {
     return this.queueService.openQueue(dto, req['user'].sub);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/pause')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -76,6 +108,7 @@ export class ClinicQueueController {
     return this.queueService.pauseQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/resume')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -89,6 +122,7 @@ export class ClinicQueueController {
     return this.queueService.resumeQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Patch('session/:id/close')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -102,6 +136,7 @@ export class ClinicQueueController {
     return this.queueService.closeQueue(id);
   }
 
+  @Scope({ kind: 'queue_session' })
   @Get('session/:id')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Get session with tickets' })
@@ -118,6 +153,7 @@ export class ClinicQueueController {
 
   // ==================== Ticket Endpoints ====================
 
+  @Scope({ kind: 'queue_session', in: 'body', key: 'queueSessionId', optional: true }, { kind: 'clinic', in: 'body', key: 'branchId', optional: true })
   @Post('join')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -136,15 +172,17 @@ export class ClinicQueueController {
   }
 
   @Post('join/online')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.PATIENT)
-  @ApiOperation({ summary: 'Remote join queue from app' })
+  // Any signed-in account: every account is also a patient (its own health
+  // space), and the ticket is always taken for the caller (see joinOnline).
+  @UseGuards(AuthGuard)
+  @ApiOperation({ summary: 'Remote join queue from app (for yourself)' })
   joinOnline(@Req() req: Request, @Body() dto: OnlineJoinQueueDto) {
     return this.queueService.joinOnline(dto, req['user'].sub);
   }
 
   // check-in endpoint removed — online tickets now join as WAITING directly.
 
+  @Scope({ kind: 'queue_session', key: 'sessionId' })
   @Post('call-next/:sessionId')
   @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)
@@ -160,6 +198,7 @@ export class ClinicQueueController {
     return this.queueService.callNext(sessionId, req['user'].sub);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/start')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -170,8 +209,64 @@ export class ClinicQueueController {
     role_type.CLINIC_OWNER,
   )
   @ApiOperation({ summary: 'Start service for called patient' })
-  startService(@Param('id') id: string) {
-    return this.queueService.startService(id);
+  startService(@Req() req: Request, @Param('id') id: string) {
+    return this.queueService.startService(id, req['user']?.sub);
+  }
+
+  // ==================== Shared (branch) queue ====================
+
+  /** How a branch schedules: PER_DOCTOR (pick a doctor) or SHARED (one queue + one book). */
+  @Get('branch/:branchId/mode')
+  @Public()
+  async getBranchMode(@Param('branchId') branchId: string) {
+    const b = await this.branchRepo.findOne({
+      where: { id: branchId },
+      select: ['id', 'schedulingMode', 'branchQueueSettings'] as any,
+    });
+    return {
+      branchId,
+      schedulingMode: b?.schedulingMode ?? 'PER_DOCTOR',
+      onlineJoinEnabled: b?.branchQueueSettings?.onlineJoinEnabled !== false,
+      maxQueueSize: b?.branchQueueSettings?.maxQueueSize ?? null,
+    };
+  }
+
+  @Get('branch/:branchId/shared')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue of a branch for today (with tickets)' })
+  async getBranchShared(@Req() req: Request, @Param('branchId') branchId: string) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.getBranchQueueToday(branchId, req['user']?.sub);
+  }
+
+  @Post('branch/:branchId/call-next')
+  @HttpCode(200)
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue: take the next patient (doctor = caller or body.doctorId)' })
+  async callNextShared(@Req() req: Request, @Param('branchId') branchId: string, @Body() body: { doctorId?: string; anyDoctor?: boolean }) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.callNextShared(branchId, req['user'].sub, body?.doctorId || null, !!body?.anyDoctor);
+  }
+
+  @Patch('ticket/:id/assign')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Shared queue: assign a waiting ticket to a doctor (null releases it)' })
+  async assignTicket(@Req() req: Request, @Param('id') id: string, @Body() body: { doctorId?: string | null }) {
+    await this.assertTicketStaff(req, id);
+    return this.queueService.assignTicket(id, body?.doctorId || null);
+  }
+
+  @Post('ticket/:id/patient')
+  @HttpCode(200)
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Link the ticket to its patient record (found or created)' })
+  async ensureTicketPatient(@Req() req: Request, @Param('id') id: string) {
+    await this.assertTicketStaff(req, id);
+    return this.queueService.ensureTicketPatient(id);
   }
 
   @Patch('ticket/:id/complete')
@@ -188,6 +283,7 @@ export class ClinicQueueController {
     return this.queueService.completeService(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/no-show')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -202,6 +298,7 @@ export class ClinicQueueController {
     return this.queueService.markNoShow(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/skip')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -216,6 +313,7 @@ export class ClinicQueueController {
     return this.queueService.skipTicket(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/hold')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -230,6 +328,7 @@ export class ClinicQueueController {
     return this.queueService.putOnHold(id, dto);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/resume-hold')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(
@@ -244,6 +343,7 @@ export class ClinicQueueController {
     return this.queueService.resumeFromHold(id);
   }
 
+  @Scope({ kind: 'queue_ticket' }, { kind: 'queue_session', in: 'body', key: 'targetQueueSessionId', optional: true })
   @Patch('ticket/:id/transfer')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.RECEPTIONIST)
@@ -252,21 +352,16 @@ export class ClinicQueueController {
     return this.queueService.transferTicket(id, dto);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Patch('ticket/:id/cancel')
-  @UseGuards(AuthGuard, RolesGuard)
-  @Roles(
-    role_type.PATIENT,
-    role_type.DOCTOR,
-    role_type.RECEPTIONIST,
-    role_type.NURSE,
-    role_type.CLINIC_ADMIN,
-    role_type.CLINIC_OWNER,
-  )
+  // @Scope above: the ticket's own account, or staff of its facility
+  @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Cancel ticket' })
   cancelTicket(@Param('id') id: string) {
     return this.queueService.cancelTicket(id);
   }
 
+  @Scope({ kind: 'queue_ticket' })
   @Get('ticket/:id')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Get ticket detail' })
@@ -288,6 +383,7 @@ export class ClinicQueueController {
     return this.queueService.getTicketHistory(req['user'].sub);
   }
 
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Get('ticket/:ticketId/public')
   @Public()
   @ApiOperation({ summary: 'Public ticket tracking page (real-time position)' })
@@ -323,6 +419,7 @@ export class ClinicQueueController {
     return this.queueService.getDisplayData(branchId, doctorId);
   }
 
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Get('position/:ticketId')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Real-time position & ETA' })
@@ -332,6 +429,7 @@ export class ClinicQueueController {
 
   // ==================== Priority Category Endpoints ====================
 
+  @Scope({ kind: 'clinic', in: 'body', key: 'clinicId', level: 'manage' })
   @Post('priority-category')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -340,6 +438,7 @@ export class ClinicQueueController {
     return this.priorityService.create(dto);
   }
 
+  @Scope({ kind: 'clinic' })
   @Get('priority-categories/:clinicId')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'List priority categories for clinic' })
@@ -347,6 +446,7 @@ export class ClinicQueueController {
     return this.priorityService.findAll(clinicId);
   }
 
+  @Scope({ kind: 'priority_category', level: 'manage' })
   @Patch('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -358,6 +458,7 @@ export class ClinicQueueController {
     return this.priorityService.update(id, dto);
   }
 
+  @Scope({ kind: 'priority_category', level: 'manage' })
   @Delete('priority-category/:id')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
@@ -368,9 +469,10 @@ export class ClinicQueueController {
 
   // ==================== Branch Settings ====================
 
+  @Scope({ kind: 'clinic', key: 'branchId', level: 'manage' })
   @Patch('branch-settings/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(role_type.CLINIC_ADMIN)
+  @Roles(role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
   @ApiOperation({ summary: 'Update branch queue settings' })
   async updateBranchSettings(
     @Param('branchId') branchId: string,
@@ -389,6 +491,7 @@ export class ClinicQueueController {
 
   // ==================== Stats & Analytics Endpoints ====================
 
+  @Scope({ kind: 'queue_session', key: 'sessionId' })
   @Get('stats/session/:sessionId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_ADMIN)
@@ -397,6 +500,7 @@ export class ClinicQueueController {
     return this.analyticsService.getDailyReport(sessionId);
   }
 
+  @Scope({ kind: 'doctor', key: 'doctorId', level: 'access' })
   @Get('stats/doctor/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.CLINIC_ADMIN)
@@ -412,6 +516,7 @@ export class ClinicQueueController {
     );
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/branch/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -423,6 +528,7 @@ export class ClinicQueueController {
     return this.analyticsService.getBranchReport(branchId, query);
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/peak-hours/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -438,6 +544,7 @@ export class ClinicQueueController {
     );
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('stats/trends/:branchId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_ADMIN)
@@ -451,6 +558,7 @@ export class ClinicQueueController {
 
   // ==================== Schedule Endpoints ====================
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Get('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)
@@ -462,6 +570,7 @@ export class ClinicQueueController {
     return this.queueService.getSchedule(doctorId, branchId);
   }
 
+  @Scope({ kind: 'clinic', key: 'branchId' })
   @Put('schedule/:branchId/:doctorId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, role_type.DOCTOR)

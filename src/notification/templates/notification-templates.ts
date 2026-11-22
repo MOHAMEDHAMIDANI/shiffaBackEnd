@@ -10,6 +10,21 @@ export interface NotificationTemplate {
 export type LanguageTemplates = Record<string, NotificationTemplate>;
 
 export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
+  // ==================== Orders: radiology request taken over by another center ====================
+  'order.transferred': {
+    ar: {
+      title: 'تغيّر مركز الأشعة',
+      body: 'سيُجرى الفحص {{accessionNumber}} في {{centerName}}. سيصلك التقرير كالمعتاد.',
+    },
+    fr: {
+      title: 'Examen pris en charge par un autre centre',
+      body: "L'examen {{accessionNumber}} sera réalisé à {{centerName}}. Le compte rendu vous parviendra comme d'habitude.",
+    },
+    en: {
+      title: 'Exam moved to another center',
+      body: 'Exam {{accessionNumber}} will be done at {{centerName}}. The report will reach you as usual.',
+    },
+  },
   // ==================== Queue: Ticket Added (Doctor Notification) ====================
   'queue.ticket.added': {
     ar: {
@@ -298,6 +313,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'prescription.finalized': {
+    ar: {
+      title: 'وصفتك الطبية جاهزة',
+      body: 'أكمل د. {{doctorName}} وصفتك الطبية. يمكنك الآن صرفها من صيدلية قريبة',
+    },
+    fr: {
+      title: 'Votre ordonnance est prête',
+      body: 'Dr. {{doctorName}} a finalisé votre ordonnance. Vous pouvez la faire délivrer dans une pharmacie proche',
+    },
+    en: {
+      title: 'Your prescription is ready',
+      body: 'Dr. {{doctorName}} finalized your prescription. You can get it dispensed at a nearby pharmacy',
+    },
+  },
+
   'prescription.dispensed': {
     ar: {
       title: 'تم صرف الوصفة',
@@ -475,6 +505,62 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'referral.received': {
+    ar: { title: 'إحالة جديدة', body: 'أحال إليك {{fromName}} المريض {{patientName}} — {{reason}}' },
+    fr: { title: 'Nouvelle orientation', body: '{{fromName}} vous adresse {{patientName}} — {{reason}}' },
+    en: { title: 'New referral', body: '{{fromName}} referred {{patientName}} to you — {{reason}}' },
+  },
+  'referral.accepted': {
+    ar: { title: 'تم قبول الإحالة', body: 'قبل {{toName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation acceptée', body: '{{toName}} a accepté l’orientation de {{patientName}}' },
+    en: { title: 'Referral accepted', body: '{{toName}} accepted the referral of {{patientName}}' },
+  },
+  'referral.declined': {
+    ar: { title: 'تم رفض الإحالة', body: 'رفض {{toName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation refusée', body: '{{toName}} a décliné l’orientation de {{patientName}}' },
+    en: { title: 'Referral declined', body: '{{toName}} declined the referral of {{patientName}}' },
+  },
+  'referral.completed': {
+    ar: { title: 'اكتملت الإحالة', body: 'أنهى {{toName}} متابعة المريض {{patientName}}' },
+    fr: { title: 'Orientation terminée', body: '{{toName}} a terminé la prise en charge de {{patientName}}' },
+    en: { title: 'Referral completed', body: '{{toName}} completed the referral of {{patientName}}' },
+  },
+  'referral.cancelled': {
+    ar: { title: 'أُلغيت الإحالة', body: 'ألغى {{fromName}} إحالة المريض {{patientName}}' },
+    fr: { title: 'Orientation annulée', body: '{{fromName}} a annulé l’orientation de {{patientName}}' },
+    en: { title: 'Referral cancelled', body: '{{fromName}} cancelled the referral of {{patientName}}' },
+  },
+  'referral.patient_informed': {
+    ar: { title: 'تمت إحالتك إلى طبيب', body: 'أحالك {{fromName}} إلى {{toName}}. تمت مشاركة المستندات اللازمة معه.' },
+    fr: { title: 'Vous avez été orienté', body: '{{fromName}} vous a orienté vers {{toName}}. Les documents utiles lui ont été partagés.' },
+    en: { title: 'You were referred', body: '{{fromName}} referred you to {{toName}}. The relevant documents were shared with them.' },
+  },
+  'document.access_requested': {
+    ar: { title: 'طلب وصول إلى ملفك', body: '{{requesterName}} يطلب الوصول إلى {{count}} مستند(ات) من ملفك الطبي' },
+    fr: { title: "Demande d'accès à votre dossier", body: "{{requesterName}} demande l'accès à {{count}} document(s) de votre dossier" },
+    en: { title: 'Access request', body: '{{requesterName}} is asking to access {{count}} document(s) in your record' },
+  },
+  'document.access_approved': {
+    ar: { title: 'تمت الموافقة على طلبك', body: 'وافق {{responderName}} على الوصول إلى {{count}} مستند(ات)' },
+    fr: { title: 'Accès accordé', body: "{{responderName}} a accordé l'accès à {{count}} document(s)" },
+    en: { title: 'Access granted', body: '{{responderName}} granted access to {{count}} document(s)' },
+  },
+  'document.access_denied': {
+    ar: { title: 'تم رفض طلبك', body: 'رفض {{responderName}} طلب الوصول إلى المستندات' },
+    fr: { title: 'Accès refusé', body: "{{responderName}} a refusé la demande d'accès" },
+    en: { title: 'Access denied', body: '{{responderName}} declined the access request' },
+  },
+  'document.access_revoked': {
+    ar: { title: 'إلغاء صلاحية', body: 'تم إلغاء وصولك إلى «{{documentTitle}}»' },
+    fr: { title: 'Accès révoqué', body: "Votre accès à « {{documentTitle}} » a été révoqué" },
+    en: { title: 'Access revoked', body: 'Your access to "{{documentTitle}}" was revoked' },
+  },
+  'document.emergency_access': {
+    ar: { title: 'وصول طارئ إلى ملفك', body: 'فتح {{accessorName}} {{count}} مستند(ات) من ملفك في إطار وصول طارئ' },
+    fr: { title: "Accès d'urgence à votre dossier", body: "{{accessorName}} a ouvert {{count}} document(s) de votre dossier en accès d'urgence" },
+    en: { title: 'Emergency access to your record', body: '{{accessorName}} opened {{count}} document(s) of your record under emergency access' },
+  },
+
   // ==================== Doctor ====================
   'doctor.leave.approved': {
     ar: {
@@ -628,6 +714,102 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  'stock.out': {
+    ar: {
+      title: 'نفاد المخزون',
+      body: 'نفد مخزون {{medicationName}}',
+    },
+    fr: {
+      title: 'Rupture de stock',
+      body: '{{medicationName}} est en rupture de stock',
+    },
+    en: {
+      title: 'Out of stock',
+      body: '{{medicationName}} is out of stock',
+    },
+  },
+
+  'stock.expiring': {
+    ar: {
+      title: 'منتجات قريبة من انتهاء الصلاحية',
+      body: '{{count}} دفعة تنتهي صلاحيتها خلال {{days}} يومًا',
+    },
+    fr: {
+      title: 'Péremptions proches',
+      body: '{{count}} lot(s) arrivent à péremption dans les {{days}} prochains jours',
+    },
+    en: {
+      title: 'Products expiring soon',
+      body: '{{count}} batch(es) expire within the next {{days}} days',
+    },
+  },
+
+  'rx_journey.request_new': {
+    ar: { title: 'وصفة جديدة من مريض', body: 'طلب جديد {{number}} في انتظار ردكم' },
+    fr: { title: 'Nouvelle ordonnance patient', body: 'La demande {{number}} attend votre réponse' },
+    en: { title: 'New patient prescription', body: 'Request {{number}} is waiting for your answer' },
+  },
+  'rx_journey.request_cancelled': {
+    ar: { title: 'طلب ملغى', body: 'ألغى المريض الطلب {{number}}' },
+    fr: { title: 'Demande annulée', body: 'Le patient a annulé la demande {{number}}' },
+    en: { title: 'Request cancelled', body: 'The patient cancelled request {{number}}' },
+  },
+  'rx_journey.request_accepted': {
+    ar: { title: 'تم قبول وصفتك', body: 'قبلت صيدلية {{pharmacyName}} وصفتك. الأدوية محجوزة لك' },
+    fr: { title: 'Ordonnance acceptée', body: '{{pharmacyName}} a accepté votre ordonnance. Vos médicaments sont réservés' },
+    en: { title: 'Prescription accepted', body: '{{pharmacyName}} accepted your prescription. Your medications are on hold' },
+  },
+  'rx_journey.request_rejected': {
+    ar: { title: 'تعذر تلبية طلبك', body: 'لم تتمكن صيدلية {{pharmacyName}} من تلبية طلبك. اختر صيدلية أخرى' },
+    fr: { title: 'Demande refusée', body: "{{pharmacyName}} ne peut pas servir votre ordonnance. Choisissez une autre pharmacie" },
+    en: { title: 'Request declined', body: '{{pharmacyName}} cannot fill your prescription. Choose another pharmacy' },
+  },
+  'rx_journey.request_ready': {
+    ar: { title: 'طلبك جاهز', body: 'أدويتك جاهزة في صيدلية {{pharmacyName}}' },
+    fr: { title: 'Votre commande est prête', body: 'Vos médicaments sont prêts chez {{pharmacyName}}' },
+    en: { title: 'Your order is ready', body: 'Your medications are ready at {{pharmacyName}}' },
+  },
+  'rx_journey.request_expired': {
+    ar: { title: 'انتهت صلاحية الطلب', body: 'انتهت صلاحية طلبك {{number}} لدى {{pharmacyName}}. يمكنك اختيار صيدلية أخرى' },
+    fr: { title: 'Demande expirée', body: 'Votre demande {{number}} chez {{pharmacyName}} a expiré. Vous pouvez choisir une autre pharmacie' },
+    en: { title: 'Request expired', body: 'Your request {{number}} at {{pharmacyName}} expired. You can choose another pharmacy' },
+  },
+  'rx_journey.out_for_delivery': {
+    ar: { title: 'طلبك في الطريق', body: 'غادر طلبك صيدلية {{pharmacyName}}. جهّز رمز التسليم' },
+    fr: { title: 'Votre commande est en route', body: 'Votre commande a quitté {{pharmacyName}}. Préparez votre code de remise' },
+    en: { title: 'Your order is on its way', body: 'Your order has left {{pharmacyName}}. Have your handover code ready' },
+  },
+  'rx_journey.delivered': {
+    ar: { title: 'تم التسليم', body: 'تم تسليم طلبك {{number}}' },
+    fr: { title: 'Commande livrée', body: 'Votre commande {{number}} a été livrée' },
+    en: { title: 'Order delivered', body: 'Your order {{number}} was delivered' },
+  },
+  'rx_journey.delivery_failed': {
+    ar: { title: 'تعذر التسليم', body: 'تعذر تسليم طلبك {{number}}. ستتصل بك صيدلية {{pharmacyName}}' },
+    fr: { title: 'Livraison impossible', body: "Votre commande {{number}} n'a pas pu être livrée. {{pharmacyName}} va vous contacter" },
+    en: { title: 'Delivery failed', body: 'Your order {{number}} could not be delivered. {{pharmacyName}} will contact you' },
+  },
+  'rx_journey.reminders_created': {
+    ar: { title: 'تم إنشاء تذكيرات الأدوية', body: 'أنشأنا {{count}} تذكير لأدويتك. يرجى التحقق منها' },
+    fr: { title: 'Rappels de médicaments créés', body: '{{count}} rappel(s) créé(s) pour vos médicaments. Vérifiez-les' },
+    en: { title: 'Medication reminders created', body: '{{count}} reminder(s) were created for your medications. Please check them' },
+  },
+
+  'cash.variance': {
+    ar: {
+      title: 'فارق في الصندوق',
+      body: 'تم إغلاق الصندوق {{sessionNumber}} بفارق قدره {{variance}} دج',
+    },
+    fr: {
+      title: 'Écart de caisse',
+      body: 'La caisse {{sessionNumber}} a été clôturée avec un écart de {{variance}} DA',
+    },
+    en: {
+      title: 'Cash difference',
+      body: 'Cash session {{sessionNumber}} was closed with a difference of {{variance}} DA',
+    },
+  },
+
   // ==================== Security ====================
   'security.login.new_device': {
     ar: {
@@ -749,5 +931,74 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       title: 'Medical Document Request',
       body: '{{doctorName}} needs you to send the document: {{documentName}}',
     },
+  },
+  // ==================== Subscription (platform) ====================
+  'subscription.expiry.warning': {
+    ar: {
+      title: 'اشتراكك ينتهي قريبًا',
+      body: 'ينتهي اشتراك {{planName}} خلال {{daysLeft}} يوم. جدّد الآن لتفادي توقف الخدمة.',
+    },
+    fr: {
+      title: 'Votre abonnement expire bientôt',
+      body: "Votre abonnement {{planName}} expire dans {{daysLeft}} jour(s). Renouvelez-le pour éviter toute interruption.",
+    },
+    en: {
+      title: 'Your subscription ends soon',
+      body: 'Your {{planName}} subscription ends in {{daysLeft}} day(s). Renew now to avoid any interruption.',
+    },
+  },
+  'subscription.expired': {
+    ar: {
+      title: 'انتهى اشتراكك',
+      body: 'انتهى اشتراك {{clinicName}}. جدّد اشتراكك لاستعادة الوصول.',
+    },
+    fr: {
+      title: 'Abonnement expiré',
+      body: "L'abonnement de {{clinicName}} a expiré. Renouvelez-le pour retrouver l'accès.",
+    },
+    en: {
+      title: 'Subscription expired',
+      body: "{{clinicName}}'s subscription has expired. Renew it to restore access.",
+    },
+  },
+  'subscription.renewed': {
+    ar: {
+      title: 'تم تجديد الاشتراك',
+      body: 'تم تأكيد الدفع. اشتراك {{clinicName}} ساري حتى {{endDate}}.',
+    },
+    fr: {
+      title: 'Abonnement renouvelé',
+      body: "Paiement confirmé. L'abonnement de {{clinicName}} est actif jusqu'au {{endDate}}.",
+    },
+    en: {
+      title: 'Subscription renewed',
+      body: "Payment confirmed. {{clinicName}}'s subscription is active until {{endDate}}.",
+    },
+  },
+  'subscription.renewal.rejected': {
+    ar: {
+      title: 'تعذّر تأكيد طلب التجديد',
+      body: 'لم يتم قبول طلب تجديد اشتراك {{clinicName}}: {{reason}}',
+    },
+    fr: {
+      title: 'Demande de renouvellement refusée',
+      body: "La demande de renouvellement de {{clinicName}} n'a pas été validée : {{reason}}",
+    },
+    en: {
+      title: 'Renewal request declined',
+      body: "{{clinicName}}'s renewal request was not confirmed: {{reason}}",
+    },
+  },
+
+  // ==================== Platform admin alerts ====================
+  'admin.application_submitted': {
+    ar: { title: 'طلب انضمام جديد', body: '{{clinicName}} أرسل طلب انضمام.' },
+    fr: { title: "Nouvelle demande d'adhésion", body: "{{clinicName}} a envoyé une demande d'adhésion." },
+    en: { title: 'New join application', body: '{{clinicName}} sent a join application.' },
+  },
+  'admin.renewal_requested': {
+    ar: { title: 'طلب تجديد اشتراك', body: '{{clinicName}} طلب تجديد اشتراكه لمدة {{months}} شهر.' },
+    fr: { title: 'Demande de renouvellement', body: '{{clinicName}} demande un renouvellement de {{months}} mois.' },
+    en: { title: 'Renewal request', body: '{{clinicName}} asked to renew for {{months}} month(s).' },
   },
 };

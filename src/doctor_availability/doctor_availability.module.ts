@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { DoctorAvailabilityController } from './doctor_availability.controller';
 import { DoctorAvailabilityService } from './doctor_availability.service';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DoctorAvailabilityEntity } from './entity/doctor_availability.entity';
 import { DoctorAvailabilityRepository } from './doctor_availability.repository';
@@ -37,6 +38,8 @@ import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doc
     DoctorAvailabilityRepository,
     DoctorLeaveRepository,
     ClinicBranchRepository,
+    // PatientAccessService only needs DataSource; provided directly like other modules.
+    PatientAccessService,
   ],
   exports: [DoctorAvailabilityService, DoctorAvailabilityRepository],
 })

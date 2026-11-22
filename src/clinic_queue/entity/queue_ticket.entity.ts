@@ -1,3 +1,4 @@
+import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import {
   queue_entry_type,
@@ -153,6 +154,14 @@ export class QueueTicketEntity {
   @JoinColumn({ name: 'called_by' })
   calledByUser: UserEntity;
 
+  /** Shared (branch) queue: the doctor who took this ticket. */
+  @ManyToOne(() => DoctorEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'assigned_doctor_id' })
+  assignedDoctor: DoctorEntity | null;
+
+  @Column({ name: 'assigned_doctor_id', type: 'uuid', nullable: true })
+  assignedDoctorId: string | null;
+
   @Column({ name: 'called_by', nullable: true })
   calledBy: string;
 
@@ -176,4 +185,8 @@ export class QueueTicketEntity {
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;
+
+  /** Imaging exam this ticket belongs to (radiology department queue). */
+  @Column({ type: 'uuid', name: 'ancillary_order_id', nullable: true })
+  ancillaryOrderId: string | null;
 }

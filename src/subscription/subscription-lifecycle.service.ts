@@ -1,7 +1,12 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Repository, LessThan } from 'typeorm';
+import { EntityManager, Repository, LessThan } from 'typeorm';
 import { ClinicSubscriptionEntity } from './entity/clinic_subscription.entity';
 import { SubscriptionPlanEntity } from './entity/subscription_plan.entity';
 import { JobExecutionLogEntity } from './entity/job_execution_log.entity';
@@ -25,6 +30,10 @@ export interface EffectivePlan {
   tier: SubscriptionPlanTier;
   maxDoctors: number;
   maxBranches: number;
+  /** Internal departments a hospital may open */
+  maxPharmacies: number;
+  maxLaboratories: number;
+  maxRadiologies: number;
   features: Record<string, boolean>;
   yearlyPriceDZD?: number; // Only included for admins
   isActive: boolean;
@@ -161,6 +170,9 @@ export class SubscriptionLifecycleService {
       tier: basePlan.tier,
       maxDoctors: override?.maxDoctors ?? basePlan.maxDoctors,
       maxBranches: override?.maxBranches ?? basePlan.maxBranches,
+      maxPharmacies: override?.maxPharmacies ?? basePlan.maxPharmacies,
+      maxLaboratories: override?.maxLaboratories ?? basePlan.maxLaboratories,
+      maxRadiologies: override?.maxRadiologies ?? basePlan.maxRadiologies,
       features: { ...basePlan.features, ...(override?.features ?? {}) },
       isActive: basePlan.isActive,
       hasOverride: !!override,
@@ -205,12 +217,6 @@ export class SubscriptionLifecycleService {
   private addOneMonth(from: Date): Date {
     const d = new Date(from);
     d.setUTCMonth(d.getUTCMonth() + 1);
-    return d;
-  }
-
-  private addOneYear(from: Date): Date {
-    const d = new Date(from);
-    d.setUTCFullYear(d.getUTCFullYear() + 1);
     return d;
   }
 
@@ -288,17 +294,61 @@ export class SubscriptionLifecycleService {
   async markPaidForOneYear(
     clinicId: string,
   ): Promise<ClinicSubscriptionEntity> {
-    const sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
+    return (await this.extendSubscription(clinicId, 12)).subscription;
+  }
+
+  /**
+   * Where a renewal of N months starts: the current paid end date when it is
+   * still in the future (early renewals keep the remaining time), else now.
+   */
+  renewalStartFor(sub: Pick<ClinicSubscriptionEntity, 'status' | 'endDate'>): Date {
+    const now = new Date();
+    if (
+      sub.status === SubscriptionStatus.ACTIVE &&
+      sub.endDate &&
+      new Date(sub.endDate) > now
+    ) {
+      return new Date(sub.endDate);
+    }
+    return now;
+  }
+
+  /**
+   * Extend a facility's paid period by `months` and make it ACTIVE.
+   * Early renewals add to the current end date instead of restarting from today.
+   */
+  async extendSubscription(
+    clinicId: string,
+    months: number,
+    manager?: EntityManager,
+  ): Promise<{
+    subscription: ClinicSubscriptionEntity;
+    periodStart: Date;
+    periodEnd: Date;
+  }> {
+    if (!Number.isInteger(months) || months < 1 || months > 60) {
+      throw new BadRequestException('months must be between 1 and 60');
+    }
+    const repo = manager
+      ? manager.getRepository(ClinicSubscriptionEntity)
+      : this.subscriptionRepo;
+    const sub = await repo.findOne({ where: { clinicId } });
     if (!sub) {
       throw new NotFoundException(
         `No subscription found for clinic ${clinicId}. Create a subscription first.`,
       );
     }
 
+    const periodStart = this.renewalStartFor(sub);
+    const periodEnd = new Date(periodStart);
+    periodEnd.setUTCMonth(periodEnd.getUTCMonth() + months);
+
     sub.status = SubscriptionStatus.ACTIVE;
-    sub.endDate = this.addOneYear(new Date());
-    sub.cancelledAt = null as any;
-    return this.subscriptionRepo.save(sub);
+    sub.endDate = periodEnd;
+    sub.trialEndsAt = null;
+    sub.cancelledAt = null;
+    const saved = await repo.save(sub);
+    return { subscription: saved, periodStart, periodEnd };
   }
 
   /**
@@ -451,10 +501,16 @@ export class SubscriptionLifecycleService {
       .where('s.status IN (:...statuses)', {
         statuses: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL],
       })
-      .andWhere('s.endDate BETWEEN :start AND :end', {
-        start: targetStart,
-        end: targetEnd,
-      })
+      .andWhere(
+        `((s.status = :active AND s.end_date BETWEEN :start AND :end)
+          OR (s.status = :trial AND s.trial_ends_at BETWEEN :start AND :end))`,
+        {
+          active: SubscriptionStatus.ACTIVE,
+          trial: SubscriptionStatus.TRIAL,
+          start: targetStart,
+          end: targetEnd,
+        },
+      )
       .getMany();
   }
 

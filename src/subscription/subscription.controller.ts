@@ -10,7 +10,11 @@ import {
   UseGuards,
   Body,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { Scope } from 'src/common/scope/scope.decorator';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { PlanService } from './plan.service';
@@ -25,6 +29,8 @@ import { CreatePlanDto } from './dto/create-plan.dto';
 import { UpdatePlanDto } from './dto/update-plan.dto';
 import { CreateClinicOverrideDto } from './dto/create-clinic-override.dto';
 import { UpdateClinicOverrideDto } from './dto/update-clinic-override.dto';
+import { SubscriptionRenewalService } from './subscription-renewal.service';
+import { RenewalRequestDto } from './dto/renewal.dto';
 
 @ApiTags('Subscription')
 @ApiBearerAuth()
@@ -35,10 +41,46 @@ export class SubscriptionController {
   constructor(
     private readonly planService: PlanService,
     private readonly lifecycleService: SubscriptionLifecycleService,
+    private readonly renewalService: SubscriptionRenewalService,
   ) {}
+
+  // ─── Renewal (facility side) ────────────────────────────────────────────
+
+  @Get('renewal-info')
+  @ApiOperation({
+    summary: 'Plan, price, end date and payment instructions for renewing the current facility',
+  })
+  async getRenewalInfo(@Req() req: any, @Query('clinicId') clinicId?: string) {
+    const id = await this.renewalService.resolveManagedClinicId(req.user, clinicId);
+    return this.renewalService.getRenewalInfo(id);
+  }
+
+  @Post('renewal-requests')
+  @UseInterceptors(FileInterceptor('receipt', { limits: { fileSize: 8 * 1024 * 1024 } }))
+  @ApiOperation({ summary: 'Send a renewal request (with optional payment receipt)' })
+  async createRenewalRequest(
+    @Req() req: any,
+    @Body() dto: RenewalRequestDto,
+    @UploadedFile() receipt?: Express.Multer.File,
+  ) {
+    const id = await this.renewalService.resolveManagedClinicId(req.user, dto.clinicId);
+    return this.renewalService.createRenewalRequest(id, req.user.sub, dto, receipt);
+  }
+
+  @Post('renewal-requests/:id/cancel')
+  @ApiOperation({ summary: 'Cancel my pending renewal request' })
+  async cancelRenewalRequest(
+    @Req() req: any,
+    @Param('id') paymentId: string,
+    @Query('clinicId') clinicId?: string,
+  ) {
+    const id = await this.renewalService.resolveManagedClinicId(req.user, clinicId);
+    return this.renewalService.cancelOwnRequest(id, paymentId);
+  }
 
   // ─── Clinic Subscription Status ─────────────────────────────────────────
 
+  @Scope({ kind: 'clinic', in: 'context' })
   @Get('status')
   @ApiOperation({ summary: 'Get subscription status for a clinic' })
   getStatus(
@@ -147,13 +189,16 @@ export class SubscriptionController {
 
   // ─── Effective Plan (resolved base + overrides) ─────────────────────────
 
+  @Scope({ kind: 'clinic' })
   @Get('effective-plan/:clinicId')
   @ApiOperation({
     summary:
       'Get the effective (resolved) plan for a clinic. Price hidden for non-admins.',
   })
   getEffectivePlan(@Param('clinicId') clinicId: string, @Req() req: any) {
-    const isAdmin = req.user?.role === role_type.ADMIN;
+    const isAdmin =
+      req.user?.role === role_type.ADMIN ||
+      req.user?.role === role_type.SUPER_ADMIN;
     return this.lifecycleService.resolveEffectivePlan(clinicId, isAdmin);
   }
 

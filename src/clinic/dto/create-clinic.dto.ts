@@ -10,7 +10,18 @@ import {
 } from 'class-validator';
 import { CreateBranchDto } from 'src/clinic_branch/dto/create-clinic_branch.dto';
 import { clinic_type } from 'src/common/enum/all.enum';
-import { IsArray } from 'class-validator';
+import { IsArray, IsNotIn } from 'class-validator';
+
+/**
+ * Subdomains that would collide with app routes (/<subdomain> is the public page and
+ * routes are case-insensitive, e.g. /pharmacy would open the pharmacy portal).
+ */
+export const RESERVED_SUBDOMAINS = [
+  'admin', 'api', 'app', 'auth', 'claim-invitation', 'clinic', 'demo', 'display', 'displaydoctor', 'doc', 'doctor',
+  'entraide', 'healthlibrary', 'internal', 'joinus', 'lab', 'login', 'noaccess', 'notifications', 'our-clinics',
+  'ourclinics', 'pharmacy', 'privacy', 'public', 'radiology', 'restore', 'search', 'signup', 'static', 'terms',
+  'ticket', 'track', 'user', 'verify', 'www',
+];
 
 export class CreateClinicDto {
   @IsString()
@@ -35,6 +46,7 @@ export class CreateClinicDto {
     message:
       'Subdomain can only contain lowercase letters, numbers, and hyphens',
   })
+  @IsNotIn(RESERVED_SUBDOMAINS, { message: 'This subdomain is reserved, please choose another one' })
   @MinLength(3)
   @MaxLength(50)
   subdomain: string;

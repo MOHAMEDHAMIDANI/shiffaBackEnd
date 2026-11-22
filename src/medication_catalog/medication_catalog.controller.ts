@@ -1,3 +1,7 @@
+import { RolesGuard } from 'src/common/guards/roles.guard';
+import { Roles } from 'src/common/decorators/roles.decorator';
+import { role_type } from 'src/common/enum/all.enum';
+import { MedicalCatalogService } from 'src/medical_catalog/medical_catalog.service';
 import {
   Body,
   Controller,
@@ -19,42 +23,55 @@ import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto'
 @Controller('medication-catalog')
 @UseGuards(AuthGuard)
 export class MedicationCatalogController {
-  constructor(private readonly service: MedicationCatalogService) {}
+  constructor(
+    private readonly service: MedicationCatalogService,
+    /** Same "does this user belong to this facility" rule as the medical catalog */
+    private readonly access: MedicalCatalogService,
+  ) {}
 
+  /** Global catalog: platform admins only. */
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   create(@Body() dto: CreateMedicationCatalogDto) {
     return this.service.create(dto);
   }
 
   @Post('private')
-  createPrivate(
+  async createPrivate(
     @Req() req: any,
     @Body() dto: any,
     @Query('clinicId') clinicId: string,
   ) {
-    return this.service.createPrivate(clinicId, req.user?.sub, dto);
+    const id = await this.access.resolveClinicId(req.user?.sub, clinicId);
+    return this.service.createPrivate(id, req.user?.sub, dto);
   }
 
   @Get('private/all')
-  findAllPrivate(@Query('clinicId') clinicId: string) {
-    return this.service.findAllPrivate(clinicId);
+  async findAllPrivate(@Req() req: any, @Query('clinicId') clinicId: string) {
+    const id = await this.access.resolveClinicId(req.user?.sub, clinicId);
+    return this.service.findAllPrivate(id);
   }
 
   @Patch('private/:id')
-  updatePrivate(
+  async updatePrivate(
+    @Req() req: any,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: any,
     @Query('clinicId') clinicId: string,
   ) {
-    return this.service.updatePrivate(id, clinicId, dto);
+    const cid = await this.access.resolveClinicId(req.user?.sub, clinicId);
+    return this.service.updatePrivate(id, cid, dto);
   }
 
   @Delete('private/:id')
-  removePrivate(
+  async removePrivate(
+    @Req() req: any,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Query('clinicId') clinicId: string,
   ) {
-    return this.service.removePrivate(id, clinicId);
+    const cid = await this.access.resolveClinicId(req.user?.sub, clinicId);
+    return this.service.removePrivate(id, cid);
   }
 
   @Get()
@@ -81,6 +98,8 @@ export class MedicationCatalogController {
   }
 
   @Patch(':id')
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdateMedicationCatalogDto,
@@ -89,6 +108,8 @@ export class MedicationCatalogController {
   }
 
   @Delete(':id')
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.remove(id);
   }

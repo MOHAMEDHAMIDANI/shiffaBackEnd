@@ -21,6 +21,11 @@ import { SearchModule } from 'src/search/search.module';
 import { SubscriptionModule } from 'src/subscription/subscription.module';
 import { ClinicStaffModule } from 'src/clinic_staff/clinic_staff.module';
 import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
+import { StorageModule } from 'src/storage/storage.module';
+import { PatientAccessService } from 'src/patient/patient-access.service';
+import { DoctorMeController } from './doctor-me.controller';
+import { DoctorSignatureAssetsService } from './doctor-signature-assets.service';
+import { DoctorSignatureAssetsController } from './doctor-signature-assets.controller';
 
 @Module({
   imports: [
@@ -36,16 +41,19 @@ import { ClinicBranchModule } from 'src/clinic_branch/clinic_branch.module';
     forwardRef(() => SubscriptionModule),
     ClinicStaffModule,
     forwardRef(() => ClinicBranchModule),
+    StorageModule,
   ],
-  controllers: [DoctorController, PublicDoctorController],
+  // DoctorMeController first: its static routes must win over doctor/:id.
+  controllers: [DoctorMeController, DoctorController, PublicDoctorController, DoctorSignatureAssetsController],
   providers: [
     DoctorService,
-
+    DoctorSignatureAssetsService,
+    PatientAccessService, // needs only DataSource
     DoctorRepository,
     DoctorClinicRepository,
     AuthGuard,
     RolesGuard,
   ],
-  exports: [DoctorService, DoctorRepository, DoctorClinicRepository],
+  exports: [DoctorService, DoctorRepository, DoctorClinicRepository, DoctorSignatureAssetsService],
 })
 export class DoctorModule {}

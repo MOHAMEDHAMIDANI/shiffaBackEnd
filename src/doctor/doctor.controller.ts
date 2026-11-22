@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Delete,
   Get,
   Param,
@@ -12,6 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { DoctorService } from './doctor.service';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
@@ -31,6 +33,7 @@ import { Public } from 'src/common/decorators/public.decorator';
 import { ClaimInvitationDto } from './dto/claim-invitation.dto';
 import { RatingRepository } from 'src/rating/rating.repository';
 import { RegisterSelfAsDoctorDto } from './dto/register-self.dto';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 
 @Controller('doctor')
 @UseGuards(AuthGuard, RolesGuard)
@@ -39,6 +42,7 @@ export class DoctorController {
   constructor(
     private readonly service: DoctorService,
     private readonly ratingRepository: RatingRepository,
+    private readonly patientAccessService: PatientAccessService,
   ) {}
 
   @Post()
@@ -59,17 +63,25 @@ export class DoctorController {
 
   @Get()
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
-  findAll(
+  async findAll(
+    @Req() req: Request,
     @Query('clinicId') clinicId?: string,
     @Query('branchId') branchId?: string,
   ) {
-    if (branchId) {
-      return this.service.findByBranch(branchId);
+    const user: any = req.user;
+    if (branchId || clinicId) {
+      // Only members of that facility may list its doctors.
+      if (!(await this.patientAccessService.canAccessClinic(user, (branchId || clinicId)!))) {
+        throw new ForbiddenException('No access to this facility');
+      }
+      return branchId
+        ? this.service.findByBranch(branchId)
+        : this.service.findByClinic(clinicId!);
     }
-    if (clinicId) {
-      return this.service.findByClinic(clinicId);
+    if (this.patientAccessService.isPlatformAdmin(user)) {
+      return this.service.findAll();
     }
-    return this.service.findAll();
+    return this.service.findForCaller(user?.sub);
   }
 
   @Get('my-clinics')
@@ -81,12 +93,14 @@ export class DoctorController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('claim-invitation')
   claimInvitation(@Body() dto: ClaimInvitationDto) {
     return this.service.claimInvitation(dto);
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('invitation/:token')
   getInvitationDetails(@Param('token') token: string) {
     return this.service.getInvitationDetails(token);
@@ -142,16 +156,20 @@ export class DoctorController {
   updateRaw(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() payload: Record<string, any>,
+    @Req() req: Request,
   ) {
-    return this.service.updateRaw(id, payload);
+    return this.service.updateRaw(id, payload, req.user?.sub);
   }
 
   @Delete(':id')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
   @Permissions(staff_permission.MANAGE_STAFF)
-  remove(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
-    return this.service.remove(id);
+  remove(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
+    return this.service.remove(id, req.user?.sub);
   }
 
   @Put(':id/rate')
