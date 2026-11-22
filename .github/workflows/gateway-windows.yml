@@ -1,0 +1,82 @@
+name: Imaging gateway – Windows installer
+
+# Builds ShiffaGatewaySetup.exe and publishes it on the production server, so the
+# "Download for Windows" button (GET /dicom-agent/download/windows) always serves
+# the current gateway. The installer is never stored in git.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'shiffa-dicom-agent/**'
+      - '.github/workflows/gateway-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup -y --no-progress
+
+      - name: Build ShiffaGatewaySetup.exe
+        shell: powershell
+        working-directory: shiffa-dicom-agent/windows
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1 -ApiUrl https://api.shiffa.online
+          if (-not (Test-Path .\dist\ShiffaGatewaySetup.exe)) { throw "installer was not produced" }
+          Get-Item .\dist\ShiffaGatewaySetup.exe | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiffa-gateway-windows
+          path: shiffa-dicom-agent/windows/dist/ShiffaGatewaySetup.exe
+          retention-days: 7
+
+  publish:
+    name: Publish on production
+    needs: [build]
+    runs-on: [self-hosted, production]
+    # Same group as the backend deploy: never copy into a container that is being rebuilt
+    concurrency:
+      group: production-backend
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shiffa-gateway-windows
+          path: ${{ runner.temp }}/gateway
+
+      - name: Install the file on the server
+        run: |
+          set -e
+          SRC="${{ runner.temp }}/gateway/ShiffaGatewaySetup.exe"
+          test -s "$SRC"
+
+          # 1) Server checkout: git-ignored there, so git pull keeps it, and every
+          #    backend image build copies it in (Dockerfile copies shiffa-dicom-agent/).
+          DEST=/opt/shiffa/backend/shiffa-dicom-agent/windows/dist
+          mkdir -p "$DEST"
+          cp "$SRC" "$DEST/ShiffaGatewaySetup.exe.part"
+          mv -f "$DEST/ShiffaGatewaySetup.exe.part" "$DEST/ShiffaGatewaySetup.exe"
+          echo "Saved to $DEST"
+
+          # 2) Running backend container: available right away, no restart.
+          cd /opt/shiffa
+          CID=$(docker compose ps -q backend)
+          if [ -z "$CID" ]; then
+            echo "Backend container is not running; the next deploy will include the installer."
+            exit 0
+          fi
+          IN=/app/shiffa-dicom-agent/windows/dist
+          docker exec -u root "$CID" mkdir -p "$IN"
+          docker cp "$SRC" "$CID:$IN/ShiffaGatewaySetup.exe.part"
+          docker exec -u root "$CID" sh -c "chmod 644 $IN/ShiffaGatewaySetup.exe.part && mv -f $IN/ShiffaGatewaySetup.exe.part $IN/ShiffaGatewaySetup.exe"
+
+          echo "Download info served by the API:"
+          docker compose exec -T backend wget -qO- http://127.0.0.1:3000/dicom-agent/download/windows/info
+          docker compose exec -T backend wget -qO- http://127.0.0.1:3000/dicom-agent/download/windows/info | grep -q '"available":true'
+          echo "✅ Windows gateway installer published"
