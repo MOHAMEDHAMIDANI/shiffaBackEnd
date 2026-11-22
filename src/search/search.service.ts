@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Brackets } from 'typeorm';
@@ -26,6 +27,7 @@ export class SearchService {
     private readonly stockRepo: Repository<ClinicMedicationStockEntity>,
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly associationRepo: Repository<DoctorBranchAssociationEntity>,
+    private readonly availability: AvailabilityService,
   ) {}
 
   async search(params: SearchDto) {
@@ -385,6 +387,25 @@ export class SearchService {
     return { data, total };
   }
 
+  /**
+   * Public page of a search result. An internal facility (lab, radiology,
+   * pharmacy inside a clinic / hospital) has no page of its own: it opens its
+   * parent's page (the branch it sits in). Internal subdomains never leak.
+   */
+  private pageOf(b: any): { subdomain: string | null; branchId: string | null; isDepartment: boolean } {
+    const isPublic = (sub?: string | null) => !!sub && !sub.startsWith('internal-');
+    const clinic = b.clinic;
+    if (!clinic?.parentClinicId) {
+      return { subdomain: isPublic(clinic?.subdomain) ? clinic.subdomain : null, branchId: b.id, isDepartment: false };
+    }
+    const parentSub = clinic.parentClinic?.subdomain;
+    return {
+      subdomain: isPublic(parentSub) ? parentSub : null,
+      branchId: clinic.parentBranchId ?? clinic.parentClinic?.mainBranchId ?? null,
+      isDepartment: true,
+    };
+  }
+
   private async searchBranches(
     params: SearchDto,
     latitude?: number,
@@ -396,6 +417,7 @@ export class SearchService {
     const query = this.branchRepo
       .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.clinic', 'clinic')
+      .leftJoinAndSelect('clinic.parentClinic', 'parentClinic')
       .addSelect(['branch.latitude', 'branch.longitude'])
       .where('branch.isActive = :isActive', { isActive: true });
 
@@ -439,18 +461,25 @@ export class SearchService {
       .skip(skip)
       .getManyAndCount();
 
+    const closedNow = await this.availability.closedFacilities([...new Set(results.map((b) => b.clinicId))]);
     const data = results.map((b) => ({
       id: b.id,
       score: 1,
+      closedUntil: closedNow.has(b.clinicId) ? closedNow.get(b.clinicId) ?? 'unknown' : null,
       branchId: b.id,
       clinicId: b.clinicId,
       clinicName: b.clinic.name,
       clinicType: b.clinic.facilityType,
-      clinicSubdomain: b.clinic.subdomain,
+      // internal department → its parent's page
+      clinicSubdomain: this.pageOf(b).subdomain,
+      pageBranchId: this.pageOf(b).branchId,
+      isDepartment: this.pageOf(b).isDepartment,
+      parentName: (b.clinic as any).parentClinic?.name ?? null,
       address: b.address,
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
+      phones: b.phones ?? null,
       email: b.email,
       isActive: b.isActive,
       rating: b.rating,
@@ -459,8 +488,8 @@ export class SearchService {
       closedDays: b.closedDays,
       openingTime: b.openingTime,
       closingTime: b.closingTime,
-      openState: b.openState,
-      openStatus: b.openStatus,
+      openState: closedNow.has(b.clinicId) ? false : b.openState,
+      openStatus: closedNow.has(b.clinicId) ? false : b.openStatus,
       onlineBookingEnabled:
         b.appointmentPreferences?.onlineBookingEnabled ?? false,
       latitude: b.latitude,
@@ -579,6 +608,7 @@ export class SearchService {
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
+      phones: b.phones ?? null,
       isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,
@@ -603,6 +633,7 @@ export class SearchService {
     const query = this.branchRepo
       .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.clinic', 'clinic')
+      .leftJoinAndSelect('clinic.parentClinic', 'parentClinic')
       .where('branch.isActive = :active', { active: true })
       .andWhere('clinic.isActive = :cActive', { cActive: true })
       .andWhere('clinic.facilityType = :fType', { fType: 'LABORATORY' });
@@ -631,6 +662,11 @@ export class SearchService {
       id: b.id,
       labId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
+      // Public page /<clinicSubdomain>/branches/<pageBranchId> (an internal lab opens its parent's page)
+      clinicSubdomain: this.pageOf(b).subdomain,
+      pageBranchId: this.pageOf(b).branchId,
+      isDepartment: this.pageOf(b).isDepartment,
+      parentName: (b.clinic as any).parentClinic?.name ?? null,
       type: 'laboratory',
       name: b.clinic.name,
       accreditation: b.clinic.facilityConfig?.accreditation || null,
@@ -638,6 +674,7 @@ export class SearchService {
       wilaya: b.wilaya,
       commune: b.commune,
       phoneNumber: b.phoneNumber,
+      phones: b.phones ?? null,
       isVerified: b.clinic.isVerified,
       latitude: b.latitude,
       longitude: b.longitude,

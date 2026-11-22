@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ClinicBranchRepository } from './clinic_branch.repository';
@@ -18,7 +19,15 @@ export class ClinicBranchService {
     private readonly repo: ClinicBranchRepository,
     private readonly ratingRepository: RatingRepository,
     private readonly dataSource: DataSource,
+    private readonly availability: AvailabilityService,
   ) {}
+
+  /** Closed today (vacation, holiday, suspension)? Shown as a banner on the public page. */
+  private async publicClosure(clinicId: string, branchId: string | null) {
+    const a = await this.availability.closure({ clinicId, branchId });
+    if (!a.closed) return null;
+    return { reason: a.reason, until: a.until ?? null, kind: a.kind ?? null, note: a.note ?? null };
+  }
 
   /** Public pharmacy services (delivery, Chifa, prescription requests). */
   private async pharmacyInfo(clinicId: string, facilityType?: string): Promise<PublicPharmacyInfoDto | null> {
@@ -55,9 +64,11 @@ export class ClinicBranchService {
     ]);
 
     const reviews = await this.ratingRepository.findByBranch(branchId);
+    const closure = await this.publicClosure(branch.clinicId, branch.id);
 
     return {
       id: branch.id,
+      closure,
       address: branch.address,
       wilaya: branch.wilaya ?? null,
       logoImageUrl: branch.logoImageUrl ?? null,
@@ -65,6 +76,7 @@ export class ClinicBranchService {
       services: branch.services ?? null,
       commune: branch.commune ?? null,
       phoneNumber: branch.phoneNumber ?? null,
+      phones: branch.phones ?? null,
       email: branch.email ?? null,
       rating: branch.rating,
       ratingCount: branch.ratingCount,
@@ -73,7 +85,7 @@ export class ClinicBranchService {
       closingTime: branch.closingTime,
       openDays: branch.openDays ?? null,
       closedDays: branch.closedDays ?? null,
-      openState: branch.openState,
+      openState: closure ? false : branch.openState,
       appointmentPreferences: branch.appointmentPreferences ?? null,
       schedulingMode: branch.schedulingMode ?? 'PER_DOCTOR',
       queue: {
@@ -118,10 +130,12 @@ export class ClinicBranchService {
     let parent = null;
     if (parentClinicId) {
       const [p] = await ds.query(
-        `SELECT id, name, subdomain, "logoImageUrl" FROM clinic WHERE id = $1`,
+        `SELECT id, name, subdomain, "logoImageUrl", facility_type AS "facilityType" FROM clinic WHERE id = $1`,
         [parentClinicId],
       );
-      parent = p ? { id: p.id, name: p.name, subdomain: p.subdomain, logoImageUrl: p.logoImageUrl ?? null } : null;
+      parent = p
+        ? { id: p.id, name: p.name, subdomain: p.subdomain, logoImageUrl: p.logoImageUrl ?? null, facilityType: p.facilityType }
+        : null;
     }
     return { departments, parent };
   }
@@ -172,12 +186,15 @@ export class ClinicBranchService {
       ? await this.ratingRepository.findByBranch(mainBranch.id)
       : [];
 
+    const closure = await this.publicClosure(clinic.id, mainBranch?.id ?? null);
     return {
+      closure,
       id: mainBranch ? mainBranch.id : clinic.id,
       address: mainBranch?.address ?? '',
       wilaya: mainBranch?.wilaya ?? null,
       commune: mainBranch?.commune ?? null,
       phoneNumber: mainBranch?.phoneNumber ?? null,
+      phones: mainBranch?.phones ?? null,
       email: mainBranch?.email ?? null,
       rating: mainBranch ? mainBranch.rating : 0,
       ratingCount: mainBranch ? mainBranch.ratingCount : 0,
@@ -186,7 +203,7 @@ export class ClinicBranchService {
       closingTime: mainBranch?.closingTime ?? '17:00',
       openDays: mainBranch?.openDays ?? null,
       closedDays: mainBranch?.closedDays ?? null,
-      openState: mainBranch?.openState ?? false,
+      openState: closure ? false : (mainBranch?.openState ?? false),
       acceptedInsurance: mainBranch?.acceptedInsurance ?? [],
       logoImageUrl: clinic.logoImageUrl ?? mainBranch?.logoImageUrl ?? null,
       bannerImageUrl:
@@ -255,6 +272,7 @@ export class ClinicBranchService {
       wilaya: b.wilaya ?? null,
       commune: b.commune ?? null,
       phoneNumber: b.phoneNumber ?? null,
+      phones: b.phones ?? null,
       email: b.email ?? null,
       rating: b.rating,
       ratingCount: b.ratingCount,

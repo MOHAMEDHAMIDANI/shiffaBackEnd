@@ -3,7 +3,25 @@ import {
   IsAlgerianPhoneNumber,
   NormalizeAlgerianPhone,
 } from 'src/common/validators/is-algerian-phone-number.validator';
-import { ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ValidateIf, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class BranchPhoneDto {
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  number: string;
+
+  @IsString()
+  @MaxLength(40)
+  label: string;
+
+  @IsBoolean()
+  isPrimary: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsapp?: boolean;
+}
 
 export class CreateBranchDto {
   @IsString()
@@ -34,6 +52,14 @@ export class CreateBranchDto {
   @NormalizeAlgerianPhone()
   @IsAlgerianPhoneNumber()
   phoneNumber?: string;
+
+  /** Several numbers; the main one also becomes phoneNumber. Max 6. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @ValidateNested({ each: true })
+  @Type(() => BranchPhoneDto)
+  phones?: BranchPhoneDto[];
 
   @IsOptional()
   @ValidateIf((e) => e.email !== '')

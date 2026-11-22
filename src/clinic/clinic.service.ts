@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { applySchedulingSettings } from 'src/clinic_branch/scheduling-mode';
 import {
   BadRequestException,
@@ -60,6 +61,7 @@ export class ClinicService {
     private readonly dataSource: DataSource,
     private readonly searchIndexer: SearchIndexerService,
     private readonly subscriptionService: SubscriptionLifecycleService,
+    private readonly availability: AvailabilityService,
   ) {}
 
   private readonly logger = new Logger(ClinicService.name);
@@ -215,10 +217,12 @@ export class ClinicService {
     return savedClinic;
   }
 
-  async getChildFacilities(parentClinicId: string): Promise<ClinicEntity[]> {
-    return this.dataSource.getRepository(ClinicEntity).find({
+  async getChildFacilities(parentClinicId: string) {
+    const rows = await this.dataSource.getRepository(ClinicEntity).find({
       where: { parentClinicId, isActive: true },
     });
+    const closed = await this.availability.closedFacilities(rows.map((r) => r.id));
+    return rows.map((r) => Object.assign(r, { closed: closed.has(r.id), closedUntil: closed.get(r.id) ?? null }));
   }
 
   async createChildFacility(
@@ -323,24 +327,30 @@ export class ClinicService {
       });
       const savedChild = await manager.save(ClinicEntity, childClinic);
 
-      // 4. Create default branch for the child
+      // 4. Create default branch for the child: it sits in the parent's
+      //    building — same address, position, phones and hours.
+      const host =
+        (dto.parentBranchId &&
+          (await manager.findOne(ClinicBranchEntity, { where: { id: dto.parentBranchId } }))) ||
+        (await manager.findOne(ClinicBranchEntity, {
+          where: { clinicId: parentClinicId, isMainBranch: true },
+        }));
       const defaultBranch = manager.create(ClinicBranchEntity, {
         id: uuidv4(),
         clinicId: savedChild.id,
-        address: dto.parentBranchId
-          ? ((
-              await manager.findOne(ClinicBranchEntity, {
-                where: { id: dto.parentBranchId },
-              })
-            )?.address ?? 'Internal Department')
-          : 'Internal Department',
-        latitude: 0,
-        longitude: 0,
+        address: host?.address ?? 'Internal Department',
+        wilaya: host?.wilaya ?? null,
+        commune: host?.commune ?? null,
+        latitude: host?.latitude ?? 0,
+        longitude: host?.longitude ?? 0,
+        phoneNumber: host?.phoneNumber ?? null,
+        phones: host?.phones ?? null,
         isMainBranch: true,
         isActive: true,
-        openingTime: '08:00',
-        closingTime: '17:00',
-      });
+        openingTime: host?.openingTime ?? '08:00',
+        closingTime: host?.closingTime ?? '17:00',
+        openDays: host?.openDays ?? undefined,
+      } as any);
       await manager.save(ClinicBranchEntity, defaultBranch);
 
       // 5. Grant ownership to the parent owner
@@ -1231,7 +1241,7 @@ export class ClinicService {
     const term = (q || '').trim().slice(0, 80);
     const fold = (e: string) =>
       `translate(lower(coalesce(${e}, '')), 'àâäáãéèêëíìîïóòôöõúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
-    return this.dataSource.query(
+    const rows: any[] = await this.dataSource.query(
       `SELECT c.id, c.name, c.facility_type AS "facilityType", p.name AS "parentName",
               b.id AS "branchId", b.address, b.commune, b.wilaya
          FROM clinic c
@@ -1249,6 +1259,13 @@ export class ClinicService {
         LIMIT 30`,
       [kind, term],
     );
+    // closed facilities stay listed (so the doctor understands) but cannot be picked
+    const closed = await this.availability.closedFacilities(rows.map((r) => r.id));
+    return rows.map((r) => ({
+      ...r,
+      closed: closed.has(r.id),
+      closedUntil: closed.get(r.id) ?? null,
+    }));
   }
 
   async findByFacilityType(

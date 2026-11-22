@@ -47,6 +47,7 @@ export class ClinicBranchRepository {
       latitude,
       longitude,
       phoneNumber,
+      phones,
       wilaya,
       onlineBookingEnabled,
       isMainBranch: _isMainBranch, // ignore if provided in DTO, use function arg
@@ -68,6 +69,7 @@ export class ClinicBranchRepository {
       latitude,
       longitude,
       phoneNumber,
+      phones: (phones as any) ?? null,
       wilaya,
       isMainBranch: isMainBranch,
       openingTime: safeOpeningTime,
@@ -99,6 +101,7 @@ export class ClinicBranchRepository {
       latitude,
       longitude,
       phoneNumber,
+      phones,
       wilaya,
       onlineBookingEnabled,
       services,
@@ -113,6 +116,14 @@ export class ClinicBranchRepository {
     const safeOpening = this.normalizeTime(openingTime);
     const safeClosing = this.normalizeTime(closingTime);
 
+    // An older form sending only phoneNumber edits the main number, keeping the others.
+    let nextPhones: any = phones;
+    if (phones === undefined && phoneNumber !== undefined && existingBranch.phones?.length) {
+      nextPhones = phoneNumber
+        ? existingBranch.phones.map((p) => (p.isPrimary ? { ...p, number: phoneNumber } : p))
+        : existingBranch.phones.filter((p) => !p.isPrimary);
+    }
+
     Object.assign(existingBranch, {
       address,
       acceptedInsurance,
@@ -126,6 +137,7 @@ export class ClinicBranchRepository {
       latitude,
       longitude,
       phoneNumber,
+      ...(nextPhones !== undefined ? { phones: nextPhones } : {}),
       wilaya,
       onlineBookingEnabled,
       services,

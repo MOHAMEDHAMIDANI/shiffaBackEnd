@@ -1,3 +1,5 @@
+import { facilityMainPhone } from 'src/common/utils/facility-phone';
+import { DataSource } from 'typeorm';
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
@@ -45,6 +47,7 @@ export class AncillaryOrderPdfService {
     private readonly configService: ConfigService,
     @Inject(PDF_LOGO_CACHE)
     private readonly logoCache: Map<string, Buffer>,
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
@@ -74,6 +77,7 @@ export class AncillaryOrderPdfService {
     const layout: LayoutCtx = { margin: MARGIN, contentW: CONTENT_W, fonts };
 
     const clinic = order.visit?.clinic || (order as any).clinic;
+    const fallbackPhone = await facilityMainPhone(this.dataSource, (order as any).clinicId ?? clinic?.id);
     const branch = order.visit?.branch || (order as any).branch;
     const logoUrl =
       config.logoUrl || branch?.logoImageUrl || clinic?.logoImageUrl;
@@ -137,7 +141,7 @@ export class AncillaryOrderPdfService {
 
         const clinicName = san(branch?.name || clinic?.name || 'CABINET MÉDICAL');
         const branchAddress = san(branch?.address || clinic?.address || '');
-        const branchPhone = san(branch?.phoneNumber || clinic?.phone || '');
+        const branchPhone = san(branch?.phoneNumber || fallbackPhone || '');
 
         let patientName = 'Patient(e)';
         if (order.patient) {
