@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Get,
@@ -98,14 +99,16 @@ export class VisitController {
   }
 
   @Get('my-letters')
+  @ActingPatientAware('VIEW')
   async getMyLetters(
+    @ActingPatientId() actingPatientId: string | undefined,
     @GetUserId() userId: string,
     @Query('branchId') branchId?: string,
     @Query('clinicId') clinicId?: string,
   ) {
     if (!userId) return [];
     const patient = await this.patientRepo.findOne({
-      where: { userId },
+      where: actingPatientId ? { id: actingPatientId } : { userId },
       select: ['id'],
     });
     if (!patient) return [];
@@ -118,13 +121,15 @@ export class VisitController {
 
   /** Patient portal: returns completed visits for this patient at a given branch */
   @Get('my-visits')
+  @ActingPatientAware('VIEW')
   async getMyVisits(
+    @ActingPatientId() actingPatientId: string | undefined,
     @GetUserId() userId: string,
     @Query('branchId') branchId?: string,
   ) {
     if (!userId) return [];
     const patient = await this.patientRepo.findOne({
-      where: { userId },
+      where: actingPatientId ? { id: actingPatientId } : { userId },
       select: ['id'],
     });
     if (!patient) return [];
@@ -133,14 +138,16 @@ export class VisitController {
 
   /** Patient portal: returns consultation report PDF for a completed visit belonging to this patient */
   @Get('my-visits/:id/pdf')
+  @ActingPatientAware('VIEW')
   async getMyVisitReportPdf(
+    @ActingPatientId() actingPatientId: string | undefined,
     @GetUserId() userId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Res() res: Response,
   ) {
     if (!userId) throw new BadRequestException('User ID required');
     const patient = await this.patientRepo.findOne({
-      where: { userId },
+      where: actingPatientId ? { id: actingPatientId } : { userId },
       select: ['id'],
     });
     if (!patient) throw new NotFoundException('Patient record not found');

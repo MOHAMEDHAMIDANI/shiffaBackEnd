@@ -252,10 +252,16 @@ export class AppointmentService {
     return null;
   }
 
+  /**
+   * actingPatientId: set only by ActingPatientGuard when a user books for a
+   * family member they hold BOOK rights on. It never comes from the body, and
+   * the staff booking path (bookForPatientId / bookForGuest*) is unchanged.
+   */
   async userBookAppointment(
     bookAppointmentDto: BookAppointmentDto,
     req: Request,
     res: Response,
+    actingPatientId?: string,
   ) {
     try {
       const role = String(req.user?.role || '');
@@ -278,7 +284,7 @@ export class AppointmentService {
         return res.status(404).send({ message: 'User not found' });
       }
 
-      const isStaffBooking = !!(
+      const isStaffBooking = !actingPatientId && !!(
         bookAppointmentDto.bookForGuestName ||
         bookAppointmentDto.bookForGuestPhone ||
         bookAppointmentDto.bookForPatientId
@@ -290,7 +296,9 @@ export class AppointmentService {
 
       const patient = isStaffBooking
         ? null
-        : await this.patientRepository.findPatientByUserId(user.id);
+        : actingPatientId
+          ? await this.patientRepository.findPatientById(actingPatientId)
+          : await this.patientRepository.findPatientByUserId(user.id);
 
       if (!isStaffBooking && !patient) {
         throw new BadRequestException('Patient profile not found for user');
@@ -337,7 +345,10 @@ export class AppointmentService {
                 .createQueryBuilder(AppointmentEntity, 'apt')
                 .innerJoin('apt.slot', 's')
                 .innerJoin('s.appointmentDay', 'd')
-                .where('apt.userId = :userId', { userId: user.id })
+                .where(
+                  actingPatientId ? 'apt.patientId = :userId' : 'apt.userId = :userId',
+                  { userId: actingPatientId ?? user.id },
+                )
                 .andWhere('apt.doctorId = :doctorId', {
                   doctorId: day.doctorId,
                 })
@@ -403,6 +414,11 @@ export class AppointmentService {
               appointmentDto.dateNaissance =
                 bookAppointmentDto.bookForGuestBirthDate || null;
               appointmentDto.patientId = bookAppointmentDto.bookForPatientId || null;
+            } else if (actingPatientId) {
+              // Family member: the appointment belongs to their record (and
+              // to their own account when they have one).
+              appointmentDto.userId = patient.userId ?? null;
+              appointmentDto.patientId = patient.id;
             } else {
               appointmentDto.userId = user.id;
             }
@@ -856,11 +872,16 @@ export class AppointmentService {
     branchId: string | undefined,
     req: Request,
     res: Response,
+    actingPatientId?: string,
   ) {
     try {
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) return res.status(404).send({ message: 'User not found' });
 
+      // Acting for a family member (authorised by ActingPatientGuard): list
+      // that patient's appointments instead of the caller's.
+      const ownerId = actingPatientId ?? user.id;
+      const byPatient = !!actingPatientId;
       const skip = (page - 1) * limit;
       let appointments;
 
@@ -868,37 +889,42 @@ export class AppointmentService {
         // Use a dedicated repository method that joins slots → days to filter by branch
         appointments =
           await this.appointmentRepository.findAppointmentsByUserAndBranch(
-            user.id,
+            ownerId,
             branchId,
             skip,
             limit,
             status as appointment_status,
+            byPatient,
           );
       } else {
         // existing logic (without branch filter)
         appointments = status
           ? await this.appointmentRepository.findAppointmentsByUserWithStatus(
-              user.id,
+              ownerId,
               status as appointment_status,
               skip,
               limit,
+              byPatient,
             )
           : await this.appointmentRepository.findAppointmentsByUserPaginated(
-              user.id,
+              ownerId,
               skip,
               limit,
+              byPatient,
             );
       }
 
       const total = branchId
         ? await this.appointmentRepository.countUserAppointmentsByBranch(
-            user.id,
+            ownerId,
             branchId,
             status as appointment_status,
+            byPatient,
           )
         : await this.appointmentRepository.countUserAppointments(
-            user.id,
+            ownerId,
             status as appointment_status,
+            byPatient,
           );
 
       return res.send({
@@ -914,7 +940,12 @@ export class AppointmentService {
     }
   }
 
-  async getUpcomingAppointments(limit: number, req: Request, res: Response) {
+  async getUpcomingAppointments(
+    limit: number,
+    req: Request,
+    res: Response,
+    actingPatientId?: string,
+  ) {
     try {
       const user = await this.userRepository.findOneById(req.user.sub);
       if (!user) {
@@ -923,7 +954,8 @@ export class AppointmentService {
 
       const appointments =
         await this.appointmentRepository.findUpcomingAppointmentsByUser(
-          user.id,
+          actingPatientId ?? user.id,
+          !!actingPatientId,
         );
       const upcoming = appointments.slice(0, limit);
 

@@ -37,6 +37,10 @@ export class MedicationReminderEntity {
   @JoinColumn({ name: 'userId' })
   user: UserEntity;
 
+  /** The patient the reminder is for (a family member may have no account). */
+  @Column({ name: 'patient_id', type: 'uuid', nullable: true })
+  patientId: string | null;
+
   @Column({ type: 'varchar', length: 250 })
   medicationName: string;
 

@@ -501,8 +501,28 @@ export class PatientRxService {
       relations: { items: true, doctor: { user: true }, clinic: true },
     });
     if (!rx) throw new NotFoundException('Prescription not found');
-    if (rx.userId !== userId) throw new ForbiddenException('This prescription is not yours');
+    if (rx.userId !== userId && !(await this.isFamilyBooker(userId, rx.patientId))) {
+      throw new ForbiddenException('This prescription is not yours');
+    }
     return rx;
+  }
+
+  /**
+   * A family member with BOOK (or MANAGE) access may send the prescription of
+   * the person they follow to a pharmacy; the request is then theirs (they
+   * pick it up or receive the delivery).
+   */
+  private async isFamilyBooker(userId: string, patientId: string | null | undefined): Promise<boolean> {
+    if (!patientId) return false;
+    const rows = await this.dataSource
+      .query(
+        `SELECT 1 FROM family_link
+          WHERE patient_id = $1 AND grantee_user_id = $2 AND status = 'ACTIVE'
+            AND permission IN ('BOOK', 'MANAGE') LIMIT 1`,
+        [patientId, userId],
+      )
+      .catch(() => []);
+    return rows.length > 0;
   }
 
   /** Lines not yet dispensed (remaining quantity), as matching items. Lines already sent to a pharmacy are excluded. */

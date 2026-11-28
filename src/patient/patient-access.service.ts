@@ -231,8 +231,44 @@ export class PatientAccessService implements OnModuleInit {
    * Allowed: platform admin, the patient themselves, or any affiliate of any
    * clinic the patient belongs to.
    */
+  /**
+   * Family access: the user holds an ACTIVE family_link to this patient with
+   * at least `level` (VIEW < BOOK < MANAGE). Never grants clinical or manage
+   * rights; only reading (VIEW) and contributing (MANAGE).
+   */
+  async hasFamilyAccess(
+    user: UserAccessContext,
+    patientId: string,
+    level: 'VIEW' | 'BOOK' | 'MANAGE' = 'VIEW',
+  ): Promise<boolean> {
+    if (!user?.sub || !UUID_RE.test(String(patientId ?? ''))) return false;
+    const allowed =
+      level === 'MANAGE' ? ['MANAGE'] : level === 'BOOK' ? ['BOOK', 'MANAGE'] : ['VIEW', 'BOOK', 'MANAGE'];
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT 1 FROM family_link
+          WHERE patient_id = $1 AND grantee_user_id = $2 AND status = 'ACTIVE'
+            AND permission = ANY($3::text[])
+            AND (expires_at IS NULL OR expires_at > now() OR kind = 'GUARDIAN')
+          LIMIT 1`,
+        [patientId, user.sub, allowed],
+      );
+      return rows?.length > 0;
+    } catch (e: any) {
+      // Table missing before the migration ran: no family access.
+      this.logger.warn(`hasFamilyAccess failed: ${e.message}`);
+      return false;
+    }
+  }
+
   async canReadPatient(user: UserAccessContext, patientId: string): Promise<boolean> {
     if (this.isPlatformAdmin(user)) return true;
+    if (await this.canReadPatientCore(user, patientId)) return true;
+    return this.hasFamilyAccess(user, patientId, 'VIEW');
+  }
+
+  /** Read access without family links (own patient, doctors, facility staff). */
+  private async canReadPatientCore(user: UserAccessContext, patientId: string): Promise<boolean> {
     try {
       if (await this.isOwnPatient(user, patientId)) return true;
       // Treating / referred-to doctors (patient_doctor) can read even when the
@@ -267,7 +303,10 @@ export class PatientAccessService implements OnModuleInit {
    * clinic the patient belongs to (reception staff, nurses, doctors).
    */
   async canContributePatient(user: UserAccessContext, patientId: string): Promise<boolean> {
-    return this.canReadPatient(user, patientId);
+    if (this.isPlatformAdmin(user)) return true;
+    if (await this.canReadPatientCore(user, patientId)) return true;
+    // A family member contributes (uploads, vitals) only with MANAGE.
+    return this.hasFamilyAccess(user, patientId, 'MANAGE');
   }
 
   /**
@@ -613,6 +652,8 @@ export class PatientAccessService implements OnModuleInit {
         if (await this.isOwnPatient(user, order.patient_id)) {
           if (scope === 'read' || scope === 'contribute') return true;
         }
+        if (scope === 'read' && (await this.hasFamilyAccess(user, order.patient_id, 'VIEW'))) return true;
+        if (scope === 'contribute' && (await this.hasFamilyAccess(user, order.patient_id, 'MANAGE'))) return true;
       }
 
       // Scoped checks on patient

@@ -5,7 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, In, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InAppChannel } from 'src/notification/channels/in-app.channel';
 import { notification_category } from 'src/common/enum/all.enum';
@@ -35,24 +35,48 @@ export class MedicationReminderService {
 
   // ─── Reminder Management (CRUD) ──────────────────────────────────────────────
 
-  async create(userId: string, dto: CreateMedicationReminderDto): Promise<MedicationReminderEntity> {
+  /**
+   * Every method takes the caller's userId and, when acting for a family
+   * member (authorised by ActingPatientGuard), that member's patientId.
+   * Reminders of a member are keyed by patient_id; a member without an
+   * account gets the caller as notification recipient (userId).
+   */
+  private ownerWhere(userId: string, patientId?: string): any {
+    return patientId ? { patientId } : { userId };
+  }
+
+  async create(
+    userId: string,
+    dto: CreateMedicationReminderDto,
+    patientId?: string,
+  ): Promise<MedicationReminderEntity> {
+    let recipientUserId = userId;
+    let ownerPatientId = patientId ?? null;
+    if (patientId) {
+      const [member] = await this.reminderRepo.query(`SELECT user_id FROM patient WHERE id = $1`, [patientId]);
+      recipientUserId = member?.user_id ?? userId;
+    } else {
+      const [own] = await this.reminderRepo.query(`SELECT id FROM patient WHERE user_id = $1 LIMIT 1`, [userId]);
+      ownerPatientId = own?.id ?? null;
+    }
     const reminder = this.reminderRepo.create({
       ...dto,
-      userId,
+      userId: recipientUserId,
+      patientId: ownerPatientId,
       source: MedicationSource.SELF,
     });
     return this.reminderRepo.save(reminder);
   }
 
-  async findAll(userId: string): Promise<MedicationReminderEntity[]> {
+  async findAll(userId: string, patientId?: string): Promise<MedicationReminderEntity[]> {
     return this.reminderRepo.find({
-      where: { userId },
+      where: this.ownerWhere(userId, patientId),
       order: { createdAt: 'DESC' },
     });
   }
 
-  async findOne(userId: string, id: string): Promise<MedicationReminderEntity> {
-    const reminder = await this.reminderRepo.findOne({ where: { id, userId } });
+  async findOne(userId: string, id: string, patientId?: string): Promise<MedicationReminderEntity> {
+    const reminder = await this.reminderRepo.findOne({ where: { id, ...this.ownerWhere(userId, patientId) } });
     if (!reminder) {
       throw new NotFoundException(`Medication reminder not found.`);
     }
@@ -63,16 +87,17 @@ export class MedicationReminderService {
     userId: string,
     id: string,
     dto: UpdateMedicationReminderDto,
+    patientId?: string,
   ): Promise<MedicationReminderEntity> {
-    const reminder = await this.findOne(userId, id);
+    const reminder = await this.findOne(userId, id, patientId);
     Object.assign(reminder, dto);
     // A reminder created from a prescription is "reviewed" once the patient saves it
     reminder.needsReview = false;
     return this.reminderRepo.save(reminder);
   }
 
-  async remove(userId: string, id: string): Promise<void> {
-    const reminder = await this.findOne(userId, id);
+  async remove(userId: string, id: string, patientId?: string): Promise<void> {
+    const reminder = await this.findOne(userId, id, patientId);
     await this.reminderRepo.remove(reminder);
   }
 
@@ -82,7 +107,7 @@ export class MedicationReminderService {
    * Returns scheduled doses for a given target date (YYYY-MM-DD or today),
    * enriched with their recorded log status (PENDING, TAKEN, SKIPPED, MISSED).
    */
-  async getTodayDoses(userId: string, dateStr?: string) {
+  async getTodayDoses(userId: string, dateStr?: string, patientId?: string) {
     const targetDate = dateStr ? new Date(dateStr) : new Date();
     // Use local date components to avoid UTC-shift issues
     const year = targetDate.getFullYear();
@@ -94,7 +119,7 @@ export class MedicationReminderService {
     // 1. Fetch active reminders active on targetDate
     const reminders = await this.reminderRepo
       .createQueryBuilder('r')
-      .where('r.userId = :userId', { userId })
+      .where(patientId ? 'r.patientId = :owner' : 'r.userId = :owner', { owner: patientId ?? userId })
       .andWhere('r.isActive = true')
       .andWhere('r.startDate <= :targetDate', { targetDate: dateFormatted })
       .andWhere('(r.endDate IS NULL OR r.endDate >= :targetDate)', { targetDate: dateFormatted })
@@ -104,12 +129,21 @@ export class MedicationReminderService {
     const startOfDay = new Date(year, targetDate.getMonth(), targetDate.getDate(), 0, 0, 0, 0);
     const endOfDay = new Date(year, targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
 
-    const logs = await this.logRepo.find({
-      where: {
-        userId,
-        scheduledFor: Between(startOfDay, endOfDay),
-      },
-    });
+    const logs = patientId
+      ? reminders.length
+        ? await this.logRepo.find({
+            where: {
+              reminderId: In(reminders.map((r) => r.id)),
+              scheduledFor: Between(startOfDay, endOfDay),
+            },
+          })
+        : []
+      : await this.logRepo.find({
+          where: {
+            userId,
+            scheduledFor: Between(startOfDay, endOfDay),
+          },
+        });
 
     // Build a map keyed by reminderId + "HH:MM" for fast lookup
     const logMap = new Map<string, MedicationLogEntity>();
@@ -179,8 +213,10 @@ export class MedicationReminderService {
   /**
    * Log or update a dose status (TAKEN, SKIPPED, MISSED).
    */
-  async logDose(userId: string, dto: LogDoseDto): Promise<MedicationLogEntity> {
-    const reminder = await this.findOne(userId, dto.reminderId);
+  async logDose(userId: string, dto: LogDoseDto, patientId?: string): Promise<MedicationLogEntity> {
+    const reminder = await this.findOne(userId, dto.reminderId, patientId);
+    // Logs belong to the reminder's recipient (the caller when acting for self).
+    if (patientId) userId = reminder.userId;
 
     const scheduledDate = new Date(dto.scheduledFor);
 
@@ -215,17 +251,25 @@ export class MedicationReminderService {
   /**
    * Calculate adherence statistics over the past N days.
    */
-  async getAdherenceStats(userId: string, days = 7) {
+  async getAdherenceStats(userId: string, days = 7, patientId?: string) {
     const end = new Date();
     const start = new Date();
     start.setDate(end.getDate() - days);
 
-    const logs = await this.logRepo.find({
-      where: {
-        userId,
-        scheduledFor: Between(start, end),
-      },
-    });
+    let logs: MedicationLogEntity[];
+    if (patientId) {
+      const ids = (await this.reminderRepo.find({ where: { patientId }, select: ['id'] })).map((r) => r.id);
+      logs = ids.length
+        ? await this.logRepo.find({ where: { reminderId: In(ids), scheduledFor: Between(start, end) } })
+        : [];
+    } else {
+      logs = await this.logRepo.find({
+        where: {
+          userId,
+          scheduledFor: Between(start, end),
+        },
+      });
+    }
 
     // PENDING rows are placeholders created when a reminder notification is sent;
     // only doses the user acted on (or that were marked missed) count.

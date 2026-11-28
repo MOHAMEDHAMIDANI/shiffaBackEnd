@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Get,
@@ -22,55 +23,64 @@ export class MedicationReminderController {
   constructor(private readonly reminderService: MedicationReminderService) {}
 
   @Post()
-  create(@Req() req: any, @Body() dto: CreateMedicationReminderDto) {
+  @ActingPatientAware('MANAGE')
+  create(@Req() req: any, @Body() dto: CreateMedicationReminderDto, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.create(userId, dto);
+    return this.reminderService.create(userId, dto, actingPatientId);
   }
 
   @Get('today')
-  getTodayDoses(@Req() req: any, @Query('date') date?: string) {
+  @ActingPatientAware('VIEW')
+  getTodayDoses(@Req() req: any, @Query('date') date?: string, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.getTodayDoses(userId, date);
+    return this.reminderService.getTodayDoses(userId, date, actingPatientId);
   }
 
   @Get('stats')
-  getStats(@Req() req: any, @Query('days') days?: string) {
+  @ActingPatientAware('VIEW')
+  getStats(@Req() req: any, @Query('days') days?: string, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
     const parsedDays = days ? parseInt(days, 10) : 7;
-    return this.reminderService.getAdherenceStats(userId, parsedDays);
+    return this.reminderService.getAdherenceStats(userId, parsedDays, actingPatientId);
   }
 
   @Get()
-  findAll(@Req() req: any) {
+  @ActingPatientAware('VIEW')
+  findAll(@Req() req: any, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.findAll(userId);
+    return this.reminderService.findAll(userId, actingPatientId);
   }
 
   @Get(':id')
-  findOne(@Req() req: any, @Param('id') id: string) {
+  @ActingPatientAware('VIEW')
+  findOne(@Req() req: any, @Param('id') id: string, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.findOne(userId, id);
+    return this.reminderService.findOne(userId, id, actingPatientId);
   }
 
   @Patch(':id')
+  @ActingPatientAware('MANAGE')
   update(
     @Req() req: any,
     @Param('id') id: string,
     @Body() dto: UpdateMedicationReminderDto,
+    @ActingPatientId() actingPatientId?: string,
   ) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.update(userId, id, dto);
+    return this.reminderService.update(userId, id, dto, actingPatientId);
   }
 
   @Delete(':id')
-  remove(@Req() req: any, @Param('id') id: string) {
+  @ActingPatientAware('MANAGE')
+  remove(@Req() req: any, @Param('id') id: string, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.remove(userId, id);
+    return this.reminderService.remove(userId, id, actingPatientId);
   }
 
   @Post('dose/log')
-  logDose(@Req() req: any, @Body() dto: LogDoseDto) {
+  @ActingPatientAware('MANAGE')
+  logDose(@Req() req: any, @Body() dto: LogDoseDto, @ActingPatientId() actingPatientId?: string) {
     const userId = req.user.sub || req.user.id;
-    return this.reminderService.logDose(userId, dto);
+    return this.reminderService.logDose(userId, dto, actingPatientId);
   }
 }

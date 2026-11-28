@@ -832,9 +832,15 @@ export class ClinicQueueService {
     return this.queueRepo.getTicket(ticket.id);
   }
 
+  /**
+   * resolvedCallerPatientId: set only by ActingPatientGuard when the caller
+   * takes a ticket for a family member they hold BOOK rights on. The body's
+   * patientId is still always discarded.
+   */
   async joinOnline(
     dto: OnlineJoinQueueDto,
     userId: string,
+    resolvedCallerPatientId?: string,
   ): Promise<QueueTicketEntity> {
     let branchId = dto.branchId;
     if (dto.queueSessionId) {
@@ -872,7 +878,19 @@ export class ClinicQueueService {
       // or map from another profile relation if it exists, but for now we set what we have
     }
 
-    const ticket = await this.joinQueue(dto, userId);
+    let ticketUserId: string | undefined = userId;
+    if (resolvedCallerPatientId) {
+      // Ticket for the family member; the caller's phone stays the contact.
+      const { patient } = await this.patientResolver.resolveOrCreate({
+        patientId: resolvedCallerPatientId,
+      });
+      (dto as any).patientId = patient.id;
+      dto.patientName =
+        `${patient.firstName ?? ''} ${patient.lastName ?? ''}`.trim() || dto.patientName;
+      ticketUserId = patient.userId ?? undefined;
+    }
+
+    const ticket = await this.joinQueue(dto, ticketUserId);
 
     // Send bilingual SMS confirmation for online ticket
     if (dto.patientPhone) {
@@ -937,8 +955,9 @@ export class ClinicQueueService {
       userId: nextTicket.userId,
     });
 
-    // Notification: your turn has been called
-    if (nextTicket.userId) {
+    // Notification: your turn has been called (a family member's ticket
+    // without an account reaches their guardians through the listener).
+    if (nextTicket.userId || nextTicket.patientId) {
       // Use short ticket number (zero-padded), clinic name, and doctor name
       const shortTicketNumber = String(nextTicket.ticketNumber).padStart(
         3,
@@ -1397,8 +1416,11 @@ export class ClinicQueueService {
     return this.getTicketOrFail(ticketId);
   }
 
-  async getMyTickets(userId: string): Promise<any[]> {
-    const tickets = await this.queueRepo.getActiveTicketByUser(userId);
+  /** byPatient: `userId` is a patient id (acting for a family member). */
+  async getMyTickets(userId: string, byPatient = false): Promise<any[]> {
+    const tickets = byPatient
+      ? await this.queueRepo.getActiveTicketByPatient(userId)
+      : await this.queueRepo.getActiveTicketByUser(userId);
 
     // For each ticket, get the progression (other active tickets in the same session)
     const ticketsWithProgression = await Promise.all(
@@ -1428,8 +1450,8 @@ export class ClinicQueueService {
     return ticketsWithProgression;
   }
 
-  async getTicketHistory(userId: string): Promise<QueueTicketEntity[]> {
-    return this.queueRepo.getTicketHistoryByUser(userId);
+  async getTicketHistory(userId: string, byPatient = false): Promise<QueueTicketEntity[]> {
+    return this.queueRepo.getTicketHistoryByUser(userId, byPatient);
   }
 
   async getMyTicketsByPatient(patientId: string): Promise<QueueTicketEntity[]> {

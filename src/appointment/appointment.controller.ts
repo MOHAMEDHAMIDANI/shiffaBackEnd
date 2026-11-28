@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { NoHospitalAppointmentsGuard } from './no-hospital-appointments.guard';
 import {
   Body,
@@ -50,15 +51,18 @@ export class AppointmentController {
   @Post('book-appointment')
   @UseGuards(AuthGuard)
   @UseGuards(NoHospitalAppointmentsGuard)
+  @ActingPatientAware('BOOK')
   async userBookAppointment(
     @Body() bookAppointmentDto: BookAppointmentDto,
     @Req() req: Request,
     @Res() res: Response,
+    @ActingPatientId() actingPatientId?: string,
   ) {
     return this.appointmentService.userBookAppointment(
       bookAppointmentDto,
       req,
       res,
+      actingPatientId,
     );
   }
 
@@ -72,6 +76,7 @@ export class AppointmentController {
 
   @Get('my-appointments')
   @UseGuards(AuthGuard)
+  @ActingPatientAware('VIEW')
   async getUserAppointments(
     @Query('page', new ParseIntPipe({ optional: true })) page: number = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 20,
@@ -79,6 +84,7 @@ export class AppointmentController {
     @Query('branchId') branchId?: string,
     @Req() req?: Request,
     @Res() res?: Response,
+    @ActingPatientId() actingPatientId?: string,
   ) {
     return this.appointmentService.getUserAppointments(
       page,
@@ -87,17 +93,20 @@ export class AppointmentController {
       branchId,
       req,
       res,
+      actingPatientId,
     );
   }
 
   @Get('upcoming')
   @UseGuards(AuthGuard)
+  @ActingPatientAware('VIEW')
   async getUpcomingAppointments(
     @Query('limit', new ParseIntPipe({ optional: true })) limit: number = 10,
     @Req() req?: Request,
     @Res() res?: Response,
+    @ActingPatientId() actingPatientId?: string,
   ) {
-    return this.appointmentService.getUpcomingAppointments(limit, req, res);
+    return this.appointmentService.getUpcomingAppointments(limit, req, res, actingPatientId);
   }
 
   @Get(':id')

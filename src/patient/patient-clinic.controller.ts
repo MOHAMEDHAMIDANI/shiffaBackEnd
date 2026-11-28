@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { Controller, Get, Param, UseGuards, Req } from '@nestjs/common';
 import { PatientClinicRepository } from './patient-clinic.repository';
 import { PatientService } from './patient.service';
@@ -30,12 +31,21 @@ export class PatientClinicController {
    * GET /patient-clinic/my-clinics
    */
   @Get('my-clinics')
-  async getMyClinics(@Req() req: Request): Promise<ClinicBranchEntity[]> {
+  @ActingPatientAware('VIEW')
+  async getMyClinics(
+    @Req() req: Request,
+    @ActingPatientId() actingPatientId?: string,
+  ): Promise<ClinicBranchEntity[]> {
     const userId = req.user?.sub;
     if (!userId) return [];
-    const patient = await this.patientService.getPatientByUserId(userId);
+    const patient = actingPatientId
+      ? await this.patientService.getPatientById(actingPatientId)
+      : await this.patientService.getPatientByUserId(userId);
     if (!patient) return [];
     // Every facility type: clinics, radiology centers, labs, pharmacies
-    return this.patientClinicRepository.getFacilitiesForPatient(patient.id, userId);
+    return this.patientClinicRepository.getFacilitiesForPatient(
+      patient.id,
+      actingPatientId ? (patient.userId ?? patient.id) : userId,
+    );
   }
 }

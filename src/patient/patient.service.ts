@@ -1,3 +1,4 @@
+import { extractAlgerianDigits } from 'src/common/utils/phone.util';
 import {
   Injectable,
   BadRequestException,
@@ -312,8 +313,13 @@ export class PatientService {
    * 4. Link clinic patient to user
    * 5. Archive clinic temporary patient or migrate data
    */
+  /**
+   * opts.familyHandover: a dependent created by a guardian (no clinic yet) is
+   * handed over to their own account (see FamilyService.claim).
+   */
   async linkPatientToUser(
     linkPatientToUserDto: LinkPatientToUserDto,
+    opts: { familyHandover?: boolean } = {},
   ): Promise<PatientEntity> {
     const { patientId, userId } = linkPatientToUserDto;
 
@@ -322,7 +328,7 @@ export class PatientService {
     const oldClinicIds =
       await this.patientRepository.getClinicIdsForPatient(patientId);
 
-    if (!clinicPatient.branchId && oldClinicIds.length === 0) {
+    if (!opts.familyHandover && !clinicPatient.branchId && oldClinicIds.length === 0) {
       throw new BadRequestException(
         'Only clinic-created patient records can be linked to users',
       );
@@ -944,6 +950,21 @@ export class PatientService {
           this.logger.warn(`repoint ${fk.table_name}.${fk.column_name} skipped: ${e.message}`);
         }
       }
+      // Patient columns kept without a foreign key (high-volume / optional tables).
+      for (const [table, column] of [
+        ['lab_result_value', 'patient_id'],
+        ['medication_reminder', 'patient_id'],
+      ]) {
+        const sp = `sp_extra_${table}`.slice(0, 60);
+        await qr.query(`SAVEPOINT ${sp}`);
+        try {
+          await qr.query(`UPDATE "${table}" SET "${column}" = $2 WHERE "${column}" = $1`, [fromPatientId, toPatientId]);
+          await qr.query(`RELEASE SAVEPOINT ${sp}`);
+        } catch (e: any) {
+          await qr.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+          this.logger.warn(`repoint ${table}.${column} skipped: ${e.message}`);
+        }
+      }
       await qr.commitTransaction();
       this.logger.log(`Re-pointed ${moved} rows from patient ${fromPatientId} to ${toPatientId}`);
     } catch (e: any) {
@@ -1054,15 +1075,12 @@ export class PatientService {
     if (isEmail) {
       user = await this.userRepository.findOneByEmail(trimmed);
     } else {
-      // Treat as phone – ensure it has country code and NO '+' since the DB uses '213'
-      let phone = trimmed.replace(/^\+/, '');
-      if (!phone.startsWith('213')) phone = `213${phone}`;
-      try {
-        user = await this.userRepository.findOneByphoneNumber(phone);
-      } catch {
-        // findOneByphoneNumber throws if not found
-        user = null;
-      }
+      // Phone in any format (0555…, +213 555…, 213555…, spaces/dashes). Names are not
+      // searchable globally (patient names are encrypted), so anything else finds nothing.
+      const digits = extractAlgerianDigits(trimmed);
+      if (!digits) return null;
+      const variants = [`213${digits}`, `+213${digits}`, `0${digits}`, digits];
+      user = await this.userRepository.findOneByPhoneVariants(variants);
     }
 
     if (!user) return null;
