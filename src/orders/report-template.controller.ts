@@ -1,3 +1,4 @@
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import {
   Controller,
   Get,
@@ -84,6 +85,7 @@ export class ReportTemplateController {
     return this.templateService.findOne(id, clinicId);
   }
 
+  @RequireFeature('radiology_templates')
   @Post()
   async create(
     @Body() dto: CreateReportTemplateDto,
@@ -95,6 +97,7 @@ export class ReportTemplateController {
     return this.templateService.create(clinicId, dto);
   }
 
+  @RequireFeature('radiology_templates')
   @Put(':id')
   async update(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -107,6 +110,7 @@ export class ReportTemplateController {
     return this.templateService.update(id, clinicId, dto);
   }
 
+  @RequireFeature('radiology_templates')
   @Delete(':id')
   async delete(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -119,6 +123,7 @@ export class ReportTemplateController {
     return { ok: true };
   }
 
+  @RequireFeature('radiology_templates')
   @Post('apply')
   async apply(
     @Body() dto: ApplyTemplateDto,

@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Get,
@@ -143,11 +144,13 @@ export class OrdersController {
   // ─── Patient Orders ────────────────────────────────────────
 
   @Get('my-orders')
+  @ActingPatientAware('VIEW')
   async getMyOrders(
     @GetUserId() userId: string,
     @Query('branchId') branchId?: string,
     @Query('clinicId') clinicId?: string,
     @Query('type') type?: ancillary_order_type,
+    @ActingPatientId() actingPatientId?: string,
   ) {
     if (!userId) return [];
     return this.ordersService.getOrdersForUserPatient(
@@ -155,6 +158,7 @@ export class OrdersController {
       type,
       branchId,
       clinicId,
+      actingPatientId,
     );
   }
 
@@ -202,6 +206,11 @@ export class OrdersController {
             clinicalHistorySummary: detail.clinicalHistorySummary,
           }
         : null,
+      // A result can be deposited only through a random token (the QR), never the accession number.
+      depositAvailable:
+        [ancillary_order_type.LAB, ancillary_order_type.RADIOLOGY].includes(order.type) &&
+        !!id &&
+        (id === order.externalQrToken || id === order.qrToken),
     };
   }
 

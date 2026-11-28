@@ -14,7 +14,8 @@ import {
 } from 'src/prescription_print_config/prescription_print_config.service';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { ancillary_order_type } from 'src/common/enum/all.enum';
+import { ancillary_order_type, destination_mode } from 'src/common/enum/all.enum';
+import { randomUUID } from 'crypto';
 import { PDF_LOGO_CACHE } from 'src/common/pdf/pdf-theme.module';
 import {
   PAGE_SIZES,
@@ -49,6 +50,23 @@ export class AncillaryOrderPdfService {
     private readonly logoCache: Map<string, Buffer>,
     private readonly dataSource: DataSource,
   ) {}
+
+  /**
+   * Random token printed on paper orders (patient goes to any lab / center). Created on
+   * the fly for older paper orders that have none. Null for orders sent inside Shiffa.
+   */
+  private async ensurePaperToken(order: AncillaryOrderEntity): Promise<string | null> {
+    const paper = [destination_mode.EXTERNAL, destination_mode.PATIENT, destination_mode.PAPER_REFERRAL];
+    if (!paper.includes(order.destinationMode as destination_mode)) return null;
+    if (![ancillary_order_type.LAB, ancillary_order_type.RADIOLOGY].includes(order.type)) return null;
+    if (!order.externalQrToken) {
+      order.externalQrToken = randomUUID();
+      await this.dataSource
+        .getRepository(AncillaryOrderEntity)
+        .update({ id: order.id }, { externalQrToken: order.externalQrToken });
+    }
+    return order.externalQrToken;
+  }
 
   /**
    * @param order  saved order, or an unsaved in-memory one (live preview)
@@ -371,7 +389,9 @@ export class AncillaryOrderPdfService {
         }
 
         // ── 5. CLINICAL INDICATION / INSTRUCTIONS ───────────────────────────
-        if (order.clinicalIndication) {
+        // For the reader (radiologist / biologist). Older imaging orders kept it in the detail.
+        const clinicalText = order.clinicalIndication || (detail as any)?.clinicalHistorySummary || '';
+        if (clinicalText) {
           doc.y += 10;
           doc
             .fillColor(theme.accent)
@@ -388,9 +408,10 @@ export class AncillaryOrderPdfService {
             .fontSize(8.5)
             .font(fonts.regular)
             .lineGap(3)
-            .text(san(order.clinicalIndication), MARGIN + 12, doc.y, {
+            .text(san(clinicalText), MARGIN + 12, doc.y, {
               width: CONTENT_W - 16,
             });
+          doc.lineGap(0);
           doc.y += 6;
         }
 
@@ -410,23 +431,53 @@ export class AncillaryOrderPdfService {
         }
 
         // ── 6. STAMP & QR BLOCK ──────────────────────────────────────────────
+        // A fixed bottom band (QR codes left, stamp right). pdfkit must never break a page
+        // by itself here: the bottom margin is lifted while the band is drawn, and a page is
+        // added on purpose only when the body already reaches the band.
         if (vis.signature !== false) {
           const STAMP_H = 55;
-          const stampBoxY = Math.max(
-            doc.y + 16,
-            PAGE_H - MARGIN - STAMP_H - 12,
-          );
+          const QR = 46;
+          const bandY = PAGE_H - MARGIN - STAMP_H - 12;
+          if (doc.y + 12 > bandY) doc.addPage();
+          const stampBoxY = bandY;
+          doc.lineGap(0);
+          const savedBottom = doc.page.margins.bottom;
+          doc.page.margins.bottom = 0;
 
-          // Verification QR only on signed (or pre-signing legacy) orders.
-          if (
-            vis.qrCode !== false &&
-            order.id &&
-            shouldPrintQr(order, orderCanonical(order, detail))
-          ) {
+          let nextX = MARGIN;
+          // Verification QR: signed (or pre-signing legacy) orders, as always.
+          if (vis.qrCode !== false && order.id && shouldPrintQr(order, orderCanonical(order, detail))) {
             const qrContent = `${frontendUrl}/verify/order/${order.qrToken || order.accessionNumber || order.id}`;
             try {
               const qrBuffer = await this.qrService.generateQrBuffer(qrContent);
-              drawQrBlock(doc, layout, qrBuffer, stampBoxY, 'Vérifiable en ligne', 48);
+              drawQrBlock(doc, layout, qrBuffer, stampBoxY, 'Vérifiable en ligne', QR, nextX);
+              nextX += QR + 12;
+            } catch {
+              /* optional fallback */
+            }
+          }
+          // Paper order (patient goes to any lab / imaging center): a second QR opens the
+          // result-deposit portal; an outside facility uploads the result to the doctor and
+          // the patient. Random token, never the accession number.
+          const paperToken = order.id ? await this.ensurePaperToken(order) : null;
+          if (paperToken && vis.qrCode !== false) {
+            try {
+              const qrBuffer = await this.qrService.generateQrBuffer(`${frontendUrl}/r/${paperToken}`);
+              drawQrBlock(doc, layout, qrBuffer, stampBoxY, 'Déposer le résultat', QR, nextX);
+              const textX = nextX + QR + 8;
+              const stampLeft = PAGE_W - MARGIN - 150;
+              const textW = Math.max(50, stampLeft - 8 - textX);
+              const savedY = doc.y;
+              doc
+                .fillColor('#1E3A8A')
+                .fontSize(6.5)
+                .font(fonts.bold)
+                .text('Labo / imagerie : scannez pour déposer le résultat (transmis au médecin et au patient).', textX, stampBoxY + 2, {
+                  width: textW,
+                  height: QR + 8,
+                  ellipsis: true,
+                });
+              doc.y = savedY;
             } catch {
               /* optional fallback */
             }
@@ -440,6 +491,7 @@ export class AncillaryOrderPdfService {
             primaryLabel: 'Cachet et signature du médecin',
             primaryBottomText: doctorName,
           });
+          doc.page.margins.bottom = savedBottom;
         }
 
         doc.end();

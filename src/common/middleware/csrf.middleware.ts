@@ -88,6 +88,16 @@ export class CsrfMiddleware implements NestMiddleware {
     if (skipPaths.some((p) => normalizedPath === p)) {
       return next();
     }
+    // Anonymous result deposit for paper orders: no cookie session is used
+    // (an SMS code proves the depositing facility), so CSRF does not apply.
+    if (normalizedPath.startsWith('/public/result-deposit/')) {
+      return next();
+    }
+    // Analyzer results from the Shiffa gateway: authenticated by the analyzer key or the
+    // gateway secret (x-agent-secret), no cookies.
+    if (normalizedPath === '/lab-instrument/results' || /^\/lab-instrument\/gateway\/[0-9a-f-]{36}\/results$/i.test(normalizedPath)) {
+      return next();
+    }
 
     // Use validateRequest directly so we throw a proper NestJS exception
     // instead of passing a raw http-errors ForbiddenError via next(err)

@@ -139,7 +139,12 @@ export class OrdersService implements OnModuleInit {
       data.status = ancillary_order_status.SUBMITTED;
     }
 
-    if (data.destinationMode === destination_mode.EXTERNAL) {
+    // Paper orders (any lab / center, outside Shiffa) carry a random result-deposit token.
+    if (
+      [destination_mode.EXTERNAL, destination_mode.PATIENT, destination_mode.PAPER_REFERRAL].includes(
+        data.destinationMode as destination_mode,
+      )
+    ) {
       data.externalQrToken = uuidv4();
     }
 
@@ -176,6 +181,16 @@ export class OrdersService implements OnModuleInit {
 
     // Fire notification based on destination
     this.emitOrderNotification(savedOrder);
+
+    // Paper lab / imaging order: the patient is offered nearby facilities (order_place module).
+    if (
+      [ancillary_order_type.LAB, ancillary_order_type.RADIOLOGY].includes(savedOrder.type) &&
+      [destination_mode.EXTERNAL, destination_mode.PATIENT, destination_mode.PAPER_REFERRAL].includes(
+        savedOrder.destinationMode as destination_mode,
+      )
+    ) {
+      this.eventEmitter.emit('order.paper-created', { orderId: savedOrder.id });
+    }
 
     this.logger.log(
       `Order ${savedOrder.accessionNumber} created (type=${savedOrder.type}, dest=${savedOrder.destinationMode})`,
@@ -530,6 +545,18 @@ export class OrdersService implements OnModuleInit {
         order['detail'] = await this.labDetailRepo.findOne({
           where: { orderId: order.id },
         });
+        // Once a laboratory has taken the request (its own test lines exist), the lab owns
+        // what is run: the prescriber sees it read-only and follows it in the lab result.
+        const [lab] = await this.orderRepo.query(
+          `SELECT count(*)::int AS n,
+                  coalesce(json_agg(json_build_object('testName', t.name_fr, 'code', t.code, 'status', i.status) ORDER BY i.sort)
+                    FILTER (WHERE i.status <> 'CANCELLED'), '[]') AS items
+             FROM lab_order_item i JOIN lab_test t ON t.id = i.test_id
+            WHERE i.order_id = $1`,
+          [order.id],
+        );
+        order['labManaged'] = (lab?.n ?? 0) > 0;
+        order['labItems'] = lab?.items ?? [];
       } else if (order.type === ancillary_order_type.PHARMACY) {
         order['detail'] = await this.pharmacyDetailRepo.findOne({
           where: { orderId: order.id },
@@ -544,10 +571,12 @@ export class OrdersService implements OnModuleInit {
     type?: ancillary_order_type,
     branchId?: string,
     clinicId?: string,
+    actingPatientId?: string,
   ): Promise<AncillaryOrderEntity[]> {
-    // Resolve the patient entity from the user ID
+    // Resolve the patient entity from the user ID, or the family member the
+    // caller acts for (already authorised by ActingPatientGuard).
     const patient = await this.patientRepo.findOne({
-      where: { userId },
+      where: actingPatientId ? { id: actingPatientId } : { userId },
       select: ['id', 'userId'],
     });
     return this.getOrdersForPatient(
@@ -555,7 +584,7 @@ export class OrdersService implements OnModuleInit {
       type,
       branchId,
       clinicId,
-      userId,
+      actingPatientId ? (patient?.userId ?? undefined) : userId,
     );
   }
 
@@ -1118,7 +1147,7 @@ export class OrdersService implements OnModuleInit {
           accessionNumber: order.accessionNumber,
           centerName,
         },
-        data: { orderId: order.id },
+        data: { orderId: order.id, orderType: order.type },
       });
     }
     return this.orderRepo.findOne({ where: { id: order.id } });
@@ -1199,6 +1228,14 @@ export class OrdersService implements OnModuleInit {
       throw new BadRequestException('Order is not a lab order');
     }
 
+    // Results can only be filed on an order being worked on; checked before
+    // saving so a refused transition never leaves an orphan result row.
+    if (order.status === ancillary_order_status.RECEIVED) {
+      await this.updateOrderStatus(orderId, ancillary_order_status.IN_PROGRESS, data.performedById);
+    } else if (order.status !== ancillary_order_status.IN_PROGRESS) {
+      throw new BadRequestException(`Cannot file results on an order in status ${order.status}`);
+    }
+
     data.orderId = orderId;
     const result = this.labResultRepo.create(data);
     const saved = await this.labResultRepo.save(result);
@@ -1223,7 +1260,7 @@ export class OrdersService implements OnModuleInit {
         context: {
           orderDescription: `CRITICAL: Lab result for ${order.accessionNumber}`,
         },
-        data: { orderId: order.id },
+        data: { orderId: order.id, orderType: order.type },
       });
     }
 
@@ -1320,7 +1357,7 @@ export class OrdersService implements OnModuleInit {
           orderDescription: `Radiology report ready for order ${order.accessionNumber}`,
           resultId: saved.id,
         },
-        data: { orderId: order.id, resultId: saved.id },
+        data: { orderId: order.id, orderType: order.type, resultId: saved.id },
       });
     }
 
@@ -1395,7 +1432,7 @@ export class OrdersService implements OnModuleInit {
           orderDescription: `Addendum to the radiology report of order ${order.accessionNumber}`,
           resultId: signed.id,
         },
-        data: { orderId: order.id, resultId: signed.id, addendum: true },
+        data: { orderId: order.id, orderType: order.type, resultId: signed.id, addendum: true },
       });
     }
     return signed;
@@ -1500,7 +1537,7 @@ export class OrdersService implements OnModuleInit {
         orderDescription: `Radiology report ready for order ${order.accessionNumber}`,
         resultId: result.id,
       },
-      data: { orderId: order.id, resultId: result.id },
+      data: { orderId: order.id, orderType: order.type, resultId: result.id },
     });
   }
 
@@ -1630,7 +1667,7 @@ export class OrdersService implements OnModuleInit {
       context: {
         orderDescription: `${patientName} has uploaded the requested document: ${docRequest.requestTitle}`,
       },
-      data: { orderId: order.id, fileUrl },
+      data: { orderId: order.id, orderType: order.type, fileUrl },
     });
 
     await this.notifyDoctorViaChat(order, saved);
@@ -1755,8 +1792,38 @@ export class OrdersService implements OnModuleInit {
           priority: order.priority,
           orderingClinicId: order.orderingClinicId,
         },
-        data: { orderId: order.id },
+        data: { orderId: order.id, orderType: order.type },
       });
+    }
+    else if (order.destinationMode === destination_mode.SHIFFA_LAB && order.destinationClinicId) {
+      // A doctor's request sent to a partner lab: tell the lab's team.
+      const staff: Array<{ user_id: string }> = await this.orderRepo
+        .query(
+          `SELECT DISTINCT user_id FROM clinic_staff WHERE clinic_id = $1 AND status = 'ACTIVE'
+           UNION SELECT user_id FROM facility_ownership WHERE clinic_id = $1 AND is_active = true
+           LIMIT 50`,
+          [order.destinationClinicId],
+        )
+        .catch(() => []);
+      const recipientIds = staff.map((s) => s.user_id).filter(Boolean);
+      if (recipientIds.length) {
+        this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
+          eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
+          orderId: order.id,
+          accessionNumber: order.accessionNumber,
+          orderType: order.type,
+          patientId: order.patientId,
+          requesterId: order.requesterId,
+          destinationClinicId: order.destinationClinicId,
+          recipientIds,
+          channels: [NotificationChannel.IN_APP],
+          context: {
+            orderDescription: `Nouvelle demande d'analyses : ${order.accessionNumber}`,
+            priority: order.priority,
+          },
+          data: { orderId: order.id, orderType: order.type },
+        });
+      }
     }
     // EXTERNAL orders don't send notifications — they generate a QR paper order
   }
@@ -1791,7 +1858,7 @@ export class OrdersService implements OnModuleInit {
       context: {
         orderDescription: `Order ${order.accessionNumber} is now ${order.status}`,
       },
-      data: { orderId: order.id, newStatus: order.status },
+      data: { orderId: order.id, orderType: order.type, newStatus: order.status },
     });
   }
 

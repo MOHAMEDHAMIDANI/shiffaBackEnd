@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Body,
   Controller,
@@ -89,12 +90,14 @@ export class PrescriptionController {
   @Get('my-prescriptions')
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @Roles(role_type.USER, role_type.PATIENT)
+  @ActingPatientAware('VIEW')
   getMyPrescriptions(
     @Req() req: Request,
     @Query() filters: FilterPrescriptionDto,
+    @ActingPatientId() actingPatientId?: string,
   ) {
     return this.prescriptionService.getPrescriptionsByPatient(
-      req.user.sub,
+      actingPatientId ?? req.user.sub,
       filters,
     );
   }

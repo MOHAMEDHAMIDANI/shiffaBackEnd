@@ -260,8 +260,10 @@ export class ImagingStudyService {
   // ─── Patient ─────────────────────────────────────────────────────────────
 
   /** The patient's own studies: images once the report is signed (or no report expected). */
-  async listMine(userId: string) {
-    const patients = await this.patientRepo.find({ where: { userId }, select: ['id'] });
+  async listMine(userId: string, actingPatientId?: string) {
+    const patients = actingPatientId
+      ? [{ id: actingPatientId }]
+      : await this.patientRepo.find({ where: { userId }, select: ['id'] });
     if (!patients.length) return [];
     return this.query(
       `s.patient_id = ANY($1::uuid[]) AND s.shared_with_patient = true
