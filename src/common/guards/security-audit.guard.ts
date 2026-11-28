@@ -9,6 +9,8 @@ import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
 import { PATIENT_ACCESS_KEY } from 'src/patient/patient-access.guard';
 import { CLINIC_ACCESS_KEY } from 'src/patient/clinic-access.guard';
 import { ROLES_KEY } from 'src/common/decorators/roles.decorator';
+import { ACTING_PATIENT_KEY } from 'src/patient/acting-patient/acting-patient.decorator';
+import { FACILITY_SCOPED_KEY } from 'src/common/decorators/facility-scoped.decorator';
 import { PHARMACY_PERMISSIONS_KEY } from 'src/pharmacy/common/pharmacy-access.guard';
 
 /**
@@ -70,7 +72,13 @@ export class SecurityAuditGuard implements CanActivate {
       controller,
     ]);
 
-    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action || pharmacyPermissions);
+    // Self / family-scoped patient routes: ActingPatientGuard resolves the patient (own record
+    // or an ACTIVE family link with the declared level) before the handler runs.
+    const actingPatient = this.reflector.getAllAndOverride(ACTING_PATIENT_KEY, [handler, controller]);
+
+    const facilityScoped = this.reflector.getAllAndOverride(FACILITY_SCOPED_KEY, [handler, controller]);
+
+    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action || pharmacyPermissions || actingPatient || facilityScoped);
 
     if (!hasExplicitAuth) {
       const request = context.switchToHttp().getRequest();

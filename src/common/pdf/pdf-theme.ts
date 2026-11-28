@@ -898,8 +898,10 @@ export function drawQrBlock(
   anchorY: number,
   caption = 'Vérifiable en ligne',
   qrSize = 50,
+  /** Left edge (default: the page margin); lets two QR codes sit side by side. */
+  x?: number,
 ): void {
-  const { margin } = layout;
+  const margin = x ?? layout.margin;
   // The QR sits beside other content (stamp boxes, footer): drawing it must
   // never move the layout cursor, or the following blocks get pushed down —
   // sometimes onto an extra, almost empty page.
