@@ -1,3 +1,4 @@
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -12,6 +13,7 @@ import { CountDto, CreateInventoryDto, InventoryExportDto, InventoryLinesQueryDt
 @Controller('pharmacy/inventory')
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.PHARMACY_INVENTORY)
+@RequireFeature('inventory')
 export class InventoryController {
   constructor(private readonly service: InventoryService) {}
 

@@ -68,6 +68,7 @@ import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { CsrfController } from './common/middleware/csrf.middleware';
 import { APP_GUARD } from '@nestjs/core';
 import { ScopeGuard } from './common/scope/scope.guard';
+import { ActingPatientGuard, ActingPatientModule } from './patient/acting-patient';
 import { ScopeResolver } from './common/scope/scope-resolver.service';
 import { PatientAccessService } from './patient/patient-access.service';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -108,6 +109,12 @@ import { MedicationReminderModule } from './medication_reminder/medication-remin
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
 import { OrdersModule } from './orders/orders.module';
+import { ProgramModule } from './programs/program.module';
+import { BookletModule } from './booklet/booklet.module';
+import { FamilyModule } from './family/family.module';
+import { ExternalResultModule } from './external_result/external-result.module';
+import { LabModule } from './lab/lab.module';
+import { OrderPlaceModule } from './order_place/order-place.module';
 
 @Module({
   imports: [
@@ -227,6 +234,13 @@ import { OrdersModule } from './orders/orders.module';
     RadiologyBookingModule,
     ImagingStudyModule,
     WorkingHoursModule,
+    ActingPatientModule,
+    LabModule,
+    OrderPlaceModule,
+    ExternalResultModule,
+    FamilyModule,
+    BookletModule,
+    ProgramModule,
   ],
   controllers: [CsrfController],
   providers: [
@@ -259,6 +273,11 @@ import { OrdersModule } from './orders/orders.module';
       // Facility / branch scoping for routes annotated with @Scope(...)
       provide: APP_GUARD,
       useClass: ScopeGuard,
+    },
+    {
+      // x-acting-patient-id: act for a family member on @ActingPatientAware routes
+      provide: APP_GUARD,
+      useClass: ActingPatientGuard,
     },
     ScopeResolver,
     PatientAccessService,

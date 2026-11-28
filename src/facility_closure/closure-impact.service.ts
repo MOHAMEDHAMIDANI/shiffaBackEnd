@@ -120,9 +120,10 @@ export class ClosureImpactService {
       ticketWhere = `qs.service_id = $3`;
     } else {
       const ids = await this.facilityIds(scope.clinicId, scope.branchId);
-      params.push(ids, scope.branchId ?? null);
+      params.push(ids);
       // with a branch: the branch itself + internal facilities placed in it (they have their own branches)
       if (scope.branchId) {
+        params.push(scope.branchId);
         apptWhere = `(COALESCE(s.branch_id, d.branch_id) = $4
                       OR (COALESCE(s.clinic_id, d.clinic_id, a.clinic_id) = ANY($3)
                           AND COALESCE(s.clinic_id, d.clinic_id, a.clinic_id) <> $5))`;

@@ -775,13 +775,18 @@ export class AuthService implements OnModuleInit {
            FROM doctor_branch_associations dba
            JOIN clinic_branch cb ON cb.id = dba.branch_id
            JOIN clinic c ON c.id = cb.clinic_id
-           WHERE dba.doctor_id = $1`,
+           WHERE dba.doctor_id = $1 AND dba."isActive" = true`,
           [doctorEntity.id],
         );
         const doctorClinicsSeen = new Set<string>();
         doctorBranchAssocs.forEach((row: any) => {
           if (!doctorClinicsSeen.has(row.clinic_id)) {
             doctorClinicsSeen.add(row.clinic_id);
+            // Owner of this imaging center / lab and also its doctor: one context (the owner's).
+            const ownerCtx = contexts.find(
+              (c) => c.facilityId === row.clinic_id && ['RADIOLOGY_OWNER', 'LAB_OWNER'].includes(c.role),
+            );
+            if (ownerCtx) return;
             contexts.push({
               facilityId: row.clinic_id,
               facilityType: row.facility_type ?? 'CLINIC',
@@ -805,7 +810,12 @@ export class AuthService implements OnModuleInit {
         new Set(uniqueContexts.map((c: any) => c.role)),
       );
 
-      if (uniqueRoles.length > 1) {
+      // Several portals (e.g. doctor at a clinic and radiologist at an imaging center): the
+      // user chooses, never "whichever context came first".
+      const uniquePortals = Array.from(
+        new Set(uniqueContexts.map((c: any) => `${c.role}:${c.facilityType ?? 'CLINIC'}`)),
+      );
+      if (uniqueRoles.length > 1 || uniquePortals.length > 1) {
         // Issue base token without context, frontend must call /select-context
         const accessToken = this.jwtService.sign(payload, {
           secret: this.configService.get<string>('ACCESS_TOKEN_SECRET'),
@@ -1308,12 +1318,14 @@ export class AuthService implements OnModuleInit {
   }
 
   private async getClinicSubscriptionData(clinicId: string) {
-    const subscription = await this.dataSource
-      .getRepository(ClinicSubscriptionEntity)
-      .findOne({
-        where: { clinicId },
+    const repo = this.dataSource.getRepository(ClinicSubscriptionEntity);
+    // A department works under its parent facility's subscription.
+    const subscription =
+      (await repo.findOne({ where: { clinicId }, relations: ['plan'] })) ??
+      (await repo.findOne({
+        where: { clinicId: await this.subscriptionService.billingRootOf(clinicId) },
         relations: ['plan'],
-      });
+      }));
     const effective = subscription?.plan
       ? await this.subscriptionService
           .resolveEffectivePlan(clinicId, false)

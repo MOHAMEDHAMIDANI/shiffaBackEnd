@@ -60,6 +60,10 @@ export class SubscriptionPlanGuard implements CanActivate {
     if (isPatientAccount && !actsForFacility) {
       return true;
     }
+    // A facility owner / doctor in their personal space acts as a patient: no facility plan applies.
+    if (activeRole === role_type.PATIENT || activeRole === role_type.USER) {
+      return true;
+    }
 
     const subscription = request.subscription;
     if (isPatientAccount && (!subscription || !subscription.plan)) {

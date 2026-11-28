@@ -266,11 +266,39 @@ export class ClinicService {
         }
       }
 
-      // 3. Check subscription plan limits for this facility type
+      // A department is a lab / imaging / pharmacy unit of a top-level facility (no nesting).
+      if (!['LABORATORY', 'PHARMACY', 'RADIOLOGY'].includes(String(dto.facilityType))) {
+        throw new BadRequestException('A department is a laboratory, a radiology unit or a pharmacy');
+      }
+      const [parentRow] = await manager.query(
+        'SELECT parent_clinic_id FROM clinic WHERE id = $1',
+        [parentClinicId],
+      );
+      if (parentRow?.parent_clinic_id) {
+        throw new BadRequestException('A department cannot have its own departments');
+      }
+
+      // 3. Check subscription plan limits for this facility type. The facility's subscription
+      // row is locked so two requests at the same time cannot both pass the limit.
+      await manager.query(
+        'SELECT id FROM clinic_subscription WHERE clinic_id = $1 FOR UPDATE',
+        [parentClinicId],
+      );
       const subscription = await manager.findOne(ClinicSubscriptionEntity, {
         where: { clinicId: parentClinicId },
         relations: ['plan'],
       });
+      if (!subscription?.plan) {
+        throw new ForbiddenException('Your facility has no subscription: a department uses the facility plan');
+      }
+      const base = subscription.endDate ?? subscription.trialEndsAt;
+      const graceEnd = base ? new Date(new Date(base).getTime() + (subscription.gracePeriodDays ?? 7) * 86400000) : null;
+      if (
+        !['ACTIVE', 'TRIAL', 'GRACE'].includes(String(subscription.status)) ||
+        (graceEnd && graceEnd.getTime() < Date.now())
+      ) {
+        throw new ForbiddenException('Your subscription has expired. Please renew to add a department.');
+      }
 
       if (subscription?.plan) {
         // Base plan + this facility's custom terms (clinic_plan_override)
@@ -291,10 +319,10 @@ export class ClinicService {
 
         if (limit !== undefined) {
           const existing = await manager.count(ClinicEntity, {
+            // Inactive departments count too: they can be switched back on at any time.
             where: {
               parentClinicId,
               facilityType: dto.facilityType as any,
-              isActive: true,
             },
           });
 
@@ -490,7 +518,7 @@ export class ClinicService {
       const doctorBranchAssociations = await this.dataSource
         .getRepository(DoctorBranchAssociationEntity)
         .find({
-          where: { doctorId: doctorEntity.id },
+          where: { doctorId: doctorEntity.id, isActive: true },
           relations: ['branch', 'branch.clinic'],
         });
 
@@ -513,6 +541,15 @@ export class ClinicService {
       });
 
       clinicBranchMap.forEach(({ clinic, branches }, clinicId) => {
+        // An owner who is also the radiologist / biologist of his own imaging center or lab
+        // keeps ONE context, the owner's (full rights, and he signs as the facility doctor).
+        // At a clinic the owner and doctor portals differ, so both contexts stay.
+        const ownerCtx = contexts.find((c) => c.isOwner && c.facilityId === clinicId);
+        if (ownerCtx && ['RADIOLOGY', 'LABORATORY'].includes(clinic?.facilityType)) {
+          ownerCtx.isAlsoDoctor = true;
+          ownerCtx.doctorId = doctorEntity.id;
+          return;
+        }
         contexts.push({
           facilityId: clinicId,
           facilityType: clinic?.facilityType ?? 'CLINIC',
@@ -983,13 +1020,21 @@ export class ClinicService {
   }
 
   async findOneById(id: string, request: Request): Promise<ClinicEntity> {
-    const clinic_owner = await this.clinicOwnerRepository.findOneById(
-      request.user.sub,
+    // Same memberships as the context switcher: owned facility (FacilityOwnership or legacy
+    // clinic_owner), a department of an owned facility, or a facility where the user is staff.
+    const clinic = await this.dataSource.getRepository(ClinicEntity).findOne({
+      where: { id },
+      relations: ['branches', 'subscription', 'subscription.plan'],
+    });
+    if (!clinic) throw new NotFoundException('Clinic not found');
+    const contexts = await this.getMyContexts(request.user.sub);
+    const allowed = contexts.some(
+      (c) =>
+        c.facilityId === id ||
+        (c.isOwner && clinic.parentClinicId && c.facilityId === clinic.parentClinicId),
     );
-    if (!clinic_owner) {
-      throw new Error('Clinic owner not found');
-    }
-    return this.clinicRepository.findOneById(id, clinic_owner.id);
+    if (!allowed) throw new NotFoundException('Clinic not found');
+    return clinic;
   }
 
   /**

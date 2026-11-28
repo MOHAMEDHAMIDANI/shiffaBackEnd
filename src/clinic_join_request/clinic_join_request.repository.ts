@@ -14,6 +14,11 @@ export class ClinicJoinRequestRepository {
     private readonly repository: Repository<ClinicJoinRequestEntity>,
   ) {}
 
+  /** Raw read-only query (ownership checks that span several tables). */
+  query(sql: string, params: any[]): Promise<any[]> {
+    return this.repository.query(sql, params);
+  }
+
   async create(
     dto: CreateClinicJoinRequestDto,
     requestedById: string,

@@ -1,3 +1,4 @@
+import { AdminAuditInterceptor } from 'src/admin/audit/admin-audit.interceptor';
 import {
   BadRequestException,
   Controller,
@@ -103,6 +104,7 @@ export class SubscriptionController {
   @Get('plans/all')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] List all plans including inactive ones' })
   getAllPlans() {
     return this.planService.listAllPlans();
@@ -117,6 +119,7 @@ export class SubscriptionController {
   @Post('plans')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Create a new subscription plan' })
   createPlan(@Body() dto: CreatePlanDto) {
     return this.planService.createPlan(dto);
@@ -125,6 +128,7 @@ export class SubscriptionController {
   @Patch('plans/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Update a subscription plan' })
   updatePlan(@Param('id') id: string, @Body() dto: UpdatePlanDto) {
     return this.planService.updatePlan(id, dto);
@@ -133,6 +137,7 @@ export class SubscriptionController {
   @Delete('plans/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({
     summary: '[Admin] Soft-delete or remove a subscription plan',
   })
@@ -145,6 +150,7 @@ export class SubscriptionController {
   @Post('clinic-overrides')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Create a clinic-specific plan override' })
   createClinicOverride(@Body() dto: CreateClinicOverrideDto) {
     return this.planService.createClinicOverride(dto);
@@ -153,6 +159,7 @@ export class SubscriptionController {
   @Get('clinic-overrides/detail/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Get a single override by ID' })
   getOverrideById(@Param('id') id: string) {
     return this.planService.getOverrideById(id);
@@ -161,6 +168,7 @@ export class SubscriptionController {
   @Get('clinic-overrides/:clinicId')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] List all overrides for a clinic' })
   getClinicOverrides(@Param('clinicId') clinicId: string) {
     return this.planService.getClinicOverrides(clinicId);
@@ -169,6 +177,7 @@ export class SubscriptionController {
   @Patch('clinic-overrides/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Update a clinic plan override' })
   updateClinicOverride(
     @Param('id') id: string,
@@ -180,6 +189,7 @@ export class SubscriptionController {
   @Delete('clinic-overrides/:id')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({
     summary: '[Admin] Remove a clinic plan override (reverts to base plan)',
   })
@@ -211,6 +221,7 @@ export class SubscriptionController {
   @Post('mark-paid/:clinicId')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({
     summary: '[Admin] Mark a clinic subscription as paid for one year',
   })
@@ -224,6 +235,7 @@ export class SubscriptionController {
   @Post('assign-plan/:clinicId/:planId')
   @UseGuards(RolesGuard)
   @Roles(role_type.ADMIN)
+  @UseInterceptors(AdminAuditInterceptor)
   @ApiOperation({ summary: '[Admin] Assign a specific plan to a clinic' })
   assignPlan(
     @Param('clinicId') clinicId: string,

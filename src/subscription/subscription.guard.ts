@@ -4,7 +4,9 @@ import {
   Injectable,
   HttpException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { Reflector } from '@nestjs/core';
 import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
 import { IS_PUBLIC_KEY } from 'src/common/decorators/public.decorator';
@@ -17,7 +19,35 @@ export class SubscriptionGuard implements CanActivate {
   constructor(
     private readonly lifecycleService: SubscriptionLifecycleService,
     private readonly reflector: Reflector,
+    // Provided where the guard runs globally (AppModule).
+    @Optional() private readonly access?: PatientAccessService,
   ) {}
+
+  /**
+   * The facility whose subscription applies. An id named in the request (params, query, body,
+   * x-clinic-id) only counts when the caller works there: a request that references another
+   * facility, or tries to borrow another facility's active plan, is judged on the caller's own
+   * facility (JWT active facility). A department resolves to its parent's subscription.
+   */
+  private async resolveContext(request: any) {
+    const ids = this.resolveIds(request);
+    const header = request?.headers?.['x-clinic-id'];
+    if (!ids.clinicId && typeof header === 'string' && header.trim()) ids.clinicId = header.trim();
+    const named = !!(ids.clinicId || ids.branchId || ids.doctorId);
+    let res = await this.lifecycleService.resolveClinicIdAndSubscription(
+      ids.clinicId,
+      ids.branchId,
+      ids.doctorId,
+      request.user,
+    );
+    if (named && res.clinicId && this.access && request.user?.sub) {
+      const mine = await this.access.canAccessClinic(request.user, res.clinicId).catch(() => false);
+      if (!mine) {
+        res = await this.lifecycleService.resolveClinicIdAndSubscription(null, null, null, request.user);
+      }
+    }
+    return res;
+  }
 
   private resolveIds(request: any): {
     clinicId: string | null;
@@ -67,7 +97,8 @@ export class SubscriptionGuard implements CanActivate {
     if (skip) return true;
 
     const request = context.switchToHttp().getRequest();
-    const userRole = request?.user?.role;
+    // The role of the workspace in use: a staff member whose account role is USER works as staff.
+    const userRole = request?.user?.activeRole ?? request?.user?.role;
 
     // Patients, regular users, and platform admins do not pay clinic SaaS subscriptions.
     const isExemptRole =
@@ -89,6 +120,7 @@ export class SubscriptionGuard implements CanActivate {
           doctorId: providedDoctorId,
         } = this.resolveIds(request);
 
+        // Context only (never blocks): the facility the patient is dealing with.
         const { clinicId, subscription } =
           await this.lifecycleService.resolveClinicIdAndSubscription(
             providedClinicId,
@@ -109,19 +141,7 @@ export class SubscriptionGuard implements CanActivate {
     // All clinic facility staff roles (including PHARMACY_OWNER, LAB_OWNER, RADIOLOGY_OWNER)
     // now go through subscription resolution. Each facility type has its own plan.
 
-    const {
-      clinicId: providedClinicId,
-      branchId: providedBranchId,
-      doctorId: providedDoctorId,
-    } = this.resolveIds(request);
-
-    const { clinicId, subscription } =
-      await this.lifecycleService.resolveClinicIdAndSubscription(
-        providedClinicId,
-        providedBranchId,
-        providedDoctorId,
-        request.user,
-      );
+    const { clinicId, subscription } = await this.resolveContext(request);
 
     if (!clinicId) return true;
 

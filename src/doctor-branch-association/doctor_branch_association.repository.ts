@@ -43,6 +43,22 @@ export class DoctorBranchAssociationRepository {
     });
   }
 
+  /**
+   * Link a doctor to one more branch without touching his other links: reactivates an old
+   * (inactive) row for that branch, else creates one. Returns true when something changed.
+   */
+  async ensureActiveLink(doctorId: string, branchId: string): Promise<boolean> {
+    const row = await this.repository.findOne({ where: { doctorId, branchId } });
+    if (row) {
+      if (row.isActive) return false;
+      row.isActive = true;
+      await this.repository.save(row);
+      return true;
+    }
+    await this.create({ doctorId, branchId, associationType: 'PART_TIME' });
+    return true;
+  }
+
   async createAssociation(
     data: Partial<DoctorBranchAssociationEntity>,
   ): Promise<DoctorBranchAssociationEntity> {

@@ -40,6 +40,7 @@ import { PatientAccessService } from 'src/patient/patient-access.service';
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(
   role_type.CLINIC_OWNER,
+  role_type.HOSPITAL_OWNER,
   role_type.PHARMACY_OWNER,
   role_type.LAB_OWNER,
   role_type.RADIOLOGY_OWNER,

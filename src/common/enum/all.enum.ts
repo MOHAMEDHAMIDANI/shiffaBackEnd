@@ -901,6 +901,8 @@ export enum destination_mode {
   EXTERNAL = 'EXTERNAL',
   PATIENT = 'PATIENT',
   SHIFFA_RADIOLOGY = 'SHIFFA_RADIOLOGY',
+  /** Lab order sent to a partner Shiffa laboratory. */
+  SHIFFA_LAB = 'SHIFFA_LAB',
   PAPER_REFERRAL = 'PAPER_REFERRAL',
 }
 

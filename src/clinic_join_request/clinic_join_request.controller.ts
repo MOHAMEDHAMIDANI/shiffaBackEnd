@@ -32,7 +32,7 @@ export class ClinicJoinRequestController {
    */
   @Post()
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER) // radiology centers link radiologist doctors
+  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
   async createRequest(
     @Body() dto: CreateClinicJoinRequestDto,
     @Req() req: Request,
@@ -53,7 +53,7 @@ export class ClinicJoinRequestController {
    */
   @Get('sent')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER) // radiology centers link radiologist doctors
+  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
   async getSentRequests(
     @Req() req: Request,
     @Query('status') status?: JoinRequestStatus,
@@ -73,7 +73,7 @@ export class ClinicJoinRequestController {
    */
   @Delete(':id')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER) // radiology centers link radiologist doctors
+  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
   async cancelRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,

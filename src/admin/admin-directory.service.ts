@@ -174,12 +174,19 @@ export class AdminDirectoryService {
       pageSize: 50,
     });
 
+    // A department has no plan of its own: it uses its facility's (shown, edited there).
+    const [parent] = await this.dataSource.query(
+      `SELECT p.id, p.name FROM clinic c JOIN clinic p ON p.id = c.parent_clinic_id WHERE c.id = $1`,
+      [id],
+    );
+
     return {
       ...facility,
       branches,
       doctors,
       departments,
       stats,
+      inheritsFrom: parent ? { id: parent.id, name: parent.name } : null,
       subscription,
       effectivePlan,
       overrides,

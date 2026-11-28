@@ -72,7 +72,7 @@ export class DoctorService {
     // --- Subscription Limit Check ---
     const clinicId = ownerContext.branchToClinic.get(primaryBranchId);
     if (clinicId) {
-      const sub = await this.subscriptionService.getSubscription(clinicId);
+      const sub = await this.subscriptionService.getSubscription(await this.billingRoot(clinicId));
       if (
         !sub ||
         ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
@@ -86,7 +86,7 @@ export class DoctorService {
       const existingDoctors = await this.findByClinic(clinicId);
       // Base plan + this facility's custom terms (clinic_plan_override)
       const effective = await this.subscriptionService
-        .resolveEffectivePlan(clinicId)
+        .resolveEffectivePlan(await this.billingRoot(clinicId))
         .catch(() => null);
       const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
@@ -165,6 +165,15 @@ export class DoctorService {
     return doctor;
   }
 
+  /**
+   * The facility whose subscription covers this one: an internal department (lab, radiology
+   * unit of a clinic) runs under its parent's plan.
+   */
+  private async billingRoot(clinicId: string): Promise<string> {
+    const [row] = await this.dataSource.query(`SELECT COALESCE(parent_clinic_id, id) AS root FROM clinic WHERE id = $1`, [clinicId]);
+    return row?.root ?? clinicId;
+  }
+
   async registerSelf(
     userId: string,
     dto: RegisterSelfAsDoctorDto,
@@ -177,10 +186,17 @@ export class DoctorService {
       ownerContext,
     );
 
+    // Already a doctor (e.g. at his clinic) and now also working at his radiology center or
+    // lab: same doctor account, one more facility. His other facilities are never touched.
+    const existingDoctor = await this.DoctorRepository.findByUserId(userId);
+    if (existingDoctor) {
+      return this.addFacilitiesToDoctor(existingDoctor, [primaryBranchId, ...branchIds], ownerContext, userId);
+    }
+
     // --- Subscription Limit Check ---
     const clinicId = ownerContext.branchToClinic.get(primaryBranchId);
     if (clinicId) {
-      const sub = await this.subscriptionService.getSubscription(clinicId);
+      const sub = await this.subscriptionService.getSubscription(await this.billingRoot(clinicId));
       if (
         !sub ||
         ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(
@@ -194,7 +210,7 @@ export class DoctorService {
       const existingDoctors = await this.findByClinic(clinicId);
       // Base plan + this facility's custom terms (clinic_plan_override)
       const effective = await this.subscriptionService
-        .resolveEffectivePlan(clinicId)
+        .resolveEffectivePlan(await this.billingRoot(clinicId))
         .catch(() => null);
       const doctorLimit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
       if (existingDoctors.length >= doctorLimit) {
@@ -209,19 +225,6 @@ export class DoctorService {
     const existingUser = await this.userRepository.findOneById(userId);
     if (!existingUser) {
       throw new NotFoundException('User not found');
-    }
-
-    // Ensure user is not already a doctor
-    try {
-      const existingDoctor =
-        await this.DoctorRepository.findOneByUserId(userId);
-      if (existingDoctor) {
-        throw new BadRequestException(
-          'You are already registered as a doctor.',
-        );
-      }
-    } catch (e) {
-      // DoctorRepository throws NotFoundException if not found, which is expected here.
     }
 
     const doctorPayload = {
@@ -256,6 +259,52 @@ export class DoctorService {
     }
 
     return doctor;
+  }
+
+  /** Link an existing doctor to more branches of facilities the caller owns (plan limits apply). */
+  private async addFacilitiesToDoctor(
+    doctor: DoctorEntity,
+    branchIds: string[],
+    ownerContext: Awaited<ReturnType<DoctorService['resolveOwnerContext']>>,
+    userId: string,
+  ): Promise<DoctorEntity> {
+    const wanted = [...new Set(branchIds.filter(Boolean))];
+    for (const branchId of wanted) {
+      if (!ownerContext.branchToClinic.has(branchId)) {
+        throw new ForbiddenException('This branch is not one of your facilities');
+      }
+    }
+    const activeBranches = new Set((doctor.associations ?? []).filter((a: any) => a.isActive).map((a: any) => a.branchId));
+    const activeClinics = new Set((doctor.associations ?? []).filter((a: any) => a.isActive).map((a: any) => a.branch?.clinicId ?? a.branch?.clinic?.id));
+    // Plan check only for facilities he is not part of yet.
+    for (const clinicId of new Set(wanted.map((b) => ownerContext.branchToClinic.get(b)!))) {
+      if (activeClinics.has(clinicId)) continue;
+      const sub = await this.subscriptionService.getSubscription(await this.billingRoot(clinicId));
+      if (!sub || ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL].includes(sub.status)) {
+        throw new ForbiddenException('An active subscription is required to add doctors.');
+      }
+      const effective = await this.subscriptionService.resolveEffectivePlan(await this.billingRoot(clinicId)).catch(() => null);
+      const limit = effective?.maxDoctors ?? sub.plan?.maxDoctors ?? 1;
+      if ((await this.findByClinic(clinicId)).length >= limit) {
+        throw new ForbiddenException(
+          `Limit reached: Your current plan (${sub.plan?.name || 'N/A'}) allows a maximum of ${limit} doctors Clinic-wide.`,
+        );
+      }
+    }
+    let changed = false;
+    for (const branchId of wanted) {
+      if (activeBranches.has(branchId)) continue;
+      changed = (await this.doctorBranchAssociationRepository.ensureActiveLink(doctor.id, branchId)) || changed;
+    }
+    if (changed) {
+      this.eventEmitter.emit('doctor.updated', { doctorId: doctor.id, ownerId: userId });
+      try {
+        await this.searchIndexer.reindexDoctorById(doctor.id);
+      } catch (err) {
+        this.logger.error(`Failed to index doctor ${doctor.id}`, err);
+      }
+    }
+    return this.DoctorRepository.findOne(doctor.id);
   }
 
   async findAll(): Promise<DoctorEntity[]> {
@@ -467,11 +516,15 @@ export class DoctorService {
       throw new NotFoundException('Doctor not found or inactive');
     const fullName = `${u.firstName} ${u.lastName}`;
 
-    const branches: PublicDoctorBranchDto[] = (doctor.associations ?? [])
-      .filter((a) => a.isActive && a.branch)
-      .map((a) => this.mapAssociation(a));
-    const primaryCity =
-      doctor.primaryBranch?.wilaya ?? doctor.primaryBranch?.commune ?? null;
+    // Only places where patients book him: his work as radiologist / biologist in an imaging
+    // center or a lab is not an appointment place.
+    const bookable = (doctor.associations ?? []).filter(
+      (a) => a.isActive && a.branch && !['RADIOLOGY', 'LABORATORY', 'PHARMACY'].includes((a.branch as any).clinic?.facilityType),
+    );
+    const branches: PublicDoctorBranchDto[] = bookable.map((a) => this.mapAssociation(a));
+    const bookableIds = new Set(bookable.map((a) => a.branchId));
+    const cityBranch = bookableIds.has(doctor.primaryBranchId as any) ? doctor.primaryBranch : bookable[0]?.branch;
+    const primaryCity = cityBranch?.wilaya ?? cityBranch?.commune ?? null;
 
     // Fetch reviews
     const reviews = await this.ratingRepository.findByDoctor(doctor.id);
@@ -493,10 +546,9 @@ export class DoctorService {
       profileImageUrl: doctor.user.profileImageUrl ?? null,
       primaryBranchCity: primaryCity,
       branches,
-      availability:
-        await this.doctorAvailabilityRepository.findSchedulesForDoctor(
-          doctor.id,
-        ),
+      availability: (
+        await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id)
+      ).filter((x: any) => !x.branchId || bookableIds.has(x.branchId)),
       reviews: reviews.map((r) => ({
         rating: r.rating,
         comment: r.comment,
@@ -677,16 +729,31 @@ export class DoctorService {
     }
 
     const owner = await this.clinicOwnerRepository.findOneById(user.id);
-    if (owner?.clinics?.length) {
+    // Facilities owned through facility_ownership (labs, radiology centers, hospitals) and the
+    // internal departments of owned facilities (they have no legacy owner row).
+    const extra: Array<{ clinic_id: string; branch_id: string }> = await this.dataSource.query(
+      `SELECT c.id AS clinic_id, b.id AS branch_id
+         FROM clinic c
+         JOIN clinic_branch b ON b.clinic_id = c.id
+        WHERE c.id IN (SELECT clinic_id FROM facility_ownership WHERE user_id = $1 AND is_active)
+           OR c.parent_clinic_id IN (SELECT clinic_id FROM facility_ownership WHERE user_id = $1 AND is_active)
+           OR c.parent_clinic_id IN (SELECT id FROM clinic WHERE owner_id = $2)`,
+      [user.id, owner?.id ?? null],
+    );
+    if (owner?.clinics?.length || extra.length) {
       const clinicIds = new Set<string>();
       const branchToClinic = new Map<string, string>();
-      owner.clinics.forEach((clinic) => {
+      (owner?.clinics ?? []).forEach((clinic) => {
         clinicIds.add(clinic.id);
         clinic.branches?.forEach((branch) => {
           branchToClinic.set(branch.id, clinic.id);
         });
       });
-      return { owner, clinicIds, branchToClinic };
+      for (const row of extra) {
+        clinicIds.add(row.clinic_id);
+        branchToClinic.set(row.branch_id, row.clinic_id);
+      }
+      return { owner: owner ?? ({ userId: user.id } as any), clinicIds, branchToClinic };
     }
 
     // Try resolving as clinic staff

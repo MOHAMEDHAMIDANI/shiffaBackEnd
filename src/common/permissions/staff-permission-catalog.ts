@@ -69,12 +69,12 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
   },
   {
     permission: staff_permission.MANAGE_LAB_ORDERS,
-    requiredFeature: null,
+    requiredFeature: 'lis_requests',
     labelKey: 'manage_lab_orders',
   },
   {
     permission: staff_permission.UPDATE_LAB_RESULTS,
-    requiredFeature: null,
+    requiredFeature: 'lis_results',
     labelKey: 'update_lab_results',
   },
   {
@@ -94,22 +94,22 @@ export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
   },
   {
     permission: staff_permission.MANAGE_IMAGING_ORDERS,
-    requiredFeature: null,
+    requiredFeature: 'radiology_requests',
     labelKey: 'manage_imaging_orders',
   },
   {
     permission: staff_permission.UPLOAD_IMAGING_RESULTS,
-    requiredFeature: null,
+    requiredFeature: 'radiology_worklist',
     labelKey: 'upload_imaging_results',
   },
   {
     permission: staff_permission.PERFORM_IMAGING,
-    requiredFeature: null,
+    requiredFeature: 'radiology_worklist',
     labelKey: 'perform_imaging',
   },
   {
     permission: staff_permission.REPORT_IMAGING,
-    requiredFeature: null,
+    requiredFeature: 'radiology_reports',
     labelKey: 'report_imaging',
   },
   {
@@ -239,7 +239,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, staff_permission[]> = {
     staff_permission.VIEW_MEDICAL_RECORDS,
     staff_permission.EDIT_MEDICAL_RECORDS,
   ],
+  // Lab: the technician receives requests, collects tubes, enters results
+  // and validates them technically; only a linked doctor (biologist) signs.
   [staff_role_type.LAB_TECHNICIAN]: [
+    staff_permission.MANAGE_LAB_ORDERS,
+    staff_permission.UPDATE_LAB_RESULTS,
+    staff_permission.MANAGE_QUEUE,
     staff_permission.VIEW_MEDICAL_RECORDS,
     staff_permission.EDIT_MEDICAL_RECORDS,
   ],

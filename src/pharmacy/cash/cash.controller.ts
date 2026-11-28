@@ -1,3 +1,4 @@
+import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsIn, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
@@ -41,6 +42,7 @@ class SessionQueryDto {
 @Controller('pharmacy/cash')
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.PHARMACY_CASH)
+@RequireFeature('pharmacy_cash')
 export class CashController {
   constructor(private readonly cash: CashService) {}
 

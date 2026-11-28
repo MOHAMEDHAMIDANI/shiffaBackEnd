@@ -55,7 +55,7 @@ export class DoctorController {
   }
 
   @Post('register-self')
-  @Roles(role_type.CLINIC_OWNER) // Available only to clinic owners
+  @Roles(role_type.CLINIC_OWNER, role_type.HOSPITAL_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER) // owners adding themselves (also as radiologist / biologist)
   registerSelf(@Req() req: Request, @Body() dto: RegisterSelfAsDoctorDto) {
     const userId = req.user?.sub;
     return this.service.registerSelf(userId, dto);
@@ -89,7 +89,15 @@ export class DoctorController {
   @Roles(role_type.DOCTOR)
   async findMyBranches(@Req() req: Request) {
     const userId = req.user?.sub;
-    return this.service.findOne(userId);
+    const doctor: any = await this.service.findOne(userId);
+    // The clinic doctor portal only offers clinics / hospitals: his radiology center or lab
+    // links are used from their own portals.
+    if (doctor?.associations) {
+      doctor.associations = doctor.associations.filter(
+        (a: any) => !['RADIOLOGY', 'LABORATORY', 'PHARMACY'].includes(a.branch?.clinic?.facilityType),
+      );
+    }
+    return doctor;
   }
 
   @Public()
