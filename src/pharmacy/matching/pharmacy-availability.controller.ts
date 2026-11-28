@@ -65,6 +65,8 @@ export class PharmacyAvailabilityController {
       covered: hit?.covered ?? [],
       missing: hit ? hit.missing : names,
       stockConfidence: hit?.stockConfidence ?? null,
+      // Per medicine: the product found and its price (null when the pharmacy hides prices).
+      items: ((hit as any)?.items ?? []).map((i: any) => ({ key: i.key, covered: i.covered, productName: i.productName, unitPrice: i.unitPrice })),
     };
   }
 

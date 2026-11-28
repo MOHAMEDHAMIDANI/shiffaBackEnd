@@ -1,3 +1,4 @@
+import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { RadiologyExamEntity } from './entity/radiology_exam.entity';
@@ -24,10 +25,11 @@ import { RadiologyBookingController, RadiologyDepartmentController } from './rad
     BillingModule,
     OrdersModule,
     forwardRef(() => PatientModule),
+    PatientResolverModule,
     ClinicQueueModule,
   ],
   controllers: [RadiologyDepartmentController, RadiologyBookingController],
   providers: [RadiologyBookingService, RadiologyBillingService, RadiologyAnalyticsService],
-  exports: [RadiologyBookingService],
+  exports: [RadiologyBookingService, RadiologyBillingService],
 })
 export class RadiologyBookingModule {}

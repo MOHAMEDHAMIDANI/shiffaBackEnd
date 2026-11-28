@@ -272,7 +272,9 @@ export class SearchService {
       .leftJoinAndSelect('doctor.primaryBranch', 'primaryBranch')
       .leftJoinAndSelect('primaryBranch.clinic', 'clinic')
       .addSelect(['primaryBranch.latitude', 'primaryBranch.longitude'])
-      .where('doctor.isAvailable = :isAvailable', { isAvailable: true });
+      .where('doctor.isAvailable = :isAvailable', { isAvailable: true })
+      // Radiologists / biologists of an imaging center or lab are not booked as doctors.
+      .andWhere("(clinic.id IS NULL OR clinic.facilityType NOT IN ('RADIOLOGY', 'LABORATORY', 'PHARMACY'))");
 
     const searchText = params.doctorName || params.q;
     if (searchText) {
@@ -662,9 +664,10 @@ export class SearchService {
       id: b.id,
       labId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
-      // Public page /<clinicSubdomain>/branches/<pageBranchId> (an internal lab opens its parent's page)
+      // Public page /<clinicSubdomain>/branches/<pageBranchId>: always the lab's own page (its tests
+      // and prices); an internal lab uses its parent's public address in the URL.
       clinicSubdomain: this.pageOf(b).subdomain,
-      pageBranchId: this.pageOf(b).branchId,
+      pageBranchId: b.id,
       isDepartment: this.pageOf(b).isDepartment,
       parentName: (b.clinic as any).parentClinic?.name ?? null,
       type: 'laboratory',
