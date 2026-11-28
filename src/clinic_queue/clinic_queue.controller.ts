@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   BadRequestException,
   Body,
@@ -175,9 +176,14 @@ export class ClinicQueueController {
   // Any signed-in account: every account is also a patient (its own health
   // space), and the ticket is always taken for the caller (see joinOnline).
   @UseGuards(AuthGuard)
-  @ApiOperation({ summary: 'Remote join queue from app (for yourself)' })
-  joinOnline(@Req() req: Request, @Body() dto: OnlineJoinQueueDto) {
-    return this.queueService.joinOnline(dto, req['user'].sub);
+  @ApiOperation({ summary: 'Remote join queue from app (for yourself or a family member)' })
+  @ActingPatientAware('BOOK')
+  joinOnline(
+    @Req() req: Request,
+    @Body() dto: OnlineJoinQueueDto,
+    @ActingPatientId() actingPatientId?: string,
+  ) {
+    return this.queueService.joinOnline(dto, req['user'].sub, actingPatientId);
   }
 
   // check-in endpoint removed — online tickets now join as WAITING directly.
@@ -372,14 +378,18 @@ export class ClinicQueueController {
   @Get('my-ticket')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: "Patient's active ticket(s)" })
-  getMyTickets(@Req() req: Request) {
+  @ActingPatientAware('VIEW')
+  getMyTickets(@Req() req: Request, @ActingPatientId() actingPatientId?: string) {
+    if (actingPatientId) return this.queueService.getMyTickets(actingPatientId, true);
     return this.queueService.getMyTickets(req['user'].sub);
   }
 
   @Get('history')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: "Patient's past/completed tickets" })
-  getTicketHistory(@Req() req: Request) {
+  @ActingPatientAware('VIEW')
+  getTicketHistory(@Req() req: Request, @ActingPatientId() actingPatientId?: string) {
+    if (actingPatientId) return this.queueService.getTicketHistory(actingPatientId, true);
     return this.queueService.getTicketHistory(req['user'].sub);
   }
 

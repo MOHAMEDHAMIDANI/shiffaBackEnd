@@ -1,8 +1,10 @@
-import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { SearchService } from './search.service';
 import { SearchDto } from './dto/search.dto';
 import { SearchDoctorsDto } from './dto/search-doctors.dto';
 import { SearchIndexerService } from './search.indexer.service';
+import { OfferSearchService } from './offer-search.service';
+import { Throttle } from '@nestjs/throttler';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
@@ -13,7 +15,32 @@ export class SearchController {
   constructor(
     private readonly searchService: SearchService,
     private readonly searchIndexerService: SearchIndexerService,
+    private readonly offers: OfferSearchService,
   ) {}
+
+  /** Labs by name or by a test / panel they offer (with price). */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('labs')
+  async searchLabs(@Query('q') q?: string, @Query('wilaya') wilaya?: string, @Query('latitude') latitude?: string, @Query('longitude') longitude?: string) {
+    return this.offers.labs({ q, wilaya, latitude: latitude ? Number(latitude) : undefined, longitude: longitude ? Number(longitude) : undefined });
+  }
+
+  /** One lab's public catalog (its landing page). */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('labs/:clinicId/catalog')
+  async labCatalog(@Param('clinicId', new ParseUUIDPipe()) clinicId: string) {
+    return this.offers.labCatalog(clinicId);
+  }
+
+  /** Imaging centers by name or by an exam they do (with price). */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('radiology')
+  async searchRadiology(@Query('q') q?: string, @Query('wilaya') wilaya?: string, @Query('latitude') latitude?: string, @Query('longitude') longitude?: string) {
+    return this.offers.radiology({ q, wilaya, latitude: latitude ? Number(latitude) : undefined, longitude: longitude ? Number(longitude) : undefined });
+  }
 
   @Public()
   @Get('doctors')

@@ -9,7 +9,7 @@ import { SubscriptionPlanTier } from 'src/common/enum/all.enum';
  *
  * group: where the switch is shown in the admin portal.
  * Keep in sync with the menus: composables/useMenuItems.ts,
- * usePharmacyMenuItems.ts, useRadiologyMenuItems.ts (frontend).
+ * usePharmacyMenuItems.ts, useRadiologyMenuItems.ts, useLabMenuItems.ts (frontend).
  */
 export const PLAN_FEATURES = [
   // Care (clinic / hospital portal)
@@ -44,6 +44,16 @@ export const PLAN_FEATURES = [
   { key: 'radiology_reports', group: 'radiology' },
   { key: 'radiology_templates', group: 'radiology' },
   { key: 'radiology_reading', group: 'radiology' },
+  // Laboratory portal (and the hospital's lab department)
+  { key: 'lis_requests', group: 'laboratory' },
+  { key: 'lis_specimens', group: 'laboratory' },
+  { key: 'lis_worklist', group: 'laboratory' },
+  { key: 'lis_results', group: 'laboratory' },
+  { key: 'lis_reports', group: 'laboratory' },
+  { key: 'lis_catalog', group: 'laboratory' },
+  { key: 'lis_qc', group: 'laboratory' },
+  { key: 'lis_home_sampling', group: 'laboratory' },
+  { key: 'lis_analyzers', group: 'laboratory' },
   // Management (every portal)
   { key: 'staff_management', group: 'management' },
   { key: 'billing', group: 'management' },
@@ -82,6 +92,9 @@ const PHARMACY = PLAN_FEATURES.filter((f) => f.group === 'pharmacy').map(
 const RADIOLOGY = PLAN_FEATURES.filter((f) => f.group === 'radiology').map(
   (f) => f.key as string,
 );
+const LABORATORY = PLAN_FEATURES.filter((f) => f.group === 'laboratory').map(
+  (f) => f.key as string,
+);
 
 /**
  * Defaults per plan type: used by the seeder for the first plans, and by the
@@ -108,7 +121,6 @@ export const PLAN_TIER_DEFAULTS: Record<
     features: on(
       ...CARE,
       'online_consultancy',
-      'inpatient',
       ...ORDERS,
       'staff_management',
       'billing',
@@ -118,13 +130,14 @@ export const PLAN_TIER_DEFAULTS: Record<
     ),
   },
   // A hospital's internal pharmacy and imaging departments run on its plan.
+  // Beds / inpatient are hospital-only; hospitals work with tickets, not appointments.
   [SubscriptionPlanTier.HOSPITAL]: {
     maxDoctors: 50,
     maxBranches: 5,
     maxPharmacies: 1,
     maxLaboratories: 2,
     maxRadiologies: 1,
-    features: on(...PLAN_FEATURE_KEYS),
+    features: on(...PLAN_FEATURE_KEYS.filter((k) => k !== 'appointments')),
   },
   [SubscriptionPlanTier.PHARMACY]: {
     maxDoctors: 0,
@@ -142,14 +155,16 @@ export const PLAN_TIER_DEFAULTS: Record<
       'chat',
     ),
   },
-  // Laboratory portal not built yet: same as before.
+  // Laboratory: every LIS page, biologists (doctor management), patients, billing.
   [SubscriptionPlanTier.LABORATORY]: {
-    maxDoctors: 0,
+    maxDoctors: 5,
     maxBranches: 1,
     maxPharmacies: 0,
     maxLaboratories: 0,
     maxRadiologies: 0,
     features: on(
+      ...LABORATORY,
+      'chat',
       'billing',
       'inventory',
       'staff_management',

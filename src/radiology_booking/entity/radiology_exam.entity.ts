@@ -37,9 +37,6 @@ export class RadiologyExamEntity {
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true, transformer: { to: (v) => v, from: (v) => (v === null || v === undefined ? null : Number(v)) } })
   price: number | null;
 
-  @Column({ type: 'uuid', name: 'price_list_item_id', nullable: true })
-  priceListItemId: string | null;
-
   @Column({ type: 'boolean', name: 'online_bookable', default: true })
   onlineBookable: boolean;
 

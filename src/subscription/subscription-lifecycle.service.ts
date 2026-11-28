@@ -140,6 +140,15 @@ export class SubscriptionLifecycleService {
     return { clinicId, subscription };
   }
 
+  /** The facility that pays: the parent for a department, else the facility itself. */
+  async billingRootOf(clinicId: string): Promise<string> {
+    const [row] = await this.subscriptionRepo.manager.query(
+      'SELECT COALESCE(parent_clinic_id, id) AS root FROM clinic WHERE id = $1',
+      [clinicId],
+    );
+    return row?.root ?? clinicId;
+  }
+
   // ─── Effective Plan Resolution ──────────────────────────────────────────
 
   /**
@@ -152,10 +161,19 @@ export class SubscriptionLifecycleService {
     clinicId: string,
     includePrice = false,
   ): Promise<EffectivePlan | null> {
-    const subscription = await this.subscriptionRepo.findOne({
+    let subscription = await this.subscriptionRepo.findOne({
       where: { clinicId },
       relations: ['plan'],
     });
+    // A department (lab / imaging / pharmacy inside a clinic) has no subscription of its own:
+    // it works under its parent's plan and custom terms.
+    if (!subscription) {
+      const root = await this.billingRootOf(clinicId);
+      if (root !== clinicId) {
+        clinicId = root;
+        subscription = await this.subscriptionRepo.findOne({ where: { clinicId }, relations: ['plan'] });
+      }
+    }
     if (!subscription || !subscription.plan) return null;
 
     const basePlan = subscription.plan;
@@ -361,6 +379,27 @@ export class SubscriptionLifecycleService {
     planId: string,
   ): Promise<ClinicSubscriptionEntity> {
     const plan = await this.planService.getPlanById(planId); // throws if not found
+
+    // One subscription per facility: a department works under its facility's plan, and a plan
+    // must fit the kind of facility (a lab plan for a lab, a care plan for a clinic / hospital).
+    const [facility] = await this.subscriptionRepo.manager.query(
+      'SELECT parent_clinic_id, facility_type::text AS type FROM clinic WHERE id = $1',
+      [clinicId],
+    );
+    if (!facility) throw new NotFoundException('Facility not found');
+    if (facility.parent_clinic_id) {
+      throw new BadRequestException('A department uses the plan of its facility; change the facility plan instead');
+    }
+    const fits: Record<string, string[]> = {
+      CLINIC: ['SOLO', 'CLINIC', 'HOSPITAL'],
+      HOSPITAL: ['CLINIC', 'HOSPITAL'],
+      PHARMACY: ['PHARMACY'],
+      LABORATORY: ['LABORATORY'],
+      RADIOLOGY: ['RADIOLOGY'],
+    };
+    if (facility.type && fits[facility.type] && !fits[facility.type].includes(String(plan.tier))) {
+      throw new BadRequestException(`A ${facility.type} facility cannot use a ${plan.tier} plan`);
+    }
 
     let sub = await this.subscriptionRepo.findOne({ where: { clinicId } });
     if (sub) {

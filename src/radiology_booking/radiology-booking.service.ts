@@ -1,3 +1,5 @@
+import { PatientResolverService } from 'src/patient/patient-resolver.service';
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   BadRequestException,
   ConflictException,
@@ -77,6 +79,8 @@ export class RadiologyBookingService {
     private readonly dataSource: DataSource,
     private readonly events: EventEmitter2,
     private readonly billingSvc: RadiologyBillingService,
+    private readonly availability: AvailabilityService,
+    private readonly patientResolver: PatientResolverService,
   ) {}
 
   // ─── Center ──────────────────────────────────────────────────────────────
@@ -84,13 +88,14 @@ export class RadiologyBookingService {
   async getCenter(clinicId: string) {
     const rows = await this.dataSource.query(
       `SELECT c.id, c.name, c.facility_type AS "facilityType",
-              (SELECT b.id FROM clinic_branch b WHERE b.clinic_id = c.id ORDER BY b."isMainBranch" DESC NULLS LAST LIMIT 1) AS "branchId"
-       FROM clinic c WHERE c.id = $1`,
+              (SELECT b.id FROM clinic_branch b WHERE b.clinic_id = c.id ORDER BY b."isMainBranch" DESC NULLS LAST LIMIT 1) AS "branchId",
+              (p.facility_type = 'HOSPITAL') AS "inHospital"
+       FROM clinic c LEFT JOIN clinic p ON p.id = c.parent_clinic_id WHERE c.id = $1`,
       [clinicId],
     );
     const c = rows?.[0];
     if (!c) throw new NotFoundException('Center not found');
-    return c as { id: string; name: string; facilityType: string; branchId: string | null };
+    return c as { id: string; name: string; facilityType: string; branchId: string | null; inHospital: boolean };
   }
 
   /** Radiology centers taking online bookings (patient search). */
@@ -106,7 +111,8 @@ export class RadiologyBookingService {
     const rows: any[] = await this.dataSource.query(
       `SELECT c.id, c.name, c.subdomain, b.id AS "branchId", b.address, b.commune, b.wilaya,
               p.name AS "parentName", p.subdomain AS "parentSubdomain",
-              (EXISTS (SELECT 1 FROM radiology_exam e WHERE e.clinic_id = c.id AND e.is_active AND e.online_bookable)
+              (p.facility_type IS DISTINCT FROM 'HOSPITAL'
+               AND EXISTS (SELECT 1 FROM radiology_exam e WHERE e.clinic_id = c.id AND e.is_active AND e.online_bookable)
                AND EXISTS (SELECT 1 FROM radiology_exam_schedule s WHERE s.clinic_id = c.id)) AS "onlineBooking"
          FROM clinic c
          LEFT JOIN clinic p ON p.id = c.parent_clinic_id
@@ -205,16 +211,39 @@ export class RadiologyBookingService {
         throw new BadRequestException(`Closing time must be after opening time (${r.modality}, day ${r.dayOfWeek})`);
       }
     }
+    // Exam-specific hours: the exam must be one of this center's, of the same modality (machine).
+    const examIds = [...new Set(dto.rows.map((r) => r.examId).filter((x): x is string => !!x))];
+    if (examIds.length) {
+      const exams = await this.examRepo.find({ where: examIds.map((id) => ({ id, clinicId })) });
+      const byId = new Map(exams.map((e) => [e.id, e]));
+      for (const r of dto.rows) {
+        if (!r.examId) continue;
+        const e = byId.get(r.examId);
+        if (!e) throw new BadRequestException('Unknown exam for this center');
+        if (e.modality !== r.modality) throw new BadRequestException(`"${e.name}" is not a ${r.modality} exam`);
+      }
+    }
     await this.dataSource.transaction(async (m) => {
       await m.delete(RadiologyExamScheduleEntity, { clinicId });
       if (dto.rows.length) {
-        await m.save(RadiologyExamScheduleEntity, dto.rows.map((r) => m.create(RadiologyExamScheduleEntity, { ...r, clinicId })));
+        await m.save(RadiologyExamScheduleEntity, dto.rows.map((r) => m.create(RadiologyExamScheduleEntity, { ...r, examId: r.examId || null, clinicId })));
       }
     });
     return this.getSchedule(clinicId);
   }
 
   // ─── Slots ───────────────────────────────────────────────────────────────
+
+  /**
+   * Opening windows of an exam on a weekday. An exam with hours of its own (e.g. "knee MRI on
+   * Tuesdays") is only done then; otherwise it follows its machine's (modality) hours.
+   * Capacity is still the machine's: exams of one modality share the same machines.
+   */
+  private async windowsFor(clinicId: string, exam: { id: string; modality: string }, dow: number) {
+    const own = await this.scheduleRepo.find({ where: { clinicId, examId: exam.id } });
+    if (own.length) return own.filter((w) => w.dayOfWeek === dow);
+    return this.scheduleRepo.find({ where: { clinicId, modality: exam.modality as any, dayOfWeek: dow, examId: IsNull() } });
+  }
 
   /**
    * Free start times for an exam on a day. Capacity is per modality: with 2
@@ -225,8 +254,9 @@ export class RadiologyBookingService {
   async getSlots(clinicId: string, examId: string, day: string): Promise<ExamSlot[]> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new BadRequestException('date must be YYYY-MM-DD');
     const exam = await this.getExam(clinicId, examId);
+    if ((await this.availability.closure({ clinicId }, day)).closed) return [];
     const dow = atLocal(day, '12:00').getDay();
-    const windows = await this.scheduleRepo.find({ where: { clinicId, modality: exam.modality, dayOfWeek: dow } });
+    const windows = await this.windowsFor(clinicId, exam, dow);
     if (!windows.length) return [];
 
     const dayStart = atLocal(day, '00:00');
@@ -248,6 +278,28 @@ export class RadiologyBookingService {
       }
     }
     return slots;
+  }
+
+  /**
+   * Why a day has no free slot, so the desk is told what to fix:
+   * CLOSED (closure / suspended), NO_HOURS (no hours for this modality on this weekday),
+   * TOO_SHORT (the exam is longer than every window), PAST (day over) or FULL (all booked).
+   */
+  async slotsEmptyReason(clinicId: string, examId: string, day: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new BadRequestException('date must be YYYY-MM-DD');
+    const exam = await this.getExam(clinicId, examId);
+    const dow = atLocal(day, '12:00').getDay();
+    const base = { modality: exam.modality, dayOfWeek: dow, durationMin: exam.durationMin };
+    if ((await this.availability.closure({ clinicId }, day)).closed) return { reason: 'CLOSED', ...base };
+    const windows = await this.windowsFor(clinicId, exam, dow);
+    if (!windows.length) return { reason: 'NO_HOURS', ...base };
+    const step = exam.durationMin * 60_000;
+    if (windows.every((w) => atLocal(day, w.openTime).getTime() + step > atLocal(day, w.closeTime).getTime())) {
+      return { reason: 'TOO_SHORT', ...base };
+    }
+    const lastClose = Math.max(...windows.map((w) => atLocal(day, w.closeTime).getTime()));
+    if (lastClose - step < Date.now() + 15 * 60_000) return { reason: 'PAST', ...base };
+    return { reason: 'FULL', ...base };
   }
 
   private async busyIntervals(clinicId: string, modality: string, from: Date, to: Date) {
@@ -286,6 +338,13 @@ export class RadiologyBookingService {
     const start = new Date(dto.slotStart);
     if (isNaN(start.getTime())) throw new BadRequestException('Invalid slot');
     const center = await this.getCenter(clinicId);
+    if (center.inHospital) {
+      throw new BadRequestException({
+        code: 'HOSPITAL_NO_APPOINTMENTS',
+        message: 'Hospitals work with tickets: take a ticket for the service instead',
+      });
+    }
+    await this.availability.assertOpen({ clinicId, branchId: center.branchId }, localDay(start));
 
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
@@ -344,7 +403,12 @@ export class RadiologyBookingService {
   }
 
   /** The caller's patient record, linked to the center (created if needed). */
-  async patientIdForUser(userId: string, clinicId: string): Promise<string> {
+  async patientIdForUser(userId: string, clinicId: string, actingPatientId?: string): Promise<string> {
+    if (actingPatientId) {
+      // Family member (authorised by ActingPatientGuard): link their record to the center.
+      const { patient } = await this.patientResolver.resolveOrCreate({ patientId: actingPatientId, clinicId });
+      return patient.id;
+    }
     const p = await this.patients.linkExistingUserToClinic(userId, clinicId, undefined, undefined, userId);
     return p.id;
   }
@@ -365,21 +429,25 @@ export class RadiologyBookingService {
   }
 
   /** The patient's upcoming radiology exams (any center) with their ticket. */
-  async myExams(userId: string) {
+  /** byPatient: `userId` is a patient id (acting for a family member). */
+  async myExams(userId: string, byPatient = false) {
     const rows = await this.dataSource.query(
       `SELECT o.id, o.accession_number AS "accessionNumber", o.status, o.scheduled_for AS "scheduledFor",
               o.queue_ticket_id AS "ticketId", o.online_booked AS "onlineBooked",
               c.name AS "centerName", c.id AS "centerId",
+              -- Paper referral, no center chosen yet: the patient picks one (order-place popup).
+              (o.destination_clinic_id IS NULL AND o.destination_mode::text IN ('PATIENT','EXTERNAL','PAPER_REFERRAL')) AS "needsCenter",
               e.name AS "examName", e.preparation_text AS "preparationText",
               d.modality, d.body_region AS "bodyRegion",
               t."ticketDisplay" AS "ticketDisplay", t.status AS "ticketStatus"
        FROM ancillary_order o
        JOIN patient p ON p.id = o.patient_id
-       JOIN clinic c ON c.id = COALESCE(o.destination_clinic_id, o.clinic_id)
+       LEFT JOIN clinic c ON c.id = o.destination_clinic_id
+                          OR (o.destination_clinic_id IS NULL AND o.destination_mode::text NOT IN ('PATIENT','EXTERNAL','PAPER_REFERRAL') AND c.id = o.clinic_id)
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
        LEFT JOIN radiology_order_detail d ON d.order_id = o.id
        LEFT JOIN queue_ticket t ON t.id = o.queue_ticket_id
-       WHERE p.user_id = $1 AND o.type = 'RADIOLOGY'
+       WHERE ${byPatient ? 'p.id' : 'p.user_id'} = $1 AND o.type = 'RADIOLOGY'
          AND o.status IN ('SUBMITTED','SCHEDULED','RECEIVED','IN_PROGRESS')
        ORDER BY o.scheduled_for ASC NULLS LAST
        LIMIT 50`,
@@ -388,11 +456,11 @@ export class RadiologyBookingService {
     return rows;
   }
 
-  async cancelMyExam(userId: string, orderId: string) {
+  async cancelMyExam(userId: string, orderId: string, actingPatientId?: string) {
     const [row] = await this.dataSource.query(
       `SELECT o.id, o.status FROM ancillary_order o JOIN patient p ON p.id = o.patient_id
-       WHERE o.id = $1 AND p.user_id = $2 AND o.type = 'RADIOLOGY'`,
-      [orderId, userId],
+       WHERE o.id = $1 AND ${actingPatientId ? 'p.id' : 'p.user_id'} = $2 AND o.type = 'RADIOLOGY'`,
+      [orderId, actingPatientId ?? userId],
     );
     if (!row) throw new NotFoundException('Exam not found');
     if (row.status !== ancillary_order_status.SCHEDULED && row.status !== ancillary_order_status.SUBMITTED) {

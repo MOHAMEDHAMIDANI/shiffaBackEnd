@@ -1,3 +1,4 @@
+import { Scope } from 'src/common/scope/scope.decorator';
 import {
   BadRequestException,
   ForbiddenException,
@@ -39,6 +40,7 @@ import { PatientAccessService } from 'src/patient/patient-access.service';
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(
   role_type.CLINIC_OWNER,
+  role_type.HOSPITAL_OWNER,
   role_type.PHARMACY_OWNER,
   role_type.LAB_OWNER,
   role_type.RADIOLOGY_OWNER,
@@ -84,6 +86,7 @@ export class ClinicController {
 
   @Get('child-facilities/:parentClinicId')
   @Roles(...ALL_CLINIC_ROLES, role_type.DOCTOR)
+  @Scope({ kind: 'clinic', key: 'parentClinicId' })
   getChildFacilities(
     @Param('parentClinicId', new ParseUUIDPipe({ version: '4' }))
     parentClinicId: string,

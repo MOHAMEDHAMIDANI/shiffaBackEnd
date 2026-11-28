@@ -323,6 +323,22 @@ export class DicomAgentService {
   }
 
   /**
+   * Facilities a gateway serves: the one it is paired to and its family (a facility and its
+   * departments share one gateway PC on site). Each study is matched to its own order by
+   * accession number, so the right center gets it.
+   */
+  private async familyOf(clinicId: string): Promise<string[]> {
+    const rows: Array<{ id: string }> = await this.docRepo.query(
+      `SELECT f.id FROM clinic f
+        WHERE COALESCE(f.parent_clinic_id, f.id) = (SELECT COALESCE(x.parent_clinic_id, x.id) FROM clinic x WHERE x.id = $1)
+          AND f.facility_type::text IN ('RADIOLOGY', 'HOSPITAL', 'CLINIC')`,
+      [clinicId],
+    );
+    const ids = rows.map((r) => r.id);
+    return ids.includes(clinicId) ? ids : [clinicId, ...ids];
+  }
+
+  /**
    * What the gateway must do now: create worklist entries for checked-in
    * patients and delete entries of orders that were cancelled or finished.
    * The DICOM payload is built here so the on-site agent stays simple and
@@ -337,14 +353,15 @@ export class DicomAgentService {
     const paused = clinic?.facilityConfig?.agentDesiredState === 'PAUSED';
     if (paused) return { paused, create: [], remove: [] };
 
+    const family = await this.familyOf(clinicId);
     const toCreate = await this.orderRepo
       .createQueryBuilder('o')
       .leftJoinAndSelect('o.patient', 'patient')
       .leftJoinAndSelect('o.requester', 'requester')
       .where('o.type = :type', { type: ancillary_order_type.RADIOLOGY })
       .andWhere(
-        '(o.destination_clinic_id = :cid OR (o.destination_clinic_id IS NULL AND o.clinic_id = :cid))',
-        { cid: clinicId },
+        '(o.destination_clinic_id IN (:...fam) OR (o.destination_clinic_id IS NULL AND o.clinic_id IN (:...fam)))',
+        { fam: family },
       )
       .andWhere('o.status IN (:...statuses)', {
         statuses: [
@@ -422,8 +439,8 @@ export class DicomAgentService {
 
     const toRemove = await this.orderRepo.find({
       where: [
-        { destinationClinicId: clinicId, mwlSyncStatus: mwl_sync_status.REMOVE_PENDING },
-        { clinicId, destinationClinicId: IsNull(), mwlSyncStatus: mwl_sync_status.REMOVE_PENDING },
+        { destinationClinicId: In(family), mwlSyncStatus: mwl_sync_status.REMOVE_PENDING },
+        { clinicId: In(family), destinationClinicId: IsNull(), mwlSyncStatus: mwl_sync_status.REMOVE_PENDING },
       ],
       select: ['id', 'mwlWorklistId', 'accessionNumber'],
       take: 50,
@@ -451,10 +468,11 @@ export class DicomAgentService {
     if (!UUID_RE.test(body?.orderId || '')) {
       throw new BadRequestException('orderId is required');
     }
+    const family = await this.familyOf(clinicId);
     const order = await this.orderRepo.findOne({
       where: [
-        { id: body.orderId, destinationClinicId: clinicId },
-        { id: body.orderId, clinicId, destinationClinicId: IsNull() },
+        { id: body.orderId, destinationClinicId: In(family) },
+        { id: body.orderId, clinicId: In(family), destinationClinicId: IsNull() },
       ],
     });
     if (!order) return;
@@ -517,11 +535,12 @@ export class DicomAgentService {
       throw new BadRequestException('Invalid documentId');
     }
 
+    const family = await this.familyOf(clinicId);
     const order = accession
       ? await this.orderRepo.findOne({
           where: [
-            { accessionNumber: accession, destinationClinicId: clinicId },
-            { accessionNumber: accession, clinicId, destinationClinicId: IsNull() },
+            { accessionNumber: accession, destinationClinicId: In(family) },
+            { accessionNumber: accession, clinicId: In(family), destinationClinicId: IsNull() },
           ],
           relations: ['patient'],
         })
@@ -580,11 +599,11 @@ export class DicomAgentService {
            OR EXISTS (
              SELECT 1 FROM radiology_result r JOIN ancillary_order o ON o.id = r.order_id
              WHERE r.result_document_id = d.id
-               AND (o.destination_clinic_id = $2 OR (o.destination_clinic_id IS NULL AND o.clinic_id = $2))
+               AND (o.destination_clinic_id = ANY($2::uuid[]) OR (o.destination_clinic_id IS NULL AND o.clinic_id = ANY($2::uuid[])))
            )
          )
        LIMIT 1`,
-      [documentId, clinicId],
+      [documentId, await this.familyOf(clinicId)],
     );
     return rows?.[0]?.id ?? null;
   }

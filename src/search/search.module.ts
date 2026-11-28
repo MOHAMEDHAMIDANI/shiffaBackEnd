@@ -1,3 +1,4 @@
+import { OfferSearchService } from './offer-search.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -36,7 +37,7 @@ import { ClinicMedicationStockEntity } from 'src/clinic_medication_stock/entity/
     forwardRef(() => DoctorModule),
   ],
   controllers: [SearchController],
-  providers: [
+  providers: [OfferSearchService, 
     SearchService,
     SearchRepository,
     SearchIndexerService,

@@ -2,6 +2,8 @@ import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   Entity,
@@ -24,6 +26,40 @@ export interface AppointmentPreferences {
   cancellationWindowHours: number; // how late they can cancel
   reminderEnabled: boolean;
 }
+/** One phone number of a branch. */
+export interface BranchPhone {
+  number: string;
+  /** ACCUEIL | URGENCES | RENDEZ_VOUS | FAX | AUTRE, or a custom text */
+  label: string;
+  isPrimary: boolean;
+  whatsapp: boolean;
+}
+
+/**
+ * Keeps "phoneNumber" (read by PDFs, search, SMS…) equal to the main number
+ * of "phones", and fills "phones" from an old single phoneNumber.
+ */
+export function syncBranchPhones(b: { phones?: BranchPhone[] | null; phoneNumber?: string | null }) {
+  const list = (b.phones ?? []).filter((p) => p && p.number);
+  if (list.length) {
+    if (!list.some((p) => p.isPrimary)) list[0].isPrimary = true;
+    let seen = false;
+    for (const p of list) {
+      p.isPrimary = !!p.isPrimary && !seen;
+      if (p.isPrimary) seen = true;
+      p.whatsapp = !!p.whatsapp;
+      p.label = p.label || 'ACCUEIL';
+    }
+    b.phones = list;
+    b.phoneNumber = list.find((p) => p.isPrimary)!.number;
+  } else if (b.phones !== undefined && b.phones !== null) {
+    b.phones = null;
+    b.phoneNumber = null as any;
+  } else if (b.phoneNumber) {
+    b.phones = [{ number: b.phoneNumber, label: 'ACCUEIL', isPrimary: true, whatsapp: false }];
+  }
+}
+
 export interface ClinicFAQ {
   question: string;
   answer: string;
@@ -63,8 +99,19 @@ export class ClinicBranchEntity {
   @Column({ type: 'double precision' })
   longitude: number;
 
+  /** The main number — always equal to the primary entry of `phones`. */
   @Column({ type: 'varchar', length: 20, nullable: true })
   phoneNumber: string;
+
+  /** Every phone number (reception, emergencies, WhatsApp…). */
+  @Column({ type: 'jsonb', nullable: true })
+  phones: BranchPhone[] | null;
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  private syncPhones() {
+    syncBranchPhones(this);
+  }
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;

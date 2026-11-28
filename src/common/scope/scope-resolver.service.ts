@@ -11,6 +11,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 const RESOLVERS: Partial<Record<ScopeKind, string>> = {
   department: `SELECT COALESCE(branch_id, clinic_id) AS facility FROM department WHERE id = $1`,
+  queue_target: `SELECT COALESCE(branch_id, clinic_id) AS facility FROM department WHERE id = $1
+                 UNION ALL SELECT id FROM clinic WHERE id = $1 LIMIT 1`,
+  facility_closure: `SELECT COALESCE(branch_id, clinic_id) AS facility FROM facility_closure WHERE id = $1`,
+  service_member: `SELECT COALESCE(d.branch_id, d.clinic_id) AS facility FROM service_member m
+                     JOIN department d ON d.id = m.service_id WHERE m.id = $1`,
   ward: `SELECT COALESCE(d.branch_id, d.clinic_id) AS facility FROM ward w JOIN department d ON d.id = w.department_id WHERE w.id = $1`,
   room: `SELECT COALESCE(d.branch_id, d.clinic_id) AS facility FROM room r JOIN ward w ON w.id = r.ward_id
            JOIN department d ON d.id = w.department_id WHERE r.id = $1`,

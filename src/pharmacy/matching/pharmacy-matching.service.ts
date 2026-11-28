@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { chifaLineSplit } from '../chifa/chifa-math';
 import { PharmacyBranchStockEntity } from '../stock/entity/pharmacy-branch-stock.entity';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -92,7 +93,10 @@ const MAX_CANDIDATES = 30;
  */
 @Injectable()
 export class PharmacyMatchingService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly availability: AvailabilityService,
+  ) {}
 
   async match(items: MatchItem[], opts: MatchOptions): Promise<MatchResult> {
     if (!items.length) throw new BadRequestException('No medication to look for');
@@ -120,7 +124,10 @@ export class PharmacyMatchingService {
       if (!prev || distanceKm < prev.distanceKm) nearest.set(branch.clinicId, { branch, distanceKm });
     }
     const settings = await this.settingsFor([...nearest.keys()]);
+    // pharmacies closed today (vacation, holidays) are not offered
+    const closed = await this.availability.closedFacilities([...nearest.keys()]);
     const candidates = [...nearest.entries()]
+      .filter(([clinicId]) => !closed.has(clinicId))
       .map(([clinicId, v]) => ({ clinicId, ...v, settings: settings.get(clinicId) ?? null }))
       .filter((c) => !opts.requestsOnly || (c.settings?.acceptsRxRequests ?? true))
       .filter((c) => !opts.deliveryOnly || (c.settings?.deliveryEnabled && c.distanceKm <= Number(c.settings.deliveryRadiusKm)))

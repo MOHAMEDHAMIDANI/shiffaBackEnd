@@ -133,10 +133,23 @@ export class DoctorLeaveController {
 
   /**
    * Approve a leave request
-   *  All conflicts must be resolved first (GitHub-style merge)
    *  Only PENDING requests can be approved
+   *  Appointments and tickets in the leave are cancelled and the patients
+   *  notified (see GET :id/impact for the list shown before approving)
    * 💰 Credits will be deducted upon approval
    */
+  /** What approving would cancel: appointments + tickets of the doctor during the leave. */
+  @Scope({ kind: 'doctor_leave' })
+  @Get(':id/impact')
+  @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
+  @Permissions(staff_permission.MANAGE_STAFF)
+  impact(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Req() req: Request,
+  ) {
+    return this.service.previewImpact(id, req.user?.sub);
+  }
+
   @Scope({ kind: 'doctor_leave' })
   @Patch(':id/approve')
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)

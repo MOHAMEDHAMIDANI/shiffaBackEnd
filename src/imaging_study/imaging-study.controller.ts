@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { ImagingStudyService } from './imaging-study.service';
@@ -16,8 +17,9 @@ export class ImagingStudyController {
 
   /** The logged-in patient's studies. */
   @Get('my')
-  my(@Req() req: any) {
-    return this.svc.listMine(req.user.sub);
+  @ActingPatientAware('VIEW')
+  my(@Req() req: any, @ActingPatientId() actingPatientId?: string) {
+    return this.svc.listMine(req.user.sub, actingPatientId);
   }
 
   @Get('patient/:patientId')

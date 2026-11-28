@@ -545,7 +545,8 @@ export class BillingService {
   ): Promise<BillingPaymentEntity> {
     const invoice = await this.findInvoice(clinicId, invoiceId);
     if (
-      ![invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID].includes(
+      // An overdue invoice can still be paid.
+      ![invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID, invoice_status.OVERDUE].includes(
         invoice.status,
       )
     ) {

@@ -9,6 +9,13 @@ export async function attachPatientNames<T extends { patientId?: string | null }
   patientRepo: Repository<PatientEntity>,
   rows: T[],
 ): Promise<T[]> {
+  // Invoices made for a name only (no patient file): the name typed at the desk.
+  for (const r of rows as any[]) {
+    if (!r.patientId && r.walkInName) {
+      r.lastName = r.walkInName;
+      r.firstName = '';
+    }
+  }
   const ids = [...new Set(rows.map((r) => r.patientId).filter(Boolean))] as string[];
   if (!ids.length) return rows;
   const patients = await patientRepo.find({

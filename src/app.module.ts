@@ -68,6 +68,7 @@ import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { CsrfController } from './common/middleware/csrf.middleware';
 import { APP_GUARD } from '@nestjs/core';
 import { ScopeGuard } from './common/scope/scope.guard';
+import { ActingPatientGuard, ActingPatientModule } from './patient/acting-patient';
 import { ScopeResolver } from './common/scope/scope-resolver.service';
 import { PatientAccessService } from './patient/patient-access.service';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -85,6 +86,7 @@ import { OnboardingModule } from './onboarding/onboarding.module';
 import { StorageModule } from './storage/storage.module';
 import { SubscriptionGuard } from './subscription/subscription.guard';
 import { SubscriptionPlanGuard } from './common/guards/subscription-plan.guard';
+import { FacilityTypeGuard } from './common/guards/facility-type.guard';
 import { AuthGuard } from './auth/auth.guard';
 import { SecurityAuditGuard } from './common/guards/security-audit.guard';
 // import Redis from 'ioredis'; // COMMENTED OUT
@@ -97,6 +99,7 @@ import { PdfThemeModule } from './common/pdf/pdf-theme.module';
 // (The old PharmacyModule was removed; the new ./pharmacy module is the XpertPharm-style back office.)
 // import { LaboratoryModule } from './laboratory/laboratory.module';
 import { HospitalModule } from './hospital/hospital.module';
+import { FacilityClosureModule } from './facility_closure/facility-closure.module';
 import { ServiceRequestModule } from './service_request/service_request.module';
 import { VitalsModule } from './vitals/vitals.module';
 import { CommunityRequestModule } from './community_request/community-request.module';
@@ -106,6 +109,12 @@ import { MedicationReminderModule } from './medication_reminder/medication-remin
 // Specialty Modules (dedicated pages per medical specialty)
 import { SpecialtyModule } from './specialty/specialty.module';
 import { OrdersModule } from './orders/orders.module';
+import { ProgramModule } from './programs/program.module';
+import { BookletModule } from './booklet/booklet.module';
+import { FamilyModule } from './family/family.module';
+import { ExternalResultModule } from './external_result/external-result.module';
+import { LabModule } from './lab/lab.module';
+import { OrderPlaceModule } from './order_place/order-place.module';
 
 @Module({
   imports: [
@@ -203,6 +212,7 @@ import { OrdersModule } from './orders/orders.module';
     // LaboratoryModule deprecated — replaced by unified ClinicEntity with facilityType
     // LaboratoryModule,
     HospitalModule,
+    FacilityClosureModule,
     ServiceRequestModule,
     VitalsModule,
     CommunityRequestModule,
@@ -224,6 +234,13 @@ import { OrdersModule } from './orders/orders.module';
     RadiologyBookingModule,
     ImagingStudyModule,
     WorkingHoursModule,
+    ActingPatientModule,
+    LabModule,
+    OrderPlaceModule,
+    ExternalResultModule,
+    FamilyModule,
+    BookletModule,
+    ProgramModule,
   ],
   controllers: [CsrfController],
   providers: [
@@ -244,6 +261,11 @@ import { OrdersModule } from './orders/orders.module';
       useClass: SubscriptionPlanGuard,
     },
     {
+      // @RequireFacilityType(...) — e.g. beds / inpatient are hospital-only
+      provide: APP_GUARD,
+      useClass: FacilityTypeGuard,
+    },
+    {
       provide: APP_GUARD,
       useClass: SecurityAuditGuard,
     },
@@ -251,6 +273,11 @@ import { OrdersModule } from './orders/orders.module';
       // Facility / branch scoping for routes annotated with @Scope(...)
       provide: APP_GUARD,
       useClass: ScopeGuard,
+    },
+    {
+      // x-acting-patient-id: act for a family member on @ActingPatientAware routes
+      provide: APP_GUARD,
+      useClass: ActingPatientGuard,
     },
     ScopeResolver,
     PatientAccessService,

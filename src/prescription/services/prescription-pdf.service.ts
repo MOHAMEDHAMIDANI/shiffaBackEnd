@@ -34,11 +34,14 @@ import {
   drawSectionTitle,
   drawBodyText,
   drawStampBlock,
+  drawStampRow,
   drawFooter,
   LayoutCtx,
   HeaderContext,
 } from 'src/common/pdf/pdf-theme';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
+import { DoctorSignatureAssetsService } from 'src/doctor/doctor-signature-assets.service';
+import { FacilityStampService } from 'src/clinic/facility-stamp.service';
 
 export interface ClinicInfo {
   name: string;
@@ -79,7 +82,28 @@ export class PrescriptionPdfService {
     private readonly logoCache: Map<string, Buffer>,
     private readonly qrService: QrBarcodeService,
     private readonly configService: ConfigService,
+    private readonly doctorAssets: DoctorSignatureAssetsService,
+    private readonly facilityStamps: FacilityStampService,
   ) {}
+
+  /**
+   * Marks printed on a SIGNED, valid prescription: the doctor's stamp +
+   * handwritten signature, and the facility stamp (cachet de l'établissement,
+   * the parent hospital's for an internal facility). A draft, an unsigned or a
+   * revoked prescription never carries them.
+   */
+  private async signatureMarks(prescription: PrescriptionEntity): Promise<SignatureMarks | null> {
+    const revoked =
+      prescription.status === prescription_status.REVOKED ||
+      prescription.status === prescription_status.CANCELLED;
+    if (revoked || !prescription.rxSignature || !prescription.signedAt) return null;
+    const [doctorStamp, doctorSignature, facility] = await Promise.all([
+      prescription.doctorId ? this.doctorAssets.readForDoctor(prescription.doctorId, 'stamp') : null,
+      prescription.doctorId ? this.doctorAssets.readForDoctor(prescription.doctorId, 'signature') : null,
+      this.facilityStamps.readForFacility(prescription.branchId ?? prescription.clinicId),
+    ]);
+    return { doctorStamp, doctorSignature, facilityStamp: facility?.buffer ?? null };
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  PUBLIC API
@@ -121,6 +145,11 @@ export class PrescriptionPdfService {
         this.logger,
       );
     }
+
+    const marks = await this.signatureMarks(prescription).catch((e) => {
+      this.logger.warn(`Could not load signature images: ${e.message}`);
+      return null;
+    });
 
     return new Promise(async (resolve, reject) => {
       try {
@@ -399,7 +428,7 @@ export class PrescriptionPdfService {
 
         // ── Signature block ──────────────────────────────────────────────────
         if (vis.signature) {
-          this.drawSignatureBlock(doc, layout, theme, clinicInfo, doctorInfo, prescription, faitA, qr);
+          this.drawSignatureBlock(doc, layout, theme, clinicInfo, doctorInfo, prescription, faitA, qr, marks);
         } else if (qr) {
           const y = doc.y;
           this.drawQr(doc, qr, MARGIN, y);
@@ -636,6 +665,7 @@ export class PrescriptionPdfService {
     prescription: PrescriptionEntity,
     faitA: string,
     qr: { buffer: Buffer; label: string } | null = null,
+    marks: SignatureMarks | null = null,
   ): void {
     let city = san(faitA);
     if (!hasValue(city)) {
@@ -739,12 +769,33 @@ export class PrescriptionPdfService {
 
       doc.y = boxY + boxH;
     } else {
-      drawStampBlock(doc, { ...layout, margin: startX, contentW: rowW }, theme, {
-            signature: prescription.rxSignature && prescription.signedAt ? { signedAt: prescription.signedAt } : null,
-        stampBoxY: doc.y,
-        twoBoxes: true,
-        boxH: 58,
-      });
+      const hasMarks = !!(marks && (marks.doctorStamp || marks.doctorSignature || marks.facilityStamp));
+      if (!hasMarks) {
+        drawStampBlock(doc, { ...layout, margin: startX, contentW: rowW }, theme, {
+          signature: prescription.rxSignature && prescription.signedAt ? { signedAt: prescription.signedAt } : null,
+          stampBoxY: doc.y,
+          twoBoxes: true,
+          boxH: 58,
+        });
+      } else {
+        // Doctor (stamp + signature) | facility stamp | pharmacist (filled at the pharmacy)
+        drawStampRow(
+          doc,
+          { ...layout, margin: startX, contentW: rowW },
+          [
+            {
+              label: 'Cachet et signature du médecin',
+              images: [marks!.doctorStamp, marks!.doctorSignature],
+              signedAt: prescription.signedAt,
+            },
+            ...(marks!.facilityStamp
+              ? [{ label: "Cachet de l'établissement", images: [marks!.facilityStamp] }]
+              : []),
+            { label: 'Cachet du pharmacien' },
+          ],
+          { y: doc.y, boxH: 58, gap: 8 },
+        );
+      }
     }
   }
 }
@@ -752,3 +803,9 @@ export class PrescriptionPdfService {
 // Re-export the palette for any callers that use DEFAULT_PALETTE directly
 import { DEFAULT_PALETTE } from 'src/common/pdf/pdf-theme';
 export { DEFAULT_PALETTE };
+
+interface SignatureMarks {
+  doctorStamp: Buffer | null;
+  doctorSignature: Buffer | null;
+  facilityStamp: Buffer | null;
+}

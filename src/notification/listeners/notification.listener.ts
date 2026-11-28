@@ -1,3 +1,4 @@
+import { patientNotificationRecipients } from 'src/patient/patient-recipients';
 // Clean import section
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -29,6 +30,7 @@ import {
   SubscriptionNotificationPayload,
   NotificationEvent,
   EVENT_CATEGORY_MAP,
+  NOTIFICATION_EVENTS,
 } from '../events/notification-events';
 import { QueueSessionEntity } from 'src/clinic_queue/entity/queue_session.entity';
 import { QueueRepository } from 'src/clinic_queue/clinic_queue.repository';
@@ -235,6 +237,9 @@ export class NotificationListener {
     const recipients: string[] = [];
     if (event.patientId) recipients.push(event.patientId);
     if (event.doctorId) recipients.push(event.doctorId);
+    // Family: a child / parent without an account is followed by guardians,
+    // and delegates may ask for a copy.
+    recipients.push(...(await this.familyRecipientsFor('appointment', event.appointmentId)));
 
     // Do not notify all clinic staff for confirmations (unless they are the doctor)
     if (event.clinicId && event.eventName !== 'appointment.confirmed') {
@@ -285,8 +290,45 @@ export class NotificationListener {
 
   // ==================== Queue ====================
 
+  /**
+   * Accounts to tell about a patient's appointment / ticket besides the
+   * patient's own account: guardians (patient without account) and delegates
+   * who asked for a copy. See src/patient/patient-recipients.ts.
+   */
+  private async familyRecipientsFor(table: 'appointment' | 'queue_ticket', id?: string | null): Promise<string[]> {
+    if (!id) return [];
+    try {
+      const [row] = await this.userRepo.manager.query(`SELECT patient_id FROM "${table}" WHERE id = $1`, [id]);
+      return row?.patient_id ? await patientNotificationRecipients(this.userRepo.manager, row.patient_id) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Queue SMS / in-app for the family of a ticket holder without an account. */
+  private async notifyTicketFamily(event: QueueNotificationPayload, type: string, category: notification_category, priority: notification_priority) {
+    const family = (await this.familyRecipientsFor('queue_ticket', (event as any).ticketId)).filter((id) => id !== event.patientId);
+    for (const recipientId of family) {
+      const user = await this.userRepo.findOne({ where: { id: recipientId }, select: ['id', 'preferredLanguage', 'email', 'phoneNumber'] });
+      if (!user) continue;
+      const { title, body } = this.templateService.render(type, user.preferredLanguage || 'ar', event.context);
+      await this.orchestrator.dispatch({
+        type,
+        category,
+        recipientIds: [recipientId],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
+        title,
+        message: body,
+        data: { ...event.data, email: user.email, phoneNumber: user.phoneNumber },
+        groupKey: `queue:${(event as any).ticketId}:${type}:${recipientId}`,
+        priority,
+      });
+    }
+  }
+
   @OnEvent('queue.ticket.called')
   async handleTicketCalled(event: QueueNotificationPayload) {
+    await this.notifyTicketFamily(event, 'queue.ticket.called', notification_category.QUEUE_CALLED, notification_priority.URGENT);
     if (!event?.patientId) return;
     this.logger.debug(
       `Handling queue.ticket.called for user ${event.patientId}`,
@@ -1403,6 +1445,16 @@ export class NotificationListener {
         data: {
           ...event.data,
           ...event.context,
+          orderType: event.data?.orderType ?? event.orderType,
+          // The prescriber lands on the patient's requests with this one open (its result inside).
+          ...(event.eventName === NOTIFICATION_EVENTS.ORDER_RESULT_READY &&
+          recipientId === event.requesterId &&
+          event.patientId &&
+          !event.data?.link
+            ? {
+                link: `/Doctor/PatientManagement?patientId=${encodeURIComponent(event.patientId)}&profileTab=orders&order=${encodeURIComponent(event.orderId)}`,
+              }
+            : {}),
           email: user.email,
           phoneNumber: user.phoneNumber,
         },

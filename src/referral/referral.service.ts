@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   BadRequestException,
   ForbiddenException,
@@ -59,6 +60,7 @@ export class ReferralService {
     private readonly presenter: PermissionPresenterService,
     private readonly events: EventEmitter2,
     private readonly dataSource: DataSource,
+    private readonly availability: AvailabilityService,
   ) {}
 
   // ── helpers ────────────────────────────────────────────────────────
@@ -199,6 +201,8 @@ export class ReferralService {
     const toClinicId = to
       ? (to as any).primaryBranch?.clinicId || [...this.clinicIdsOf(to)][0] || null
       : null;
+    // never refer to a facility that is closed (vacation, suspended…)
+    if (toClinicId) await this.availability.assertOpen({ clinicId: toClinicId });
 
     let referral = await this.repo.save(
       this.repo.create({
@@ -481,6 +485,14 @@ export class ReferralService {
     }
     if (specialty?.trim()) qb.andWhere('d.specialization ILIKE :sp', { sp: `%${specialty.trim()}%` });
     const doctors = await qb.orderBy('u.lastName', 'ASC').take(60).getMany();
+    // on leave today → shown with the return date (a referral has no date, so it is not blocked)
+    const onLeave = new Map<string, string | null>();
+    await Promise.all(
+      doctors.map(async (d: any) => {
+        const a = await this.availability.closure({ doctorId: d.id });
+        if (a.closed && a.reason === 'DOCTOR_ON_LEAVE') onLeave.set(d.id, a.until ?? null);
+      }),
+    );
     return doctors
       .map((d: any) => {
         const clinics = new Map<string, { id: string; name: string; branch?: string }>();
@@ -500,6 +512,7 @@ export class ReferralService {
           isVerified: d.isVerified,
           clinics: [...clinics.values()],
           isColleague,
+          onLeaveUntil: onLeave.has(d.id) ? onLeave.get(d.id) ?? 'unknown' : null,
         };
       })
       .sort((a, b) => Number(b.isColleague) - Number(a.isColleague));

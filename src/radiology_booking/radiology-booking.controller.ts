@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   BadRequestException,
   Body,
@@ -20,7 +21,7 @@ import { radiology_modality } from 'src/common/enum/all.enum';
 import { Public } from 'src/common/decorators/public.decorator';
 import { PatientAccessService } from 'src/patient/patient-access.service';
 import { RadiologyBookingService, localDay } from './radiology-booking.service';
-import { BookExamDto, CheckInDto, CollectDto, ConventionDto, ReplaceScheduleDto, UpsertExamDto } from './dto/radiology-booking.dto';
+import { BookExamDto, CheckInDto, CollectDto, ConventionDto, ReplaceScheduleDto, UpsertExamDto, FacilityInvoiceDto } from './dto/radiology-booking.dto';
 import { RadiologyBillingService } from './radiology-billing.service';
 import { RadiologyAnalyticsService } from './radiology-analytics.service';
 
@@ -96,6 +97,13 @@ export class RadiologyDepartmentController {
   async slots(@Param('clinicId', uuid) clinicId: string, @Query('examId', uuid) examId: string, @Query('date') date: string, @Req() req: any) {
     await this.member(req, clinicId);
     return this.svc.getSlots(clinicId, examId, date);
+  }
+  /** No free slot that day: why (closed, no hours for the modality, exam too long, full). */
+  @RequireFeature('radiology_scheduling')
+  @Get('slots/empty-reason')
+  async slotsEmptyReason(@Param('clinicId', uuid) clinicId: string, @Query('examId', uuid) examId: string, @Query('date') date: string, @Req() req: any) {
+    await this.member(req, clinicId);
+    return this.svc.slotsEmptyReason(clinicId, examId, date);
   }
   @Get('day')
   async day(@Param('clinicId', uuid) clinicId: string, @Query('date') date: string, @Req() req: any) {
@@ -190,6 +198,13 @@ export class RadiologyDepartmentController {
   ) {
     await this.can(req, clinicId, 'MANAGE_BILLING');
     return this.billing.invoices(clinicId, from, to, status);
+  }
+  /** Cashier invoice from the center's own exam catalog (no request needed). */
+  @RequireFeature('billing')
+  @Post('billing/invoices')
+  async createInvoice(@Param('clinicId', uuid) clinicId: string, @Body() dto: FacilityInvoiceDto, @Req() req: any) {
+    await this.can(req, clinicId, 'MANAGE_BILLING');
+    return this.billing.facilityInvoice(clinicId, req.user.sub, 'RADIOLOGY', dto);
   }
   @RequireFeature('billing')
   @Get('billing/report')
@@ -291,7 +306,8 @@ export class RadiologyBookingController {
     return {
       id: center.id,
       name: center.name,
-      onlineBooking: exams.length > 0 && schedule.length > 0,
+      // a hospital's radiology takes tickets, not appointments
+      onlineBooking: !center.inHospital && exams.length > 0 && schedule.length > 0,
       hours: [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([dayOfWeek, h]) => ({ dayOfWeek, ...h })),
       modalities: [...new Set((schedule as any[]).map((r) => r.modality))],
       conventions: (conventions as any[]).map((c) => ({ name: c.name, type: c.type })),
@@ -310,9 +326,16 @@ export class RadiologyBookingController {
 
   /** Book for oneself (the patient record is created / linked to the center). */
   @Post('centers/:clinicId/book')
-  async book(@Param('clinicId', uuid) clinicId: string, @Body() dto: BookExamDto, @Req() req: any) {
-    // patientId comes from the logged-in user only; a referral (orderId) must be theirs.
-    const patientId = await this.svc.patientIdForUser(req.user.sub, clinicId);
+  @ActingPatientAware('BOOK')
+  async book(
+    @Param('clinicId', uuid) clinicId: string,
+    @Body() dto: BookExamDto,
+    @Req() req: any,
+    @ActingPatientId() actingPatientId?: string,
+  ) {
+    // patientId comes from the logged-in user (or the family member they act
+    // for) only; a referral (orderId) must be theirs.
+    const patientId = await this.svc.patientIdForUser(req.user.sub, clinicId, actingPatientId);
     const order = await this.svc.book(clinicId, { ...dto, patientId: undefined, priority: undefined, externalReferringDoctorName: undefined }, {
       userId: req.user.sub,
       patientId,
@@ -322,12 +345,14 @@ export class RadiologyBookingController {
   }
 
   @Get('my')
-  my(@Req() req: any) {
-    return this.svc.myExams(req.user.sub);
+  @ActingPatientAware('VIEW')
+  my(@Req() req: any, @ActingPatientId() actingPatientId?: string) {
+    return actingPatientId ? this.svc.myExams(actingPatientId, true) : this.svc.myExams(req.user.sub);
   }
 
   @Post('my/:orderId/cancel')
-  cancel(@Param('orderId', uuid) orderId: string, @Req() req: any) {
-    return this.svc.cancelMyExam(req.user.sub, orderId);
+  @ActingPatientAware('BOOK')
+  cancel(@Param('orderId', uuid) orderId: string, @Req() req: any, @ActingPatientId() actingPatientId?: string) {
+    return this.svc.cancelMyExam(req.user.sub, orderId, actingPatientId);
   }
 }

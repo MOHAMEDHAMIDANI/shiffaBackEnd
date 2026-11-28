@@ -7,6 +7,7 @@ import { RadiologyExamEntity } from './entity/radiology_exam.entity';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { attachPatientNames } from './patient-names';
+import { conventionShare } from 'src/billing/convention-split';
 import { invoice_status, payment_method, TaxType } from 'src/common/enum/all.enum';
 
 export type RadiologyBillingPolicy = 'PAY_AT_CHECKIN' | 'PAY_AT_COMPLETION';
@@ -96,9 +97,7 @@ export class RadiologyBillingService {
     if (conventionId && price !== null) {
       convention = await this.conventionRepo.findOne({ where: { id: conventionId, clinicId, isActive: true } });
       if (!convention) throw new BadRequestException('Unknown convention');
-      covered = (price * convention.coveragePct) / 100;
-      if (convention.capPerExam !== null) covered = Math.min(covered, convention.capPerExam);
-      covered = Math.round(covered * 100) / 100;
+      covered = conventionShare(price, convention.coveragePct, convention.capPerExam);
     }
     const [invoice] = await this.dataSource.query(
       `SELECT id, status, total_amount AS total, paid_amount AS paid FROM billing_invoice WHERE order_id = $1 AND status <> 'CANCELLED' LIMIT 1`,
@@ -182,8 +181,9 @@ export class RadiologyBillingService {
       description: `${exam.name} (${order.accessionNumber})`,
       unitPrice: Number(exam.price),
       quantity: 1,
-      sourceType: 'ORDER',
-      sourceId: order.id,
+      // The catalog exam billed (reports group by exam); the request is on the invoice (order_id).
+      sourceType: 'RADIOLOGY_EXAM',
+      sourceId: exam.id,
     } as any);
     const finalized = await this.billing.finalizeInvoice(clinicId, invoice.id, userId);
 
@@ -199,7 +199,13 @@ export class RadiologyBillingService {
 
   /** Records a payment on an invoice (defaults to the full balance). */
   async collect(clinicId: string, invoiceId: string, userId: string, pay: Pick<CheckInPayment, 'amount' | 'method' | 'reference'>) {
-    const inv = await this.billing.findInvoice(clinicId, invoiceId);
+    let inv = await this.billing.findInvoice(clinicId, invoiceId);
+    // A draft (saved to finish later, or left by an interrupted charge) is finalized before paying.
+    if (inv.status === invoice_status.DRAFT) {
+      await this.billing.finalizeInvoice(clinicId, invoiceId, userId);
+      inv = await this.billing.findInvoice(clinicId, invoiceId);
+    }
+    if (inv.status === invoice_status.CANCELLED) throw new BadRequestException('This invoice was cancelled');
     const balance = Math.round((Number(inv.totalAmount) - Number(inv.paidAmount)) * 100) / 100;
     if (balance <= 0) return inv;
     const amount = pay.amount !== undefined && pay.amount !== null ? Number(pay.amount) : balance;
@@ -212,6 +218,144 @@ export class RadiologyBillingService {
     return this.billing.findInvoice(clinicId, invoiceId);
   }
 
+  // ─── Cashier invoice from the catalog ────────────────────────────────────
+
+  /**
+   * An invoice made at the cashier without a request (walk-in, extra exam): every exam / test
+   * comes from the facility's own catalog (Department > Exams, Lab > Catalog) at its catalog
+   * price, read here (never from the client). Free lines are typed by the cashier. A convention
+   * covers each catalog line (percentage, capped per exam); free lines are not covered.
+   */
+  async facilityInvoice(
+    clinicId: string,
+    userId: string,
+    kind: 'RADIOLOGY' | 'LAB',
+    dto: {
+      patientId?: string;
+      patientName?: string;
+      branchId?: string;
+      conventionId?: string | null;
+      lines: Array<{ kind: 'CATALOG' | 'FREE'; catalogId?: string; label?: string; amount?: number; quantity?: number }>;
+      amount?: number;
+      method?: string;
+      reference?: string;
+      payLater?: boolean;
+      notes?: string;
+      draft?: boolean;
+    },
+  ) {
+    // A registered patient, or a name only (manual invoice: no file, no result attached).
+    const walkInName = (dto.patientName ?? '').trim().slice(0, 200);
+    if (dto.patientId) {
+      const [patient] = await this.dataSource.query(`SELECT id FROM patient WHERE id = $1`, [dto.patientId]);
+      if (!patient) throw new NotFoundException('Patient not found');
+    } else if (!walkInName) {
+      throw new BadRequestException('Choose the patient or type a name');
+    }
+    if (dto.branchId) {
+      const [b] = await this.dataSource.query(`SELECT 1 FROM clinic_branch WHERE id = $1 AND clinic_id = $2`, [dto.branchId, clinicId]);
+      if (!b) throw new BadRequestException('Branch of another facility');
+    }
+    let convention: BillingConventionEntity | null = null;
+    if (dto.conventionId) {
+      convention = await this.conventionRepo.findOne({ where: { id: dto.conventionId, clinicId, isActive: true } });
+      if (!convention) throw new BadRequestException('Unknown convention');
+    }
+
+    // Resolve every line (the same catalog entry twice = one line with a quantity).
+    type Line = { description: string; unitPrice: number; quantity: number; sourceType?: string; sourceId?: string; covered: boolean };
+    const lines = new Map<string, Line>();
+    let free = 0;
+    for (const l of dto.lines ?? []) {
+      const qty = Math.max(1, Math.min(50, Math.floor(Number(l.quantity) || 1)));
+      if (l.kind === 'FREE') {
+        const label = String(l.label ?? '').trim();
+        if (!label) throw new BadRequestException('A free line needs a label');
+        const amount = Number(l.amount);
+        if (!(amount >= 0)) throw new BadRequestException('A free line needs an amount');
+        lines.set(`free-${free++}`, { description: label.slice(0, 200), unitPrice: Math.round(amount * 100) / 100, quantity: qty, covered: false });
+        continue;
+      }
+      if (!l.catalogId) throw new BadRequestException('Choose the exam from the catalog');
+      const item = await this.catalogItem(clinicId, kind, l.catalogId);
+      const prev = lines.get(item.id);
+      if (prev) prev.quantity += qty;
+      else
+        lines.set(item.id, {
+          description: item.name,
+          unitPrice: item.price,
+          quantity: qty,
+          sourceType: kind === 'RADIOLOGY' ? 'RADIOLOGY_EXAM' : 'LAB_TEST',
+          sourceId: item.id,
+          covered: true,
+        });
+    }
+    if (!lines.size) throw new BadRequestException('Add at least one line');
+
+    const conv = convention;
+    const covered = conv
+      ? Math.round(
+          [...lines.values()]
+            .filter((l) => l.covered)
+            .reduce((sum, l) => sum + l.quantity * conventionShare(l.unitPrice, conv.coveragePct, conv.capPerExam), 0) * 100,
+        ) / 100
+      : 0;
+
+    const invoice = await this.billing.createInvoice(clinicId, userId, {
+      ...(dto.patientId ? { patientId: dto.patientId } : { patientName: walkInName }),
+      branchId: dto.branchId ?? undefined,
+      taxType: TaxType.EXEMPT,
+      isTaxExempt: true,
+      taxRate: 0,
+      notes: dto.notes?.trim() || undefined,
+    } as any);
+    await this.dataSource.query(`UPDATE billing_invoice SET convention_id = $1, insurance_coverage = $2 WHERE id = $3`, [
+      conv?.id ?? null,
+      covered,
+      invoice.id,
+    ]);
+    for (const l of lines.values()) {
+      await this.billing.addItem(clinicId, invoice.id, {
+        description: l.description,
+        unitPrice: l.unitPrice,
+        quantity: l.quantity,
+        ...(l.sourceType ? { sourceType: l.sourceType, sourceId: l.sourceId } : {}),
+      } as any);
+    }
+    // Draft: saved as is (finalized later from the list, or when it is paid).
+    if (dto.draft) return this.billing.findInvoice(clinicId, invoice.id);
+    const finalized = await this.billing.finalizeInvoice(clinicId, invoice.id, userId);
+    if (Number(finalized.totalAmount) === 0) {
+      await this.dataSource.query(`UPDATE billing_invoice SET status = 'PAID' WHERE id = $1`, [invoice.id]);
+    } else if (!dto.payLater) {
+      await this.collect(clinicId, invoice.id, userId, { amount: dto.amount, method: dto.method as any, reference: dto.reference });
+    }
+    return this.billing.findInvoice(clinicId, invoice.id);
+  }
+
+  /** One sellable entry of the facility's catalog, with its price (required). */
+  private async catalogItem(clinicId: string, kind: 'RADIOLOGY' | 'LAB', id: string): Promise<{ id: string; name: string; price: number }> {
+    const [row] =
+      kind === 'RADIOLOGY'
+        ? await this.dataSource.query(
+            `SELECT id, name, price::float AS price FROM radiology_exam WHERE id = $1 AND clinic_id = $2 AND is_active`,
+            [id, clinicId],
+          )
+        : await this.dataSource.query(
+            `SELECT ci.id, COALESCE(p.name_fr, t.name_fr) AS name, ci.price::float AS price
+               FROM lab_catalog_item ci
+               LEFT JOIN lab_panel p ON p.id = ci.panel_id
+               LEFT JOIN lab_test t ON t.id = ci.test_id
+              WHERE ci.id = $1 AND ci.clinic_id = $2 AND ci.active`,
+            [id, clinicId],
+          );
+    if (!row) throw new BadRequestException('This exam / test is not in your catalog');
+    if (row.price === null || row.price === undefined) {
+      throw new BadRequestException(`No price is set for "${row.name}" in the catalog`);
+    }
+    return { id: row.id, name: row.name, price: Number(row.price) };
+  }
+
   // ─── Cashier views ───────────────────────────────────────────────────────
 
   /** Invoices of a day + payments by method (cash closing). */
@@ -220,13 +364,14 @@ export class RadiologyBillingService {
     const invoices = await this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
               i.insurance_coverage::float AS "conventionAmount", i.convention_id AS "conventionId", c.name AS "conventionName",
-              i.created_at AS "createdAt", i.patient_id AS "patientId",
-              o.accession_number AS "accessionNumber", e.name AS "examName"
+              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
+              o.accession_number AS "accessionNumber",
+              COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
        LEFT JOIN billing_convention c ON c.id = i.convention_id
-       WHERE i.clinic_id = $1 AND i.order_id IS NOT NULL AND i.deleted_at IS NULL
+       WHERE i.clinic_id = $1 AND i.deleted_at IS NULL
          AND i.created_at >= $2::date AND i.created_at < ($2::date + interval '1 day')
        ORDER BY i.created_at DESC`,
       [clinicId, day],
@@ -256,14 +401,15 @@ export class RadiologyBillingService {
     const rows = await this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
               i.insurance_coverage::float AS "conventionAmount", c.name AS "conventionName",
-              i.created_at AS "createdAt", i.patient_id AS "patientId",
-              o.accession_number AS "accessionNumber", e.name AS "examName", d.modality::text AS modality
+              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
+              o.accession_number AS "accessionNumber",
+              COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName", d.modality::text AS modality
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
        LEFT JOIN radiology_order_detail d ON d.order_id = o.id
        LEFT JOIN billing_convention c ON c.id = i.convention_id
-       WHERE i.clinic_id = $1 AND i.order_id IS NOT NULL AND i.deleted_at IS NULL
+       WHERE i.clinic_id = $1 AND i.deleted_at IS NULL
          AND i.created_at >= $2::date AND i.created_at < ($3::date + interval '1 day') ${statusSql}
        ORDER BY i.created_at DESC LIMIT 1000`,
       params,
@@ -275,7 +421,7 @@ export class RadiologyBillingService {
   async report(clinicId: string, from: string, to: string) {
     const re = /^\d{4}-\d{2}-\d{2}$/;
     if (!re.test(from || '') || !re.test(to || '')) throw new BadRequestException('from and to must be YYYY-MM-DD');
-    const range = `i.clinic_id = $1 AND i.order_id IS NOT NULL AND i.deleted_at IS NULL AND i.status::text <> 'CANCELLED'
+    const range = `i.clinic_id = $1 AND i.deleted_at IS NULL AND i.status::text <> 'CANCELLED'
                    AND i.created_at >= $2::date AND i.created_at < ($3::date + interval '1 day')`;
     const [byDay, byModality, byConvention, payments] = await Promise.all([
       this.dataSource.query(
@@ -295,7 +441,7 @@ export class RadiologyBillingService {
       this.dataSource.query(
         `SELECT p.method, SUM(p.amount)::float AS total, COUNT(*)::int AS count
          FROM billing_payment p JOIN billing_invoice i ON i.id = p.invoice_id
-         WHERE i.clinic_id = $1 AND i.order_id IS NOT NULL AND p.status = 'COMPLETED'
+         WHERE i.clinic_id = $1 AND p.status = 'COMPLETED'
            AND p.paid_at >= $2::date AND p.paid_at < ($3::date + interval '1 day')
          GROUP BY p.method ORDER BY total DESC`, [clinicId, from, to]),
     ]);
@@ -310,12 +456,13 @@ export class RadiologyBillingService {
   async unpaid(clinicId: string) {
     return this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
-              i.created_at AS "createdAt", i.patient_id AS "patientId", o.accession_number AS "accessionNumber", e.name AS "examName"
+              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName", o.accession_number AS "accessionNumber",
+              COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
-       WHERE i.clinic_id = $1 AND i.order_id IS NOT NULL AND i.deleted_at IS NULL
-         AND i.status IN ('FINALIZED','PARTIALLY_PAID','OVERDUE')
+       WHERE i.clinic_id = $1 AND i.deleted_at IS NULL
+         AND i.status IN ('DRAFT','FINALIZED','PARTIALLY_PAID','OVERDUE')
        ORDER BY i.created_at ASC LIMIT 300`,
       [clinicId],
     ).then((rows: any[]) => attachPatientNames(this.patientRepo, rows));
@@ -327,9 +474,10 @@ export class RadiologyBillingService {
     const convention = await this.conventionRepo.findOne({ where: { id: conventionId, clinicId } });
     if (!convention) throw new NotFoundException('Convention not found');
     const rows = await this.dataSource.query(
-      `SELECT i.id, i.invoice_number AS "invoiceNumber", i.created_at AS "createdAt", i.patient_id AS "patientId",
+      `SELECT i.id, i.invoice_number AS "invoiceNumber", i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
               i.subtotal::float AS price, i.insurance_coverage::float AS covered,
-              o.accession_number AS "accessionNumber", e.name AS "examName"
+              o.accession_number AS "accessionNumber",
+              COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
        LEFT JOIN radiology_exam e ON e.id = o.exam_id

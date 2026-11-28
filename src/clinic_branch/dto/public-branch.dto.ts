@@ -26,6 +26,7 @@ export class PublicSiblingBranchDto {
   wilaya: string | null;
   commune: string | null;
   phoneNumber: string | null;
+  phones?: Array<{ number: string; label: string; isPrimary: boolean; whatsapp: boolean }> | null;
   email: string | null;
   rating: number;
   ratingCount: number;
@@ -34,6 +35,8 @@ export class PublicSiblingBranchDto {
   closingTime: string;
   openDays: any;
   openState: boolean;
+  /** closed today (vacation, holiday, suspension): shown as a banner; null when open */
+  closure?: { reason?: string; until: string | null; kind: string | null; note: string | null } | null;
   appointmentPreferences: AppointmentPreferences | null;
 }
 
@@ -73,6 +76,7 @@ export class PublicBranchProfileDto {
   wilaya: string | null;
   commune: string | null;
   phoneNumber: string | null;
+  phones?: Array<{ number: string; label: string; isPrimary: boolean; whatsapp: boolean }> | null;
   email: string | null;
   rating: number;
   ratingCount: number;
@@ -82,6 +86,8 @@ export class PublicBranchProfileDto {
   openDays: any;
   closedDays: any;
   openState: boolean;
+  /** closed today (vacation, holiday, suspension): shown as a banner; null when open */
+  closure?: { reason?: string; until: string | null; kind: string | null; note: string | null } | null;
   acceptedInsurance: string[];
   logoImageUrl: string | null;
   bannerImageUrl: string | null;

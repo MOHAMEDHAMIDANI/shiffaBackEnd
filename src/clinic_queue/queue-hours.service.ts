@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 import {
@@ -19,7 +20,10 @@ export { QueuePhase, QueueWindow, phaseOf };
  */
 @Injectable()
 export class QueueHoursService {
-  constructor(private readonly workingHours: WorkingHoursService) {}
+  constructor(
+    private readonly workingHours: WorkingHoursService,
+    private readonly availability: AvailabilityService,
+  ) {}
 
   /** Opening windows of a queue on a weekday (0 = Sunday). Empty = closed that day. */
   async windowsFor(branch: ClinicBranchEntity, doctorId: string | null, weekday: number): Promise<QueueWindow[]> {
@@ -36,16 +40,24 @@ export class QueueHoursService {
     doctorId: string | null,
     now: Date = new Date(),
     todayUnavailable = false,
+    serviceId: string | null = null,
   ): Promise<{ date: string; phase: QueuePhase; windows: QueueWindow[] }> {
     const ctx = await this.workingHours.context(branch, doctorId, branch.clinicId);
     const t = algeriaNow(now);
+    // closures (vacation, holidays, approved leave) skip whole days
+    const closed = await this.availability.closedDates(
+      { clinicId: branch.clinicId, branchId: branch.id, doctorId, serviceId },
+      t.date,
+      algeriaNow(new Date(now.getTime() + 60 * 86_400_000)).date,
+    );
     const today = resolveQueueWindows(ctx, t.weekday);
     const phase = phaseOf(today, t.hhmm);
-    if (!todayUnavailable && (phase === 'before' || phase === 'in' || phase === 'gap')) {
+    if (!todayUnavailable && !closed.has(t.date) && (phase === 'before' || phase === 'in' || phase === 'gap')) {
       return { date: t.date, phase, windows: today };
     }
-    for (let i = 1; i <= 14; i++) {
+    for (let i = 1; i <= 60; i++) {
       const day = algeriaNow(new Date(now.getTime() + i * 86_400_000));
+      if (closed.has(day.date)) continue;
       const windows = resolveQueueWindows(ctx, day.weekday);
       if (windows.length) return { date: day.date, phase: 'before', windows };
     }

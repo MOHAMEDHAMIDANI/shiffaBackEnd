@@ -460,9 +460,8 @@ export class VisitService {
       throw new ForbiddenException('Only the issuing doctor can sign this document');
     }
 
-    if (signatureState(letter, letterCanonical(letter)) === 'SIGNED') {
-      throw new BadRequestException('Document is already signed');
-    }
+    // Signing twice (double click, "sign all" after a stale screen) is a no-op, not an error.
+    if (signatureState(letter, letterCanonical(letter)) === 'SIGNED') return letter;
     Object.assign(letter, await this.signing.sign(letter.doctorId, letterCanonical(letter)));
     return this.letterRepo.save(letter);
   }
@@ -476,9 +475,8 @@ export class VisitService {
     if (!(await this.signing.isUserDoctor(userId, visit.doctorId))) {
       throw new ForbiddenException('Only the visit doctor can sign this report');
     }
-    if (signatureState(visit, reportCanonical(visit)) === 'SIGNED') {
-      throw new BadRequestException('Report is already signed');
-    }
+    // Already signed and unchanged: return it as is (the screen was out of date).
+    if (signatureState(visit, reportCanonical(visit)) === 'SIGNED') return visit;
     const fields = await this.signing.sign(visit.doctorId, reportCanonical(visit));
     await this.visitRepo.update(visit.id, fields);
     return Object.assign(visit, fields);

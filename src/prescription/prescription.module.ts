@@ -12,6 +12,8 @@ import { PrescriptionPdfService } from './services/prescription-pdf.service';
 import { PrescriptionSigningService } from './services/prescription-signing.service';
 import { PrescriptionVerifyController } from './prescription-verify.controller';
 import { QrBarcodeService } from 'src/common/services/qr-barcode.service';
+import { DoctorSignatureAssetsService } from 'src/doctor/doctor-signature-assets.service';
+import { FacilityStampService } from 'src/clinic/facility-stamp.service';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
@@ -55,6 +57,9 @@ import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/pre
     PrescriptionExpiryScheduler,
     PrescriptionPdfService,
     QrBarcodeService,
+    // signature / stamp images printed on signed prescriptions
+    DoctorSignatureAssetsService,
+    FacilityStampService,
   ],
   exports: [PrescriptionService, PrescriptionSigningService],
 })

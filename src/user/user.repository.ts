@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Repository, ILike } from 'typeorm';
+import { In, Repository, ILike } from 'typeorm';
 import { UserEntity } from './entity/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { v4 as uuidv4 } from 'uuid';
@@ -17,6 +17,12 @@ export class UserRepository {
   async findOneById(id: string): Promise<UserEntity | null> {
     return this.repository.findOne({ where: { id } });
   }
+  /** First user whose stored phone matches any of the given spellings (0…, 213…, +213…). */
+  async findOneByPhoneVariants(variants: string[]): Promise<UserEntity | null> {
+    if (!variants.length) return null;
+    return this.repository.findOne({ where: { phoneNumber: In(variants) } });
+  }
+
 
   async findOneByphoneNumber(phoneNumber: string): Promise<UserEntity | null> {
     this.logger.log(`Finding user with phoneNumber: ${phoneNumber}`);

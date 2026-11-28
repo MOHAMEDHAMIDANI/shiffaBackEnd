@@ -1,6 +1,11 @@
+import { AppointmentService } from 'src/appointment/appointment.service';
+import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
+import { ClosureImpactService, ClosureScope } from 'src/facility_closure/closure-impact.service';
 import {
   BadRequestException,
   ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
   ConflictException,
@@ -166,6 +171,10 @@ export class DoctorLeaveService {
     private readonly entityManager: EntityManager,
     private readonly clinicStaffRepository: ClinicStaffRepository,
     private readonly clinicBranchRepository: ClinicBranchRepository,
+    @Inject(forwardRef(() => AppointmentService))
+    private readonly appointmentService: AppointmentService,
+    @Inject(forwardRef(() => ClosureImpactService))
+    private readonly closureImpact: ClosureImpactService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -552,6 +561,50 @@ export class DoctorLeaveService {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
+  // IMPACT (what approving the leave cancels)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /** Appointments and tickets the leave would cancel — shown before approving. */
+  async previewImpact(leaveId: string, ownerId: string) {
+    const ownerContext = await this.resolveOwnerContext(ownerId);
+    const leave = await this.repository.findOne(leaveId);
+    await this.assertDoctorOwnership(leave.doctorId, ownerContext);
+    return this.closureImpact.preview(this.leaveScope(leave));
+  }
+
+  private leaveScope(leave: DoctorLeaveRequestEntity): ClosureScope {
+    const iso = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : new Date(d).toISOString().slice(0, 10));
+    const branchIds = (leave.branches ?? []).map((b) => b.clinicBranchId);
+    return {
+      kind: 'DOCTOR',
+      doctorId: leave.doctorId,
+      branchIds: branchIds.length ? branchIds : leave.branchId ? [leave.branchId] : null,
+      from: iso(leave.startDate),
+      to: iso(leave.endDate),
+    };
+  }
+
+  private leaveReason(leave: DoctorLeaveRequestEntity): string {
+    const until = typeof leave.endDate === 'string' ? leave.endDate : new Date(leave.endDate).toISOString().slice(0, 10);
+    return `Le médecin est en congé jusqu'au ${until}`;
+  }
+
+  private async pendingConflictIds(leaveId: string): Promise<string[]> {
+    const rows = await this.entityManager.query(
+      `SELECT id FROM leave_appointment_conflicts WHERE leave_request_id = $1 AND "resolutionStatus" = 'PENDING'`,
+      [leaveId],
+    );
+    return rows.map((r: any) => r.id);
+  }
+
+  /** Cancels an appointment for the leave: frees the slot and notifies the patient. */
+  private async cancelForLeave(appointmentId: string) {
+    const appointment = await this.entityManager.findOne(AppointmentEntity, { where: { id: appointmentId } });
+    if (!appointment || appointment.status === appointment_status.CANCELLED) return;
+    await this.appointmentService.cancelAndNotify(appointment, 'Le médecin est en congé', 'SYSTEM');
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
   // APPROVE / REJECT
   // ═══════════════════════════════════════════════════════════════════════════
 
@@ -570,18 +623,6 @@ export class DoctorLeaveService {
     }
 
     await this.assertDoctorOwnership(leave.doctorId, ownerContext);
-
-    // 🛡️ GUARD: Check all conflicts are resolved (GitHub-style)
-    const conflictSummary =
-      await this.conflictRepository.getConflictSummary(leaveId);
-    if (conflictSummary.pending > 0) {
-      throw new ConflictException({
-        message: `Cannot approve leave: ${conflictSummary.pending} appointment conflict(s) must be resolved first`,
-        pendingConflicts: conflictSummary.pending,
-        totalConflicts: conflictSummary.total,
-        hint: 'Resolve all conflicts before approving. Use GET /doctor-leave/:id/conflicts to view them.',
-      });
-    }
 
     // Validate credits and leave conflicts (re-check at approval time)
     const branchIds = leave.branches.map((b) => b.clinicBranchId);
@@ -610,6 +651,23 @@ export class DoctorLeaveService {
       approvedAt: new Date(),
       rejectionReason: null,
     });
+
+    // Patients who booked (appointments, tickets) in the leave are cancelled
+    // and notified now — re-detected at approval, scoped to the leave's branches.
+    try {
+      const applied = await this.closureImpact.apply(this.leaveScope(leave), this.leaveReason(leave));
+      const pendingIds = await this.pendingConflictIds(leaveId);
+      if (pendingIds.length) await this.conflictRepository.bulkResolve(pendingIds, {
+          resolutionStatus: ConflictResolutionStatus.CANCELLED,
+          resolutionNote: "Annulé automatiquement à l'approbation du congé",
+          resolvedBy: ownerContext.owner.userId,
+        } as any);
+      this.logger.log(
+        `Leave ${leaveId} approved: ${applied.appointments} appointment(s) and ${applied.tickets} ticket(s) cancelled`,
+      );
+    } catch (err) {
+      this.logger.error(`Leave ${leaveId}: could not cancel covered appointments: ${err.message}`);
+    }
 
     const result = await this.getLeaveWithConflicts(leaveId);
 
@@ -828,12 +886,7 @@ export class DoctorLeaveService {
 
     // If cancelling, actually cancel the appointment
     if (dto.resolutionStatus === ConflictResolutionStatus.CANCELLED) {
-      await this.appointmentRepository.updateAppointment(
-        conflict.appointmentId,
-        {
-          status: appointment_status.CANCELLED,
-        },
-      );
+      await this.cancelForLeave(conflict.appointmentId);
     }
 
     const resolved = await this.conflictRepository.resolveConflict(conflictId, {
@@ -875,12 +928,7 @@ export class DoctorLeaveService {
           c.resolutionStatus === ConflictResolutionStatus.PENDING,
       );
       for (const conflict of conflictsToCancel) {
-        await this.appointmentRepository.updateAppointment(
-          conflict.appointmentId,
-          {
-            status: appointment_status.CANCELLED,
-          },
-        );
+        await this.cancelForLeave(conflict.appointmentId);
       }
     }
 
@@ -923,12 +971,7 @@ export class DoctorLeaveService {
 
     // Cancel all appointments
     for (const conflict of pendingConflicts) {
-      await this.appointmentRepository.updateAppointment(
-        conflict.appointmentId,
-        {
-          status: appointment_status.CANCELLED,
-        },
-      );
+      await this.cancelForLeave(conflict.appointmentId);
     }
 
     // Resolve all conflicts

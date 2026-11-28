@@ -1,6 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { fromEvent, Observable } from 'rxjs';
 import { map, filter } from 'rxjs/operators';
@@ -10,11 +16,16 @@ import {
   AdmitPatientDto,
   UpdateInpatientDto,
   AddDailyNoteDto,
+  TransferBedDto,
 } from './dto/inpatient.dto';
 import {
+  bed_status,
   inpatient_status,
   NotificationChannel,
 } from 'src/common/enum/all.enum';
+import { HospitalService } from 'src/hospital/hospital.service';
+import { BedAssignmentEntity } from 'src/hospital/entity/bed_assignment.entity';
+import { DepartmentEntity } from 'src/hospital/entity/department.entity';
 
 @Injectable()
 export class InpatientService {
@@ -22,6 +33,8 @@ export class InpatientService {
     @InjectRepository(InpatientAdmissionEntity)
     private readonly admissionRepo: Repository<InpatientAdmissionEntity>,
     private readonly eventEmitter: EventEmitter2,
+    @Inject(forwardRef(() => HospitalService))
+    private readonly hospital: HospitalService,
   ) {}
 
   async admit(
@@ -29,17 +42,51 @@ export class InpatientService {
     userId: string,
     dto: AdmitPatientDto,
   ): Promise<InpatientAdmissionEntity> {
-    const finalClinicId = clinicId || (dto as any).clinicId;
-    const admission = this.admissionRepo.create({
-      ...dto,
-      clinicId: finalClinicId,
-      createdById: userId,
-      updatedById: userId,
-      admissionDate: new Date(dto.admissionDate),
-      status: inpatient_status.ADMITTED,
-      auditTrail: [{ action: 'ADMITTED', by: userId, at: new Date() }],
-    });
-    const saved = await this.admissionRepo.save(admission);
+    const finalClinicId = clinicId || dto.clinicId;
+    const build = (extra: Partial<InpatientAdmissionEntity> = {}) =>
+      this.admissionRepo.create({
+        ...dto,
+        clinicId: finalClinicId,
+        createdById: userId,
+        updatedById: userId,
+        admissionDate: new Date(dto.admissionDate),
+        status: inpatient_status.ADMITTED,
+        auditTrail: [{ action: 'ADMITTED', by: userId, at: new Date() }],
+        ...extra,
+      });
+
+    let saved: InpatientAdmissionEntity;
+    if (dto.bedId) {
+      const bedId = dto.bedId;
+      // Admission + bed in one transaction: both exist, or neither.
+      saved = await this.admissionRepo.manager.transaction(async (m) => {
+        const loc = await this.hospital.bedLocation(m, bedId);
+        await this.assertSameFacility(m, loc.clinicId, finalClinicId);
+        if (dto.serviceId) await this.assertService(m, dto.serviceId, loc.clinicId);
+        const admission = await m.getRepository(InpatientAdmissionEntity).save(
+          build({
+            bedId,
+            serviceId: dto.serviceId ?? loc.serviceId,
+            roomNumber: loc.roomNumber,
+            bedNumber: loc.bedNumber,
+          }),
+        );
+        await this.hospital.occupyBed(m, {
+          bedId,
+          patientId: dto.patientId,
+          admissionId: admission.id,
+          assignedById: userId,
+        });
+        return admission;
+      });
+      this.hospital.emitBed('inpatient.bed.assigned', bedId, bed_status.OCCUPIED, {
+        patientId: saved.patientId,
+        clinicId: finalClinicId,
+      });
+    } else {
+      if (dto.serviceId) await this.assertService(this.admissionRepo.manager, dto.serviceId, null);
+      saved = await this.admissionRepo.save(build());
+    }
 
     const payload = {
       eventName: 'inpatient.admission.confirmed',
@@ -56,12 +103,83 @@ export class InpatientService {
     return saved;
   }
 
+  /** Move an admitted patient to another bed (the old bed goes to cleaning). */
+  async transfer(
+    clinicId: string,
+    id: string,
+    userId: string,
+    dto: TransferBedDto,
+  ): Promise<InpatientAdmissionEntity> {
+    const result = await this.admissionRepo.manager.transaction(async (m) => {
+      const repo = m.getRepository(InpatientAdmissionEntity);
+      const admission = await repo.findOne({ where: { id, clinicId } });
+      if (!admission) throw new NotFoundException('Admission not found');
+      if (admission.status === inpatient_status.DISCHARGED) {
+        throw new BadRequestException({
+          code: 'ADMISSION_DISCHARGED',
+          message: 'This stay is already discharged',
+        });
+      }
+      if (admission.bedId === dto.bedId) {
+        throw new BadRequestException({
+          code: 'SAME_BED',
+          message: 'The patient is already in this bed',
+        });
+      }
+      const loc = await this.hospital.bedLocation(m, dto.bedId);
+      await this.assertSameFacility(m, loc.clinicId, clinicId);
+      if (dto.serviceId) await this.assertService(m, dto.serviceId, loc.clinicId);
+
+      const open = await this.openAssignment(m, admission);
+      const released = open ? await this.hospital.releaseBed(m, open) : null;
+      await this.hospital.occupyBed(m, {
+        bedId: dto.bedId,
+        patientId: admission.patientId,
+        admissionId: admission.id,
+        reason: dto.reason ?? null,
+        assignedById: userId,
+      });
+
+      const fromBed = admission.bedId;
+      admission.bedId = dto.bedId;
+      admission.roomNumber = loc.roomNumber;
+      admission.bedNumber = loc.bedNumber;
+      admission.serviceId = dto.serviceId ?? admission.serviceId ?? loc.serviceId;
+      admission.updatedById = userId;
+      admission.auditTrail = [
+        ...(admission.auditTrail || []),
+        {
+          action: 'BED_TRANSFER',
+          by: userId,
+          at: new Date(),
+          fromBed,
+          toBed: dto.bedId,
+          reason: dto.reason,
+        },
+      ];
+      return { admission: await repo.save(admission), released };
+    });
+
+    if (result.released) {
+      await this.hospital.cancelBedTasks(result.released.id);
+      this.hospital.emitBed('inpatient.bed.discharged', result.released.bedId, bed_status.CLEANING, {
+        clinicId,
+      });
+    }
+    this.hospital.emitBed('inpatient.bed.assigned', dto.bedId, bed_status.OCCUPIED, {
+      patientId: result.admission.patientId,
+      clinicId,
+    });
+    return result.admission;
+  }
+
   async findAll(clinicId: string, patientId?: string, doctorId?: string) {
     const qb = this.admissionRepo
       .createQueryBuilder('a')
       .leftJoin('doctor', 'dr', 'dr.id = a.doctor_id')
       .leftJoin('user', 'u', 'u.id = dr.user_id')
-      .leftJoin('clinic_branch', 'br', 'br.id = a.branch_id');
+      .leftJoin('clinic_branch', 'br', 'br.id = a.branch_id')
+      .leftJoin('department', 'svc', 'svc.id = a.service_id');
 
     // SCOPING LOGIC: Prioritize Branch/Doctor filtering for history
     if (patientId) {
@@ -95,6 +213,9 @@ export class InpatientService {
         'a.clinicId AS a_clinic_id',
         'a.roomNumber AS a_room_number',
         'a.bedNumber AS a_bed_number',
+        'a.bedId AS a_bed_id',
+        'a.serviceId AS a_service_id',
+        'svc.name AS svc_name',
         'a.admissionDate AS a_admission_date',
         'a.dischargeDate AS a_discharge_date',
         'a.treatmentPlan AS a_treatment_plan',
@@ -120,6 +241,9 @@ export class InpatientService {
       clinicId: r.a_clinic_id,
       roomNumber: r.a_room_number,
       bedNumber: r.a_bed_number,
+      bedId: r.a_bed_id,
+      serviceId: r.a_service_id,
+      serviceName: r.svc_name,
       admissionDate: r.a_admission_date,
       dischargeDate: r.a_discharge_date,
       treatmentPlan: r.a_treatment_plan,
@@ -164,6 +288,19 @@ export class InpatientService {
     dto: UpdateInpatientDto,
   ): Promise<InpatientAdmissionEntity> {
     const admission = await this.findOne(clinicId, id);
+    // Beds move only through transfer / discharge, which keep the bed map in sync.
+    delete dto.bedId;
+    delete dto.roomNumber;
+    delete dto.bedNumber;
+    if (dto.status === inpatient_status.DISCHARGED) {
+      throw new BadRequestException({
+        code: 'USE_DISCHARGE',
+        message: 'Use the discharge action to discharge a patient',
+      });
+    }
+    if (dto.serviceId) {
+      await this.assertService(this.admissionRepo.manager, dto.serviceId, null);
+    }
     const auditEntry = {
       action: 'UPDATED',
       by: userId,
@@ -204,17 +341,37 @@ export class InpatientService {
     userId: string,
     summary?: string,
   ): Promise<InpatientAdmissionEntity> {
-    const admission = await this.findOne(clinicId, id);
-    admission.status = inpatient_status.DISCHARGED;
-    admission.dischargedById = userId;
-    admission.dischargeDate = new Date();
-    if (summary) admission.dischargeSummary = summary;
-    admission.auditTrail = [
-      ...(admission.auditTrail || []),
-      { action: 'DISCHARGED', by: userId, at: new Date() },
-    ];
-    admission.updatedById = userId;
-    const saved = await this.admissionRepo.save(admission);
+    const { saved, released } = await this.admissionRepo.manager.transaction(async (m) => {
+      const repo = m.getRepository(InpatientAdmissionEntity);
+      const admission = await repo.findOne({ where: { id, clinicId } });
+      if (!admission) throw new NotFoundException('Admission not found');
+      if (admission.status === inpatient_status.DISCHARGED) {
+        throw new BadRequestException({
+          code: 'ADMISSION_DISCHARGED',
+          message: 'This stay is already discharged',
+        });
+      }
+      admission.status = inpatient_status.DISCHARGED;
+      admission.dischargedById = userId;
+      admission.dischargeDate = new Date();
+      if (summary) admission.dischargeSummary = summary;
+      admission.auditTrail = [
+        ...(admission.auditTrail || []),
+        { action: 'DISCHARGED', by: userId, at: new Date() },
+      ];
+      admission.updatedById = userId;
+      // Free the bed in the same transaction.
+      const open = await this.openAssignment(m, admission);
+      const released = open ? await this.hospital.releaseBed(m, open) : null;
+      return { saved: await repo.save(admission), released };
+    });
+
+    if (released) {
+      await this.hospital.cancelBedTasks(released.id);
+      this.hospital.emitBed('inpatient.bed.discharged', released.bedId, bed_status.CLEANING, {
+        clinicId,
+      });
+    }
 
     const payload = {
       eventName: 'inpatient.discharge.ready',
@@ -252,5 +409,48 @@ export class InpatientService {
           }) as MessageEvent,
       ),
     );
+  }
+
+  // ─── Helpers ─────────────────────────────────────────────
+
+  /** The open bed assignment of a stay (by link, or by the stay's bed for older rows). */
+  private async openAssignment(m: EntityManager, admission: InpatientAdmissionEntity) {
+    const repo = m.getRepository(BedAssignmentEntity);
+    const byLink = await repo.findOne({
+      where: { admissionId: admission.id, dischargeDate: IsNull() },
+    });
+    if (byLink || !admission.bedId) return byLink;
+    return repo.findOne({
+      where: {
+        bedId: admission.bedId,
+        patientId: admission.patientId,
+        dischargeDate: IsNull(),
+      },
+    });
+  }
+
+  /** The bed must belong to the user's facility (the clinic or one of its branches). */
+  private async assertSameFacility(m: EntityManager, bedClinicId: string, contextId: string) {
+    if (bedClinicId === contextId) return;
+    const [row] = await m.query(
+      `SELECT 1 FROM clinic_branch WHERE id = $1 AND clinic_id = $2`,
+      [contextId, bedClinicId],
+    );
+    if (!row) {
+      throw new BadRequestException({
+        code: 'BED_OTHER_FACILITY',
+        message: 'This bed belongs to another facility',
+      });
+    }
+  }
+
+  private async assertService(m: EntityManager, serviceId: string, clinicId: string | null) {
+    const service = await m.getRepository(DepartmentEntity).findOne({ where: { id: serviceId } });
+    if (!service || !service.isActive || (clinicId && service.clinicId !== clinicId)) {
+      throw new BadRequestException({
+        code: 'SERVICE_NOT_FOUND',
+        message: 'Unknown service for this hospital',
+      });
+    }
   }
 }

@@ -169,6 +169,10 @@ export class AncillaryOrderEntity {
   @Column({ type: 'uuid', name: 'destination_clinic_id', nullable: true })
   destinationClinicId: string | null; // Shiffa radiology center receiving the order
 
+  /** Branch of the performing facility handling the order (NULL = not yet taken by a branch). */
+  @Column({ type: 'uuid', name: 'destination_branch_id', nullable: true })
+  destinationBranchId: string | null;
+
   // ── Paper referral fields (PAPER_REFERRAL mode) ──────────────────
   @Column({
     type: 'varchar',

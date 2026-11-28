@@ -17,6 +17,10 @@ export class RadiologyExamScheduleEntity {
   modality: string;
 
   /** 0 = Sunday ... 6 = Saturday (JS Date.getDay()). */
+  /** Hours for one exam only (null = every exam of the modality). */
+  @Column({ type: 'uuid', name: 'exam_id', nullable: true })
+  examId: string | null;
+
   @Column({ type: 'smallint', name: 'day_of_week' })
   dayOfWeek: number;
 

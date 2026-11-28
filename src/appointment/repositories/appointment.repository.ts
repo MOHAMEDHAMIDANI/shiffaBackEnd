@@ -121,13 +121,15 @@ export class AppointmentRepository {
     });
   }
 
+  /** byPatient: `userId` is a patient id (acting for a family member). */
   async findUpcomingAppointmentsByUser(
     userId: string,
+    byPatient = false,
   ): Promise<AppointmentEntity[]> {
     const now = new Date();
     return this.appointmentRepository.find({
       where: {
-        userId,
+        ...(byPatient ? { patientId: userId } : { userId }),
         status: appointment_status.PENDING,
       },
       relations: ['slot'],
@@ -217,9 +219,10 @@ export class AppointmentRepository {
     status: appointment_status,
     skip: number,
     limit: number,
+    byPatient = false,
   ): Promise<AppointmentEntity[]> {
     return this.appointmentRepository.find({
-      where: { userId, status },
+      where: { ...(byPatient ? { patientId: userId } : { userId }), status },
       relations: [
         'slot',
         'slot.appointmentDay',
@@ -237,9 +240,10 @@ export class AppointmentRepository {
     userId: string,
     skip: number,
     limit: number,
+    byPatient = false,
   ): Promise<AppointmentEntity[]> {
     return this.appointmentRepository.find({
-      where: { userId },
+      where: byPatient ? { patientId: userId } : { userId },
       relations: [
         'slot',
         'slot.appointmentDay',
@@ -256,8 +260,9 @@ export class AppointmentRepository {
   async countUserAppointments(
     userId: string,
     status?: appointment_status,
+    byPatient = false,
   ): Promise<number> {
-    const where: any = { userId };
+    const where: any = byPatient ? { patientId: userId } : { userId };
     if (status) {
       where.status = status;
     }
@@ -424,6 +429,7 @@ export class AppointmentRepository {
     skip: number,
     limit: number,
     status?: appointment_status,
+    byPatient = false,
   ): Promise<AppointmentEntity[]> {
     const query = this.createQueryBuilder('apt')
       .leftJoinAndSelect('apt.slot', 'slot')
@@ -431,7 +437,7 @@ export class AppointmentRepository {
       .leftJoinAndSelect('apt.doctor', 'doctor')
       .leftJoinAndSelect('doctor.user', 'docUser')
       .leftJoinAndSelect('apt.clinic', 'clinic')
-      .where('apt.userId = :userId', { userId })
+      .where(byPatient ? 'apt.patientId = :userId' : 'apt.userId = :userId', { userId })
       .andWhere('day.branchId = :branchId', { branchId });
 
     if (status) {
@@ -450,11 +456,12 @@ export class AppointmentRepository {
     userId: string,
     branchId: string,
     status?: appointment_status,
+    byPatient = false,
   ): Promise<number> {
     const query = this.createQueryBuilder('apt')
       .leftJoin('apt.slot', 'slot')
       .leftJoin('slot.appointmentDay', 'day')
-      .where('apt.userId = :userId', { userId })
+      .where(byPatient ? 'apt.patientId = :userId' : 'apt.userId = :userId', { userId })
       .andWhere('day.branchId = :branchId', { branchId });
 
     if (status) {

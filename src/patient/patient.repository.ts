@@ -3,7 +3,8 @@ import { PatientEntity } from './entity/patient.entity';
 import { PatientClinicEntity } from './entity/patient-clinic.entity';
 import { PatientDoctorEntity } from './entity/patient-doctor.entity';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { CreateClinicPatientDto } from './dto/create-clinic-patient.dto';
@@ -33,6 +34,8 @@ export class patientRepository {
     private readonly visitRepository: Repository<VisitEntity>,
     @InjectRepository(NoteEntity)
     private readonly noteRepository: Repository<NoteEntity>,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   /**
@@ -42,7 +45,24 @@ export class patientRepository {
     createPatientDto: CreatePatientDto,
   ): Promise<PatientEntity> {
     const patient = this.patientRepository.create(createPatientDto);
-    return this.patientRepository.save(patient);
+    const saved = await this.patientRepository.save(patient);
+    this.healthListsChanged(saved.id, createPatientDto as any, false);
+    return saved;
+  }
+
+  /**
+   * Allergies / chronic conditions written through the patient form: the booklet
+   * (patient_condition, the reference list) follows. replace = the form holds the whole list.
+   */
+  private healthListsChanged(patientId: string, dto: { allergies?: string[] | null; chronicConditions?: string[] | null }, replace: boolean) {
+    if (!this.events || !patientId) return;
+    if (!Array.isArray(dto?.allergies) && !Array.isArray(dto?.chronicConditions)) return;
+    this.events.emit('patient.health-lists.changed', {
+      patientId,
+      allergies: Array.isArray(dto.allergies) ? dto.allergies : undefined,
+      chronicConditions: Array.isArray(dto.chronicConditions) ? dto.chronicConditions : undefined,
+      replace,
+    });
   }
 
   /**
@@ -52,7 +72,9 @@ export class patientRepository {
     createClinicPatientDto: CreateClinicPatientDto,
   ): Promise<PatientEntity> {
     const patient = this.patientRepository.create(createClinicPatientDto);
-    return this.patientRepository.save(patient);
+    const saved = await this.patientRepository.save(patient);
+    this.healthListsChanged(saved.id, createClinicPatientDto as any, false);
+    return saved;
   }
 
   /**
@@ -230,6 +252,7 @@ export class patientRepository {
     updatePatientDto: UpdatePatientDto,
   ): Promise<PatientEntity> {
     await this.patientRepository.update(patientId, updatePatientDto);
+    this.healthListsChanged(patientId, updatePatientDto as any, true);
     return this.findPatientById(patientId);
   }
 
@@ -467,6 +490,16 @@ export class patientRepository {
           : words.every((w) => searchableFields.some((f) => f.includes(w)));
 
       if (matchesTerm) return true;
+
+      // Phone typed in another format (0555 12 34 56 vs stored 213555123456): compare the
+      // 9 subscriber digits, partial input allowed once it is long enough to be meaningful.
+      const termDigits = term.replace(/\D/g, '').replace(/^(213|0)/, '');
+      if (termDigits.length >= 4 && /^[\d\s+()-]+$/.test(term)) {
+        const phones = [p.user?.phoneNumber, p.phoneNumber].map((x) =>
+          String(x || '').replace(/\D/g, '').replace(/^(213|0)/, ''),
+        );
+        if (phones.some((d) => d && d.includes(termDigits))) return true;
+      }
 
       // Blood Type
       if (p.bloodType && String(p.bloodType).toLowerCase().includes(term)) {

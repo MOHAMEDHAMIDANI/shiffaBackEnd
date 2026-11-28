@@ -22,6 +22,16 @@ export class InpatientAdmissionEntity extends BaseClinicScopedEntity {
   @Column({ type: 'uuid', name: 'visit_id', nullable: true })
   visitId: string | null;
 
+  /** The bed held by this stay (hospital). room/bed numbers below are its display copy. */
+  @Index()
+  @Column({ type: 'uuid', name: 'bed_id', nullable: true })
+  bedId: string | null;
+
+  /** Hospital service responsible for the patient (may differ from the bed's ward). */
+  @Index()
+  @Column({ type: 'uuid', name: 'service_id', nullable: true })
+  serviceId: string | null;
+
   @Column({ type: 'varchar', length: 50, name: 'room_number', nullable: true })
   roomNumber: string | null;
 

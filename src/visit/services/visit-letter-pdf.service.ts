@@ -1,3 +1,5 @@
+import { facilityMainPhone } from 'src/common/utils/facility-phone';
+import { DataSource } from 'typeorm';
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
@@ -46,6 +48,7 @@ export class VisitLetterPdfService {
     private readonly configService: ConfigService,
     @Inject(PDF_LOGO_CACHE)
     private readonly logoCache: Map<string, Buffer>,
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
@@ -69,6 +72,7 @@ export class VisitLetterPdfService {
     const layout: LayoutCtx = { margin: MARGIN, contentW: CONTENT_W, fonts };
 
     const clinic = letter.visit?.clinic || (letter as any).clinic;
+    const fallbackPhone = await facilityMainPhone(this.dataSource, clinic?.id);
     const branch = letter.visit?.branch || letter.doctor?.primaryBranch;
     const logoUrl =
       config.logoUrl || branch?.logoImageUrl || clinic?.logoImageUrl;
@@ -145,7 +149,7 @@ export class VisitLetterPdfService {
             '',
         );
         const branchPhone = san(
-          letter.visit?.branch?.phoneNumber || (clinic as any)?.phone || '',
+          letter.visit?.branch?.phoneNumber || fallbackPhone || '',
         );
 
         const headerCtx: HeaderContext = {

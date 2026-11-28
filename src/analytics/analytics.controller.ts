@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Get,
@@ -47,10 +48,15 @@ export class AnalyticsController {
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   @UseGuards(RolesGuard)
   @Roles(role_type.PATIENT, role_type.USER)
-  async getPatientAnalytics(@Req() req: Request, @Res() res: Response) {
+  @ActingPatientAware('VIEW')
+  async getPatientAnalytics(
+    @Req() req: Request,
+    @Res() res: Response,
+    @ActingPatientId() actingPatientId?: string,
+  ) {
     try {
       const userId = req.user.sub;
-      const data = await this.analyticsService.getPatientAnalytics(userId);
+      const data = await this.analyticsService.getPatientAnalytics(userId, actingPatientId);
       return res.send(data);
     } catch (err) {
       this.logger.error('getPatientAnalytics error:', err);

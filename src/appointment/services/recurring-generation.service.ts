@@ -1,3 +1,4 @@
+import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { RecurringAppointmentRepository } from '../repositories/recurringAppointment.repository';
 import { AppointmentRepository } from '../repositories/appointment.repository';
@@ -11,7 +12,8 @@ import { dateOnly, formatDateOnly, nextOccurrenceAfter, occurrenceDates } from '
 
 export interface SeriesConflict {
   date: string;
-  reason: 'DAY_OFF' | 'SLOT_TAKEN';
+  /** DAY_OFF: not a working day; CLOSED: facility closed / doctor on leave that day */
+  reason: 'DAY_OFF' | 'SLOT_TAKEN' | 'CLOSED';
 }
 
 /** Max distance from the preferred time when that exact slot is taken. */
@@ -27,6 +29,7 @@ export class RecurringGenerationService {
     private readonly appointmentSlotRepository: AppointmentSlotRepository,
     private readonly appointmentDayRepository: AppointmentDayRepository,
     private readonly dataSource: DataSource,
+    private readonly availability: AvailabilityService,
   ) {}
 
   private limitsOf(recurring: any) {
@@ -63,7 +66,11 @@ export class RecurringGenerationService {
       let apt: AppointmentEntity | null = null;
       let reason: SeriesConflict['reason'] = 'SLOT_TAKEN';
       if (i === 0 && firstSlotId) {
-        apt = await this.bookOccurrenceOnSlot(recurring, firstSlotId, date);
+        const closed = await this.availability.closure(
+          { clinicId: recurring.clinicId, branchId: recurring.branchId, doctorId: recurring.doctorId },
+          formatDateOnly(date),
+        );
+        if (!closed.closed) apt = await this.bookOccurrenceOnSlot(recurring, firstSlotId, date);
       }
       if (!apt) {
         const res = await this.createOccurrenceOnDate(recurring, date);
@@ -205,6 +212,11 @@ export class RecurringGenerationService {
     recurring: any,
     occurrenceDate: Date,
   ): Promise<{ appointment: AppointmentEntity | null; reason?: SeriesConflict['reason'] }> {
+    const closed = await this.availability.closure(
+      { clinicId: recurring.clinicId, branchId: recurring.branchId, doctorId: recurring.doctorId },
+      formatDateOnly(occurrenceDate),
+    );
+    if (closed.closed) return { appointment: null, reason: 'CLOSED' };
     const day = await this.appointmentDayRepository.ensureDayWithSlots(
       recurring.doctorId,
       recurring.clinicId,

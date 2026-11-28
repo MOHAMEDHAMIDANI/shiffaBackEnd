@@ -1252,6 +1252,8 @@ export class MedicalDocumentService {
       jpeg: 'image/jpeg',
       png: 'image/png',
       dicom: 'application/dicom',
+      dcm: 'application/dicom',
+      zip: 'application/zip',
       tiff: 'image/tiff',
       tif: 'image/tiff',
     };

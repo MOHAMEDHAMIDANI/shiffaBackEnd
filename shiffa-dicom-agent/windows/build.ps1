@@ -67,7 +67,7 @@ Write-Host "[2/4] Agent" -ForegroundColor Yellow
 $stageAgent = "$Stage\agent"
 if (Test-Path $stageAgent) { Remove-Item $stageAgent -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stageAgent | Out-Null
-foreach ($f in "agent.js", "local-app.js", "package.json", "package-lock.json") { Copy-Item (Join-Path $Agent $f) $stageAgent }
+foreach ($f in "agent.js", "local-app.js", "lab-analyzers.js", "simulate_lab.js", "simulate_scan.js", "package.json", "package-lock.json") { Copy-Item (Join-Path $Agent $f) $stageAgent }
 Push-Location $stageAgent
 try {
     # --ignore-scripts: no native build (better-sqlite3 is only the Docker fallback;

@@ -29,6 +29,7 @@ require('dotenv').config({ path: path.join(APP_DIR, '.env') });
 const axios = require('axios');
 const FormData = require('form-data');
 const { startLocalApp } = require('./local-app');
+const { startAnalyzers } = require('./lab-analyzers');
 
 /** SQLite: Node's built-in module when available (no native build needed for
  *  the Windows app), else better-sqlite3 (Docker image). Same API subset. */
@@ -638,6 +639,13 @@ async function main() {
   log('INFO', `Shiffa DICOM gateway agent ${AGENT_VERSION} starting (API ${SHIFFA_API})`);
   const localPort = Number(process.env.LOCAL_APP_PORT || 47820);
   if (localPort > 0) startLocalApp({ port: localPort, version: AGENT_VERSION, getStatus: localStatus, pair: pairWith, log });
+  // Lab analyzers (ASTM / HL7): declared in Shiffa (Lab > Configuration), pulled after pairing.
+  try {
+    // Analyzer list comes from Shiffa once paired (re-read every 5 min); analyzers.json is optional.
+    startAnalyzers({ db, log, apiUrl: SHIFFA_API, dataDir: DATA_DIR, getAuth: () => (config.clinicId ? config : null) });
+  } catch (e) {
+    log('ERROR', `Lab analyzers not started: ${errMsg(e)}`);
+  }
 
   if (!loadConfig()) {
     const code = (process.env.ACTIVATION_CODE || '').trim();

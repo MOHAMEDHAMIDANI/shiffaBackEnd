@@ -1,3 +1,6 @@
+import { AdminAuditLogEntity } from 'src/admin/entity/admin_audit_log.entity';
+import { AdminAuditService } from 'src/admin/audit/admin-audit.service';
+import { AdminAuditInterceptor } from 'src/admin/audit/admin-audit.interceptor';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
@@ -23,11 +26,15 @@ import { SubscriptionController } from './subscription.controller';
       ClinicPlanOverrideEntity,
       JobExecutionLogEntity,
       SubscriptionPaymentEntity,
+      AdminAuditLogEntity,
     ]),
     JwtModule,
   ],
   controllers: [SubscriptionController],
   providers: [
+    // Admin changes to plans / subscriptions are written to the admin audit log.
+    AdminAuditService,
+    AdminAuditInterceptor,
     PlanService,
     ClinicContextService,
     SubscriptionLifecycleService,

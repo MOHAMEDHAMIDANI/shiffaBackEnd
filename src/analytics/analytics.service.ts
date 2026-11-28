@@ -135,16 +135,23 @@ export class AnalyticsService {
   //  PATIENT DASHBOARD  —  GET /analytics/patient
   // ══════════════════════════════════════════════════════════════
 
-  async getPatientAnalytics(userId: string) {
+  /** actingPatientId: dashboard of a family member (authorised by ActingPatientGuard). */
+  async getPatientAnalytics(userId: string, actingPatientId?: string) {
     const user = await this.userRepository.findOneById(userId);
-    const patientName = user
-      ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim()
-      : 'Patient';
+    const member = actingPatientId
+      ? await this.patientRepository.findPatientById(actingPatientId)
+      : null;
+    const patientName = member
+      ? `${member.firstName ?? ''} ${member.lastName ?? ''}`.trim()
+      : user
+        ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim()
+        : 'Patient';
+    const owner: any = actingPatientId ? { patientId: actingPatientId } : { userId };
 
     // Counts
     const upcomingCount = await this.appointmentRepo.count({
       where: {
-        userId,
+        ...owner,
         status: In([
           appointment_status.PENDING,
           appointment_status.CONFIRMED,
@@ -155,7 +162,7 @@ export class AnalyticsService {
 
     const pastCount = await this.appointmentRepo.count({
       where: {
-        userId,
+        ...owner,
         status: In([
           appointment_status.COMPLETED,
           appointment_status.CANCELLED,
@@ -166,13 +173,15 @@ export class AnalyticsService {
 
     const documentCount = await this.medicalRecordRepo
       .count({
-        where: { patientId: userId },
+        where: { patientId: actingPatientId ?? userId },
       })
       .catch(() => 0);
 
     // Active queue ticket
     const queueTickets =
-      await this.queueRepository.getActiveTicketByUser(userId);
+      actingPatientId
+        ? await this.queueRepository.getActiveTicketByPatient(actingPatientId)
+        : await this.queueRepository.getActiveTicketByUser(userId);
     const activeQueueTicket = queueTickets.length > 0 ? queueTickets[0] : null;
 
     const stats = [
@@ -205,7 +214,7 @@ export class AnalyticsService {
     // Upcoming appointments with details
     const upcomingAppointmentsRaw = await this.appointmentRepo.find({
       where: {
-        userId,
+        ...owner,
         status: In([
           appointment_status.PENDING,
           appointment_status.CONFIRMED,
@@ -291,7 +300,9 @@ export class AnalyticsService {
 
     // 1. Patient's registered primary branch (if exists)
     try {
-      const patient = await this.patientRepository.findPatientByUserId(userId);
+      const patient = actingPatientId
+        ? member
+        : await this.patientRepository.findPatientByUserId(userId);
       if (patient?.branch) {
         const b = patient.branch as any;
         const bName = b.clinic?.name || b.name || 'Clinique';
@@ -313,7 +324,7 @@ export class AnalyticsService {
         .createQueryBuilder('apt')
         .leftJoinAndSelect('apt.clinic', 'clinic')
         .leftJoinAndSelect('apt.slot', 'slot')
-        .where('apt.userId = :userId', { userId })
+        .where(actingPatientId ? 'apt.patientId = :userId' : 'apt.userId = :userId', { userId: actingPatientId ?? userId })
         .getMany();
 
       let colorIdx = clinicMap.size;

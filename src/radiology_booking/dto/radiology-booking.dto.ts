@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -35,6 +36,8 @@ export class UpsertExamDto {
 
 export class ScheduleRowDto {
   @IsIn(MODALITIES) modality: string;
+  /** Hours for one exam only (null / absent = every exam of the modality). */
+  @IsOptional() @IsUUID() examId?: string | null;
   @IsInt() @Min(0) @Max(6) dayOfWeek: number;
   @Matches(HHMM) openTime: string;
   @Matches(HHMM) closeTime: string;
@@ -42,7 +45,7 @@ export class ScheduleRowDto {
 }
 
 export class ReplaceScheduleDto {
-  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ScheduleRowDto)
+  @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => ScheduleRowDto)
   rows: ScheduleRowDto[];
 }
 
@@ -82,4 +85,33 @@ export class ConventionDto {
   @IsOptional() @IsNumber() @Min(0) @Max(100) coveragePct?: number;
   @IsOptional() capPerExam?: number | null;
   @IsOptional() @IsBoolean() isActive?: boolean;
+}
+
+/** One line of a cashier invoice: an exam / test from the catalog, or a free line. */
+export class FacilityInvoiceLineDto {
+  @IsIn(['CATALOG', 'FREE']) kind: 'CATALOG' | 'FREE';
+  /** Exam (radiology) or catalog entry (lab) when kind = CATALOG. */
+  @IsOptional() @IsUUID() catalogId?: string;
+  @IsOptional() @IsString() @MaxLength(200) label?: string;
+  /** Free lines only: the catalog price is always read on the server. */
+  @IsOptional() @IsNumber() @Min(0) amount?: number;
+  @IsOptional() @IsNumber() @Min(1) @Max(50) quantity?: number;
+}
+
+/** Cashier invoice without a request (walk-in): lines from the facility's own catalog. */
+export class FacilityInvoiceDto {
+  /** A registered patient, or only a name (walk-in, like the clinic billing). */
+  @IsOptional() @IsUUID() patientId?: string;
+  @IsOptional() @IsString() @MaxLength(200) patientName?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsUUID() conventionId?: string;
+  @ValidateNested({ each: true }) @Type(() => FacilityInvoiceLineDto) @ArrayMinSize(1) @ArrayMaxSize(40)
+  lines: FacilityInvoiceLineDto[];
+  @IsOptional() @IsNumber() @Min(0) amount?: number;
+  @IsOptional() @IsIn(['CASH', 'CARD', 'BANK_TRANSFER', 'MOBILE_PAYMENT', 'OTHER']) method?: string;
+  @IsOptional() @IsString() @MaxLength(100) reference?: string;
+  @IsOptional() @IsBoolean() payLater?: boolean;
+  @IsOptional() @IsString() @MaxLength(500) notes?: string;
+  /** Keep it as a draft (to finish and finalize later), like the clinic billing. */
+  @IsOptional() @IsBoolean() draft?: boolean;
 }

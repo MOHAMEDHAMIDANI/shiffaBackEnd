@@ -60,7 +60,7 @@ export function extractAlgerianDigits(
 ): string | null {
   const normalized = normalizeAlgerianPhone(raw);
   if (!normalized) return null;
-  return normalized.slice(4); // skip +213
+  return normalized.slice(3); // normalizeAlgerianPhone returns 213XXXXXXXXX (no plus)
 }
 
 /**

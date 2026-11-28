@@ -2,16 +2,19 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  BadRequestException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull, DataSource, In } from 'typeorm';
+import { Repository, IsNull, DataSource, In, EntityManager } from 'typeorm';
 import { DepartmentEntity } from './entity/department.entity';
 import { WardEntity } from './entity/ward.entity';
 import { RoomEntity } from './entity/room.entity';
 import { BedEntity } from './entity/bed.entity';
 import { BedAssignmentEntity } from './entity/bed_assignment.entity';
-import { bed_status, service_request_status } from 'src/common/enum/all.enum';
+import { bed_status, department_type, inpatient_status, service_request_status } from 'src/common/enum/all.enum';
+import { InpatientAdmissionEntity } from 'src/inpatient/entity/inpatient_admission.entity';
+import { TECHNICAL_DEPARTMENT_TYPES } from './dto/hospital-service.dto';
 import { ServiceRequestEntity } from 'src/service_request/entity/service_request.entity';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PatientService } from 'src/patient/patient.service';
@@ -43,6 +46,7 @@ export class HospitalService {
   async createDepartment(
     data: Partial<DepartmentEntity>,
   ): Promise<DepartmentEntity> {
+    this.assertClinicalType(data?.type);
     return this.deptRepo.save(this.deptRepo.create(data));
   }
 
@@ -68,8 +72,19 @@ export class HospitalService {
     data: Partial<DepartmentEntity>,
   ): Promise<DepartmentEntity> {
     await this.getDepartmentById(id);
+    this.assertClinicalType(data?.type);
     await this.deptRepo.update(id, data);
     return this.getDepartmentById(id);
+  }
+
+  /** Lab / pharmacy / radiology are internal facilities, not services with beds. */
+  private assertClinicalType(type?: department_type) {
+    if (type && TECHNICAL_DEPARTMENT_TYPES.includes(type)) {
+      throw new BadRequestException({
+        code: 'SERVICE_TYPE_IS_FACILITY',
+        message: 'Laboratory, pharmacy and radiology are created as internal facilities',
+      });
+    }
   }
 
   // ─── Ward ────────────────────────────────────────────────
@@ -147,81 +162,138 @@ export class HospitalService {
     admissionId?: string;
     reason?: string;
     assignedById?: string;
+    clinicId?: string;
   }): Promise<BedAssignmentEntity> {
-    // Check for double-booking: no active assignment for this bed
-    const existing = await this.assignmentRepo.findOne({
-      where: { bedId: data.bedId, dischargeDate: IsNull() },
-    });
-    if (existing) {
-      throw new ConflictException(
-        `Bed ${data.bedId} is already occupied by patient ${existing.patientId}`,
-      );
-    }
-
-    // Mark bed as occupied
-    await this.bedRepo.update(data.bedId, { status: bed_status.OCCUPIED });
-
-    const assignment = this.assignmentRepo.create({
-      bedId: data.bedId,
-      patientId: data.patientId,
-      admissionId: data.admissionId || null,
-      admissionDate: new Date(),
-      reason: data.reason || null,
-      assignedById: data.assignedById || null,
-    });
-    const saved = await this.assignmentRepo.save(assignment);
-
-    // Emit event for real-time map
-    this.eventEmitter.emit('inpatient.bed.assigned', {
-      eventName: 'inpatient.bed.assigned',
-      bedId: saved.bedId,
+    const saved = await this.dataSource.transaction((m) => this.occupyBed(m, data));
+    this.emitBed('inpatient.bed.assigned', saved.bedId, bed_status.OCCUPIED, {
       patientId: saved.patientId,
-      clinicId: (data as any).clinicId, // Pass through if available
-      status: bed_status.OCCUPIED,
+      clinicId: data.clinicId,
     });
-
     return saved;
   }
 
-  async dischargeBed(assignmentId: string): Promise<BedAssignmentEntity> {
-    const assignment = await this.assignmentRepo.findOne({
-      where: { id: assignmentId },
+  /**
+   * Put a patient in a bed inside the caller's transaction. The bed row is
+   * locked, and the unique open-assignment index is the last safety net:
+   * two admissions can never hold the same bed.
+   */
+  async occupyBed(
+    m: EntityManager,
+    data: { bedId: string; patientId: string; admissionId?: string | null; reason?: string | null; assignedById?: string | null },
+  ): Promise<BedAssignmentEntity> {
+    const bed = await m.getRepository(BedEntity).findOne({
+      where: { id: data.bedId },
+      lock: { mode: 'pessimistic_write' },
     });
-    if (!assignment)
-      throw new NotFoundException(`Bed assignment ${assignmentId} not found`);
+    if (!bed) throw new NotFoundException(`Bed ${data.bedId} not found`);
+    const open = await m.getRepository(BedAssignmentEntity).findOne({
+      where: { bedId: data.bedId, dischargeDate: IsNull() },
+    });
+    if (open || bed.status === bed_status.OCCUPIED) {
+      throw new ConflictException({ code: 'BED_OCCUPIED', message: 'This bed is already occupied' });
+    }
+    if (!bed.isActive || ![bed_status.AVAILABLE, bed_status.RESERVED].includes(bed.status)) {
+      throw new ConflictException({ code: 'BED_NOT_AVAILABLE', message: 'This bed is not available' });
+    }
 
+    try {
+      const saved = await m.getRepository(BedAssignmentEntity).save(
+        m.getRepository(BedAssignmentEntity).create({
+          bedId: data.bedId,
+          patientId: data.patientId,
+          admissionId: data.admissionId || null,
+          admissionDate: new Date(),
+          reason: data.reason || null,
+          assignedById: data.assignedById || null,
+        }),
+      );
+      await m.getRepository(BedEntity).update(data.bedId, { status: bed_status.OCCUPIED });
+      return saved;
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictException({ code: 'BED_OCCUPIED', message: 'This bed is already occupied' });
+      }
+      throw err;
+    }
+  }
+
+  /** Close an open assignment inside the caller's transaction; the bed goes to cleaning. */
+  async releaseBed(m: EntityManager, assignment: BedAssignmentEntity): Promise<BedAssignmentEntity> {
+    if (assignment.dischargeDate) return assignment;
     assignment.dischargeDate = new Date();
-    const saved = await this.assignmentRepo.save(assignment);
+    const saved = await m.getRepository(BedAssignmentEntity).save(assignment);
+    await m.getRepository(BedEntity).update(assignment.bedId, { status: bed_status.CLEANING });
+    return saved;
+  }
 
-    // Mark bed as cleaning
-    await this.bedRepo.update(assignment.bedId, {
-      status: bed_status.CLEANING,
-    });
-
-    // Cancel all pending/in-progress tasks for this bed assignment via proper cancelTask
-    const activeTasks = await this.dataSource.manager.find(
-      ServiceRequestEntity,
-      {
-        where: {
-          bedAssignmentId: assignment.id,
-          status: In([
-            service_request_status.PENDING,
-            service_request_status.ASSIGNED,
-            service_request_status.IN_PROGRESS,
-          ]),
-        },
-      },
+  /** Where a bed is: numbers for display + the clinical service owning its ward. */
+  async bedLocation(m: EntityManager | null, bedId: string) {
+    const [row] = await (m ?? this.dataSource.manager).query(
+      `SELECT b.bed_number AS "bedNumber", r.room_number AS "roomNumber",
+              w.id AS "wardId", w.name AS "wardName", d.id AS "serviceId", d.clinic_id AS "clinicId"
+         FROM bed b JOIN room r ON r.id = b.room_id
+         JOIN ward w ON w.id = r.ward_id JOIN department d ON d.id = w.department_id
+        WHERE b.id = $1`,
+      [bedId],
     );
+    if (!row) throw new NotFoundException(`Bed ${bedId} not found`);
+    return row as {
+      bedNumber: string; roomNumber: string; wardId: string; wardName: string; serviceId: string; clinicId: string;
+    };
+  }
+
+  /** Nursing tasks tied to a stay in a bed end with it. */
+  async cancelBedTasks(assignmentId: string) {
+    const activeTasks = await this.dataSource.manager.find(ServiceRequestEntity, {
+      where: {
+        bedAssignmentId: assignmentId,
+        status: In([
+          service_request_status.PENDING,
+          service_request_status.ASSIGNED,
+          service_request_status.IN_PROGRESS,
+        ]),
+      },
+    });
     for (const task of activeTasks) {
       await this.serviceRequestService.cancelTask(task.id);
     }
+  }
 
-    this.eventEmitter.emit('inpatient.bed.discharged', {
-      eventName: 'inpatient.bed.discharged',
-      bedId: saved.bedId,
-      status: bed_status.CLEANING,
+  emitBed(event: string, bedId: string, status: bed_status, extra: Record<string, any> = {}) {
+    this.eventEmitter.emit(event, { eventName: event, bedId, status, ...extra });
+  }
+
+  /**
+   * Free a bed. When the stay belongs to an admission, the admission is
+   * discharged too, so beds and admissions never drift apart.
+   */
+  async dischargeBed(assignmentId: string, userId?: string): Promise<BedAssignmentEntity> {
+    const saved = await this.dataSource.transaction(async (m) => {
+      const assignment = await m.getRepository(BedAssignmentEntity).findOne({
+        where: { id: assignmentId },
+      });
+      if (!assignment) throw new NotFoundException(`Bed assignment ${assignmentId} not found`);
+      const released = await this.releaseBed(m, assignment);
+      if (assignment.admissionId) {
+        const repo = m.getRepository(InpatientAdmissionEntity);
+        const admission = await repo.findOne({ where: { id: assignment.admissionId } });
+        if (admission && admission.status !== inpatient_status.DISCHARGED) {
+          admission.status = inpatient_status.DISCHARGED;
+          admission.dischargeDate = released.dischargeDate;
+          admission.dischargedById = userId ?? null;
+          admission.updatedById = userId ?? admission.updatedById;
+          admission.auditTrail = [
+            ...(admission.auditTrail || []),
+            { action: 'DISCHARGED', by: userId ?? null, at: new Date(), from: 'BED' },
+          ];
+          await repo.save(admission);
+        }
+      }
+      return released;
     });
 
+    await this.cancelBedTasks(saved.id);
+    this.emitBed('inpatient.bed.discharged', saved.bedId, bed_status.CLEANING);
     return saved;
   }
 

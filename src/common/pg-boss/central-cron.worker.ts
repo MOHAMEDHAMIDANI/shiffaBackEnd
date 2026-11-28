@@ -104,6 +104,10 @@ export class CentralCronWorker implements OnApplicationBootstrap {
         queue: 'cron-pharmacy-credit-reminders',
         event: 'cron.pharmacy.credit-reminders',
       },
+      // Carnet de santé, guided programs, lab critical values
+      { queue: 'cron-booklet-daily', event: 'cron.booklet.daily' },
+      { queue: 'cron-programs-daily', event: 'cron.programs.daily' },
+      { queue: 'cron-lab-critical-escalation', event: 'cron.lab.critical-escalation' },
     ];
 
     for (const { queue, event } of cronJobs) {

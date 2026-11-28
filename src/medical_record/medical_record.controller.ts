@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Post,
@@ -45,8 +46,10 @@ export class MedicalRecordController {
   }
 
   @Get('my-records')
+  @ActingPatientAware('VIEW')
   async getMyRecords(
     @Req() req: Request,
+    @ActingPatientId() actingPatientId: string | undefined,
     @Query('branchId') branchId?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
@@ -54,6 +57,11 @@ export class MedicalRecordController {
     const userId = req.user?.sub;
     if (!userId) {
       throw new BadRequestException('User ID not found in token');
+    }
+
+    if (actingPatientId) {
+      const member = await this.patientService.getPatientById(actingPatientId);
+      return this.recordService.getPatientRecords(member.id, member.userId ?? undefined, page, limit, branchId);
     }
 
     const patient = await this.patientService.getPatientByUserId(userId);

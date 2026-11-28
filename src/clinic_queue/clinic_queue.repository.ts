@@ -427,7 +427,7 @@ export class QueueRepository {
     return count > 0;
   }
 
-  async getTicketHistoryByUser(userId: string): Promise<QueueTicketEntity[]> {
+  async getTicketHistoryByUser(userId: string, byPatient = false): Promise<QueueTicketEntity[]> {
     return this.ticketRepo
       .createQueryBuilder('ticket')
       .leftJoinAndSelect('ticket.queueSession', 'session')
@@ -435,7 +435,7 @@ export class QueueRepository {
       .leftJoinAndSelect('doctor.user', 'user')
       .leftJoinAndSelect('session.branch', 'branch')
       .leftJoinAndSelect('session.clinic', 'clinic')
-      .where('ticket.userId = :userId', { userId })
+      .where(byPatient ? 'ticket.patientId = :userId' : 'ticket.userId = :userId', { userId })
       .andWhere('ticket.status IN (:...statuses)', {
         statuses: [
           queue_ticket_status.COMPLETED,

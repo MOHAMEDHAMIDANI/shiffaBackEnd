@@ -47,14 +47,21 @@ export class ClinicJoinRequestService {
     dto: CreateClinicJoinRequestDto,
     requesterId: string,
   ): Promise<ClinicJoinRequestEntity> {
-    // 1. Verify requester is a clinic owner and owns this clinic
-    const clinicOwner =
-      await this.clinicOwnerRepository.findByUserId(requesterId);
-    if (!clinicOwner) {
-      throw new ForbiddenException('Only clinic owners can send join requests');
+    // 1. Verify requester owns this facility: legacy clinic_owner row, or an active
+    //    facility_ownership (labs, radiology centers, hospitals), also of the parent facility
+    //    for an internal department.
+    const clinicOwner = await this.clinicOwnerRepository.findByUserId(requesterId);
+    let ownsClinic = !!clinicOwner?.clinics?.some((c) => c.id === dto.clinicId);
+    if (!ownsClinic) {
+      const [row] = await this.joinRequestRepository.query(
+        `SELECT 1 FROM clinic c
+           JOIN facility_ownership fo ON fo.is_active AND fo.user_id = $2
+                                     AND fo.clinic_id IN (c.id, c.parent_clinic_id)
+          WHERE c.id = $1 LIMIT 1`,
+        [dto.clinicId, requesterId],
+      );
+      ownsClinic = !!row;
     }
-
-    const ownsClinic = clinicOwner.clinics?.some((c) => c.id === dto.clinicId);
     if (!ownsClinic) {
       throw new ForbiddenException('You do not own this clinic');
     }

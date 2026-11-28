@@ -1,3 +1,4 @@
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import {
   Controller,
   Post,
@@ -158,7 +159,12 @@ export class PatientController {
    * GET /patient/user
    */
   @Get('user')
-  async getPatientByUserId(@Req() req: Request): Promise<PatientEntity> {
+  @ActingPatientAware('VIEW')
+  async getPatientByUserId(
+    @Req() req: Request,
+    @ActingPatientId() actingPatientId?: string,
+  ): Promise<PatientEntity> {
+    if (actingPatientId) return this.patientService.getPatientById(actingPatientId);
     const userId = req.user?.sub;
     return this.patientService.getPatientByUserId(userId);
   }
