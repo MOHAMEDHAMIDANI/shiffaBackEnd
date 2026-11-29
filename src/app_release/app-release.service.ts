@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID } from 'crypto';
-import { createReadStream, promises as fs } from 'fs';
-import { Readable } from 'stream';
+import { createReadStream, createWriteStream, promises as fs } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { pipeline } from 'stream/promises';
+import { Readable, Transform } from 'stream';
 import { Repository } from 'typeorm';
 import { StorageService } from 'src/storage/storage.service';
 import { AppReleaseEntity } from './app-release.entity';
@@ -143,6 +146,66 @@ export class AppReleaseService {
     } finally {
       if (file.path) await fs.unlink(file.path).catch(() => undefined);
     }
+  }
+
+  /**
+   * Same as create(), but the server downloads the APK itself from the EAS "Download build"
+   * link: no 100 MB upload from the admin's connection (slow uploads were cut off). Only EAS
+   * hosts are allowed, checked on every redirect (no fetching of internal addresses).
+   */
+  async createFromUrl(url: unknown, input: CreateReleaseInput, userId?: string) {
+    let current = this.checkArtifactUrl(url);
+    const signal = AbortSignal.timeout(15 * 60_000);
+    let res: Response | null = null;
+    for (let hop = 0; hop < 6; hop++) {
+      res = await fetch(current, { redirect: 'manual', signal }).catch(() => null);
+      if (!res) throw new BadRequestException({ code: 'APP_RELEASE_URL_UNREACHABLE', message: 'Could not download the build' });
+      if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+        current = this.checkArtifactUrl(new URL(res.headers.get('location')!, current).toString());
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok || !res.body) {
+      throw new BadRequestException({ code: 'APP_RELEASE_URL_UNREACHABLE', message: `Could not download the build (${res?.status ?? 'no response'})` });
+    }
+    const declared = Number(res.headers.get('content-length') || 0);
+    if (declared > APP_RELEASE_MAX_BYTES) {
+      throw new BadRequestException({ code: 'APP_RELEASE_TOO_LARGE', message: 'The build is too large' });
+    }
+    const path = join(tmpdir(), `shiffa-apk-${randomUUID()}.download`);
+    let size = 0;
+    const cap = new Transform({
+      transform(chunk, _enc, cb) {
+        size += chunk.length;
+        if (size > APP_RELEASE_MAX_BYTES) return cb(new BadRequestException({ code: 'APP_RELEASE_TOO_LARGE', message: 'The build is too large' }));
+        cb(null, chunk);
+      },
+    });
+    try {
+      await pipeline(Readable.fromWeb(res.body as any), cap, createWriteStream(path));
+    } catch (e) {
+      await fs.unlink(path).catch(() => undefined);
+      if (e instanceof BadRequestException) throw e;
+      throw new BadRequestException({ code: 'APP_RELEASE_URL_UNREACHABLE', message: 'The download of the build failed' });
+    }
+    // create() validates the APK, stores it and removes the temp file
+    return this.create({ path, size }, input, userId);
+  }
+
+  private checkArtifactUrl(raw: unknown): string {
+    let u: URL;
+    try {
+      u = new URL(String(raw ?? '').trim());
+    } catch {
+      throw new BadRequestException({ code: 'APP_RELEASE_URL_INVALID', message: 'Paste the EAS "Download build" link' });
+    }
+    const host = u.hostname.toLowerCase();
+    const allowed = host === 'expo.dev' || host.endsWith('.expo.dev') || host === 'storage.googleapis.com';
+    if (u.protocol !== 'https:' || !allowed) {
+      throw new BadRequestException({ code: 'APP_RELEASE_URL_INVALID', message: 'Only EAS build links (expo.dev) are accepted' });
+    }
+    return u.toString();
   }
 
   async update(id: string, body: { isActive?: boolean; minSupportedVersionCode?: number; notes?: unknown }) {

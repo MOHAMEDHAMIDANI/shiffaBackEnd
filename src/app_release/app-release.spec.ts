@@ -53,3 +53,47 @@ describe('CSRF bearer-only exemption', () => {
     expect(isBearerOnlyRequest(req('Bearer '))).toBe(false);
   });
 });
+
+describe('AppReleaseService.createFromUrl', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { AppReleaseService } = require('./app-release.service');
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  function svc() {
+    const s = new AppReleaseService({} as any, {} as any);
+    const create = jest.spyOn(s, 'create').mockImplementation(async (file: any) => ({ ok: true, size: file.size }));
+    return { s, create };
+  }
+
+  it('refuses links that are not EAS build links', async () => {
+    const { s, create } = svc();
+    global.fetch = jest.fn() as any;
+    await expect(s.createFromUrl('http://expo.dev/a.apk', {})).rejects.toMatchObject({ response: { code: 'APP_RELEASE_URL_INVALID' } });
+    await expect(s.createFromUrl('https://169.254.169.254/latest', {})).rejects.toMatchObject({ response: { code: 'APP_RELEASE_URL_INVALID' } });
+    await expect(s.createFromUrl('https://evil.com/expo.dev.apk', {})).rejects.toMatchObject({ response: { code: 'APP_RELEASE_URL_INVALID' } });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a redirect that leaves the EAS hosts', async () => {
+    const { s } = svc();
+    global.fetch = jest.fn(async () => new Response(null, { status: 302, headers: { location: 'http://10.0.0.5/internal' } })) as any;
+    await expect(s.createFromUrl('https://expo.dev/artifacts/eas/x.apk', {})).rejects.toMatchObject({ response: { code: 'APP_RELEASE_URL_INVALID' } });
+  });
+
+  it('follows the redirect to storage, saves the file and hands it to create()', async () => {
+    const { s, create } = svc();
+    const apk = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(1000)]);
+    global.fetch = jest.fn(async (u: string) =>
+      u.startsWith('https://expo.dev/')
+        ? new Response(null, { status: 302, headers: { location: 'https://storage.googleapis.com/eas/x.apk' } })
+        : new Response(apk, { status: 200 }),
+    ) as any;
+    const res = await s.createFromUrl('https://expo.dev/artifacts/eas/x.apk', { versionName: '1.0.1', versionCode: 2 });
+    expect(res).toEqual({ ok: true, size: apk.length });
+    expect((create.mock.calls[0][0] as any).path).toMatch(/shiffa-apk-.*\.download$/);
+  });
+});
