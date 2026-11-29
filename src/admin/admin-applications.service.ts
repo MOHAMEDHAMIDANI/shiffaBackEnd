@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { v4 as uuidv4 } from 'uuid';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource, Repository } from 'typeorm';
 import {
@@ -22,6 +23,8 @@ import {
 import { ClinicService } from 'src/clinic/clinic.service';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
+import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
 import { SubscriptionRenewalService } from 'src/subscription/subscription-renewal.service';
 import { SubscriptionPaymentMethod } from 'src/subscription/entity/subscription_payment.entity';
@@ -40,6 +43,12 @@ const FACILITY_TO_OWNER_ROLE: Record<string, role_type> = Object.fromEntries(
     role as role_type,
   ]),
 );
+
+/** Internal departments a clinic or hospital can get on approval (child facilities). */
+const DEPARTMENT_TYPES = ['LABORATORY', 'RADIOLOGY', 'PHARMACY'] as const;
+const DEPARTMENT_LABELS: Record<string, string> = { LABORATORY: 'Laboratoire', RADIOLOGY: 'Radiologie', PHARMACY: 'Pharmacie' };
+/** Default opening days of a new facility: Sunday to Thursday (site's day ids). */
+const DEFAULT_OPEN_DAYS = ['dim', 'lun', 'mar', 'mer', 'jeu'];
 
 @Injectable()
 export class AdminApplicationsService {
@@ -99,10 +108,19 @@ export class AdminApplicationsService {
     const app = await this.appRepo.findOne({ where: { id } });
     if (!app) throw new NotFoundException('Application not found');
     // Hint for the reviewer: does an account already use this email / phone?
-    const existing = await this.dataSource.getRepository(UserEntity).findOne({
-      where: [{ email: app.email.toLowerCase() }, { phoneNumber: app.phone }],
-      select: ['id', 'email', 'phoneNumber', 'role', 'firstName', 'lastName'],
-    });
+    const where = [
+      ...(app.ownerEmail ? [{ email: app.ownerEmail.toLowerCase() }] : []),
+      ...(app.ownerPhone ? [{ phoneNumber: app.ownerPhone }] : []),
+      ...(app.email ? [{ email: app.email.toLowerCase() }] : []),
+      ...(app.phone ? [{ phoneNumber: app.phone }] : []),
+    ];
+    // An empty where would match any user
+    const existing = where.length
+      ? await this.dataSource.getRepository(UserEntity).findOne({
+          where,
+          select: ['id', 'email', 'phoneNumber', 'role', 'firstName', 'lastName'],
+        })
+      : null;
     return { ...app, existingAccount: existing ?? null };
   }
 
@@ -162,8 +180,9 @@ export class AdminApplicationsService {
           commune: f.commune,
           latitude: Number(f.latitude),
           longitude: Number(f.longitude),
-          phoneNumber: f.phoneNumber || app.phone,
-          email: f.email || app.email,
+          phoneNumber: f.phoneNumber || app.phone || dto.owner.phoneNumber,
+          email: f.email || app.email || dto.owner.email,
+          openDays: DEFAULT_OPEN_DAYS,
           isActive: true,
           isMainBranch: true,
         } as any,
@@ -189,7 +208,17 @@ export class AdminApplicationsService {
       });
     }
 
-    // 4. Close the application
+    // 4. Ready to work: verified (an admin checked it) + the departments chosen in the plan
+    await this.dataSource.getRepository(ClinicEntity).update({ id: clinic.id }, { isVerified: true } as any);
+    const { created: departmentsCreated, skipped: departmentsSkipped } = await this.createDepartments(
+      clinic.id,
+      owner.id,
+      f.name,
+      facilityType,
+      dto.departments ?? (Array.isArray(app.departments) ? (app.departments as any[]).map((d) => d?.type) : []),
+    );
+
+    // 5. Close the application
     app.status = ClinicApplicationStatus.APPROVED;
     app.reviewedById = adminId;
     app.reviewedAt = new Date();
@@ -198,12 +227,57 @@ export class AdminApplicationsService {
     app.createdClinicId = clinic.id;
     await this.appRepo.save(app);
 
-    // 5. Tell the applicant
+    // 6. Tell the applicant
     await this.notifyApplicant(owner.id, owner.email, 'approved', {
       clinicName: f.name,
+      firstName: owner.firstName,
+      lastName: owner.lastName,
+      phone: owner.phoneNumber,
+      email: owner.email,
+      reused: !!(owner as any).reused,
+      hasPassword: !!(owner as any).passwordSetAt,
+      departments: departmentsCreated.map((d) => DEPARTMENT_LABELS[d] ?? d),
     });
 
-    return { application: app, ownerId: owner.id, clinicId: clinic.id };
+    return { application: app, ownerId: owner.id, clinicId: clinic.id, departmentsCreated, departmentsSkipped };
+  }
+
+  /**
+   * Creates the internal departments (child facilities) of a clinic or hospital. Runs after the
+   * subscription and plan exist (createChildFacility checks both). A refusal, e.g. the plan's
+   * limit, never fails the approval: it is reported to the admin instead.
+   */
+  private async createDepartments(
+    clinicId: string,
+    ownerId: string,
+    clinicName: string,
+    facilityType: FacilityType,
+    requested: unknown[],
+  ): Promise<{ created: string[]; skipped: { type: string; reason: string }[] }> {
+    const created: string[] = [];
+    const skipped: { type: string; reason: string }[] = [];
+    if (facilityType !== FacilityType.CLINIC && facilityType !== FacilityType.HOSPITAL) return { created, skipped };
+    const types = [...new Set(requested.map((t) => String(t ?? '').toUpperCase()))].filter((t) =>
+      (DEPARTMENT_TYPES as readonly string[]).includes(t),
+    );
+    if (!types.length) return { created, skipped };
+    const main = await this.dataSource
+      .getRepository(ClinicBranchEntity)
+      .findOne({ where: { clinicId, isMainBranch: true } as any });
+    for (const type of types) {
+      try {
+        await this.clinicService.createChildFacility(clinicId, ownerId, {
+          name: `${clinicName} — ${DEPARTMENT_LABELS[type]}`.slice(0, 255),
+          facilityType: type as FacilityType,
+          parentBranchId: main?.id,
+        });
+        created.push(type);
+      } catch (e) {
+        skipped.push({ type, reason: (e as Error)?.message || 'error' });
+        this.logger.warn(`Department ${type} not created for clinic ${clinicId}: ${(e as Error)?.message}`);
+      }
+    }
+    return { created, skipped };
   }
 
   async reject(id: string, adminId: string, reason: string) {
@@ -220,7 +294,7 @@ export class AdminApplicationsService {
     app.rejectionReason = reason?.trim() || null;
     await this.appRepo.save(app);
     // No account exists yet: the applicant hears back by email only.
-    await this.emailApplicant(app.email, {
+    await this.emailApplicant(app.ownerEmail || app.email || '', {
       title: 'Votre demande Shiffa',
       message:
         `Merci pour votre intérêt pour Shiffa. Votre demande pour ${app.clinicName} n'a pas pu être validée` +
@@ -257,32 +331,50 @@ export class AdminApplicationsService {
       .catch(() => undefined);
   }
 
+  /**
+   * The owner account. An account that already exists with this e-mail or phone (a patient,
+   * a doctor, an owner of another facility…) is reused as it is: its role does not change, the
+   * new facility becomes one more space it can switch to (facility_ownership). Otherwise a new
+   * owner account is created. Re-running after a partial failure reuses the owner created then.
+   */
   private async resolveOwner(
     app: ClinicApplication,
     dto: ApproveApplicationDto,
     role: role_type,
-  ) {
+  ): Promise<UserEntity & { reused?: boolean }> {
     const email = dto.owner.email.trim().toLowerCase();
+    const phone = dto.owner.phoneNumber?.trim();
     const users = this.dataSource.getRepository(UserEntity);
     const existing =
-      (app.createdOwnerId &&
-        (await users.findOne({ where: { id: app.createdOwnerId } }))) ||
-      (await users.findOne({ where: { email } }));
+      (app.createdOwnerId && (await users.findOne({ where: { id: app.createdOwnerId } }))) ||
+      (await users.findOne({ where: phone ? [{ email }, { phoneNumber: phone }] : [{ email }] }));
+
     if (existing) {
-      const owner = await this.dataSource
-        .getRepository(ClinicOwnerEntity)
-        .findOne({ where: { userId: existing.id }, relations: ['clinics'] });
-      const reusable =
-        existing.role === role && owner && (owner.clinics?.length ?? 0) === 0;
-      if (!reusable) {
-        throw new ConflictException(
-          'An account with this email already exists. Use another email, or attach the facility to that owner from the Owners page.',
+      if (existing.suspendedAt) {
+        throw new ConflictException('The existing account for this e-mail / phone is suspended.');
+      }
+      const owners = this.dataSource.getRepository(ClinicOwnerEntity);
+      const owner = await owners.findOne({ where: { userId: existing.id }, relations: ['clinics'] });
+      if (!owner) {
+        await owners.save(
+          owners.create({
+            id: uuidv4(),
+            userId: existing.id,
+            businessLicense: app.licenseNumber?.slice(0, 100) || 'AUTO_GENERATED_LICENSE',
+            maxClinics: 1,
+            isVerified: true,
+          }),
         );
+      } else if ((owner.clinics?.length ?? 0) >= owner.maxClinics) {
+        // Approving a new facility for this person is the admin's decision: make room for it.
+        owner.maxClinics = (owner.clinics?.length ?? 0) + 1;
+        await owners.save(owner);
       }
       app.createdOwnerId = existing.id;
       await this.appRepo.save(app);
-      return existing;
+      return Object.assign(existing, { reused: existing.role !== role });
     }
+
     const user = await this.directory.createOwnerAccount(dto.owner, role, {
       businessLicense: app.licenseNumber,
     });
@@ -300,9 +392,23 @@ export class AdminApplicationsService {
     const fr = {
       approved: {
         title: 'Votre établissement est prêt sur Shiffa',
-        message:
-          `Votre demande pour ${context.clinicName} a été acceptée. ` +
-          'Connectez-vous avec votre e-mail ou votre numéro de téléphone : un code de connexion vous sera envoyé.',
+        message: [
+          `Votre demande pour ${context.clinicName} a été acceptée : votre espace est créé${
+            context.departments?.length ? `, avec ${context.departments.join(', ')}` : ''
+          }.`,
+          context.reused
+            ? "L'établissement a été ajouté à votre compte Shiffa existant : connectez-vous comme d'habitude puis choisissez-le parmi vos espaces."
+            : 'Pour vous connecter sur shiffa.online (ou l’application) :',
+          context.reused
+            ? ''
+            : context.hasPassword
+              ? `• avec votre e-mail ${context.email} et votre mot de passe ;`
+              : `• choisissez la connexion par téléphone et saisissez exactement : Nom « ${context.lastName} », Prénom « ${context.firstName} », téléphone ${context.phone}. Un code vous est envoyé par e-mail${context.email ? ` (${context.email})` : ''}.`,
+          context.reused ? '' : 'Vous pourrez ensuite définir un mot de passe dans vos paramètres.',
+          'Pour commencer : ajoutez vos médecins et leurs horaires. Le guide « Bien démarrer » vous accompagne étape par étape.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
     }[kind];
     try {
@@ -328,6 +434,7 @@ export class AdminApplicationsService {
     email: string,
     msg: { title: string; message: string },
   ) {
+    if (!email) return;
     try {
       const res = await this.email.send({
         userId: 'applicant',

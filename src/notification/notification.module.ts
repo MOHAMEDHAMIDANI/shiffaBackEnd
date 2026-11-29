@@ -9,6 +9,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NotificationEntity } from './entity/notification.entity';
 import { NotificationPreferenceEntity } from './entity/notification-preference.entity';
 import { NotificationQuietHoursEntity } from './entity/notification-quiet-hours.entity';
+import { PushDeviceEntity } from './push/push-device.entity';
+import { PushService } from './push/push.service';
+import { PushController } from './push/push.controller';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { AppointmentEntity } from 'src/appointment/entity/appointment.entity';
 import { PrescriptionEntity } from 'src/prescription/entity/prescription.entity';
@@ -54,6 +57,7 @@ import { NotificationListener } from './listeners/notification.listener';
       NotificationEntity,
       NotificationPreferenceEntity,
       NotificationQuietHoursEntity,
+      PushDeviceEntity,
       UserEntity,
       AppointmentEntity,
       PrescriptionEntity,
@@ -74,6 +78,7 @@ import { NotificationListener } from './listeners/notification.listener';
   providers: [
     // Services
     NotificationService,
+    PushService,
     NotificationOrchestrator,
     NotificationPreferenceService,
     NotificationTemplateService,
@@ -101,9 +106,10 @@ import { NotificationListener } from './listeners/notification.listener';
     // Listener
     NotificationListener,
   ],
-  controllers: [NotificationController, NotificationSseController],
+  controllers: [NotificationController, NotificationSseController, PushController],
   exports: [
     NotificationService,
+    PushService,
     NotificationOrchestrator,
     NotificationPreferenceService,
     InAppChannel,

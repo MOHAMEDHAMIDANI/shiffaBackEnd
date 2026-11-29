@@ -34,6 +34,9 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=no
 UninstallDisplayName=Shiffa Gateway
+; Shiffa logo for the installer, the uninstall entry and the shortcuts (not the browser's icon)
+SetupIconFile=shiffa.ico
+UninstallDisplayIcon={app}\shiffa.ico
 SetupLogging=yes
 
 [Languages]
@@ -53,10 +56,15 @@ Source: "stage\orthanc\*"; DestDir: "{app}\orthanc"; Flags: ignoreversion recurs
 Source: "stage\agent\*"; DestDir: "{app}\agent"; Flags: ignoreversion recursesubdirs; Excludes: ".env,data\*,queue.db,config.json"
 Source: "stage\services\*"; DestDir: "{app}\services"; Flags: ignoreversion
 Source: "orthanc.template.json"; DestDir: "{app}\orthanc"; Flags: ignoreversion
+Source: "shiffa.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [INI]
 Filename: "{group}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:47820/"
+Filename: "{group}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "IconFile"; String: "{app}\shiffa.ico"
+Filename: "{group}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "IconIndex"; String: "0"
 Filename: "{autodesktop}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://127.0.0.1:47820/"; Tasks: desktopicon
+Filename: "{autodesktop}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "IconFile"; String: "{app}\shiffa.ico"; Tasks: desktopicon
+Filename: "{autodesktop}\Shiffa Gateway.url"; Section: "InternetShortcut"; Key: "IconIndex"; String: "0"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -65,6 +73,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; shiffa-gateway:// opens the status page (Shiffa links to it, like a game launcher)
 Root: HKCR; Subkey: "shiffa-gateway"; ValueType: string; ValueName: ""; ValueData: "URL:Shiffa Gateway"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "shiffa-gateway"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCR; Subkey: "shiffa-gateway\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\shiffa.ico"
 Root: HKCR; Subkey: "shiffa-gateway\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{win}\explorer.exe"" ""http://127.0.0.1:47820/"""
 
 [Run]

@@ -26,14 +26,37 @@ export class ClinicApplication {
   @Column({ type: 'text' })
   address: string;
 
-  @Column({ type: 'varchar', length: 20 })
-  phone: string;
+  /** Optional since the owner's contact is required instead. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone?: string | null;
 
-  @Column({ type: 'varchar', length: 255 })
-  email: string;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email?: string | null;
 
   @Column({ type: 'text', nullable: true })
   message?: string;
+
+  /** Owner identity given in the form: the admin approves without typing it. */
+  @Column({ name: 'owner_first_name', type: 'varchar', length: 100, nullable: true })
+  ownerFirstName?: string | null;
+
+  @Column({ name: 'owner_last_name', type: 'varchar', length: 100, nullable: true })
+  ownerLastName?: string | null;
+
+  @Column({ name: 'owner_phone', type: 'varchar', length: 20, nullable: true })
+  ownerPhone?: string | null;
+
+  @Column({ name: 'owner_email', type: 'varchar', length: 255, nullable: true })
+  ownerEmail?: string | null;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  wilaya?: string | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  latitude?: number | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitude?: number | null;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   subscriptionDuration?: string;

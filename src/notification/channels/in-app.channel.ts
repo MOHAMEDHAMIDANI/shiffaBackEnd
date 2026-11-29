@@ -10,6 +10,7 @@ import {
 import { NotificationEntity } from '../entity/notification.entity';
 import { NotificationGateway } from '../notification.gateway';
 import { pushSseToUser } from '../notification.sse.controller';
+import { PushService } from '../push/push.service';
 
 @Injectable()
 export class InAppChannel implements INotificationChannel {
@@ -20,6 +21,7 @@ export class InAppChannel implements INotificationChannel {
     @InjectRepository(NotificationEntity)
     private readonly notificationRepo: Repository<NotificationEntity>,
     private readonly notificationGateway: NotificationGateway,
+    private readonly push: PushService,
   ) {}
 
   async send(payload: ChannelPayload): Promise<DeliveryResult> {
@@ -48,7 +50,14 @@ export class InAppChannel implements INotificationChannel {
         createdAt: new Date(),
       });
 
-      // 3. Push via SSE (fallback)
+      // 3. Phones (Shiffa app), so it also arrives while the app is closed. Not awaited.
+      void this.push.sendToUser(payload.userId, {
+        title: payload.title,
+        body: payload.message,
+        data: { notificationId: saved.id, category: payload.category, ...(payload.data ?? {}) },
+      });
+
+      // 4. Push via SSE (fallback)
       pushSseToUser(payload.userId, {
         type: 'notification',
         notification: {

@@ -67,7 +67,9 @@ export class ChatController {
    * checked against membership; old flat keys stay readable for compatibility.
    */
   @Get('files/proxy')
-  async proxyFile(@Query('key') key: string, @Req() req: any, @Res() res: Response) {
+  async proxyFile(@Query('key') key: string, @Query('bucket') bucketParam: string | undefined, @Req() req: any, @Res() res: Response) {
+    // Only the two buckets chat files ever lived in.
+    const bucket = bucketParam === 'profile' ? 'profile' : 'medoc';
     if (!key) throw new BadRequestException('key query parameter is required');
     const safeKey = key.split('?')[0];
     if (!safeKey.startsWith('chat/') || safeKey.includes('..')) {
@@ -79,7 +81,7 @@ export class ChatController {
     }
     let buffer: Buffer;
     try {
-      buffer = await this.storageService.downloadFile('medoc', safeKey);
+      buffer = await this.storageService.downloadFile(bucket, safeKey);
     } catch {
       throw new NotFoundException('File not found');
     }

@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsArray,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -232,6 +233,12 @@ export class ApproveApplicationDto {
   @ValidateNested()
   @Type(() => ApproveSubscriptionDto)
   subscription?: ApproveSubscriptionDto;
+
+  /** Internal departments to create (clinic / hospital); defaults to the ones in the application. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(['LABORATORY', 'RADIOLOGY', 'PHARMACY'], { each: true })
+  departments?: ('LABORATORY' | 'RADIOLOGY' | 'PHARMACY')[];
 }
 
 export class SuspendDto {

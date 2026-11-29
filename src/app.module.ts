@@ -110,6 +110,7 @@ import { MedicationReminderModule } from './medication_reminder/medication-remin
 import { SpecialtyModule } from './specialty/specialty.module';
 import { OrdersModule } from './orders/orders.module';
 import { ProgramModule } from './programs/program.module';
+import { AppReleaseModule } from './app_release/app-release.module';
 import { BookletModule } from './booklet/booklet.module';
 import { FamilyModule } from './family/family.module';
 import { ExternalResultModule } from './external_result/external-result.module';
@@ -241,6 +242,7 @@ import { OrderPlaceModule } from './order_place/order-place.module';
     FamilyModule,
     BookletModule,
     ProgramModule,
+    AppReleaseModule,
   ],
   controllers: [CsrfController],
   providers: [
