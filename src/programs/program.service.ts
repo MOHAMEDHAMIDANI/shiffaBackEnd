@@ -6,6 +6,7 @@ import { patientNotificationRecipients } from 'src/patient/patient-recipients';
 import { notification_category, NotificationChannel } from 'src/common/enum/all.enum';
 import { addDays, applicableScreenings, ageYears, daysBetween, iso, toDay } from 'src/booklet/booklet-rules';
 import { PROGRAMS, SeedProgram, SeedStep } from './seed/programs.data';
+import { queryRows } from 'src/common/utils/query-rows';
 
 /** Steps older than this when enrolling are not created (except vaccines, read from the booklet). */
 const PAST_STEPS_KEPT_DAYS = 30;
@@ -183,7 +184,7 @@ export class ProgramService implements OnModuleInit {
       `UPDATE program_enrollment SET status = 'STOPPED', ended_at = now() WHERE id = $1 AND patient_id = $2 AND status = 'ACTIVE' RETURNING id`,
       [enrollmentId, patientId],
     );
-    if (!res.length) throw new NotFoundException('Program not found');
+    if (!queryRows(res).length) throw new NotFoundException('Program not found');
     return { ok: true };
   }
 

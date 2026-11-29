@@ -14,6 +14,7 @@ import {
   REASON_REQUIRED,
 } from './entity/pharmacy-stock-movement.entity';
 import { PricingService } from '../pricing/pricing.service';
+import { queryRows } from 'src/common/utils/query-rows';
 
 /**
  * THE ONLY WRITER OF STOCK QUANTITIES (XpertPharm plan step 03).
@@ -516,13 +517,13 @@ export class StockLedgerService {
    * the affected products. Returns the number of lots expired.
    */
   async expireLots(tx: LedgerTx, clinicId: string): Promise<number> {
-    const rows: Array<{ product_id: string }> = await tx.manager.query(
+    const rows = queryRows<{ product_id: string }>(await tx.manager.query(
       `UPDATE pharmacy_lot SET status = 'EXPIRED', updated_at = now()
         WHERE clinic_id = $1 AND deleted_at IS NULL
           AND status IN ('ACTIVE','EXHAUSTED') AND expiry_date < CURRENT_DATE
         RETURNING product_id`,
       [clinicId],
-    );
+    ));
     for (const productId of new Set(rows.map((r) => r.product_id))) {
       await this.refreshProductAggregate(tx, clinicId, productId);
     }

@@ -31,6 +31,7 @@ import {
   UpdateLotDto,
   UpdateProductDto,
 } from './dto/product.dto';
+import { queryRows } from 'src/common/utils/query-rows';
 
 /** EAN-13 ↔ GTIN-14 variants so a scan matches however the code was stored. */
 /** 14-digit GTIN with a leading 0 → its 13-digit EAN (the form printed on boxes). */
@@ -305,7 +306,7 @@ export class ProductsService {
           RETURNING id`,
           [code, product.medicationId],
         );
-        sharedToCatalog = res.length > 0;
+        sharedToCatalog = queryRows(res).length > 0;
       }
     }
     return { product: saved, sharedToCatalog };

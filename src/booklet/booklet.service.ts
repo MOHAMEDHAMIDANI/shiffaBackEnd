@@ -23,6 +23,7 @@ import {
   VaccineEntity,
   VaccineScheduleDoseEntity,
 } from './booklet.entity';
+import { queryRows } from 'src/common/utils/query-rows';
 import { DZ_PEV, SCREENINGS, VACCINES } from './seed/booklet.data';
 import {
   ageYears,
@@ -166,6 +167,8 @@ export class BookletService implements OnModuleInit {
   // ─── Summary ───────────────────────────────────────────────────────────────
 
   async summary(patientId: string) {
+    // findOne({ where: { id: undefined } }) returns the FIRST patient of the table.
+    if (!patientId) throw new NotFoundException('Patient not found');
     const patient = await this.patients.findOne({ where: { id: patientId } });
     if (!patient) throw new NotFoundException('Patient not found');
     await this.importLegacy(patient).catch((e) => this.logger.warn(`legacy import: ${e?.message}`));
@@ -744,13 +747,15 @@ export class BookletService implements OnModuleInit {
 
   /** Public, read-only, time-limited view (no documents, no contact details). */
   async publicShare(token: string) {
-    const [row] = await this.dataSource.query(
-      `UPDATE booklet_share SET access_count = access_count + 1
-        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
-        RETURNING patient_id, expires_at`,
-      [sha(String(token ?? ''))],
+    const [row] = queryRows<{ patient_id: string; expires_at: Date }>(
+      await this.dataSource.query(
+        `UPDATE booklet_share SET access_count = access_count + 1
+          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+          RETURNING patient_id, expires_at`,
+        [sha(String(token ?? ''))],
+      ),
     );
-    if (!row) throw new NotFoundException('This code is not valid or has expired');
+    if (!row?.patient_id) throw new NotFoundException('This code is not valid or has expired');
     const s = await this.summary(row.patient_id);
     return {
       expiresAt: row.expires_at,

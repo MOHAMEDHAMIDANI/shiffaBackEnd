@@ -8,6 +8,7 @@ import { patientNotificationRecipients } from 'src/patient/patient-recipients';
 import { LabScope } from './lab-scope.service';
 import { LabOrderService } from './lab-order.service';
 import { qcZ, REJECTING_RULES, westgard } from './lab-rules';
+import { queryRows } from 'src/common/utils/query-rows';
 
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -52,7 +53,7 @@ export class LabExtrasService {
           WHERE id = $1 AND clinic_id = $2 RETURNING id`,
         [id, clinicId, dto.name ?? null, dto.lot ?? null, dto.targetMean ?? null, dto.targetSd ?? null, dto.expiresOn ?? null, dto.active ?? null],
       );
-      if (!res.length) throw new NotFoundException('Control material not found');
+      if (!queryRows(res).length) throw new NotFoundException('Control material not found');
       return { id };
     }
     if (!(dto.targetSd > 0)) throw new BadRequestException('The SD must be above 0');
@@ -202,7 +203,7 @@ export class LabExtrasService {
         WHERE id = $1 AND patient_id = $2 AND status IN ('REQUESTED', 'SCHEDULED') RETURNING id`,
       [id, patientId],
     );
-    if (!res.length) throw new NotFoundException('Request not found');
+    if (!queryRows(res).length) throw new NotFoundException('Request not found');
     return { ok: true };
   }
 
