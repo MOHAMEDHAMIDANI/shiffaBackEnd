@@ -26,9 +26,10 @@ import { ConversationType } from 'src/common/enum/all.enum';
 import { randomUUID } from 'crypto';
 
 /** Coarse file kind used by every chat client to pick a viewer. */
-export function attachmentKind(mimeType?: string, fileName?: string, isDicom?: boolean): string {
-  const m = (mimeType || '').toLowerCase();
-  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+export function attachmentKind(mimeType?: unknown, fileName?: unknown, isDicom?: boolean): string {
+  // Encrypted columns can hold their stored (object) form right after save(): never assume strings.
+  const m = (typeof mimeType === 'string' ? mimeType : '').toLowerCase();
+  const ext = (typeof fileName === 'string' ? fileName : '').split('.').pop()?.toLowerCase() || '';
   if (isDicom || m.includes('dicom') || ext === 'dcm' || ext === 'dicom') return 'dicom';
   if (m === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (m.startsWith('image/')) return 'image';
@@ -286,10 +287,10 @@ export class MessageService {
               uploadedByType: me.participantType,
               fileUrl: file.url,
               fileName: file.fileName,
-              originalFileName: (file.fileName || 'file').slice(0, 100),
+              originalFileName: String(file.fileName || 'file').slice(0, 100),
               fileSizeBytes: file.fileSize || 0,
               mimeType: (file.mimeType || 'application/octet-stream').slice(0, 100),
-              fileType: (file.fileType || attachmentKind(file.mimeType, file.fileName, file.isDicom)).toUpperCase().slice(0, 20),
+              fileType: String(file.fileType || attachmentKind(file.mimeType, file.fileName, file.isDicom)).toUpperCase().slice(0, 20),
               thumbnailUrl: file.thumbnailUrl,
               isScanned: false,
               scanResult: null,
@@ -304,21 +305,23 @@ export class MessageService {
 
     saved.attachments = params.attachments.map((input) => {
       const row = (input.id && claimed.get(input.id)) || freshByInput.get(input)!;
+      const plainName = [row.fileName, input.fileName, row.originalFileName].find((v) => typeof v === 'string' && v) as string | undefined;
+      const plainUrl = [row.fileUrl, input.url].find((v) => typeof v === 'string' && v) as string | undefined;
       const isDicom =
         input.isDicom ??
-        attachmentKind(row.mimeType, row.fileName) === 'dicom';
+        attachmentKind(row.mimeType, plainName) === 'dicom';
       return {
         id: row.id,
         // Uploaded files are served by the membership-checked endpoint.
-        url: row.encryptionMetadata || row.isEncrypted ? `/chat/attachments/${row.id}` : row.fileUrl,
-        fileName: row.fileName,
+        url: row.encryptionMetadata || row.isEncrypted ? `/chat/attachments/${row.id}` : plainUrl,
+        fileName: plainName ?? 'file',
         fileSize: Number(row.fileSizeBytes),
         mimeType: row.mimeType,
         thumbnailUrl: row.thumbnailUrl,
         uploadedBy: row.uploadedBy,
         uploadedAt: (row.uploadedAt || new Date()).toISOString(),
         isDicom,
-        kind: attachmentKind(row.mimeType, row.fileName, isDicom),
+        kind: attachmentKind(row.mimeType, plainName, isDicom),
         medicalDocumentId: input.medicalDocumentId,
       } as any;
     });
@@ -650,7 +653,13 @@ export class MessageService {
     if (!url) return url ?? '';
     // Already a proxy URL — don't rewrite
     if (url.startsWith('/chat/files/proxy')) return url;
-    // Only touch medoc bucket plain URLs (not profile/ or invoice/ bucket)
+    // Older chat files in the public profile bucket, saved as "/storage/profile/chat/…" or as a
+    // full public URL: no route serves those paths, so they go through the proxy too.
+    const profile = /(?:^|\/)profile\/(chat\/[^?#]+)/.exec(url);
+    if (profile && !url.includes('/medoc/')) {
+      return `/chat/files/proxy?bucket=profile&key=${encodeURIComponent(decodeURIComponent(profile[1]))}`;
+    }
+    // Only touch medoc bucket plain URLs (not invoice/ bucket)
     if (!url.includes('/medoc/')) return url;
     const key = this.storageService.extractObjectKeyFromUrl('medoc', url);
     if (!key) return url;

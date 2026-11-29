@@ -34,6 +34,14 @@ function createCsrfConfig(
   };
 }
 
+/** Authorization: Bearer … and no access_token / refresh_token cookie. */
+export function isBearerOnlyRequest(req: Request): boolean {
+  const auth = req.headers?.authorization ?? '';
+  if (!/^Bearer\s+\S+/i.test(auth)) return false;
+  const cookies = (req as any).cookies ?? {};
+  return !cookies['access_token'] && !cookies['refresh_token'];
+}
+
 @Injectable()
 export class CsrfMiddleware implements NestMiddleware {
   private csrfProtection: ReturnType<typeof doubleCsrf>;
@@ -50,6 +58,13 @@ export class CsrfMiddleware implements NestMiddleware {
 
     // Skip CSRF for Socket.IO polling transport
     if (req.path.startsWith('/socket.io')) {
+      return next();
+    }
+
+    // Bearer-only requests (the mobile app): CSRF attacks ride on cookies the browser attaches
+    // by itself; a request that authenticates with an explicit Authorization header and carries
+    // no session cookie cannot be forged that way.
+    if (isBearerOnlyRequest(req)) {
       return next();
     }
 

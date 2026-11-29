@@ -73,7 +73,8 @@ export class StorageService implements OnModuleInit {
    * Safe to call multiple times (idempotent).
    */
   private async ensureBucketsExist(): Promise<void> {
-    const buckets = ['profile', 'invoice', 'medoc'];
+    // releases → private (mobile app APKs, streamed by /public/app/download)
+    const buckets = ['profile', 'invoice', 'medoc', 'releases'];
     for (const bucket of buckets) {
       try {
         await this.client.send(new HeadBucketCommand({ Bucket: bucket }));
@@ -354,6 +355,19 @@ export class StorageService implements OnModuleInit {
       stream.on('end', () => resolve(Buffer.concat(chunks)));
       stream.on('error', reject);
     });
+  }
+
+  /** Streams an object without buffering it (large public downloads, e.g. the app APK). */
+  async openReadStream(bucket: string, objectKey: string): Promise<{ stream: Readable; size: number }> {
+    try {
+      const response = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: objectKey }));
+      return { stream: response.Body as Readable, size: Number(response.ContentLength ?? 0) };
+    } catch (e: any) {
+      if (e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) {
+        throw new NotFoundException('The file is missing from storage');
+      }
+      throw e;
+    }
   }
 
   /**

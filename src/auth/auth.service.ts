@@ -638,8 +638,37 @@ export class AuthService implements OnModuleInit {
     return res.send({ message: 'OTP sent to your email', email });
   }
 
+  /**
+   * The Shiffa mobile app (header `x-shiffa-client: mobile`) cannot rely on httpOnly cookies,
+   * so it also receives the tokens in the JSON body and sends the refresh token back in the
+   * body. Browsers never send this header: the web keeps cookie-only tokens.
+   */
+  private isMobileClient(req: Request | undefined): boolean {
+    return String(req?.headers?.['x-shiffa-client'] ?? '').toLowerCase() === 'mobile';
+  }
+
+  private readRefreshToken(req: Request): string | undefined {
+    const fromCookie = req.cookies?.['refresh_token'];
+    if (fromCookie) return fromCookie;
+    if (this.isMobileClient(req)) {
+      const fromBody = (req.body as any)?.refreshToken;
+      if (typeof fromBody === 'string' && fromBody.length > 0) return fromBody;
+    }
+    return undefined;
+  }
+
+  private mobileTokens(
+    res: Response,
+    tokens: { accessToken: string; refreshToken?: string | null },
+  ): Record<string, string> {
+    if (!this.isMobileClient((res as any).req)) return {};
+    const out: Record<string, string> = { accessToken: tokens.accessToken };
+    if (tokens.refreshToken) out.refreshToken = tokens.refreshToken;
+    return out;
+  }
+
   async logout(req: Request, res: Response) {
-    const refreshToken = req.cookies['refresh_token'];
+    const refreshToken = this.readRefreshToken(req);
     const userId = req.user?.sub;
 
     // Blacklist the refresh token if it exists
@@ -842,6 +871,7 @@ export class AuthService implements OnModuleInit {
           user: safeUser,
           requiresContextSelection: true,
           contexts: uniqueContexts,
+          ...this.mobileTokens(res, { accessToken, refreshToken }),
         });
         return;
       } else if (uniqueContexts.length === 1) {
@@ -910,6 +940,7 @@ export class AuthService implements OnModuleInit {
         activeFacilityType: payload.activeFacilityType,
       },
       requiresContextSelection: false,
+      ...this.mobileTokens(res, { accessToken, refreshToken }),
     });
   }
 
@@ -929,7 +960,7 @@ export class AuthService implements OnModuleInit {
     if (role === 'PATIENT') {
       const profile = await ensurePatientProfile(this.dataSource.manager, user);
       if (!profile) throw new BadRequestException('Patient profile unavailable');
-      const refresh = req.cookies['refresh_token'];
+      const refresh = this.readRefreshToken(req);
       if (refresh) {
         await this.blacklistRefreshToken(refresh);
         await this.redisCache.srem(this.getRefreshTokenUserKey(userId), refresh);
@@ -1042,7 +1073,7 @@ export class AuthService implements OnModuleInit {
     }
 
     // Blacklist current refresh token so it's not usable anymore (we will issue a new one with context)
-    const currentRefreshToken = req.cookies['refresh_token'];
+    const currentRefreshToken = this.readRefreshToken(req);
     if (currentRefreshToken) {
       await this.blacklistRefreshToken(currentRefreshToken);
       const userTokenKey = this.getRefreshTokenUserKey(userId);
@@ -1060,7 +1091,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async refreshToken(req: Request, res: Response) {
-    const refreshToken = req.cookies['refresh_token'];
+    const refreshToken = this.readRefreshToken(req);
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token not found');
     }
@@ -1117,7 +1148,8 @@ export class AuthService implements OnModuleInit {
       if (owner) userPayload.ownerId = owner.id;
     }
 
-    if (payload.activeFacilityId) {
+    // The personal health space (activeRole PATIENT, no facility) must survive a refresh too.
+    if (payload.activeFacilityId || payload.activeRole) {
       userPayload.activeFacilityId = payload.activeFacilityId;
       userPayload.activeRole = payload.activeRole;
       userPayload.activeFacilityType = payload.activeFacilityType;
@@ -1174,7 +1206,10 @@ export class AuthService implements OnModuleInit {
       timestamp: new Date(),
     });
 
-    return res.json({ message: 'Token refreshed' });
+    return res.json({
+      message: 'Token refreshed',
+      ...this.mobileTokens(res, { accessToken, refreshToken: newRefreshToken }),
+    });
   }
 
   /**

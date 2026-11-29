@@ -1,5 +1,6 @@
 import {
   Injectable,
+  BadRequestException,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
@@ -21,14 +22,26 @@ export class ClinicApplicationService {
   async createApplication(
     dto: CreateClinicApplicationDto,
   ): Promise<ClinicApplication> {
+    // The owner's account is created from these on approval: e-mail (sign-in codes) and phone.
+    const ownerEmail = (dto.ownerEmail || dto.email || '').trim().toLowerCase();
+    const ownerPhone = dto.ownerPhone || dto.phone || '';
+    if (!ownerEmail) throw new BadRequestException("The owner's e-mail is required");
+    if (!ownerPhone) throw new BadRequestException("The owner's phone number is required");
     try {
       const payload: Partial<ClinicApplication> = {
         clinicName: dto.clinicName,
         licenseNumber: dto.licenseNumber,
         address: dto.address,
-        phone: dto.phone,
-        email: dto.email,
+        phone: dto.phone || null,
+        email: dto.email?.trim().toLowerCase() || null,
         message: dto.message,
+        ownerFirstName: dto.ownerFirstName.trim(),
+        ownerLastName: dto.ownerLastName.trim(),
+        ownerPhone,
+        ownerEmail,
+        wilaya: dto.wilaya?.trim() || null,
+        latitude: typeof dto.latitude === 'number' ? dto.latitude : null,
+        longitude: typeof dto.longitude === 'number' ? dto.longitude : null,
       };
 
       if (dto.subscription) {

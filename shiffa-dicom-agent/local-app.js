@@ -16,6 +16,8 @@
 'use strict';
 
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 
 const DEFAULT_ORIGINS = [
   'https://shiffa.online',
@@ -83,6 +85,14 @@ function startLocalApp({ port, version, getStatus, pair, log }) {
         return send(res, result.ok ? 200 : 409, result, cors);
       }
 
+      // Shiffa logo in the browser tab (installed next to the agent folder).
+      if (req.method === 'GET' && url.pathname === '/favicon.ico') {
+        const ico = [path.join(__dirname, '..', 'shiffa.ico'), path.join(__dirname, 'windows', 'shiffa.ico')].find((f) => fs.existsSync(f));
+        if (!ico) return send(res, 404, { error: 'not found' });
+        res.writeHead(200, { 'Content-Type': 'image/x-icon', 'Cache-Control': 'max-age=86400' });
+        return res.end(fs.readFileSync(ico));
+      }
+
       if (req.method === 'GET' && url.pathname === '/' && !origin) {
         return send(res, 200, page(version, await getStatus()));
       }
@@ -133,7 +143,7 @@ function page(version, st) {
   const row = (ok, fr, ar) =>
     `<li class="${ok ? 'ok' : ok === false ? 'ko' : 'na'}"><span class="dot"></span><span>${fr}</span><span class="ar" dir="rtl">${ar}</span></li>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="10"><title>Shiffa Gateway</title>
+<meta http-equiv="refresh" content="10"><link rel="icon" href="/favicon.ico"><title>Shiffa Gateway</title>
 <style>
 :root{--bg:#f6f8fc;--card:#fff;--line:#e4e8f0;--text:#111827;--muted:#6b7280;--ok:#15803d;--ko:#b91c1c}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1020;--card:#141b30;--line:#26304a;--text:#eef3ff;--muted:#9aa6c2;--ok:#4ade80;--ko:#f87171}}

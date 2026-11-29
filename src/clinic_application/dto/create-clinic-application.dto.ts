@@ -1,5 +1,6 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
-import { IsAlgerianPhoneNumber } from 'src/common/validators/is-algerian-phone-number.validator';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsLatitude, IsLongitude, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsAlgerianPhoneNumber, NormalizeAlgerianPhone } from 'src/common/validators/is-algerian-phone-number.validator';
 
 export class CreateClinicApplicationDto {
   @IsString()
@@ -14,18 +15,58 @@ export class CreateClinicApplicationDto {
   @IsNotEmpty()
   address: string;
 
-  @IsString()
+  /** Facility phone and e-mail are optional: the owner's contact is the one that matters. */
+  @IsOptional()
+  @NormalizeAlgerianPhone()
   @IsAlgerianPhoneNumber()
-  @IsNotEmpty()
-  phone: string;
+  phone?: string;
 
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
   @IsEmail()
-  @IsNotEmpty()
-  email: string;
+  email?: string;
 
   @IsString()
   @IsOptional()
   message?: string;
+
+  // ── The person who will own the account (lets the admin approve in one click) ──
+  // Required: approval creates this person's account (sign-in codes go to the e-mail).
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  ownerFirstName: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  ownerLastName: string;
+
+  /** Optional only for older clients: falls back to the facility phone, else refused. */
+  @IsOptional()
+  @NormalizeAlgerianPhone()
+  @IsAlgerianPhoneNumber()
+  ownerPhone?: string;
+
+  /** Optional only for older clients: falls back to the facility e-mail, else refused. */
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+  @IsEmail()
+  ownerEmail?: string;
+
+  // ── Where the facility is (the site's map pin / the app's position) ──
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  wilaya?: string;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude?: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude?: number;
 
   @IsString()
   @IsOptional()
