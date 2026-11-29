@@ -62,6 +62,12 @@ export class AdminAppReleaseController {
     return this.releases.create(file, body, req.user?.sub);
   }
 
+  /** The server downloads the APK from the EAS "Download build" link (no browser upload). */
+  @Post('from-url')
+  createFromUrl(@Body() body: any, @Req() req: any) {
+    return this.releases.createFromUrl(body?.url, body, req.user?.sub);
+  }
+
   @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     return this.releases.update(id, body);

@@ -98,5 +98,10 @@ async function bootstrap() {
 
   const port = configService.get<number>('PORT', 3000);
   await app.listen(port, '0.0.0.0');
+  // Node ends any request after 5 min by default: a 100 MB APK upload on a slow connection was
+  // cut off ("Request aborted" in multer). Allow 30 min; headers must still arrive quickly.
+  const server = app.getHttpServer();
+  server.requestTimeout = 30 * 60_000;
+  server.headersTimeout = 60_000;
 }
 bootstrap();
