@@ -5,13 +5,14 @@
  *   GET  /           status page (what the Start-menu "Shiffa Gateway" opens)
  *   GET  /status     JSON status, read by Shiffa in the browser to show
  *                    "gateway found on this computer"
- *   POST /pair       { activationCode } — pairs the gateway in one click from
- *                    Shiffa ("Connect this computer"), like a game launcher.
+ *   POST /pair       { activationCode } — connects the gateway to one more
+ *                    facility in one click from Shiffa ("Connect this computer").
+ *   POST /refresh    asks Shiffa now which facilities still accept this gateway
+ *                    (right after a disconnect from the site: forgotten at once).
  *
  * Browser requests are only accepted from Shiffa's own origins (the browser
- * sets Origin, a web page cannot fake it), and pairing only while the gateway
- * is not paired yet — another website can neither read the status nor take
- * the gateway over.
+ * sets Origin, a web page cannot fake it). Pairing needs a valid activation
+ * code of the facility, and Shiffa refuses a facility of another owner.
  */
 'use strict';
 
@@ -27,7 +28,7 @@ const DEFAULT_ORIGINS = [
   'http://localhost:3001',
 ];
 
-function startLocalApp({ port, version, getStatus, pair, log }) {
+function startLocalApp({ port, version, getStatus, pair, refresh, log }) {
   const allowed = new Set(
     (process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : DEFAULT_ORIGINS).map((s) => s.trim()).filter(Boolean),
   );
@@ -85,6 +86,12 @@ function startLocalApp({ port, version, getStatus, pair, log }) {
         return send(res, result.ok ? 200 : 409, result, cors);
       }
 
+      if (req.method === 'POST' && url.pathname === '/refresh') {
+        if (!origin) return send(res, 403, { error: 'open Shiffa in your browser' });
+        const st = refresh ? await refresh() : await getStatus();
+        return send(res, 200, { app: 'shiffa-gateway', version, ...st }, cors);
+      }
+
       // Shiffa logo in the browser tab (installed next to the agent folder).
       if (req.method === 'GET' && url.pathname === '/favicon.ico') {
         const ico = [path.join(__dirname, '..', 'shiffa.ico'), path.join(__dirname, 'windows', 'shiffa.ico')].find((f) => fs.existsSync(f));
@@ -140,6 +147,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 /** Minimal status page (French + Arabic, like the waiting-room screen). */
 function page(version, st) {
+  const facs = Array.isArray(st.facilities) ? st.facilities : [];
+  const ips = (st.lanIps || []).join(', ');
   const row = (ok, fr, ar) =>
     `<li class="${ok ? 'ok' : ok === false ? 'ko' : 'na'}"><span class="dot"></span><span>${fr}</span><span class="ar" dir="rtl">${ar}</span></li>`;
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -152,17 +161,24 @@ main{max-width:620px;margin:40px auto;padding:0 16px}h1{font-size:22px;margin:0 
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px}
 ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}li:last-child{border:0}
 .dot{width:10px;height:10px;border-radius:99px;background:var(--muted);flex-shrink:0}.ok .dot{background:var(--ok)}.ko .dot{background:var(--ko)}
-.ar{margin-inline-start:auto;color:var(--muted)}code{font:13px ui-monospace,monospace}.muted{color:var(--muted);font-size:13px}
+.ar{margin-inline-start:auto;color:var(--muted)}h2{font-size:15px;margin:0 0 10px;display:flex;gap:8px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:8px}th{text-align:start;color:var(--muted);font-weight:600;font-size:12px;padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:8px 4px;border-bottom:1px solid var(--line)}td .dot{display:inline-block;vertical-align:middle}td .dot.ok{background:var(--ok)}td .dot.ko{background:var(--ko)}
+.tag{font-size:11px;padding:1px 6px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}code{font:13px ui-monospace,monospace}.muted{color:var(--muted);font-size:13px}
 </style></head><body><main>
 <h1>Shiffa Gateway</h1><p class="sub">Passerelle d’imagerie · <span dir="rtl">بوابة التصوير</span> · v${esc(version)}</p>
 <div class="card"><ul>
-${row(st.paired, st.paired ? `Connectée à l’établissement <b>${esc(st.facility || '')}</b>` : 'Pas encore connectée — ouvrez Shiffa › Imagerie › Passerelle et cliquez « Connecter cet ordinateur »', st.paired ? 'متصلة بالمؤسسة' : 'غير متصلة بعد')}
+${row(st.paired, st.paired ? 'Connectée à Shiffa' : 'Pas encore connectée — ouvrez Shiffa › Imagerie › Passerelle et cliquez « Connecter cet ordinateur »', st.paired ? 'متصلة بشفاء' : 'غير متصلة بعد')}
 ${row(st.orthanc, st.orthanc ? 'Serveur d’images en marche' : 'Serveur d’images arrêté', st.orthanc ? 'خادم الصور يعمل' : 'خادم الصور متوقف')}
 ${row(st.worklist, 'Liste de travail des appareils', 'قائمة عمل الأجهزة')}
-${row(st.online, st.online ? 'Connexion à Shiffa OK' : 'Pas de connexion à Shiffa (les envois reprendront)', st.online ? 'الاتصال بشفاء يعمل' : 'لا اتصال بشفاء')}
+${st.paired ? row(st.online, st.online === false ? 'Pas de connexion à Shiffa (les envois reprendront)' : 'Connexion à Shiffa OK', st.online === false ? 'لا اتصال بشفاء' : 'الاتصال بشفاء يعمل') : ''}
 </ul></div>
-<div class="card"><p class="muted">Appareils (scanner, échographe…) : envoyer les images vers <b>AE ${esc(st.aeTitle || 'SHIFFA')}</b>, port <b>${esc(st.dicomPort || 4242)}</b>, adresse IP de cet ordinateur.</p>
-<p class="muted">En attente d’envoi : <b>${esc(st.queue ?? 0)}</b> examen(s).</p></div>
+${facs.length ? `<div class="card"><h2>Établissements servis <span class="ar" dir="rtl">المؤسسات المخدومة</span></h2>
+<table><thead><tr><th>Établissement</th><th>AE (appareils)</th><th>En attente</th></tr></thead><tbody>
+${facs.map((f) => `<tr><td><span class="dot ${f.online === false ? 'ko' : f.online ? 'ok' : ''}"></span> ${esc(f.name || f.clinicId)}${f.paused ? ' <span class="tag">en pause</span>' : ''}</td><td><code>${esc(f.aeTitle || '')}</code></td><td>${esc(f.queue ?? 0)}</td></tr>`).join('')}
+</tbody></table>
+<p class="muted">Appareils (scanner, échographe…) : envoyer les images vers l’AE de l’établissement, port <b>${esc(st.dicomPort || 4242)}</b>, adresse IP de cet ordinateur${ips ? ` (<code>${esc(ips)}</code>)` : ''}. Un examen va à l’établissement de sa liste de travail, sinon à celui de l’AE utilisé.</p>
+<p class="muted">Pour ajouter un établissement (même propriétaire) : Shiffa › Imagerie › Passerelle › « Connecter cet ordinateur ». Pour en retirer un : « Déconnecter » dans Shiffa.</p></div>` : ''}
 </main></body></html>`;
 }
 

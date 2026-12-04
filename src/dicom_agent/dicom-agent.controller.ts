@@ -132,8 +132,12 @@ export class DicomAgentController {
   @Throttle({ default: { limit: 5, ttl: 600000 } })
   @Post('bootstrap')
   @HttpCode(HttpStatus.OK)
-  async bootstrap(@Body() body: { activationCode: string }) {
-    return this.agentService.bootstrapAgent(body?.activationCode);
+  async bootstrap(
+    @Body()
+    body: { activationCode: string; companions?: Array<{ clinicId?: string; webhookSecret?: string }> },
+  ) {
+    // companions = facilities this gateway already serves (same-owner check)
+    return this.agentService.bootstrapAgent(body?.activationCode, body?.companions ?? []);
   }
 
   /** Polled every 10 s: worklist entries to create / delete. */

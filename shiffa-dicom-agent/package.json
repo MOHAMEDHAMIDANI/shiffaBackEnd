@@ -1,6 +1,6 @@
 {
   "name": "shiffa-dicom-agent",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Shiffa on-site imaging gateway agent (Orthanc <-> Shiffa)",
   "main": "agent.js",
   "scripts": {

@@ -1,7 +1,11 @@
 /**
- * Shiffa DICOM Gateway Agent (v2)
+ * Shiffa DICOM Gateway Agent (v3)
  * --------------------------------
  * Runs on-site next to Orthanc. Only makes OUTBOUND HTTPS calls to Shiffa.
+ * One gateway can serve several facilities (of the same owner): each one has
+ * its own secret, heartbeat, commands and pause state. A study goes to the
+ * facility whose worklist entry it answers (accession), else the facility
+ * whose AE title the device sent it to, else the first facility.
  *
  *   - every 30 s  heartbeat: health report + command acks; receives the
  *                 desired state (ACTIVE / PAUSED) and commands from the site
@@ -75,15 +79,42 @@ function log(level, ...args) {
 }
 
 // ── Config ──────────────────────────────────────────────────────────────────
-let config = {}; // { clinicId, webhookSecret, aeTitle }
+// v3: { apiUrl?, facilities: [{ clinicId, webhookSecret, aeTitle, clinicName }] }
+// v2 (one facility): { clinicId, webhookSecret, aeTitle, orthancPort, apiUrl? },
+// migrated when read.
+const MAX_FACILITIES = 20;
+let config = { apiUrl: null, facilities: [] };
+
+function normalizeConfig(raw) {
+  if (!raw || typeof raw !== 'object') return { apiUrl: null, facilities: [] };
+  const apiUrl = raw.apiUrl || null;
+  if (Array.isArray(raw.facilities)) {
+    return { apiUrl, facilities: raw.facilities.filter((f) => f && f.clinicId && f.webhookSecret) };
+  }
+  if (raw.clinicId && raw.webhookSecret) {
+    return {
+      apiUrl,
+      facilities: [
+        { clinicId: raw.clinicId, webhookSecret: raw.webhookSecret, aeTitle: raw.aeTitle || null, clinicName: raw.clinicName || null },
+      ],
+    };
+  }
+  return { apiUrl, facilities: [] };
+}
 
 function loadConfig() {
   for (const file of [CONFIG_FILE, LEGACY_CONFIG_FILE]) {
-    if (fs.existsSync(file)) {
-      config = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (file !== CONFIG_FILE) saveConfig(config); // migrate v1 location
-      return true;
+    if (!fs.existsSync(file)) continue;
+    let raw;
+    try {
+      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (e) {
+      log('ERROR', `${file} unreadable: ${e.message}`);
+      continue;
     }
+    // saved in the v3 shape at the v3 location (the legacy file is never read again)
+    saveConfig(normalizeConfig(raw));
+    return true;
   }
   return false;
 }
@@ -93,6 +124,14 @@ function saveConfig(cfg) {
   fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, CONFIG_FILE);
   config = cfg;
+}
+
+const facilities = () => config.facilities || [];
+const facilityById = (id) => facilities().find((f) => f.clinicId === id) || null;
+const label = (f) => (f.clinicName ? `"${f.clinicName}"` : f.clinicId);
+
+function updateFacility(clinicId, patch) {
+  saveConfig({ ...config, facilities: facilities().map((f) => (f.clinicId === clinicId ? { ...f, ...patch } : f)) });
 }
 
 // ── Local database ──────────────────────────────────────────────────────────
@@ -108,7 +147,7 @@ db.exec(`
     seriesCount    INTEGER DEFAULT 0,
     imageCount     INTEGER DEFAULT 0,
     documentId     TEXT,             -- set once the ZIP is stored in Shiffa
-    status         TEXT NOT NULL DEFAULT 'PENDING',  -- PENDING | DONE
+    status         TEXT NOT NULL DEFAULT 'PENDING',  -- PENDING | DONE | ORPHANED (facility disconnected)
     attempts       INTEGER NOT NULL DEFAULT 0,
     nextAttemptAt  INTEGER NOT NULL DEFAULT 0,
     lastError      TEXT,
@@ -119,7 +158,20 @@ db.exec(`
     status TEXT NOT NULL,
     result TEXT
   );
+  -- accession -> facility, recorded when its worklist entry is created
+  CREATE TABLE IF NOT EXISTS routes (
+    accession  TEXT PRIMARY KEY,
+    clinicId   TEXT NOT NULL,
+    worklistId TEXT,
+    createdAt  INTEGER NOT NULL
+  );
 `);
+function addColumn(table, column, type) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+addColumn('uploads', 'clinicId', 'TEXT'); // v3: the facility the study goes to
+addColumn('acks', 'clinicId', 'TEXT');
 
 const kvGet = (k, d = null) => {
   const r = db.prepare('SELECT v FROM kv WHERE k = ?').get(k);
@@ -127,21 +179,40 @@ const kvGet = (k, d = null) => {
 };
 const kvSet = (k, v) =>
   db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, String(v));
+const kvDel = (k) => db.prepare('DELETE FROM kv WHERE k = ?').run(k);
 
-function queueAck(id, status, result) {
-  db.prepare('INSERT OR REPLACE INTO acks (id, status, result) VALUES (?, ?, ?)').run(
+function queueAck(clinicId, id, status, result) {
+  db.prepare('INSERT OR REPLACE INTO acks (id, status, result, clinicId) VALUES (?, ?, ?, ?)').run(
     id,
     status,
     result ? JSON.stringify(result) : null,
+    clinicId,
   );
+}
+
+/** Rows written by v2 (one facility, no clinicId) belong to that facility. */
+function adoptLegacyRows() {
+  const first = facilities()[0];
+  if (first) {
+    db.prepare('UPDATE uploads SET clinicId = ? WHERE clinicId IS NULL').run(first.clinicId);
+    db.prepare('UPDATE acks SET clinicId = ? WHERE clinicId IS NULL').run(first.clinicId);
+    const legacyState = kvGet('desiredState');
+    if (legacyState && !kvGet(`desiredState:${first.clinicId}`)) kvSet(`desiredState:${first.clinicId}`, legacyState);
+  } else {
+    // not connected: studies queued for a facility that was disconnected are never sent elsewhere
+    db.prepare(`UPDATE uploads SET status = 'ORPHANED' WHERE clinicId IS NULL AND status = 'PENDING'`).run();
+    db.prepare('DELETE FROM acks WHERE clinicId IS NULL').run();
+    kvDel('lastChangeIndex');
+  }
+  kvDel('desiredState');
 }
 
 // ── HTTP helpers ────────────────────────────────────────────────────────────
 const shiffa = axios.create({ baseURL: SHIFFA_API, timeout: 15000 });
 const orthanc = axios.create({ baseURL: ORTHANC_URL, auth: ORTHANC_AUTH, timeout: 10000 });
 
-function agentHeaders() {
-  return { 'x-clinic-id': config.clinicId, 'x-agent-secret': config.webhookSecret };
+function agentHeaders(f) {
+  return { 'x-clinic-id': f.clinicId, 'x-agent-secret': f.webhookSecret };
 }
 
 function errMsg(err) {
@@ -149,20 +220,30 @@ function errMsg(err) {
   return err?.message || String(err);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // ── Runtime state ───────────────────────────────────────────────────────────
-let desiredState = kvGet('desiredState', 'ACTIVE'); // ACTIVE | PAUSED
 let lastStudyAt = kvGet('lastStudyAt');
 let orthancOk = null;
 let orthancVersion = null;
 let orthancAet = null;
 let worklistApi = null;
+let analyzers = null;
 
-// ── PROVISIONING ────────────────────────────────────────────────────────────
-async function bootstrap(code) {
-  log('INFO', 'First boot: exchanging activation code...');
-  const { data } = await shiffa.post('/dicom-agent/bootstrap', { activationCode: code });
-  saveConfig(data);
-  log('INFO', `Bootstrap successful for facility ${config.clinicId}`);
+/** Per facility: { desiredState: ACTIVE | PAUSED, online, refused (401s in a row) }. */
+const fstate = new Map();
+function st(f) {
+  let s = fstate.get(f.clinicId);
+  if (!s) {
+    s = { desiredState: kvGet(`desiredState:${f.clinicId}`, 'ACTIVE'), online: null, refused: 0 };
+    fstate.set(f.clinicId, s);
+  }
+  return s;
+}
+const isPaused = (f) => st(f).desiredState === 'PAUSED';
+function setDesiredState(f, state) {
+  st(f).desiredState = state;
+  kvSet(`desiredState:${f.clinicId}`, state);
 }
 
 // ── ORTHANC HEALTH ──────────────────────────────────────────────────────────
@@ -173,8 +254,8 @@ async function probeOrthanc() {
     orthancVersion = data.Version || null;
     orthancAet = data.DicomAet || null;
   } catch (err) {
+    if (orthancOk !== false) log('WARN', 'Orthanc unreachable:', errMsg(err));
     orthancOk = false;
-    log('WARN', 'Orthanc unreachable:', errMsg(err));
     return;
   }
   try {
@@ -190,30 +271,47 @@ async function probeOrthanc() {
 
 // ── WORKLIST ────────────────────────────────────────────────────────────────
 let syncing = false;
+let routesPrunedAt = 0;
 async function syncWorklist() {
-  if (syncing || desiredState === 'PAUSED' || worklistApi === false) return;
+  if (syncing || worklistApi === false) return;
   syncing = true;
   try {
-    const { data } = await shiffa.get('/dicom-agent/pending-work', { headers: agentHeaders() });
+    for (const f of facilities()) {
+      if (!isPaused(f)) await syncFacilityWorklist(f);
+    }
+    if (Date.now() - routesPrunedAt > 3_600_000) {
+      routesPrunedAt = Date.now();
+      db.prepare('DELETE FROM routes WHERE createdAt < ?').run(Date.now() - 180 * 86_400_000);
+    }
+  } finally {
+    syncing = false;
+  }
+}
+
+async function syncFacilityWorklist(f) {
+  const headers = agentHeaders(f);
+  try {
+    const { data } = await shiffa.get('/dicom-agent/pending-work', { headers });
     if (data.paused) return;
 
     for (const item of data.create || []) {
       try {
         const res = await orthanc.post('/worklists/create', { Tags: item.tags });
-        await shiffa.post(
-          '/dicom-agent/mwl-result',
-          { orderId: item.orderId, success: true, action: 'CREATE', worklistId: res.data?.ID ?? null },
-          { headers: agentHeaders() },
-        );
-        log('INFO', `Worklist entry created for ${item.accessionNumber}`);
+        const worklistId = res.data?.ID ?? null;
+        if (item.accessionNumber) {
+          db.prepare('INSERT OR REPLACE INTO routes (accession, clinicId, worklistId, createdAt) VALUES (?, ?, ?, ?)').run(
+            String(item.accessionNumber).trim(),
+            f.clinicId,
+            worklistId,
+            Date.now(),
+          );
+        }
+        await shiffa.post('/dicom-agent/mwl-result', { orderId: item.orderId, success: true, action: 'CREATE', worklistId }, { headers });
+        log('INFO', `Worklist entry created for ${item.accessionNumber} (${label(f)})`);
       } catch (err) {
         log('WARN', `Worklist create failed for ${item.accessionNumber}:`, errMsg(err));
         await shiffa
-          .post(
-            '/dicom-agent/mwl-result',
-            { orderId: item.orderId, success: false, action: 'CREATE', error: errMsg(err).slice(0, 500) },
-            { headers: agentHeaders() },
-          )
+          .post('/dicom-agent/mwl-result', { orderId: item.orderId, success: false, action: 'CREATE', error: errMsg(err).slice(0, 500) }, { headers })
           .catch(() => {});
       }
     }
@@ -229,30 +327,22 @@ async function syncWorklist() {
           if (!ok) log('WARN', `Worklist delete failed for ${item.accessionNumber}:`, errMsg(err));
         }
       }
-      await shiffa
-        .post(
-          '/dicom-agent/mwl-result',
-          { orderId: item.orderId, success: ok, action: 'REMOVE' },
-          { headers: agentHeaders() },
-        )
-        .catch(() => {});
+      await shiffa.post('/dicom-agent/mwl-result', { orderId: item.orderId, success: ok, action: 'REMOVE' }, { headers }).catch(() => {});
     }
   } catch (err) {
-    log('WARN', 'pending-work failed:', errMsg(err));
-  } finally {
-    syncing = false;
+    if (err?.response?.status !== 401) log('WARN', `pending-work failed (${label(f)}):`, errMsg(err));
   }
 }
 
 // ── ORTHANC CHANGE FEED -> upload queue ─────────────────────────────────────
 let watching = false;
 async function watchChanges() {
-  if (watching) return;
+  if (watching || !facilities().length) return;
   watching = true;
   try {
     let since = Number(kvGet('lastChangeIndex', '-1'));
     if (since < 0) {
-      // First run: start from now; studies already in Orthanc are not re-sent.
+      // First run (or just connected): start from now; studies already in Orthanc are not re-sent.
       const { data } = await orthanc.get('/changes', { params: { last: true } });
       kvSet('lastChangeIndex', data.Last ?? 0);
       return;
@@ -276,34 +366,67 @@ async function watchChanges() {
   }
 }
 
+/**
+ * The facility a study goes to: the one whose worklist entry it answers
+ * (accession number), else the one whose AE title the device sent it to,
+ * else the first facility. Shiffa then matches it to its order within that
+ * facility and its departments.
+ */
+async function routeStudy(accession, firstInstanceId) {
+  const list = facilities();
+  if (list.length <= 1) return list[0]?.clinicId || null;
+  if (accession) {
+    const r = db.prepare('SELECT clinicId FROM routes WHERE accession = ?').get(accession);
+    if (r && facilityById(r.clinicId)) return r.clinicId;
+  }
+  if (firstInstanceId) {
+    try {
+      const { data } = await orthanc.get(`/instances/${firstInstanceId}/metadata/CalledAET`, { responseType: 'text' });
+      const called = String(data || '').trim().toUpperCase();
+      const f = called && list.find((x) => (x.aeTitle || '').trim().toUpperCase() === called);
+      if (f) return f.clinicId;
+    } catch {
+      /* older Orthanc: no metadata */
+    }
+  }
+  return list[0].clinicId;
+}
+
 async function enqueueStudy(orthancStudyId) {
   const { data: study } = await orthanc.get(`/studies/${orthancStudyId}`);
   const tags = study.MainDicomTags || {};
+  const accession = (tags.AccessionNumber || '').trim() || null;
   let modality = null;
   let imageCount = 0;
+  let firstInstanceId = null;
   try {
     const { data: series } = await orthanc.get(`/studies/${orthancStudyId}/series`);
     modality = series[0]?.MainDicomTags?.Modality ?? null;
     imageCount = series.reduce((n, s) => n + (s.Instances?.length || 0), 0);
+    firstInstanceId = series.find((s) => s.Instances?.length)?.Instances[0] ?? null;
   } catch {
     /* counts are informative only */
   }
+  const clinicId = await routeStudy(accession, firstInstanceId);
+  if (!clinicId) return;
   db.prepare(
-    `INSERT INTO uploads (orthancStudyId, studyUid, accession, modality, description, seriesCount, imageCount)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO uploads (orthancStudyId, studyUid, accession, modality, description, seriesCount, imageCount, clinicId)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(orthancStudyId) DO UPDATE SET
-       status = 'PENDING', attempts = 0, nextAttemptAt = 0, documentId = NULL,
+       status = 'PENDING', attempts = 0, nextAttemptAt = 0, documentId = NULL, clinicId = excluded.clinicId,
        seriesCount = excluded.seriesCount, imageCount = excluded.imageCount`,
   ).run(
     orthancStudyId,
     tags.StudyInstanceUID || null,
-    (tags.AccessionNumber || '').trim() || null,
+    accession,
     modality,
     tags.StudyDescription || null,
     (study.Series || []).length,
     imageCount,
+    clinicId,
   );
-  log('INFO', `Study queued: ${tags.StudyInstanceUID} (accession "${tags.AccessionNumber || ''}")`);
+  const f = facilityById(clinicId);
+  log('INFO', `Study queued: ${tags.StudyInstanceUID} (accession "${accession || ''}") for ${f ? label(f) : clinicId}`);
 }
 
 // ── UPLOAD WORKER ───────────────────────────────────────────────────────────
@@ -313,13 +436,20 @@ function backoffMs(attempts) {
 
 let uploading = false;
 async function processUploads() {
-  if (uploading || desiredState === 'PAUSED') return;
+  if (uploading) return;
+  const active = facilities().filter((f) => !isPaused(f)).map((f) => f.clinicId);
+  if (!active.length) return;
   uploading = true;
   try {
     const job = db
-      .prepare(`SELECT * FROM uploads WHERE status = 'PENDING' AND nextAttemptAt <= ? ORDER BY createdAt LIMIT 1`)
-      .get(Date.now());
+      .prepare(
+        `SELECT * FROM uploads WHERE status = 'PENDING' AND nextAttemptAt <= ?
+           AND clinicId IN (${active.map(() => '?').join(',')}) ORDER BY createdAt LIMIT 1`,
+      )
+      .get(Date.now(), ...active);
     if (!job) return;
+    const f = facilityById(job.clinicId);
+    if (!f) return;
     try {
       let documentId = job.documentId;
       if (!documentId) {
@@ -330,7 +460,7 @@ async function processUploads() {
         const form = new FormData();
         form.append('file', archive.data, `${job.studyUid || job.orthancStudyId}.zip`);
         const { data } = await shiffa.post('/dicom-agent/upload-archive', form, {
-          headers: { ...agentHeaders(), ...form.getHeaders() },
+          headers: { ...agentHeaders(f), ...form.getHeaders() },
           maxBodyLength: Infinity,
           maxContentLength: Infinity,
           timeout: 3_600_000,
@@ -349,12 +479,12 @@ async function processUploads() {
           modality: job.modality,
           studyDescription: job.description,
         },
-        { headers: agentHeaders() },
+        { headers: agentHeaders(f) },
       );
       db.prepare(`UPDATE uploads SET status = 'DONE', lastError = NULL WHERE orthancStudyId = ?`).run(job.orthancStudyId);
       lastStudyAt = new Date().toISOString();
       kvSet('lastStudyAt', lastStudyAt);
-      log('INFO', `Study ${job.studyUid} sent${linked?.matched === false ? ' (no matching order: shown as unmatched)' : ''}`);
+      log('INFO', `Study ${job.studyUid} sent to ${label(f)}${linked?.matched === false ? ' (no matching order: shown as unmatched)' : ''}`);
     } catch (err) {
       const attempts = job.attempts + 1;
       db.prepare('UPDATE uploads SET attempts = ?, nextAttemptAt = ?, lastError = ? WHERE orthancStudyId = ?').run(
@@ -392,16 +522,53 @@ function diskFreeGb() {
   }
 }
 
-let beating = false;
-let onlineOk = null;
-let refusedInARow = 0;
-async function heartbeat() {
-  if (beating) return;
-  beating = true;
+const pendingCount = (clinicId) =>
+  clinicId
+    ? db.prepare(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'PENDING' AND clinicId = ?`).get(clinicId).n
+    : db.prepare(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'PENDING'`).get().n;
+
+/**
+ * Forget a facility that Shiffa no longer accepts (disconnected there, or
+ * this gateway was replaced by another one). Nothing of it is ever sent to
+ * another facility: its waiting studies stay in Orthanc, marked ORPHANED,
+ * and its worklist entries are removed from the image server.
+ */
+async function forgetFacility(clinicId) {
+  const f = facilityById(clinicId);
+  if (!f) return;
+  saveConfig({ ...config, facilities: facilities().filter((x) => x.clinicId !== clinicId) });
+  fstate.delete(clinicId);
+  const orphaned = db
+    .prepare(`UPDATE uploads SET status = 'ORPHANED', lastError = 'facility disconnected' WHERE clinicId = ? AND status = 'PENDING'`)
+    .run(clinicId).changes;
+  db.prepare('DELETE FROM acks WHERE clinicId = ?').run(clinicId);
+  kvDel(`desiredState:${clinicId}`);
+  const entries = db.prepare('SELECT worklistId FROM routes WHERE clinicId = ? AND worklistId IS NOT NULL').all(clinicId);
+  db.prepare('DELETE FROM routes WHERE clinicId = ?').run(clinicId);
+  log(
+    'WARN',
+    `Disconnected from ${label(f)} in Shiffa: this gateway no longer serves it` +
+      (orphaned ? ` (${orphaned} study(ies) waiting for it will not be sent).` : '.'),
+  );
+  for (const e of entries) await orthanc.delete(`/worklists/${encodeURIComponent(e.worklistId)}`).catch(() => {});
+  if (!facilities().length) {
+    kvDel('lastChangeIndex'); // a later connection starts from then, never re-sends older studies
+    log('INFO', 'No facility left: waiting to be connected from Shiffa (Imaging > Gateway > "Connect this computer").');
+  }
+  analyzers?.refresh?.().catch(() => {});
+}
+
+/**
+ * One heartbeat for one facility. strict = Shiffa was just asked to check
+ * (after a disconnect from the site): a refusal is final at once. Otherwise
+ * 3 refusals in a row (~90 s) are needed, never a one-off error.
+ */
+async function beatFacility(f, strict = false) {
+  const s = st(f);
+  const acks = db.prepare('SELECT * FROM acks WHERE clinicId = ?').all(f.clinicId);
+  let data;
   try {
-    await probeOrthanc();
-    const acks = db.prepare('SELECT * FROM acks').all();
-    const { data } = await shiffa.post(
+    ({ data } = await shiffa.post(
       '/dicom-agent/heartbeat',
       {
         version: AGENT_VERSION,
@@ -410,81 +577,94 @@ async function heartbeat() {
         orthancVersion,
         worklistApi,
         lanIps: lanIps(),
-        aeTitle: orthancAet,
+        // the AE title devices use for this facility (Orthanc accepts any called AE title)
+        aeTitle: f.aeTitle || orthancAet,
         dicomPort: Number(process.env.DICOM_PORT) || 4242,
-        queueDepth: db.prepare(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'PENDING'`).get().n,
+        queueDepth: pendingCount(f.clinicId),
         lastStudyAt,
         diskFreeGb: diskFreeGb(),
-        paused: desiredState === 'PAUSED',
+        paused: isPaused(f),
+        facilities: facilities().length,
         runtime: process.env.SHIFFA_RUNTIME || (fs.existsSync('/.dockerenv') ? 'docker' : 'native'),
         acks: acks.map((a) => ({ id: a.id, status: a.status, result: a.result ? JSON.parse(a.result) : undefined })),
       },
-      { headers: agentHeaders(), timeout: 10000 },
-    );
-    if (acks.length) {
-      const del = db.prepare('DELETE FROM acks WHERE id = ?');
-      acks.forEach((a) => del.run(a.id));
-    }
-    if (data.desiredState && data.desiredState !== desiredState) {
-      desiredState = data.desiredState;
-      kvSet('desiredState', desiredState);
-      log('INFO', `State changed from the site: ${desiredState}`);
-    }
-    onlineOk = true;
-    refusedInARow = 0;
-    for (const cmd of data.commands || []) await runCommand(cmd);
+      { headers: agentHeaders(f), timeout: 10000 },
+    ));
   } catch (err) {
-    onlineOk = false;
-    log('WARN', 'Heartbeat failed:', errMsg(err));
-    // Disconnected from Shiffa (credentials revoked): after 3 refusals in a
-    // row (~90 s, never on a one-off error) forget the facility and wait to
-    // be connected again — e.g. to another facility.
+    s.online = false;
     if (err?.response?.status === 401) {
-      refusedInARow += 1;
-      if (refusedInARow >= 3) {
-        log('WARN', 'This gateway was disconnected from its facility in Shiffa: forgetting it, waiting to be connected again.');
-        try {
-          fs.renameSync(CONFIG_FILE, CONFIG_FILE + '.disconnected');
-        } catch {
-          /* already gone */
-        }
-        for (const old of [LEGACY_CONFIG_FILE]) {
-          try {
-            if (fs.existsSync(old)) fs.renameSync(old, old + '.disconnected');
-          } catch {
-            /* read-only */
-          }
-        }
-        setTimeout(() => process.exit(RESTART_EXIT_CODE), 300);
+      s.refused += strict ? 3 : 1;
+      if (s.refused >= 3) {
+        await forgetFacility(f.clinicId);
+        return 'forgotten';
       }
     }
+    log('WARN', `Heartbeat failed (${label(f)}):`, errMsg(err));
+    return 'error';
+  }
+  if (acks.length) {
+    const del = db.prepare('DELETE FROM acks WHERE id = ?');
+    acks.forEach((a) => del.run(a.id));
+  }
+  s.online = true;
+  s.refused = 0;
+  const patch = {};
+  if (data.facilityName && data.facilityName !== f.clinicName) patch.clinicName = data.facilityName;
+  if (data.aeTitle && data.aeTitle !== f.aeTitle) patch.aeTitle = data.aeTitle;
+  if (Object.keys(patch).length) updateFacility(f.clinicId, patch);
+  if (data.desiredState && data.desiredState !== s.desiredState) {
+    setDesiredState(f, data.desiredState);
+    log('INFO', `${label(f)}: state changed from the site: ${data.desiredState}`);
+  }
+  for (const cmd of data.commands || []) await runCommand(facilityById(f.clinicId) || f, cmd);
+  return 'ok';
+}
+
+let beating = false;
+async function heartbeat() {
+  if (beating) return;
+  beating = true;
+  try {
+    await probeOrthanc();
+    for (const f of [...facilities()]) await beatFacility(f);
   } finally {
     beating = false;
   }
 }
 
-async function runCommand(cmd) {
-  log('INFO', `Command received: ${cmd.type}`);
+/** Check every facility with Shiffa now (asked by the site right after a disconnect). */
+async function checkNow() {
+  for (let i = 0; beating && i < 100; i++) await sleep(200);
+  beating = true;
+  try {
+    await probeOrthanc();
+    for (const f of [...facilities()]) await beatFacility(f, true);
+  } finally {
+    beating = false;
+  }
+}
+
+async function runCommand(f, cmd) {
+  log('INFO', `Command received (${label(f)}): ${cmd.type}`);
   try {
     switch (cmd.type) {
       case 'PAUSE':
       case 'RESUME':
-        desiredState = cmd.type === 'PAUSE' ? 'PAUSED' : 'ACTIVE';
-        kvSet('desiredState', desiredState);
-        queueAck(cmd.id, 'DONE', { state: desiredState });
+        setDesiredState(f, cmd.type === 'PAUSE' ? 'PAUSED' : 'ACTIVE');
+        queueAck(f.clinicId, cmd.id, 'DONE', { state: st(f).desiredState });
         break;
 
       case 'RESYNC_WORKLIST':
         // The server re-flagged every checked-in order; just sync now.
-        queueAck(cmd.id, 'DONE', {});
-        setTimeout(syncWorklist, 500);
+        queueAck(f.clinicId, cmd.id, 'DONE', {});
+        setTimeout(() => syncWorklist().catch(() => {}), 500);
         break;
 
       case 'ROTATE_SECRET':
         if (!cmd.payload?.newSecret) throw new Error('missing secret');
-        saveConfig({ ...config, webhookSecret: cmd.payload.newSecret });
+        updateFacility(f.clinicId, { webhookSecret: cmd.payload.newSecret });
         // The server completes the rotation when it sees the new secret.
-        queueAck(cmd.id, 'DONE', {});
+        queueAck(f.clinicId, cmd.id, 'DONE', {});
         break;
 
       case 'ECHO_TEST': {
@@ -493,9 +673,9 @@ async function runCommand(cmd) {
         try {
           await orthanc.put(`/modalities/${name}`, { AET: aet, Host: host, Port: Number(port) });
           await orthanc.post(`/modalities/${name}/echo`, {}, { timeout: 15000 });
-          queueAck(cmd.id, 'DONE', { ok: true, host, port, aet });
+          queueAck(f.clinicId, cmd.id, 'DONE', { ok: true, host, port, aet });
         } catch (err) {
-          queueAck(cmd.id, 'FAILED', { ok: false, host, port, aet, error: errMsg(err) });
+          queueAck(f.clinicId, cmd.id, 'FAILED', { ok: false, host, port, aet, error: errMsg(err) });
         } finally {
           await orthanc.delete(`/modalities/${name}`).catch(() => {});
         }
@@ -503,59 +683,67 @@ async function runCommand(cmd) {
       }
 
       case 'UPLOAD_LOGS':
-        queueAck(cmd.id, 'DONE', { lines: LOG_RING.slice(-300) });
+        queueAck(f.clinicId, cmd.id, 'DONE', { lines: LOG_RING.slice(-300) });
         break;
 
       case 'UPDATE':
-        await selfUpdate(cmd);
+        await selfUpdate(f, cmd);
         break;
 
       case 'RESTART':
-        queueAck(cmd.id, 'DONE', { restartingAt: new Date().toISOString() });
+        queueAck(f.clinicId, cmd.id, 'DONE', { restartingAt: new Date().toISOString() });
         await flushAcksThenExit();
         break;
 
       default:
-        queueAck(cmd.id, 'FAILED', { error: `Unknown command ${cmd.type}` });
+        queueAck(f.clinicId, cmd.id, 'FAILED', { error: `Unknown command ${cmd.type}` });
     }
   } catch (err) {
-    queueAck(cmd.id, 'FAILED', { error: errMsg(err) });
+    queueAck(f.clinicId, cmd.id, 'FAILED', { error: errMsg(err) });
   }
 }
 
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
 /**
- * Downloads agent.js from Shiffa, checks it against the sha256 manifest and
- * restarts. Docker (restart: unless-stopped) brings the new code up.
- * Only agent.js is hot-updated; a changed package.json / Dockerfile /
- * docker-compose.yml / orthanc.json needs the installer to be run again.
+ * Downloads the agent's code files from Shiffa, checks them against the
+ * sha256 manifest and restarts (Docker / the Windows service start it again).
+ * A changed package.json / Dockerfile / orthanc.json needs the installer.
  */
-async function selfUpdate(cmd) {
+async function selfUpdate(f, cmd) {
   const manifest = cmd.payload?.manifest;
-  const entry = manifest?.files?.find((f) => f.name === 'agent.js');
+  const entry = manifest?.files?.find((x) => x.name === 'agent.js');
   if (!entry) throw new Error('manifest has no agent.js');
   if (manifest.version === AGENT_VERSION) {
-    queueAck(cmd.id, 'DONE', { upToDate: true, version: AGENT_VERSION });
+    queueAck(f.clinicId, cmd.id, 'DONE', { upToDate: true, version: AGENT_VERSION });
     return;
   }
   const { data } = await shiffa.get('/dicom-agent/assets/agent.js', { responseType: 'arraybuffer' });
   const buf = Buffer.from(data);
-  const sha = crypto.createHash('sha256').update(buf).digest('hex');
-  if (sha !== entry.sha256) throw new Error('checksum mismatch, update refused');
+  if (sha256(buf) !== entry.sha256) throw new Error('checksum mismatch, update refused');
 
-  const pkgEntry = manifest.files.find((f) => f.name === 'package.json');
-  const localPkgSha = crypto.createHash('sha256').update(fs.readFileSync(path.join(APP_DIR, 'package.json'))).digest('hex');
-  const needsReinstall = pkgEntry && pkgEntry.sha256 !== localPkgSha;
+  const pkgEntry = manifest.files.find((x) => x.name === 'package.json');
+  let needsReinstall = false;
+  if (pkgEntry && pkgEntry.sha256 !== sha256(fs.readFileSync(path.join(APP_DIR, 'package.json')))) {
+    // a new version number alone is not a dependency change
+    try {
+      const { data: remote } = await shiffa.get('/dicom-agent/assets/package.json');
+      const local = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
+      needsReinstall = JSON.stringify(remote?.dependencies || {}) !== JSON.stringify(local.dependencies || {});
+    } catch {
+      needsReinstall = true;
+    }
+  }
 
   // other code files of the agent (checked the same way)
-  for (const name of ['local-app.js']) {
-    const e = manifest.files.find((f) => f.name === name);
+  for (const name of ['local-app.js', 'lab-analyzers.js']) {
+    const e = manifest.files.find((x) => x.name === name);
     if (!e) continue;
     const local = path.join(APP_DIR, name);
-    const localSha = fs.existsSync(local) ? crypto.createHash('sha256').update(fs.readFileSync(local)).digest('hex') : null;
-    if (localSha === e.sha256) continue;
+    if (fs.existsSync(local) && sha256(fs.readFileSync(local)) === e.sha256) continue;
     const { data: extra } = await shiffa.get(`/dicom-agent/assets/${name}`, { responseType: 'arraybuffer' });
     const b = Buffer.from(extra);
-    if (crypto.createHash('sha256').update(b).digest('hex') !== e.sha256) throw new Error(`checksum mismatch for ${name}, update refused`);
+    if (sha256(b) !== e.sha256) throw new Error(`checksum mismatch for ${name}, update refused`);
     fs.writeFileSync(local + '.new', b);
     fs.renameSync(local + '.new', local);
   }
@@ -564,12 +752,12 @@ async function selfUpdate(cmd) {
   fs.writeFileSync(target + '.new', buf);
   fs.copyFileSync(target, target + '.bak');
   fs.renameSync(target + '.new', target);
-  queueAck(cmd.id, 'DONE', {
+  queueAck(f.clinicId, cmd.id, 'DONE', {
     from: AGENT_VERSION,
     to: manifest.version,
     note: needsReinstall ? 'Dependencies changed: run the installer again to finish the update.' : undefined,
   });
-  log('INFO', `Updated agent.js to ${manifest.version}; restarting`);
+  log('INFO', `Updated agent to ${manifest.version}; restarting`);
   await flushAcksThenExit();
 }
 
@@ -578,8 +766,8 @@ async function selfUpdate(cmd) {
 const RESTART_EXIT_CODE = 3;
 
 async function flushAcksThenExit() {
-  beating = false;
-  await heartbeat().catch(() => {});
+  // commands already delivered are not delivered again: this only sends the acks
+  for (const f of [...facilities()]) await beatFacility(f).catch(() => {});
   setTimeout(() => process.exit(RESTART_EXIT_CODE), 500);
 }
 
@@ -590,82 +778,152 @@ function every(ms, fn) {
   return setInterval(run, ms);
 }
 
-// ── PAIRING (first boot) ────────────────────────────────────────────────────
-let pairedResolve = null;
-const paired = new Promise((r) => (pairedResolve = r));
+// ── PAIRING ─────────────────────────────────────────────────────────────────
 let pairing = false;
 
 /**
  * From the local app ("Connect this computer" in Shiffa) or ACTIVATION_CODE.
+ * Adds the facility to the ones this gateway serves (or renews its secret).
  * apiUrl = the Shiffa server of the page that pairs it (one installer for
- * every environment); remembered in config.json.
+ * every environment); all facilities of a gateway use the same server.
  */
 async function pairWith(code, apiUrl = null) {
-  if (config.clinicId) return { ok: false, error: 'already paired' };
-  if (pairing) return { ok: false, error: 'pairing in progress' };
+  if (pairing) return { ok: false, code: 'GATEWAY_BUSY', error: 'pairing in progress' };
   pairing = true;
-  const previous = shiffa.defaults.baseURL;
   try {
-    if (apiUrl) shiffa.defaults.baseURL = apiUrl.replace(/\/$/, '');
-    await bootstrap(code);
-    if (apiUrl) saveConfig({ ...config, apiUrl: shiffa.defaults.baseURL });
-    pairedResolve();
-    return { ok: true, aeTitle: config.aeTitle || null };
+    const want = (apiUrl || shiffa.defaults.baseURL).replace(/\/$/, '');
+    // facilities disconnected in Shiffa in the meantime are dropped first
+    if (facilities().length) await checkNow();
+    if (facilities().length && want !== shiffa.defaults.baseURL) {
+      return {
+        ok: false,
+        code: 'GATEWAY_OTHER_SERVER',
+        error: 'This gateway is connected to another Shiffa server. Disconnect it there first.',
+      };
+    }
+    if (facilities().length >= MAX_FACILITIES) {
+      return { ok: false, code: 'GATEWAY_TOO_MANY', error: `A gateway serves at most ${MAX_FACILITIES} facilities.` };
+    }
+    log('INFO', 'Connecting to a facility (activation code)...');
+    const { data } = await shiffa.post(
+      '/dicom-agent/bootstrap',
+      {
+        activationCode: code,
+        companions: facilities().map((f) => ({ clinicId: f.clinicId, webhookSecret: f.webhookSecret })),
+      },
+      { baseURL: want },
+    );
+    if (!data?.clinicId || !data?.webhookSecret) throw new Error('unexpected answer from Shiffa');
+    const entry = {
+      clinicId: data.clinicId,
+      webhookSecret: data.webhookSecret,
+      aeTitle: data.aeTitle || null,
+      clinicName: data.clinicName || null,
+    };
+    const again = !!facilityById(entry.clinicId);
+    shiffa.defaults.baseURL = want;
+    saveConfig({
+      apiUrl: apiUrl ? want : config.apiUrl || null,
+      facilities: [...facilities().filter((f) => f.clinicId !== entry.clinicId), entry],
+    });
+    fstate.delete(entry.clinicId);
+    log('INFO', `${again ? 'Reconnected to' : 'Now serving'} ${label(entry)} (AE ${entry.aeTitle}, server ${want})`);
+    setTimeout(() => {
+      heartbeat().catch(() => {});
+      analyzers?.refresh?.().catch(() => {});
+    }, 200);
+    return { ok: true, clinicId: entry.clinicId, facility: entry.clinicName, aeTitle: entry.aeTitle };
   } catch (err) {
-    shiffa.defaults.baseURL = previous;
     log('WARN', 'Pairing failed:', errMsg(err));
-    return { ok: false, error: err?.response?.data?.message || 'pairing failed' };
+    const body = err?.response?.data || {};
+    return { ok: false, code: body.code || null, error: body.message || 'pairing failed' };
   } finally {
     pairing = false;
   }
 }
 
+function onlineOf(list) {
+  if (!list.length) return null;
+  const states = list.map((f) => st(f).online);
+  if (states.some((x) => x === false)) return false;
+  return states.every((x) => x === true) ? true : null;
+}
+
 async function localStatus() {
+  const list = facilities();
+  const first = list[0];
   return {
-    paired: !!config.clinicId,
-    clinicId: config.clinicId || null,
-    facility: config.clinicName || null,
-    aeTitle: config.aeTitle || orthancAet || null,
-    dicomPort: Number(process.env.DICOM_PORT) || config.orthancPort || 4242,
+    paired: list.length > 0,
+    // v2 fields (first facility), kept for older Shiffa pages
+    clinicId: first?.clinicId || null,
+    facility: first?.clinicName || null,
+    aeTitle: first?.aeTitle || orthancAet || null,
+    facilities: list.map((f) => ({
+      clinicId: f.clinicId,
+      name: f.clinicName || null,
+      aeTitle: f.aeTitle || null,
+      online: st(f).online,
+      paused: isPaused(f),
+      queue: pendingCount(f.clinicId),
+    })),
+    server: list.length ? shiffa.defaults.baseURL : null,
+    maxFacilities: MAX_FACILITIES,
+    lanIps: lanIps(),
+    dicomPort: Number(process.env.DICOM_PORT) || 4242,
     orthanc: orthancOk,
     worklist: worklistApi,
-    online: onlineOk,
-    queue: db.prepare(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'PENDING'`).get().n,
+    online: onlineOf(list),
+    queue: pendingCount(null),
     lastStudyAt,
   };
 }
 
 async function main() {
-  log('INFO', `Shiffa DICOM gateway agent ${AGENT_VERSION} starting (API ${SHIFFA_API})`);
+  loadConfig();
+  if (config.apiUrl) shiffa.defaults.baseURL = config.apiUrl.replace(/\/$/, '');
+  adoptLegacyRows();
+  log('INFO', `Shiffa DICOM gateway agent ${AGENT_VERSION} starting (API ${shiffa.defaults.baseURL})`);
+
   const localPort = Number(process.env.LOCAL_APP_PORT || 47820);
-  if (localPort > 0) startLocalApp({ port: localPort, version: AGENT_VERSION, getStatus: localStatus, pair: pairWith, log });
-  // Lab analyzers (ASTM / HL7): declared in Shiffa (Lab > Configuration), pulled after pairing.
+  if (localPort > 0) {
+    startLocalApp({
+      port: localPort,
+      version: AGENT_VERSION,
+      getStatus: localStatus,
+      pair: pairWith,
+      refresh: async () => {
+        await checkNow();
+        return localStatus();
+      },
+      log,
+    });
+  }
+  // Lab analyzers (ASTM / HL7): declared in Shiffa (Lab > Configuration), pulled for every facility.
   try {
-    // Analyzer list comes from Shiffa once paired (re-read every 5 min); analyzers.json is optional.
-    startAnalyzers({ db, log, apiUrl: SHIFFA_API, dataDir: DATA_DIR, getAuth: () => (config.clinicId ? config : null) });
+    analyzers = startAnalyzers({
+      db,
+      log,
+      apiUrl: shiffa.defaults.baseURL,
+      getApiUrl: () => shiffa.defaults.baseURL,
+      dataDir: DATA_DIR,
+      getAuth: () => facilities()[0] || null,
+      getAuths: () => facilities(),
+    });
   } catch (e) {
     log('ERROR', `Lab analyzers not started: ${errMsg(e)}`);
   }
 
-  if (!loadConfig()) {
+  if (!facilities().length) {
     const code = (process.env.ACTIVATION_CODE || '').trim();
     if (code) {
       const r = await pairWith(code);
       if (!r.ok) log('ERROR', 'Activation code refused. Connect this computer from Shiffa > Imaging > Gateway.');
     }
-    if (!config.clinicId) {
-      log('INFO', 'Waiting to be connected from Shiffa (Imaging > Gateway > "Connect this computer")...');
-      // keep the local status page right (the image server may start after us)
-      probeOrthanc().catch(() => {});
-      const probing = setInterval(() => probeOrthanc().catch(() => {}), 15_000);
-      await paired;
-      clearInterval(probing);
-    }
   }
-  if (config.apiUrl) shiffa.defaults.baseURL = config.apiUrl;
-  log('INFO', `Facility ${config.clinicId} (server ${shiffa.defaults.baseURL})`);
+  if (facilities().length) log('INFO', `Serving ${facilities().map(label).join(', ')} (server ${shiffa.defaults.baseURL})`);
+  else log('INFO', 'Waiting to be connected from Shiffa (Imaging > Gateway > "Connect this computer")...');
 
-  await probeOrthanc();
+  // The loops run all the time and do nothing for a facility that is not there.
   every(30_000, heartbeat);
   every(10_000, syncWorklist);
   every(5_000, watchChanges);
