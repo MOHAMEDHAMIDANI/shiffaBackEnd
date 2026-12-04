@@ -249,8 +249,29 @@ export class ClinicStaffService {
   // ==================== Multi-Tenant Isolation Helper ====================
 
   /**
+   * Owner of this facility: directly (owner_id), through facility_ownership, or as owner of
+   * the parent facility — a department (lab / radiology / pharmacy of a clinic) has no
+   * owner_id of its own.
+   */
+  private async ownsFacilityOrParent(userId: string, clinicId: string): Promise<boolean> {
+    const rows = await this.clinicRepo.query(
+      `SELECT 1 FROM clinic c
+         LEFT JOIN clinic p ON p.id = c.parent_clinic_id AND p.deleted_at IS NULL
+        WHERE c.id = $2 AND c.deleted_at IS NULL
+          AND (
+            EXISTS (SELECT 1 FROM clinic_owner co WHERE co.user_id = $1 AND co.id IN (c.owner_id, p.owner_id))
+            OR EXISTS (SELECT 1 FROM facility_ownership fo
+                        WHERE fo.user_id = $1 AND fo.is_active AND fo.clinic_id IN (c.id, p.id))
+          )
+        LIMIT 1`,
+      [userId, clinicId],
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * Verify that the requesting user belongs to the specified clinic
-   * (either as an owner or as active staff). Throws ForbiddenException if not.
+   * (either as an owner or as active staff). Throws BadRequestException if not.
    */
   private async verifyClinicAccess(
     userId: string,
@@ -262,6 +283,8 @@ export class ClinicStaffService {
       clinicId,
     );
     if (ownerRecord) return;
+
+    if (await this.ownsFacilityOrParent(userId, clinicId)) return;
 
     // Check if user is active staff at this clinic
     const staffRecord = await this.staffRepository.findByClinicAndUser(
@@ -1023,10 +1046,9 @@ export class ClinicStaffService {
     }
 
     // If not found, check if this user is the clinic owner
-    const isOwner = await this.clinicOwnerRepository.findByUserAndClinic(
-      userId,
-      clinicId,
-    );
+    const isOwner =
+      (await this.clinicOwnerRepository.findByUserAndClinic(userId, clinicId)) ??
+      ((await this.ownsFacilityOrParent(userId, clinicId)) ? ({ user: null } as any) : null);
 
     if (isOwner) {
       this.logger.debug(
