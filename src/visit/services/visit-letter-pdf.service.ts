@@ -33,6 +33,7 @@ import {
   HeaderContext,
   DEFAULT_PALETTE,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 // ── A5 page layout ────────────────────────────────────────────────────────────
 const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } =
@@ -97,7 +98,7 @@ export class VisitLetterPdfService {
 
     return new Promise(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
@@ -109,7 +110,7 @@ export class VisitLetterPdfService {
               : 'Médecin',
             Subject: letter.title,
           },
-        });
+        }));
 
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));

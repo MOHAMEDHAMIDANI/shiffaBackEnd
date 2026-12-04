@@ -19,6 +19,7 @@ import {
   queue_session_status,
   queue_ticket_status,
 } from 'src/common/enum/all.enum';
+import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 
 @Injectable()
 export class QueueRepository {
@@ -375,7 +376,9 @@ export class QueueRepository {
           queue_ticket_status.IN_PROGRESS,
           queue_ticket_status.ON_HOLD,
         ],
-      });
+      })
+      // a ticket left open on a past day is not "my current ticket" (today or a later day only)
+      .andWhere('session.date >= :today', { today: algeriaNow().date });
 
     if (date) {
       qb.andWhere('session.date = :date', { date });
@@ -401,6 +404,8 @@ export class QueueRepository {
           queue_ticket_status.ON_HOLD,
         ],
       })
+      .andWhere('session.date >= :today', { today: algeriaNow().date })
+      .orderBy('session.date', 'ASC')
       .getMany();
   }
 

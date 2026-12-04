@@ -18,6 +18,7 @@ import {
   LayoutCtx,
   HeaderContext,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 @Injectable()
 export class PrescriptionPrintConfigTemplateService {
@@ -209,7 +210,7 @@ export class PrescriptionPrintConfigTemplateService {
 
     return new Promise(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [pageW, pageH],
           margins: {
             top: margin,
@@ -219,7 +220,7 @@ export class PrescriptionPrintConfigTemplateService {
           },
           bufferPages: true,
           autoFirstPage: true,
-        });
+        }));
 
         const chunks: Buffer[] = [];
         doc.on('data', (c) => chunks.push(c));

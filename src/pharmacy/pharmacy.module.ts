@@ -60,6 +60,9 @@ import {
 } from './dispensing/entity/dispensing.entity';
 import { DispensingService } from './dispensing/dispensing.service';
 import { DispensingController } from './dispensing/dispensing.controller';
+import { PharmacyRxCopyEntity } from './rx-copy/rx-copy.entity';
+import { PharmacyRxCopyService } from './rx-copy/rx-copy.service';
+import { PharmacyRxCopyController } from './rx-copy/rx-copy.controller';
 import { PharmacyChatService } from './chat/pharmacy-chat.service';
 import { PharmacyChatController } from './chat/pharmacy-chat.controller';
 import { ChatSystemModule } from 'src/chat_message/chat_system.module';
@@ -130,6 +133,7 @@ import { PharmacyAnalyticsController } from './analytics/analytics.controller';
       CustomerReturnEntity,
       CustomerReturnItemEntity,
       PrescriptionDispenseEntity,
+      PharmacyRxCopyEntity,
       PrescriptionDispenseItemEntity,
       ExternalPrescriptionEntity,
       ExternalPrescriptionItemEntity,
@@ -154,7 +158,7 @@ import { PharmacyAnalyticsController } from './analytics/analytics.controller';
     ClinicStaffModule,
     PrescriptionModule,
   ],
-  controllers: [PharmacySettingsController, ProductsController, StockController, ImportController, PurchasingController, CashController, SalesController, DispensingController, PharmacyChatController, PatientRxController, DoctorRxController, PharmacyRxRequestsController, DeliveriesController, PharmacyAvailabilityController, ChifaController, CreditsController, PatientBalancesController, InventoryController, PharmacyAnalyticsController],
+  controllers: [PharmacySettingsController, ProductsController, StockController, ImportController, PurchasingController, CashController, SalesController, DispensingController, PharmacyRxCopyController, PharmacyChatController, PatientRxController, DoctorRxController, PharmacyRxRequestsController, DeliveriesController, PharmacyAvailabilityController, ChifaController, CreditsController, PatientBalancesController, InventoryController, PharmacyAnalyticsController],
   providers: [
     PharmacyAccessGuard,
     PharmacySequenceService,
@@ -177,6 +181,7 @@ import { PharmacyAnalyticsController } from './analytics/analytics.controller';
     SalesService,
     QrBarcodeService,
     DispensingService,
+    PharmacyRxCopyService,
     PharmacyChatService,
     PharmacyMatchingService,
     RxJourneyListeners,

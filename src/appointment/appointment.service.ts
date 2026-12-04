@@ -1,3 +1,4 @@
+import { allowsAppointments, resolveBookingMode } from 'src/clinic_branch/booking-mode';
 import { AvailabilityService, addIsoDays, closedMessage } from 'src/working_hours/availability.service';
 import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
@@ -235,6 +236,11 @@ export class AppointmentService {
     }
     if (opts.byPatient) {
       const prefs = row.prefs || {};
+      // The owner chose queue tickets only (branch, or this doctor)
+      const mode = await resolveBookingMode(this.dataSource, row.branchId, row.doctorId);
+      if (!allowsAppointments(mode)) {
+        return { status: 409, body: { code: 'BOOKING_QUEUE_ONLY', message: 'This doctor takes patients with a queue ticket, not appointments' } };
+      }
       if (prefs.onlineBookingEnabled === false) {
         return { status: 409, body: { code: 'ONLINE_BOOKING_DISABLED', message: 'This facility does not take online bookings' } };
       }
@@ -264,9 +270,10 @@ export class AppointmentService {
     actingPatientId?: string,
   ) {
     try {
-      const role = String(req.user?.role || '');
+      const role = String((req.user as any)?.activeRole || req.user?.role || '');
       const isStaffOrDoctor = [
         'CLINIC_OWNER',
+        'HOSPITAL_OWNER',
         'CLINIC_ADMIN',
         'RECEPTIONIST',
         'NURSE',
@@ -598,6 +605,32 @@ export class AppointmentService {
     }
   }
 
+  /**
+   * The signed-in user may act on this appointment as its patient: they booked it, it is
+   * their own patient record, or a family link gives them that level on the patient.
+   */
+  private async isMyAppointment(
+    apt: { userId?: string | null; patientId?: string | null },
+    userId: string,
+    level: 'VIEW' | 'BOOK' | 'MANAGE',
+  ): Promise<boolean> {
+    if (apt.userId && apt.userId === userId) return true;
+    if (!apt.patientId) return false;
+    const allowed =
+      level === 'MANAGE' ? ['MANAGE'] : level === 'BOOK' ? ['BOOK', 'MANAGE'] : ['VIEW', 'BOOK', 'MANAGE'];
+    const rows = await this.dataSource.query(
+      `SELECT 1 FROM patient p WHERE p.id = $1 AND p.user_id = $2
+       UNION ALL
+       SELECT 1 FROM family_link fl
+        WHERE fl.patient_id = $1 AND fl.grantee_user_id = $2 AND fl.status = 'ACTIVE'
+          AND fl.permission = ANY($3::text[])
+          AND (fl.expires_at IS NULL OR fl.expires_at > now() OR fl.kind = 'GUARDIAN')
+       LIMIT 1`,
+      [apt.patientId, userId, allowed],
+    );
+    return rows.length > 0;
+  }
+
   async userCancelAppointment(id: string, req: Request, res: Response) {
     const user = await this.userRepository.findOneById(req.user.sub);
     if (!user) {
@@ -608,8 +641,8 @@ export class AppointmentService {
       throw new BadRequestException('Appointment not found');
     }
 
-    // Ensure ownership
-    if (appointment.userId !== user.id) {
+    // Ensure ownership (the booker, the patient's own account, or family with BOOK rights)
+    if (!(await this.isMyAppointment(appointment, user.id, 'BOOK'))) {
       return res.status(403).send({
         message: 'Forbidden: cannot cancel appointment you do not own',
       });
@@ -978,7 +1011,7 @@ export class AppointmentService {
 
       const appointment =
         await this.appointmentRepository.findAppointmentById(id);
-      if (!appointment || appointment.userId !== user.id) {
+      if (!appointment || !(await this.isMyAppointment(appointment, user.id, 'VIEW'))) {
         return res.status(404).send({ message: 'Appointment not found' });
       }
 
@@ -1015,7 +1048,7 @@ export class AppointmentService {
             .where('apt.id = :id', { id })
             .getOne();
 
-          if (!apt || apt.userId !== user.id) {
+          if (!apt || !(await this.isMyAppointment(apt, user.id, 'BOOK'))) {
             throw new Error('Appointment not found or permission denied');
           }
 
@@ -1905,9 +1938,10 @@ export class AppointmentService {
 
   async confirmAppointment(id: string, req: Request, res: Response) {
     try {
-      const role = String((req.user as any)?.role || '');
+      const role = String((req.user as any)?.activeRole || (req.user as any)?.role || '');
       const isPrivileged = [
         'CLINIC_OWNER',
+        'HOSPITAL_OWNER',
         'CLINIC_ADMIN',
         'RECEPTIONIST',
         'NURSE',
@@ -2104,9 +2138,10 @@ export class AppointmentService {
     res: Response,
   ) {
     try {
-      const role = String((req.user as any)?.role || '');
+      const role = String((req.user as any)?.activeRole || (req.user as any)?.role || '');
       const isPrivileged = [
         'CLINIC_OWNER',
+        'HOSPITAL_OWNER',
         'CLINIC_ADMIN',
         'RECEPTIONIST',
         'NURSE',
@@ -2168,9 +2203,10 @@ export class AppointmentService {
     try {
       const block = await this.slotBookingBlock(newSlotId, { byPatient: false });
       if (block) return res.status(block.status).send(block.body);
-      const role = String((req.user as any)?.role || '');
+      const role = String((req.user as any)?.activeRole || (req.user as any)?.role || '');
       const isPrivileged = [
         'CLINIC_OWNER',
+        'HOSPITAL_OWNER',
         'CLINIC_ADMIN',
         'RECEPTIONIST',
         'NURSE',

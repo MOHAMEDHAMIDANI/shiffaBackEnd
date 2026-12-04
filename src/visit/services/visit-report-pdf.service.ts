@@ -34,6 +34,7 @@ import {
   HeaderContext,
   DEFAULT_PALETTE,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 export interface VisitReportData {
   visit: VisitEntity;
@@ -107,7 +108,7 @@ export class VisitReportPdfService {
 
     return new Promise(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: 'A4',
           margins: { top: 28, bottom: 28, left: MARGIN_X, right: MARGIN_X },
           bufferPages: true,
@@ -119,7 +120,7 @@ export class VisitReportPdfService {
               : 'Médecin',
             Subject: 'Rapport Médical de Consultation',
           },
-        });
+        }));
 
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));

@@ -195,3 +195,28 @@ export const PLAN_TIER_DEFAULTS: Record<
     ),
   },
 };
+
+const DEPARTMENT_GROUP: Record<string, { group: string; tier: SubscriptionPlanTier }> = {
+  LABORATORY: { group: 'laboratory', tier: SubscriptionPlanTier.LABORATORY },
+  RADIOLOGY: { group: 'radiology', tier: SubscriptionPlanTier.RADIOLOGY },
+  PHARMACY: { group: 'pharmacy', tier: SubscriptionPlanTier.PHARMACY },
+};
+
+/**
+ * Features of a department (lab / imaging / pharmacy inside a clinic or hospital): the parent
+ * plan's, plus — when that plan switches on no feature of the department's group — the group
+ * from the department kind's default plan.
+ */
+export function withDepartmentGroup(
+  features: Record<string, boolean>,
+  departmentType: string,
+): Record<string, boolean> {
+  const dept = DEPARTMENT_GROUP[departmentType];
+  if (!dept) return features;
+  const keys = PLAN_FEATURES.filter((f) => f.group === dept.group).map((f) => f.key as string);
+  if (keys.some((k) => features?.[k] === true)) return features;
+  const defaults = PLAN_TIER_DEFAULTS[dept.tier].features;
+  const filled = { ...(features ?? {}) };
+  for (const k of keys) filled[k] = !!defaults[k];
+  return filled;
+}

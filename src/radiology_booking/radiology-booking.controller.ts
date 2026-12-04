@@ -249,7 +249,7 @@ export class RadiologyDepartmentController {
   @Post('queue/state/:action')
   async queueState(@Param('clinicId', uuid) clinicId: string, @Param('action') action: string, @Req() req: any) {
     await this.canQueue(req, clinicId);
-    if (!['pause', 'resume', 'close'].includes(action)) throw new BadRequestException('Unknown action');
+    if (!['open', 'pause', 'resume', 'close'].includes(action)) throw new BadRequestException('Unknown action');
     return this.svc.setQueueState(clinicId, action as any);
   }
   @RequireFeature('queue_management')

@@ -62,7 +62,8 @@ export class AdminAnnouncementsService {
         };
       case AnnouncementAudience.OWNERS:
         return {
-          sql: `SELECT u.id FROM "user" u WHERE u.role IN ${OWNER_ROLES} AND ${active}`,
+          sql: `SELECT u.id FROM "user" u WHERE (u.role IN ${OWNER_ROLES}
+                   OR EXISTS (SELECT 1 FROM facility_ownership fo WHERE fo.user_id = u.id AND fo.is_active = true)) AND ${active}`,
           args: [],
         };
       case AnnouncementAudience.FACILITY_TEAMS:

@@ -1,3 +1,4 @@
+import { withDepartmentGroup } from './plan-defaults';
 import {
   BadRequestException,
   Injectable,
@@ -167,9 +168,15 @@ export class SubscriptionLifecycleService {
     });
     // A department (lab / imaging / pharmacy inside a clinic) has no subscription of its own:
     // it works under its parent's plan and custom terms.
+    let departmentType: string | null = null;
     if (!subscription) {
       const root = await this.billingRootOf(clinicId);
       if (root !== clinicId) {
+        const [dept] = await this.subscriptionRepo.manager.query(
+          'SELECT facility_type::text AS type FROM clinic WHERE id = $1',
+          [clinicId],
+        );
+        departmentType = dept?.type ?? null;
         clinicId = root;
         subscription = await this.subscriptionRepo.findOne({ where: { clinicId }, relations: ['plan'] });
       }
@@ -197,6 +204,13 @@ export class SubscriptionLifecycleService {
       overrideId: override?.id,
       overrideNotes: override?.notes ?? undefined,
     };
+
+    // A department always has the pages of its own kind: when the parent's plan switches on
+    // nothing of that group (e.g. a hospital on a care plan with a lab department), the
+    // group comes from that kind's default plan.
+    if (departmentType) {
+      effective.features = withDepartmentGroup(effective.features, departmentType);
+    }
 
     if (includePrice) {
       effective.yearlyPriceDZD =

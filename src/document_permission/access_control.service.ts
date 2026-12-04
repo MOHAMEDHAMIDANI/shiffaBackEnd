@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AccessPolicyRepository } from './access_policy.repository';
@@ -29,7 +31,51 @@ export class AccessControlService {
     private readonly accessLogRepository: DocumentAccessLogRepository,
     @InjectRepository(MedicalDocumentEntity)
     private readonly medicalDocumentRepository: Repository<MedicalDocumentEntity>,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /**
+   * Access that does not need an explicit grant:
+   *  - the patient's own account (any document of their record; deleting is decided by the
+   *    document service: only what they uploaded themselves);
+   *  - a family member: VIEW link to read, MANAGE link to change;
+   *  - for a document attached to an order (radiology report / DICOM archive / study, result
+   *    deposited from outside): whoever may read that order (PatientAccessService.canAccessOrder).
+   */
+  private async patientOrOrderAccess(
+    userId: string,
+    doc: { id: string; patientId?: string | null },
+    action: AccessVerificationDto['action'],
+  ): Promise<boolean> {
+    const writes = ['EDIT', 'DELETE'].includes(action);
+    const access = this.moduleRef.get(PatientAccessService, { strict: false });
+    const manager = this.medicalDocumentRepository.manager;
+    try {
+      // RESTRICTED documents always need an explicit grant.
+      if (levelOf(doc as any) === security_level.RESTRICTED) return false;
+      if (doc.patientId) {
+        const own = await manager.query(`SELECT 1 FROM patient WHERE id = $1 AND user_id = $2 LIMIT 1`, [doc.patientId, userId]);
+        if (own.length) return true;
+        if (access && (await access.hasFamilyAccess({ sub: userId } as any, doc.patientId, writes ? 'MANAGE' : 'VIEW'))) {
+          return true;
+        }
+      }
+      if (writes || !access) return false;
+      const orders: Array<{ order_id: string }> = await manager.query(
+        `SELECT order_id FROM radiology_result WHERE result_document_id = $1 OR archived_document_id = $1
+         UNION SELECT order_id FROM imaging_study WHERE document_id = $1 AND order_id IS NOT NULL
+         UNION SELECT order_id FROM external_result_submission WHERE $1 = ANY(document_ids)
+         LIMIT 5`,
+        [doc.id],
+      );
+      for (const o of orders) {
+        if (await access.canAccessOrder({ sub: userId } as any, o.order_id, 'read')) return true;
+      }
+    } catch (e: any) {
+      this.logger.warn(`[fallback] patient/order access check failed: ${e.message}`);
+    }
+    return false;
+  }
 
   async verifyAccess(params: AccessVerificationDto): Promise<AccessDecision> {
     if (!params.userId || !params.documentId) {
@@ -151,6 +197,13 @@ export class AccessControlService {
             } catch (relErr) {
               this.logger.warn(`[fallback] care-relation check error: ${relErr.message}`);
             }
+          }
+
+          // The patient themself (document of their own record, uploaded by anyone),
+          // a family member with access to that record, or a facility / doctor involved in
+          // the order the document is the result of (requester, ordering or performing facility).
+          if (!hasFallbackAccess) {
+            hasFallbackAccess = await this.patientOrOrderAccess(params.userId, doc, params.action);
           }
 
           if (hasFallbackAccess) {

@@ -162,7 +162,10 @@ export class DoctorService {
       );
     }
 
-    return doctor;
+    // The invitation link needs the token, a hidden column: give it from here, never
+    // from a reloaded user (it would be undefined → "claim-invitation?token=undefined")
+    if ((doctor as any).user) (doctor as any).user.invitationToken = invitationToken;
+    return Object.assign(doctor, { invitationToken });
   }
 
   /**

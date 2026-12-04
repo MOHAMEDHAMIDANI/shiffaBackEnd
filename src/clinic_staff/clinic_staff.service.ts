@@ -338,9 +338,31 @@ export class ClinicStaffService {
 
     // 2. Find or create User
     let user: UserEntity;
+    // Set only when a new account is invited here (the column is hidden from normal reads,
+    // so it must be returned from this variable, never from a reloaded user)
+    let newInvitationToken: string | null = null;
     if (dto.email || dto.phoneNumber) {
       const identifier = dto.email || dto.phoneNumber;
       user = await this.userRepository.findByEmailOrPhone(identifier);
+    }
+
+    // The owner of this facility is not added as its staff (he already has every right;
+    // a staff row would show him a second, narrower entry in the switcher).
+    if (user) {
+      const [owns] = await this.clinicRepo.manager.query(
+        `SELECT 1 FROM facility_ownership fo JOIN clinic c ON c.id = $2
+          WHERE fo.user_id = $1 AND fo.is_active = true AND fo.clinic_id IN (c.id, c.parent_clinic_id)
+         UNION ALL
+         SELECT 1 FROM clinic c JOIN clinic_owner co ON co.id = c.owner_id WHERE c.id = $2 AND co.user_id = $1
+         LIMIT 1`,
+        [user.id, dto.clinicId],
+      );
+      if (owns) {
+        throw new BadRequestException({
+          code: 'STAFF_IS_OWNER',
+          message: 'This person owns the facility: no need to add them as staff',
+        });
+      }
     }
 
     if (!user) {
@@ -352,6 +374,7 @@ export class ClinicStaffService {
 
       // Generate invitation token
       const invitationToken = nanoid(32);
+      newInvitationToken = invitationToken;
       const invitationExpiresAt = new Date();
       invitationExpiresAt.setDate(invitationExpiresAt.getDate() + 7); // 7 days
 
@@ -496,7 +519,9 @@ export class ClinicStaffService {
 
     return {
       ...(await this.enrichStaffRecord(result)),
-      invitationToken: result.user.invitationToken,
+      invitationToken: newInvitationToken,
+      // already had a Shiffa account: no link to claim, they see the facility at sign-in
+      existingAccount: !newInvitationToken,
     };
   }
 

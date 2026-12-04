@@ -5,13 +5,24 @@ import {
   IsDateString,
   IsArray,
   IsEnum,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { CreateClinicPatientDto } from 'src/patient/dto/create-clinic-patient.dto';
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { inpatient_status } from 'src/common/enum/all.enum';
 
 export class AdmitPatientDto {
+  /** Existing patient — or give newPatient to create the record in the same step (quick admit). */
+  @IsOptional()
   @IsUUID()
   patientId: string;
+
+  /** Quick admit of someone not registered yet: same fields as patient creation (POST /patient/clinic). */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateClinicPatientDto)
+  newPatient?: CreateClinicPatientDto;
 
   @IsUUID()
   doctorId: string;
@@ -52,6 +63,11 @@ export class AdmitPatientDto {
   @IsOptional()
   @IsString()
   treatmentPlan?: string;
+
+  /** Why the patient is admitted (shown on the bed census). */
+  @IsOptional()
+  @IsString()
+  reason?: string;
 
   @IsOptional()
   @IsArray()

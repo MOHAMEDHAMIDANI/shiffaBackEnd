@@ -582,6 +582,11 @@ export enum staff_permission {
   PHARMACY_INVENTORY = 'PHARMACY_INVENTORY',
   PHARMACY_REPORTS = 'PHARMACY_REPORTS',
   PHARMACY_IMPORT = 'PHARMACY_IMPORT',
+  // One permission per facility menu item (2026-12 "permissions = menu")
+  MANAGE_DOCTORS = 'MANAGE_DOCTORS', // doctors / radiologists / biologists pages, invite & link doctors
+  LAB_QUALITY = 'LAB_QUALITY', // lab quality control + instruments (analyzers)
+  LAB_HOME_VISITS = 'LAB_HOME_VISITS', // home sampling visits
+  LAB_CATALOG = 'LAB_CATALOG', // lab test catalogue and prices
 }
 
 export enum staff_status {

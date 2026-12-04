@@ -350,7 +350,8 @@ export class AdminInsightsService {
       `SELECT u.id, u."firstName", u."lastName", u.email, u."phoneNumber", u.role, (u.suspended_at IS NULL) AS "isActive",
               u."lastLogin", u."createdAt", co."maxClinics", co."businessLicense"
          FROM "user" u LEFT JOIN clinic_owner co ON co.user_id = u.id
-        WHERE u.id = $1 AND u.role IN ${OWNER_ROLES}`,
+        WHERE u.id = $1 AND (u.role IN ${OWNER_ROLES} OR co.id IS NOT NULL
+              OR EXISTS (SELECT 1 FROM facility_ownership fo WHERE fo.user_id = u.id AND fo.is_active = true))`,
       [userId],
     );
     if (!owner) throw new NotFoundException('Owner not found');
@@ -360,6 +361,9 @@ export class AdminInsightsService {
               (SELECT COUNT(*) FROM clinic_branch b WHERE b.clinic_id = c.id)::int AS branches,
               (SELECT COUNT(DISTINCT dba.doctor_id) FROM doctor_branch_associations dba JOIN clinic_branch b ON b.id = dba.branch_id
                  WHERE b.clinic_id = c.id AND dba."isActive")::int AS doctors,
+              EXISTS (SELECT 1 FROM doctor_branch_associations dba JOIN clinic_branch b ON b.id = dba.branch_id
+                 JOIN doctor d ON d.id = dba.doctor_id
+                WHERE b.clinic_id = c.id AND dba."isActive" AND d.user_id = co.user_id) AS "ownerIsDoctor",
               (SELECT COUNT(*) FROM clinic_staff cs WHERE cs.clinic_id = c.id AND cs.status = 'ACTIVE')::int AS staff,
               (SELECT COUNT(DISTINCT COALESCE(a.patient_id::text, a.user_id::text)) FROM appointment a WHERE a.clinic_id = c.id)::int AS patients,
               (SELECT COUNT(*) FROM appointment a WHERE a.clinic_id = c.id AND a."createdAt" > now() - interval '30 days')::int AS "appointments30d",

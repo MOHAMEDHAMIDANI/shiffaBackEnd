@@ -36,7 +36,7 @@ describe('AdminApplicationsService.approve', () => {
       getSubscription: jest.fn(async () => ({ id: 'sub' })),
       assignPlanToClinic: jest.fn(async () => order.push('plan')),
     };
-    const svc = new AdminApplicationsService(appRepo, dataSource, {} as any, clinicService, lifecycle, {} as any, {} as any, {} as any, {} as any);
+    const svc = new AdminApplicationsService(appRepo, dataSource, {} as any, clinicService, lifecycle, {} as any, { emit: jest.fn() } as any, {} as any, {} as any);
     jest.spyOn(svc as any, 'resolveOwner').mockResolvedValue({ id: 'owner-1', firstName: 'Amine', lastName: 'Bey', email: 'a@x.dz', phoneNumber: '+213555123456' });
     const notify = jest.spyOn(svc as any, 'notifyApplicant').mockResolvedValue(undefined);
     return { svc, appRepo, clinicService, clinicUpdate, notify };

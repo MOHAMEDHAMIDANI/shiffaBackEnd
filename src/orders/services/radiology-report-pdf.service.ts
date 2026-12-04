@@ -38,6 +38,7 @@ import {
   resolveLogoBuffer,
   san,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } = PAGE_SIZES.A4;
 const BOTTOM = PAGE_H - MARGIN - 40;
@@ -173,7 +174,7 @@ export class RadiologyReportPdfService {
 
     const buffer = await new Promise<Buffer>(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
@@ -182,7 +183,7 @@ export class RadiologyReportPdfService {
             Author: signerName,
             Subject: "Compte rendu d'imagerie",
           },
-        });
+        }));
         const chunks: Buffer[] = [];
         doc.on('data', (c) => chunks.push(c));
         doc.on('end', () => resolve(Buffer.concat(chunks)));

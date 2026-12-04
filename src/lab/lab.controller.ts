@@ -58,7 +58,7 @@ const SECTIONS = ['HEMATO', 'COAG', 'BIOCHIMIE', 'HORMONO', 'SEROLOGIE', 'IMMUNO
  * (owners and managers hold every staff permission).
  */
 /** What a doctor linked to the lab (biologist) may do besides signing. */
-const BIOLOGIST_PERMISSIONS = ['MANAGE_LAB_ORDERS', 'UPDATE_LAB_RESULTS'];
+const BIOLOGIST_PERMISSIONS = ['MANAGE_LAB_ORDERS', 'UPDATE_LAB_RESULTS', 'LAB_QUALITY', 'LAB_HOME_VISITS'];
 
 @Controller('lab/:clinicId')
 @UseGuards(AuthGuard)
@@ -120,13 +120,13 @@ export class LabController {
   @RequireFeature('lis_catalog')
   @Post('catalog')
   async enable(@Param('clinicId', uuid) clinicId: string, @Body() dto: EnableCatalogDto, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.enable(clinicId, dto.entries);
   }
   @RequireFeature('lis_catalog')
   @Post('catalog/enable-all')
   async enableAll(@Param('clinicId', uuid) clinicId: string, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.enableAll(clinicId);
   }
   @RequireFeature('lis_catalog')
@@ -137,14 +137,14 @@ export class LabController {
     @Body() dto: UpdateCatalogItemDto,
     @Req() req: any,
   ) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.update(clinicId, itemId, dto);
   }
   /** A test the master catalog does not have (the lab's own code, unit and ranges). */
   @RequireFeature('lis_catalog')
   @Post('tests')
   async createOwnTest(@Param('clinicId', uuid) clinicId: string, @Body() dto: OwnTestBodyDto, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.createOwnTest(clinicId, dto as any);
   }
   @RequireFeature('lis_catalog')
@@ -155,7 +155,7 @@ export class LabController {
     @Body() dto: UpdateOwnTestBodyDto,
     @Req() req: any,
   ) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.updateOwnTest(clinicId, testId, dto as any);
   }
   /** The lab's own reference ranges for any test (empty list = back to the master ranges). */
@@ -167,7 +167,7 @@ export class LabController {
     @Body() dto: RangesBodyDto,
     @Req() req: any,
   ) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_CATALOG');
     return this.catalog.replaceRanges(clinicId, testId, dto.ranges as any);
   }
   @RequireFeature('lis_catalog')

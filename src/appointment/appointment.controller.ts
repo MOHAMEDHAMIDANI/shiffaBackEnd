@@ -1,3 +1,5 @@
+import { DataSource } from 'typeorm';
+import { resolveBookingMode } from 'src/clinic_branch/booking-mode';
 import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { NoHospitalAppointmentsGuard } from './no-hospital-appointments.guard';
 import {
@@ -42,6 +44,7 @@ export class AppointmentController {
     private readonly appointmentService: AppointmentService,
     private readonly calendarService: CalenderService,
     private readonly appointmentAvailabilityService: AppointmentAvailabilityService,
+    private readonly dataSource: DataSource,
   ) {}
 
   // ==========================================
@@ -481,6 +484,15 @@ export class AppointmentController {
       new Date(date),
       res,
     );
+  }
+
+  /** How a patient may come to this branch / doctor: APPOINTMENTS, QUEUE or BOTH (booking screens). */
+  @Get('booking-mode')
+  @Public()
+  async bookingMode(@Query('branchId') branchId?: string, @Query('doctorId') doctorId?: string) {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!branchId || !uuid.test(branchId) || (doctorId && !uuid.test(doctorId))) return { mode: 'BOTH' };
+    return { mode: await resolveBookingMode(this.dataSource, branchId, doctorId || null) };
   }
 
   @Get('slots/available')

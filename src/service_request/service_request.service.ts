@@ -144,7 +144,23 @@ export class ServiceRequestService {
     }
 
     // Return with occurrences loaded
-    return this.findRequestById(saved.id);
+    const created = await this.findRequestById(saved.id);
+    this.emitTaskEvent('created', created);
+    return created;
+  }
+
+  /** Live bed board (inpatient SSE): a bed's task was created / completed / is due. */
+  private emitTaskEvent(kind: 'created' | 'completed', req: ServiceRequestEntity | null) {
+    if (!req?.clinicId || !(req as any).bedId) return;
+    this.eventEmitter.emit(`inpatient.task.${kind}`, {
+      eventName: `inpatient.task.${kind}`,
+      clinicId: req.clinicId,
+      branchId: req.branchId ?? null,
+      bedId: (req as any).bedId,
+      taskId: req.id,
+      title: req.title ?? null,
+      priority: req.priority,
+    });
   }
 
   async findRequestById(id: string): Promise<ServiceRequestEntity> {
@@ -283,7 +299,9 @@ export class ServiceRequestService {
       await qr.manager.save(ServiceRequestEntity, task);
       await qr.commitTransaction();
 
-      return this.findRequestById(taskId);
+      const done = await this.findRequestById(taskId);
+      this.emitTaskEvent('completed', done);
+      return done;
     } catch (err) {
       await qr.rollbackTransaction();
       throw err;

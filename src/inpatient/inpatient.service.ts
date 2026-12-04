@@ -43,6 +43,21 @@ export class InpatientService {
     dto: AdmitPatientDto,
   ): Promise<InpatientAdmissionEntity> {
     const finalClinicId = clinicId || dto.clinicId;
+    // Quick admit of a new patient: check the bed first (fail before creating anyone), then
+    // create the record exactly like patient management does, then admit.
+    if (!dto.patientId && dto.newPatient) {
+      if (dto.bedId) await this.hospital.assertBedFree(dto.bedId);
+      const patient = await this.hospital.createPatientForAdmission(
+        { ...dto.newPatient, clinicId: finalClinicId } as any,
+        userId,
+      );
+      dto = { ...dto, patientId: patient.id };
+      delete (dto as any).newPatient;
+    }
+    if (!dto.patientId) {
+      throw new BadRequestException({ code: 'PATIENT_REQUIRED', message: 'Choose a patient or fill in the new patient' });
+    }
+    delete (dto as any).newPatient;
     const build = (extra: Partial<InpatientAdmissionEntity> = {}) =>
       this.admissionRepo.create({
         ...dto,
@@ -75,6 +90,7 @@ export class InpatientService {
           bedId,
           patientId: dto.patientId,
           admissionId: admission.id,
+          reason: dto.reason ?? null,
           assignedById: userId,
         });
         return admission;
@@ -404,6 +420,9 @@ export class InpatientService {
               patientName: payload.patientName,
               roomId: payload.roomId,
               status: payload.status,
+              taskId: payload.taskId,
+              title: payload.title,
+              priority: payload.priority,
               timestamp: new Date().toISOString(),
             },
           }) as MessageEvent,

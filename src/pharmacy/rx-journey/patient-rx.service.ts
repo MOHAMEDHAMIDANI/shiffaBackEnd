@@ -54,11 +54,16 @@ export class PatientRxService {
      AND p.status IN ('FINALIZED', 'ACTIVE', 'PARTIALLY_FILLED')
      AND (p."expiryDate" IS NULL OR p."expiryDate" >= CURRENT_DATE)`;
 
+  /** Same, for a family member's patient record ($1 = patient id, checked by ActingPatientGuard). */
+  private readonly MEMBER_ACTIVE_RX = `p.patient_id = $1
+     AND p.status IN ('FINALIZED', 'ACTIVE', 'PARTIALLY_FILLED')
+     AND (p."expiryDate" IS NULL OR p."expiryDate" >= CURRENT_DATE)`;
+
   /**
    * Prescriptions with lines that have no reminder yet. Reminders are created by
    * themselves when a Shiffa pharmacy dispenses; this covers medicines bought elsewhere.
    */
-  async pendingReminderPrescriptions(userId: string) {
+  async pendingReminderPrescriptions(userId: string, patientId?: string) {
     const rows: Array<{ id: string; number: string; date: string; doctorName: string | null; itemIds: string[] }> = await this.dataSource.query(
       `SELECT p.id, p."prescriptionNumber" AS number, p."prescriptionDate" AS date,
               NULLIF(TRIM(CONCAT(du."firstName", ' ', du."lastName")), '') AS "doctorName",
@@ -66,14 +71,14 @@ export class PatientRxService {
          FROM prescription p
          LEFT JOIN patient pt ON pt.id = p.patient_id
          JOIN prescription_item i ON i.prescription_id = p.id
-         LEFT JOIN medication_reminder r ON r."prescriptionItemId" = i.id AND r."userId" = $1
+         LEFT JOIN medication_reminder r ON r."prescriptionItemId" = i.id
          LEFT JOIN doctor d ON d.id = p.doctor_id
          LEFT JOIN "user" du ON du.id = d.user_id
-        WHERE ${this.OWN_ACTIVE_RX} AND r.id IS NULL
+        WHERE ${patientId ? this.MEMBER_ACTIVE_RX : this.OWN_ACTIVE_RX} AND r.id IS NULL
         GROUP BY p.id, du."firstName", du."lastName"
         ORDER BY p."prescriptionDate" DESC
         LIMIT 20`,
-      [userId],
+      [patientId ?? userId],
     );
     if (!rows.length) return [];
     // Names are encrypted at rest: load the lines through the entity (decrypting transformer)
@@ -91,10 +96,11 @@ export class PatientRxService {
   }
 
   /** Creates the reminders of one of the patient's prescriptions (same rules as after a dispense). */
-  async startReminders(userId: string, prescriptionId: string) {
+  async startReminders(userId: string, prescriptionId: string, patientId?: string) {
     const [own] = await this.dataSource.query(
-      `SELECT p.id FROM prescription p LEFT JOIN patient pt ON pt.id = p.patient_id WHERE ${this.OWN_ACTIVE_RX} AND p.id = $2`,
-      [userId, prescriptionId],
+      `SELECT p.id FROM prescription p LEFT JOIN patient pt ON pt.id = p.patient_id
+        WHERE ${patientId ? this.MEMBER_ACTIVE_RX : this.OWN_ACTIVE_RX} AND p.id = $2`,
+      [patientId ?? userId, prescriptionId],
     );
     if (!own) throw new NotFoundException('Prescription not found');
     const items = await this.dataSource.getRepository(PrescriptionItemEntity).find({ where: { prescriptionId } });

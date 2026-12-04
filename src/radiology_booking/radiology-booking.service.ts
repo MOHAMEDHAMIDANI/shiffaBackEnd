@@ -1,3 +1,4 @@
+import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 import { PatientResolverService } from 'src/patient/patient-resolver.service';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
@@ -567,10 +568,18 @@ export class RadiologyBookingService {
   async board(clinicId: string, day: string = localDay()) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new BadRequestException('date must be YYYY-MM-DD');
     const center = await this.getCenter(clinicId);
-    const [session] = await this.dataSource.query(
+    const isToday = day === algeriaNow().date;
+    const hours = isToday ? await this.hoursToday(clinicId, center.branchId) : null;
+    let [session] = await this.dataSource.query(
       `SELECT id, status FROM queue_session WHERE clinic_id = $1 AND date = $2 AND owner_type = 'DEPARTMENT' LIMIT 1`,
       [clinicId, day],
     );
+    // The queue opens by itself during the center's hours (Horaires des examens): no need to
+    // check a first patient in to "create" it.
+    if (!session && hours?.phase === 'in' && center.branchId) {
+      const s = await this.departmentSession(clinicId);
+      session = { id: s.id, status: s.status };
+    }
     const tickets = session
       ? await this.dataSource.query(
           `SELECT t.id, t."ticketDisplay" AS "ticketDisplay", t."ticketNumber" AS "ticketNumber", t.status,
@@ -603,7 +612,37 @@ export class RadiologyBookingService {
       date: day,
       sessionId: session?.id ?? null,
       sessionStatus: session?.status ?? null,
+      /** Why the queue is (not) open: today's hours of the center, closures. */
+      hours,
       tickets,
+    };
+  }
+
+  /**
+   * Today's opening of the center from its exam hours (earliest opening, latest closing of
+   * the day) and closures — what the queue page explains when the queue is closed.
+   */
+  async hoursToday(clinicId: string, branchId: string | null) {
+    const now = algeriaNow();
+    const rows: Array<{ open: string | null; close: string | null; any: number }> = await this.dataSource.query(
+      `SELECT MIN(open_time) FILTER (WHERE day_of_week = $2) AS open,
+              MAX(close_time) FILTER (WHERE day_of_week = $2) AS close,
+              COUNT(*)::int AS any
+         FROM radiology_exam_schedule WHERE clinic_id = $1`,
+      [clinicId, now.weekday],
+    );
+    const r = rows[0] ?? { open: null, close: null, any: 0 };
+    const closure = await this.availability.closure({ clinicId, branchId: branchId ?? undefined } as any, now.date).catch(() => null);
+    const closedToday = !!closure?.closed;
+    const phase: 'off' | 'before' | 'in' | 'after' =
+      closedToday || !r.open || !r.close ? 'off' : now.hhmm < r.open ? 'before' : now.hhmm >= r.close ? 'after' : 'in';
+    return {
+      hasSchedule: Number(r.any) > 0,
+      open: r.open,
+      close: r.close,
+      closedToday,
+      closureReason: closedToday ? (closure as any)?.reason ?? null : null,
+      phase,
     };
   }
 
@@ -642,8 +681,13 @@ export class RadiologyBookingService {
     return this.queue.callNext(session.id, userId, next.id);
   }
 
-  async setQueueState(clinicId: string, action: 'pause' | 'resume' | 'close') {
+  async setQueueState(clinicId: string, action: 'open' | 'pause' | 'resume' | 'close') {
     const session = await this.departmentSession(clinicId);
+    if (action === 'open') {
+      // Open now, also outside the hours or after it was closed (reception decides).
+      if (session.status === queue_session_status.OPEN) return session;
+      return this.queueRepo.updateSession(session.id, { status: queue_session_status.OPEN, closedAt: null } as any);
+    }
     if (action === 'pause') return this.queue.pauseQueue(session.id);
     if (action === 'resume') return this.queue.resumeQueue(session.id);
     return this.queue.closeQueue(session.id);

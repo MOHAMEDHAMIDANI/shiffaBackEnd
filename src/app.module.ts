@@ -116,6 +116,8 @@ import { FamilyModule } from './family/family.module';
 import { ExternalResultModule } from './external_result/external-result.module';
 import { LabModule } from './lab/lab.module';
 import { OrderPlaceModule } from './order_place/order-place.module';
+import { PagerModule } from './pager/pager.module';
+import { LabBookingModule } from './lab_booking/lab-booking.module';
 
 @Module({
   imports: [
@@ -243,6 +245,8 @@ import { OrderPlaceModule } from './order_place/order-place.module';
     BookletModule,
     ProgramModule,
     AppReleaseModule,
+    PagerModule,
+    LabBookingModule,
   ],
   controllers: [CsrfController],
   providers: [

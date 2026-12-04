@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 /** Prefix used by PDFs that were stored in the private bucket (cleanup only). */
 export const INVOICE_PDF_PREFIX = 'medoc:';
@@ -76,7 +77,7 @@ export class InvoicePdfService {
         : 'N/A';
 
     return new Promise((resolve, reject) => {
-      const doc = new PDFDocument({ margin: 50, size: 'A4' });
+      const doc = embedFonts(new PDFDocument({ margin: 50, size: 'A4' }));
       const chunks: Buffer[] = [];
 
       doc.on('data', (chunk) => chunks.push(chunk));

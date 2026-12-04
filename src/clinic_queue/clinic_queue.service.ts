@@ -1,3 +1,4 @@
+import { allowsQueue, resolveBookingMode } from 'src/clinic_branch/booking-mode';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   Injectable,
@@ -306,6 +307,31 @@ export class ClinicQueueService {
   }
 
   /** Branch queue of today with its tickets (staff + doctors of the branch). */
+  /**
+   * Tickets already taken for a LATER day (online tickets go to the next opening day when the
+   * queue does not open again today). The staff queue page shows only today: this tells it
+   * "N tickets for Monday" so the reception sees them. Shared queue: the branch sessions;
+   * per-doctor: that doctor's sessions.
+   */
+  async upcomingSessions(branchId: string, doctorId?: string | null) {
+    const today = algeriaNow().date;
+    const rows: Array<{ id: string; date: string; status: string; waiting: number; total: number }> = await this.dataSource.query(
+      `SELECT s.id, to_char(s.date, 'YYYY-MM-DD') AS date, s.status::text AS status,
+              count(t.id) FILTER (WHERE t.status::text IN ('WAITING', 'CALLED', 'ON_HOLD'))::int AS waiting,
+              count(t.id) FILTER (WHERE t.status::text NOT IN ('CANCELLED'))::int AS total
+         FROM queue_session s
+         LEFT JOIN queue_ticket t ON t.queue_session_id = s.id
+        WHERE s.branch_id = $1 AND s.date > $2::date AND s.status::text <> 'CLOSED'
+          AND (($3::uuid IS NULL AND s.doctor_id IS NULL AND s.service_id IS NULL) OR s.doctor_id = $3::uuid)
+        GROUP BY s.id
+       HAVING count(t.id) FILTER (WHERE t.status::text NOT IN ('CANCELLED')) > 0
+        ORDER BY s.date ASC
+        LIMIT 7`,
+      [branchId, today, doctorId || null],
+    );
+    return rows;
+  }
+
   async getBranchQueueToday(branchId: string, openedBy?: string) {
     const session = await this.getOrOpenBranchSession(branchId, openedBy);
     return this.queueRepo.getSessionWithTickets(session.id);
@@ -843,9 +869,16 @@ export class ClinicQueueService {
     resolvedCallerPatientId?: string,
   ): Promise<QueueTicketEntity> {
     let branchId = dto.branchId;
+    let doctorId = dto.doctorId ?? null;
     if (dto.queueSessionId) {
       const session = await this.getSessionOrFail(dto.queueSessionId);
       branchId = session.branchId;
+      doctorId = session.doctorId ?? doctorId;
+    }
+
+    // The owner chose appointments only (branch, or this doctor)
+    if (branchId && !allowsQueue(await resolveBookingMode(this.dataSource, branchId, doctorId))) {
+      throw new ConflictException({ code: 'QUEUE_APPOINTMENTS_ONLY', message: 'This doctor takes patients by appointment, not queue tickets' });
     }
 
     if (branchId) {

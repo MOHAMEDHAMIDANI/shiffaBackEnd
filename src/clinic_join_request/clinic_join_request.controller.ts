@@ -18,7 +18,7 @@ import { JoinRequestStatus } from './entity/clinic_join_request.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { role_type } from 'src/common/enum/all.enum';
+import { ALL_CLINIC_ROLES, role_type } from 'src/common/enum/all.enum';
 
 @Controller('clinic-join-requests')
 @UseGuards(AuthGuard)
@@ -32,7 +32,7 @@ export class ClinicJoinRequestController {
    */
   @Post()
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
+  @Roles(...ALL_CLINIC_ROLES) // owners, and staff allowed to manage doctors (checked in the service)
   async createRequest(
     @Body() dto: CreateClinicJoinRequestDto,
     @Req() req: Request,
@@ -53,7 +53,7 @@ export class ClinicJoinRequestController {
    */
   @Get('sent')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
+  @Roles(...ALL_CLINIC_ROLES) // owners, and staff allowed to manage doctors (checked in the service)
   async getSentRequests(
     @Req() req: Request,
     @Query('status') status?: JoinRequestStatus,
@@ -73,7 +73,7 @@ export class ClinicJoinRequestController {
    */
   @Delete(':id')
   @UseGuards(RolesGuard)
-  @Roles(role_type.CLINIC_OWNER, role_type.RADIOLOGY_OWNER, role_type.LAB_OWNER, role_type.HOSPITAL_OWNER) // radiology centers link radiologists, labs link biologists
+  @Roles(...ALL_CLINIC_ROLES) // owners, and staff allowed to manage doctors (checked in the service)
   async cancelRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: Request,

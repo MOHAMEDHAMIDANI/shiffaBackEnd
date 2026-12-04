@@ -1,3 +1,4 @@
+import { NotificationGateway } from '../notification.gateway';
 import { patientNotificationRecipients } from 'src/patient/patient-recipients';
 // Clean import section
 import { Injectable, Logger, Inject } from '@nestjs/common';
@@ -49,7 +50,17 @@ export class NotificationListener {
     private readonly clinicStaffRepo: Repository<ClinicStaffEntity>,
     @Inject(QueueRepository)
     private readonly queueRepo: QueueRepository,
+    private readonly gateway: NotificationGateway,
   ) {}
+
+  /**
+   * `admin.refresh` { kind } — something in the admin portal changed (an application was
+   * sent / approved / rejected, a renewal request…): open admin pages reload live.
+   */
+  @OnEvent('admin.refresh')
+  handleAdminRefresh(event: { kind: string; id?: string }) {
+    this.gateway.emitToAdmins('admin:changed', { kind: event?.kind ?? 'unknown', id: event?.id ?? null });
+  }
 
   // ==================== Queue: Ticket Added (Notify Doctor) ====================
   @OnEvent('queue:ticketAdded')
@@ -1027,6 +1038,7 @@ export class NotificationListener {
     context: Record<string, any>;
   }) {
     if (!event?.kind) return;
+    this.gateway.emitToAdmins('admin:changed', { kind: event.kind });
     try {
       const admins = await this.userRepo.find({
         where: [
@@ -1143,7 +1155,7 @@ export class NotificationListener {
     // Build title & message based on event type
     const isOverdue = event.eventName === 'service_request.overdue';
     const isUrgent =
-      event.priority === 'URGENT' ||
+      event.priority === 'URGENT' || event.priority === 'EMERGENCY' || event.priority === 'HIGH' ||
       event.eventName === 'service_request.urgent_reminder';
     const patientName = event.patientName || 'Unknown Patient';
 

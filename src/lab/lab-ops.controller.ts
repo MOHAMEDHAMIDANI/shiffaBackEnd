@@ -118,7 +118,7 @@ class IngestDto {
 
 /** Lab billing, analytics, quality control, home sampling and analyzers (phases B3/B4). */
 /** What a doctor linked to the lab (biologist) may do besides signing. */
-const BIOLOGIST_PERMISSIONS = ['MANAGE_LAB_ORDERS', 'UPDATE_LAB_RESULTS'];
+const BIOLOGIST_PERMISSIONS = ['MANAGE_LAB_ORDERS', 'UPDATE_LAB_RESULTS', 'LAB_QUALITY', 'LAB_HOME_VISITS'];
 
 @Controller('lab/:clinicId')
 @UseGuards(AuthGuard)
@@ -254,19 +254,19 @@ export class LabOpsController {
   @RequireFeature('lis_qc')
   @Post('qc/materials')
   async addMaterial(@Param('clinicId', uuid) clinicId: string, @Body() dto: MaterialDto, @Req() req: any) {
-    await this.can(req, clinicId, 'UPDATE_LAB_RESULTS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.saveMaterial(clinicId, dto);
   }
   @RequireFeature('lis_qc')
   @Patch('qc/materials/:id')
   async editMaterial(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Body() dto: MaterialDto, @Req() req: any) {
-    await this.can(req, clinicId, 'UPDATE_LAB_RESULTS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.saveMaterial(clinicId, dto, id);
   }
   @RequireFeature('lis_qc')
   @Post('qc/materials/:id/runs')
   async run(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Body() dto: RunDto, @Req() req: any) {
-    await this.can(req, clinicId, 'UPDATE_LAB_RESULTS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.addRun(clinicId, id, req.user.sub, dto.value, dto.comment);
   }
   @RequireFeature('lis_qc')
@@ -284,7 +284,7 @@ export class LabOpsController {
   }
   @Put('settings/home-sampling')
   async setHome(@Param('clinicId', uuid) clinicId: string, @Body() dto: HomeSamplingDto, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_HOME_VISITS');
     return this.extras.setHomeSampling(clinicId, dto.enabled);
   }
   @RequireFeature('lis_home_sampling')
@@ -296,7 +296,7 @@ export class LabOpsController {
   @RequireFeature('lis_home_sampling')
   @Patch('home-visits/:id')
   async homeVisit(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Body() dto: HomeVisitUpdateDto, @Headers('x-branch-id') b: string, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_LAB_ORDERS');
+    await this.can(req, clinicId, 'LAB_HOME_VISITS');
     return this.extras.updateHomeVisit(await this.scope(req, clinicId, b), id, dto);
   }
 
@@ -304,25 +304,25 @@ export class LabOpsController {
   @RequireFeature('lis_analyzers')
   @Get('instruments')
   async instruments(@Param('clinicId', uuid) clinicId: string, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.instruments(clinicId);
   }
   @RequireFeature('lis_analyzers')
   @Post('instruments')
   async addInstrument(@Param('clinicId', uuid) clinicId: string, @Body() dto: InstrumentDto, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.createInstrument(clinicId, dto.name, dto.protocol, dto.port, dto.host);
   }
   @RequireFeature('lis_analyzers')
   @Patch('instruments/:id')
   async editInstrument(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Body() dto: InstrumentUpdateDto, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.updateInstrument(clinicId, id, dto);
   }
   @RequireFeature('lis_analyzers')
   @Delete('instruments/:id')
   async removeInstrument(@Param('clinicId', uuid) clinicId: string, @Param('id', uuid) id: string, @Req() req: any) {
-    await this.can(req, clinicId, 'MANAGE_SETTINGS');
+    await this.can(req, clinicId, 'LAB_QUALITY');
     return this.extras.deleteInstrument(clinicId, id);
   }
 }

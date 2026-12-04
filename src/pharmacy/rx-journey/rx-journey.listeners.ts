@@ -92,8 +92,17 @@ export class RxJourneyListeners {
   ): Promise<MedicationReminderEntity[]> {
     const repo = this.dataSource.getRepository(MedicationReminderEntity);
     const itemIds = [...new Set(lines.map((l) => l.prescriptionItemId))];
+    // The reminders belong to the prescription's patient (maybe a family member): keyed by
+    // patient_id; the notification goes to the patient's own account, else to the caller.
+    const [rx] = await this.dataSource.query(
+      `SELECT p.patient_id, pt.user_id FROM prescription p LEFT JOIN patient pt ON pt.id = p.patient_id WHERE p.id = $1`,
+      [prescriptionId],
+    );
+    const patientId: string | null = rx?.patient_id ?? null;
+    userId = rx?.user_id ?? userId;
+    // One reminder per prescription line, whoever started it
     const existing = new Set(
-      (await repo.find({ where: { userId, prescriptionItemId: In(itemIds) }, select: ['id', 'prescriptionItemId'] })).map((r) => r.prescriptionItemId),
+      (await repo.find({ where: { prescriptionItemId: In(itemIds) }, select: ['id', 'prescriptionItemId'] })).map((r) => r.prescriptionItemId),
     );
     const items = await this.dataSource.getRepository(PrescriptionItemEntity).find({ where: { id: In(itemIds), prescriptionId } });
     const today = new Date();
@@ -110,6 +119,7 @@ export class RxJourneyListeners {
       const prescribed = item.medicationName && item.medicationName !== line.productName ? `Prescrit : ${item.medicationName}` : null;
       const reminder = repo.create({
         userId,
+        patientId,
         medicationName: line.productName.slice(0, 250),
         dosage: String(item.dosage ?? '').slice(0, 50) || '1',
         unit: String(item.unit ?? '').slice(0, 50) || 'comprimé',

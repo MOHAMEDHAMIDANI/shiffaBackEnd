@@ -234,6 +234,8 @@ export class BillingController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename=invoice-${invoice.invoiceNumber || id}.pdf`,
       'Content-Length': buffer.length,
+      // rendered fresh each time: never let the browser show an older copy
+      'Cache-Control': 'no-store',
     });
     res.end(buffer);
   }

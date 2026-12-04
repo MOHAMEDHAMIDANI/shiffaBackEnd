@@ -18,6 +18,7 @@ import {
   CashSessionEntity,
   CashSessionStatus,
 } from './entity/cash.entity';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 /** Algerian banknotes and coins (DA) for the closing count. */
 export const DENOMINATIONS = [2000, 1000, 500, 200, 100, 50, 20, 10, 5];
@@ -281,7 +282,7 @@ export class CashService {
   async zReport(ctx: PharmacyContext, id: string): Promise<StreamableFile> {
     const s = await this.get(ctx, id);
     const [clinic] = await this.dataSource.query(`SELECT name FROM clinic WHERE id = $1`, [ctx.clinicId]);
-    const doc = new PDFDocument({ size: [226, 600], margin: 12 });
+    const doc = embedFonts(new PDFDocument({ size: [226, 600], margin: 12 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((r) => doc.on('end', () => r(Buffer.concat(chunks))));

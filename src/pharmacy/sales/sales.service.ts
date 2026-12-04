@@ -35,6 +35,7 @@ import { PatientInsuranceEntity, SaleClaimStatus } from '../chifa/entity/chifa.e
 import { CreditLedgerService } from '../credits/credit-ledger.service';
 import { CreditEntryType, CustomerAccountEntity } from '../credits/entity/credit.entity';
 import { CreateCustomerReturnDto, CreateSaleDto, QuoteSaleDto, SaleLineDto, SaleQueryDto } from './dto/sales.dto';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const CASH_METHODS: Record<string, CashMethod> = {
   [PaymentMethod.CASH]: CashMethod.CASH,
@@ -325,6 +326,19 @@ export class SalesService {
    * Resolves products, lots and prices for each cart line and applies the
    * counter-sale rules (discount ceiling, price override, controlled drugs).
    */
+  /**
+   * The unit price a sale would charge for this product and lot (same rule as priceLines):
+   * PPA computed from the box when the product is priced PPA/SHP and the lot has its PPA,
+   * else the product's sale price. Used to show the real price before dispensing.
+   */
+  async unitPriceFor(clinicId: string, product: any, lot: any | null): Promise<number> {
+    if (product.priceMode === PriceMode.PPA_SHP && lot?.ppaOnBox) {
+      const settings = await this.settings.get(clinicId);
+      return this.pricing.computeSalePrice(product, settings, lot);
+    }
+    return Number(product.salePrice) || 0;
+  }
+
   private async priceLines(
     manager: EntityManager,
     ctx: PharmacyContext,
@@ -704,7 +718,7 @@ export class SalesService {
     const qr = await this.qr.generateQrBuffer(`SHIFFA:SALE:${sale.number}`);
     const items = sale.items ?? [];
     const height = 260 + items.length * 26 + (sale.payments?.length ?? 0) * 12 + (settings.receiptHeader ? 30 : 0) + (settings.receiptFooter ? 30 : 0);
-    const doc = new PDFDocument({ size: [226, Math.max(360, height)], margin: 10 });
+    const doc = embedFonts(new PDFDocument({ size: [226, Math.max(360, height)], margin: 10 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((r) => doc.on('end', () => r(Buffer.concat(chunks))));

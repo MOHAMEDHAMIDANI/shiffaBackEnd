@@ -208,7 +208,12 @@ export class ServiceQueueService {
 
   /** Reception adds a walk-in patient to the service queue. */
   async joinWalkIn(serviceId: string, dto: JoinQueueDto, staffUserId: string): Promise<QueueTicketEntity> {
-    const { session } = await this.sessionForNewTicket(serviceId, staffUserId);
+    // The patient is at the desk now: today's queue (the one the board shows), also outside
+    // the hours — never the next opening day like an online ticket.
+    const { session } = await this.todaySession(serviceId, staffUserId);
+    if (session.status === queue_session_status.CLOSED) {
+      throw new BadRequestException({ code: 'QUEUE_CLOSED', message: 'The queue of this service is closed today' });
+    }
     return this.queue.joinQueue({ ...dto, queueSessionId: session.id, doctorId: undefined, branchId: undefined });
   }
 

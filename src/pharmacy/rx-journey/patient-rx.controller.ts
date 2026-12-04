@@ -11,6 +11,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { role_type } from 'src/common/enum/all.enum';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { PatientRxService } from './patient-rx.service';
+import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { AddressDto, CreateRxRequestDto, RxMatchDto, UpdateAddressDto } from './dto/rx-journey.dto';
 
 const userId = (req: any): string => req.user.sub || req.user.id;
@@ -51,13 +52,15 @@ export class PatientRxController {
 
   /** Valid prescriptions whose medicines have no reminder yet (bought outside Shiffa). */
   @Get('reminders/pending')
-  pendingReminders(@Req() req: any) {
-    return this.service.pendingReminderPrescriptions(userId(req));
+  @ActingPatientAware('VIEW')
+  pendingReminders(@Req() req: any, @ActingPatientId() actingPatientId?: string) {
+    return this.service.pendingReminderPrescriptions(userId(req), actingPatientId);
   }
 
   @Post('prescriptions/:id/reminders')
-  startReminders(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.startReminders(userId(req), id);
+  @ActingPatientAware('MANAGE')
+  startReminders(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @ActingPatientId() actingPatientId?: string) {
+    return this.service.startReminders(userId(req), id, actingPatientId);
   }
 
   @Get('rx-journey/prompts')
