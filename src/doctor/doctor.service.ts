@@ -585,6 +585,7 @@ export class DoctorService {
       clinicName: c?.name ?? '',
       clinicSubdomain: c?.subdomain ?? '',
       clinicLogoUrl: c?.logoImageUrl ?? null,
+      facilityType: (c as any)?.facilityType ?? null,
       associationType: a.associationType,
       consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
       workingHours: a.workingHours ?? null,
