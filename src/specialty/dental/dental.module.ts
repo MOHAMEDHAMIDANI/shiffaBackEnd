@@ -10,6 +10,11 @@ import { ImplantRegistryEntity } from './entity/implant-registry.entity';
 import { EndoTreatmentEntity } from './entity/endo-treatment.entity';
 import { PatientEntity } from '../../patient/entity/patient.entity';
 import { PatientModule } from '../../patient/patient.module';
+import { SpecialtyRecordsModule } from '../records/specialty-records.module';
+import { BillingModule } from '../../billing/billing.module';
+import { PrescriptionPrintConfigModule } from '../../prescription_print_config/prescription_print_config.module';
+import { DentalDevisPdfService } from './dental-devis-pdf.service';
+import { DentalPerioPdfService } from './dental-perio-pdf.service';
 
 /**
  * Dental specialty module.
@@ -29,9 +34,12 @@ import { PatientModule } from '../../patient/patient.module';
       PatientEntity,
     ]),
     forwardRef(() => PatientModule),
+    SpecialtyRecordsModule,
+    forwardRef(() => BillingModule),
+    PrescriptionPrintConfigModule,
   ],
   controllers: [DentalController],
-  providers: [DentalService],
+  providers: [DentalService, DentalDevisPdfService, DentalPerioPdfService],
   exports: [DentalService],
 })
 export class DentalModule {}

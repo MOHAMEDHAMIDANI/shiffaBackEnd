@@ -406,6 +406,9 @@ export class AuthController {
         req.user?.activeFacilityType ??
         (user as any).activeFacilityType ??
         null,
+      // Owner & doctor of the active clinic: doctor pages open inside the clinic portal
+      actsAsDoctor: !!(req.user as any)?.actsAsDoctor,
+      ...((req.user as any)?.actsAsDoctor ? { doctorId: (req.user as any).doctorId } : {}),
     };
   }
 

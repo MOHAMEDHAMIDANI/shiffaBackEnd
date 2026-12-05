@@ -153,12 +153,12 @@ export class PrescriptionPdfService {
 
     return new Promise(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
           autoFirstPage: true,
-        });
+        }));
 
         // Apply stationery offsets: shift content start down past a pre-printed header,
         // and reserve room at the bottom for a pre-printed footer.
@@ -802,6 +802,7 @@ export class PrescriptionPdfService {
 
 // Re-export the palette for any callers that use DEFAULT_PALETTE directly
 import { DEFAULT_PALETTE } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 export { DEFAULT_PALETTE };
 
 interface SignatureMarks {

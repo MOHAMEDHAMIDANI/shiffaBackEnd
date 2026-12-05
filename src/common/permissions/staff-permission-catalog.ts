@@ -13,6 +13,26 @@ export interface StaffPermissionCatalogEntry {
  */
 export const STAFF_PERMISSION_CATALOG: StaffPermissionCatalogEntry[] = [
   {
+    permission: staff_permission.MANAGE_DOCTORS,
+    requiredFeature: 'doctor_management',
+    labelKey: 'manage_doctors',
+  },
+  {
+    permission: staff_permission.LAB_QUALITY,
+    requiredFeature: 'lis_qc',
+    labelKey: 'lab_quality',
+  },
+  {
+    permission: staff_permission.LAB_HOME_VISITS,
+    requiredFeature: 'lis_home_sampling',
+    labelKey: 'lab_home_visits',
+  },
+  {
+    permission: staff_permission.LAB_CATALOG,
+    requiredFeature: 'lis_catalog',
+    labelKey: 'lab_catalog',
+  },
+  {
     permission: staff_permission.MANAGE_STAFF,
     requiredFeature: 'staff_management',
     labelKey: 'manage_staff',
@@ -325,4 +345,22 @@ export function getEffectiveStaffPermissions(
   for (const p of UNIVERSAL_STAFF_PERMISSIONS) perms.add(p);
 
   return Array.from(perms);
+}
+
+/**
+ * Permissions split out of broader ones (one permission per menu item). A staff member
+ * given the older, broader permission before the split keeps that access.
+ */
+export const PERMISSION_COVERED_BY: Partial<Record<staff_permission, staff_permission[]>> = {
+  [staff_permission.MANAGE_DOCTORS]: [staff_permission.MANAGE_STAFF],
+  [staff_permission.LAB_QUALITY]: [staff_permission.UPDATE_LAB_RESULTS, staff_permission.MANAGE_SETTINGS],
+  [staff_permission.LAB_HOME_VISITS]: [staff_permission.MANAGE_LAB_ORDERS],
+  [staff_permission.LAB_CATALOG]: [staff_permission.MANAGE_SETTINGS],
+};
+
+/** Does this set of effective permissions grant `required` (directly or via the broader one)? */
+export function holdsPermission(effective: Iterable<string>, required: string): boolean {
+  const set = effective instanceof Set ? (effective as Set<string>) : new Set(effective);
+  if (set.has(required)) return true;
+  return (PERMISSION_COVERED_BY[required as staff_permission] ?? []).some((p) => set.has(p));
 }

@@ -1,25 +1,20 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Header } from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator';
-import { SpecialtyRegistryService } from './specialty-registry.service';
+import { SpecialtyCatalogService } from './catalog/specialty-catalog.service';
 
 /**
- * Exposes the specialty registry over REST.
- * The frontend calls GET /specialty/registry to discover which
- * specialties have dedicated pages and their slugs.
+ * The specialty catalog over REST. Public: signup, doctor search and the
+ * mobile app need it before (or without) a session.
  */
 @Controller('specialty')
 export class SpecialtyController {
-  constructor(private readonly registryService: SpecialtyRegistryService) {}
+  constructor(private readonly catalog: SpecialtyCatalogService) {}
 
-  /**
-   * Returns the list of specialties with dedicated pages.
-   * Public because the frontend needs it before full auth context.
-   */
-  @Get('registry')
+  /** Every specialty with labels (fr/en/ar), group, parent and modules. */
+  @Get('catalog')
   @Public()
-  getRegistry() {
-    return {
-      specialties: this.registryService.getAllDedicatedSpecialties(),
-    };
+  @Header('Cache-Control', 'public, max-age=3600')
+  getCatalog() {
+    return this.catalog.catalog();
   }
 }

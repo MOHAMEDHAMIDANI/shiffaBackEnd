@@ -31,6 +31,7 @@ import {
   san,
 } from 'src/common/pdf/pdf-theme';
 import { LabReportService } from './lab-report.service';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } = PAGE_SIZES.A4;
 const BOTTOM = PAGE_H - MARGIN - 40;
@@ -116,12 +117,12 @@ export class LabReportPdfService {
 
     const buffer = await new Promise<Buffer>(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
           info: { Title: `Résultats ${order.accessionNumber}`, Author: signerName, Subject: "Compte rendu d'analyses" },
-        });
+        }));
         const chunks: Buffer[] = [];
         doc.on('data', (c) => chunks.push(c));
         doc.on('end', () => resolve(Buffer.concat(chunks)));

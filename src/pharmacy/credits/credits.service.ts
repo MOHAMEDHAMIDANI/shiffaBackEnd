@@ -11,6 +11,7 @@ import { CreditLedgerService, cents } from './credit-ledger.service';
 import { allocateFifo, creditAging } from './credits-math';
 import { CreditEntryType, CreditLedgerEntryEntity, CustomerAccountEntity, CustomerAccountStatus } from './entity/credit.entity';
 import { AccountQueryDto, CreateAccountDto, CreditAdjustDto, CreditPaymentDto, LedgerQueryDto, UpdateAccountDto } from './dto/credits.dto';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 /** Customer credit accounts — carnet de crédit (plan step 13). */
 @Injectable()
@@ -213,7 +214,7 @@ export class CreditsService {
         WHERE c.id = $1`,
       [ctx.clinicId],
     );
-    const doc = new PDFDocument({ size: 'A4', margin: 40 });
+    const doc = embedFonts(new PDFDocument({ size: 'A4', margin: 40 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

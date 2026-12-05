@@ -1,24 +1,6 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import { Type } from 'class-transformer';
-import {
-  IsBoolean,
-  IsEmail,
-  IsEnum,
-  IsArray,
-  IsIn,
-  IsInt,
-  IsNotEmpty,
-  IsNotIn,
-  IsNumber,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  MinLength,
-  ValidateNested,
-} from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNotEmpty, IsNotIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import {
   IsAlgerianPhoneNumber,
   NormalizeAlgerianPhone,
@@ -239,6 +221,24 @@ export class ApproveApplicationDto {
   @IsArray()
   @IsIn(['LABORATORY', 'RADIOLOGY', 'PHARMACY'], { each: true })
   departments?: ('LABORATORY' | 'RADIOLOGY' | 'PHARMACY')[];
+
+  /** The owner is also the doctor of this clinic (default: yes for a SOLO plan). */
+  @IsOptional()
+  @IsBoolean()
+  ownerIsDoctor?: boolean;
+
+  @IsOptional()
+  @IsSpecialtyKey()
+  ownerSpecialization?: string;
+}
+
+export class MakeOwnerDoctorDto {
+  @IsUUID()
+  clinicId: string;
+
+  @IsOptional()
+  @IsSpecialtyKey()
+  specialization?: string;
 }
 
 export class SuspendDto {

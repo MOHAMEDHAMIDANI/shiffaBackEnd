@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import {
   BadRequestException,
   Injectable,
@@ -53,6 +54,7 @@ export class MedicalDocumentService {
     private readonly userRepository: UserRepository,
     private readonly doctorRepository: DoctorRepository,
     private readonly storageService: StorageService,
+    private readonly dataSource: DataSource,
     @Optional()
     private readonly patientsGateway?: PatientsGateway,
   ) {}
@@ -1153,16 +1155,42 @@ export class MedicalDocumentService {
     return this.documentRepository.verifyDocument(documentId, verifiedById);
   }
 
+  /**
+   * The patient (or a family member with MANAGE) may delete what the patient side added
+   * (their uploads, a family member's uploads) — never a result or document a doctor or a
+   * facility added to their record.
+   */
+  private async patientSideMayDelete(
+    document: { patientId?: string | null; userId?: string | null; uploaderId?: string | null },
+    userId: string,
+  ): Promise<boolean> {
+    const patientId = document.patientId;
+    if (!patientId) return document.userId === userId && document.uploaderId === document.userId;
+    const sideSql = `SELECT 1 FROM patient p WHERE p.id = $1 AND p.user_id = $2
+       UNION ALL
+       SELECT 1 FROM family_link fl WHERE fl.patient_id = $1 AND fl.grantee_user_id = $2
+          AND fl.status = 'ACTIVE' AND fl.permission = ANY($3::text[])
+       LIMIT 1`;
+    const q = (uid: string | null | undefined, perms: string[]) =>
+      uid ? this.dataSource.query(sideSql, [patientId, uid, perms]) : Promise.resolve([]);
+    const [callerSide, uploaderSide] = await Promise.all([
+      q(userId, ['MANAGE']),
+      q(document.uploaderId, ['VIEW', 'BOOK', 'MANAGE']),
+    ]);
+    return callerSide.length > 0 && uploaderSide.length > 0;
+  }
+
   async archiveDocument(
     documentId: string,
     userId: string,
   ): Promise<MedicalDocumentEntity> {
     const document = await this.getDocumentById(documentId);
 
-    if (document.uploaderId !== userId && document.userId !== userId) {
-      throw new ForbiddenException(
-        'You do not have permission to archive this document',
-      );
+    if (document.uploaderId !== userId && !(await this.patientSideMayDelete(document, userId))) {
+      throw new ForbiddenException({
+        code: 'DOCUMENT_DELETE_NOT_ALLOWED',
+        message: 'Only the person or facility that added this document can delete it',
+      });
     }
 
     return this.documentRepository.archiveDocument(documentId);
@@ -1258,6 +1286,36 @@ export class MedicalDocumentService {
       tif: 'image/tiff',
     };
     return mimeTypes[extension.toLowerCase()] || 'application/octet-stream';
+  }
+
+  /**
+   * The decrypted bytes of a stored document, for server-side use (photos
+   * printed in a PDF). No access check here: the caller has already checked
+   * access to what the document is attached to. No watermark.
+   */
+  async decryptedBytes(documentId: string): Promise<{ buffer: Buffer; mimeType: string; title: string; fileExtension: string }> {
+    const document = await this.getDocumentByIdWithCrypto(documentId);
+    const ext = String(document.fileExtension || '').toLowerCase();
+    let buffer: Buffer;
+    if (document.formatVersion === 2 || !document.fileUrl) {
+      const chunks: Buffer[] = [];
+      const collector = {
+        status: () => collector,
+        set: () => collector,
+        write: (b: Buffer) => { chunks.push(Buffer.from(b)); return true; },
+        send: (b: Buffer) => { chunks.push(Buffer.from(b)); },
+        end: () => undefined,
+      };
+      await this.streamDocumentRange(documentId, undefined, collector);
+      buffer = Buffer.concat(chunks);
+    } else {
+      const raw = /^https?:\/\//i.test(document.fileUrl)
+        ? Buffer.from((await axios.get(document.fileUrl, { responseType: 'arraybuffer' })).data)
+        : await this.storageService.downloadFile('medoc', document.fileUrl);
+      const metadata = typeof document.encryptionMetadata === 'string' ? JSON.parse(document.encryptionMetadata) : document.encryptionMetadata;
+      buffer = metadata ? this.fileEncryptionService.decryptBuffer(raw, metadata as any) : raw;
+    }
+    return { buffer, mimeType: this.getMimeType(ext), title: document.title, fileExtension: ext };
   }
 
   /**

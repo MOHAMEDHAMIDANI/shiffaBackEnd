@@ -34,6 +34,8 @@ export interface MatchOptions {
   /** Only these pharmacies (e.g. the pharmacy's own public page), any distance */
   onlyClinicIds?: string[];
   limit?: number;
+  /** No location: every pharmacy that stocks one of the items, any distance (distanceKm = null). */
+  anywhere?: boolean;
 }
 
 export interface PharmacyResult {
@@ -100,6 +102,15 @@ export class PharmacyMatchingService {
 
   async match(items: MatchItem[], opts: MatchOptions): Promise<MatchResult> {
     if (!items.length) throw new BadRequestException('No medication to look for');
+    if (opts.anywhere) {
+      const stocking = await this.clinicsStocking(items);
+      if (!stocking.length) return { origin: opts.origin, radiusKm: 0, fullMatches: [], pairSuggestions: [], partialMatches: [] };
+      const res = await this.match(items, { ...opts, anywhere: false, origin: { lat: 0, lng: 0 }, onlyClinicIds: stocking, noGeo: true } as any);
+      for (const r of [...res.fullMatches, ...res.partialMatches]) (r as any).distanceKm = null;
+      for (const p of res.pairSuggestions as any[]) if (p && 'distanceKm' in p) p.distanceKm = null;
+      return res;
+    }
+    const noGeo = !!(opts as any).noGeo;
     const { lat, lng } = opts.origin;
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       throw new BadRequestException({ code: 'LOCATION_REQUIRED', message: 'A valid location is required' });
@@ -115,11 +126,12 @@ export class PharmacyMatchingService {
     // 1. Candidate pharmacies: nearest branch per pharmacy inside the radius (favourites: any distance up to 200 km)
     const anyDistance = opts.favouritesOnly || !!opts.onlyClinicIds?.length;
     const scope = opts.onlyClinicIds?.length ? opts.onlyClinicIds : opts.favouritesOnly ? [...favourites] : null;
-    const branches = await this.candidateBranches(opts.origin, anyDistance ? 200 : radiusKm, scope);
+    const branches = await this.candidateBranches(noGeo ? null : opts.origin, anyDistance ? 200 : radiusKm, scope);
     const nearest = new Map<string, { branch: ClinicBranchEntity; distanceKm: number }>();
     for (const branch of branches) {
-      const distanceKm = haversineKm(opts.origin, { lat: branch.latitude, lng: branch.longitude });
-      if (distanceKm > (anyDistance ? 200 : radiusKm)) continue;
+      // Without a location every branch counts as "here" (the main branch wins).
+      const distanceKm = noGeo ? (branch.isMainBranch ? 0 : 0.001) : haversineKm(opts.origin, { lat: branch.latitude, lng: branch.longitude });
+      if (!noGeo && distanceKm > (anyDistance ? 200 : radiusKm)) continue;
       const prev = nearest.get(branch.clinicId);
       if (!prev || distanceKm < prev.distanceKm) nearest.set(branch.clinicId, { branch, distanceKm });
     }
@@ -256,20 +268,55 @@ export class PharmacyMatchingService {
   }
 
   /** Branches of active pharmacies inside a bounding box around the origin. */
-  private candidateBranches(origin: { lat: number; lng: number }, radiusKm: number, onlyClinicIds: string[] | null) {
-    const dLat = radiusKm / 111;
-    const dLng = radiusKm / (111 * Math.max(0.1, Math.cos((origin.lat * Math.PI) / 180)));
+  private candidateBranches(origin: { lat: number; lng: number } | null, radiusKm: number, onlyClinicIds: string[] | null) {
     const qb = this.dataSource
       .getRepository(ClinicBranchEntity)
       .createQueryBuilder('b')
       .innerJoinAndSelect('b.clinic', 'c')
       .where('c.facilityType = :ft', { ft: FacilityType.PHARMACY })
       .andWhere('c.isActive = true')
-      .andWhere('b.isActive = true')
-      .andWhere('b.latitude BETWEEN :minLat AND :maxLat', { minLat: origin.lat - dLat, maxLat: origin.lat + dLat })
-      .andWhere('b.longitude BETWEEN :minLng AND :maxLng', { minLng: origin.lng - dLng, maxLng: origin.lng + dLng });
+      .andWhere('b.isActive = true');
+    if (origin) {
+      const dLat = radiusKm / 111;
+      const dLng = radiusKm / (111 * Math.max(0.1, Math.cos((origin.lat * Math.PI) / 180)));
+      qb.andWhere('b.latitude BETWEEN :minLat AND :maxLat', { minLat: origin.lat - dLat, maxLat: origin.lat + dLat })
+        .andWhere('b.longitude BETWEEN :minLng AND :maxLng', { minLng: origin.lng - dLng, maxLng: origin.lng + dLng });
+    }
     if (onlyClinicIds) qb.andWhere('c.id IN (:...ids)', { ids: onlyClinicIds });
     return qb.take(500).getMany();
+  }
+
+  /**
+   * Pharmacies (hospital pharmacies included) holding something that may match one of the
+   * items — new product stock (name / DCI) or legacy stock. Only a pre-filter: the real match
+   * (stock left, DCI / name rules) runs after.
+   */
+  private async clinicsStocking(items: MatchItem[]): Promise<string[]> {
+    // Typed text as is (keeps accents) + normalized stem / DCI.
+    const terms = [
+      ...new Set(
+        items
+          .flatMap((i) => [String(i.name ?? '').trim().toLowerCase(), nameStem(i.name), normalizeText(i.dci)])
+          .filter((t) => t && t.length >= 3),
+      ),
+    ];
+    if (!terms.length) return [];
+    const likes = terms.map((t) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const rows: Array<{ clinic_id: string }> = await this.dataSource.query(
+      `SELECT DISTINCT p.clinic_id FROM pharmacy_product p
+         JOIN clinic c ON c.id = p.clinic_id
+        WHERE p.deleted_at IS NULL AND c.facility_type = 'PHARMACY' AND c."isActive" = true
+          AND (p.name ILIKE ANY($1::text[]) OR COALESCE(p.dci, '') ILIKE ANY($1::text[]))
+       UNION
+       SELECT DISTINCT s.clinic_id FROM clinic_medication_stock s
+         JOIN clinic c ON c.id = s.clinic_id
+         LEFT JOIN medication_catalog m ON m.id = s.medication_id
+        WHERE c.facility_type = 'PHARMACY' AND c."isActive" = true
+          AND (s."customMedicationName" ILIKE ANY($1::text[]) OR m.nom_de_marque ILIKE ANY($1::text[]) OR m.dci ILIKE ANY($1::text[]))
+       LIMIT 60`,
+      [likes],
+    );
+    return rows.map((r) => r.clinic_id);
   }
 
   private async settingsFor(clinicIds: string[]) {

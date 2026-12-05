@@ -21,7 +21,10 @@ import {
   UploadedFile,
   StreamableFile,
   Headers,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -49,7 +52,19 @@ export class MedicalDocumentController {
     @Inject(forwardRef(() => PatientService))
     private readonly patientService: PatientService,
     private readonly patientAccessService: PatientAccessService,
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
+
+  /**
+   * Short-lived view tokens (mobile app viewers): the app opens a web viewer page in a WebView,
+   * which has no session. The token carries the document id, is signed with its own secret
+   * (derived, so it can never pass as an access token) and lives 10 minutes. It is separate from
+   * the document's public share link, which it never touches.
+   */
+  private viewTokenSecret() {
+    return `${this.configService.get<string>('ACCESS_TOKEN_SECRET')}:document-view`;
+  }
 
   @UseGuards(PatientAccessGuard)
   @PatientAccess('contribute', { source: 'body', paramName: 'patientId' })
@@ -327,6 +342,27 @@ export class MedicalDocumentController {
     return this.documentService.streamPublicDocument(token, range, res);
   }
 
+  /** Streams a document for a short-lived view token (see `:id/view-token`). */
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Get('view/:token/file')
+  async streamViewTokenDocument(
+    @Param('token') token: string,
+    @Headers('range') range: string | undefined,
+    @Res() res: any,
+  ): Promise<void> {
+    let payload: any;
+    try {
+      payload = await this.jwtService.verifyAsync(token, { secret: this.viewTokenSecret() });
+    } catch {
+      throw new UnauthorizedException('View link expired');
+    }
+    if (payload?.purpose !== 'document-view' || !payload?.doc) {
+      throw new UnauthorizedException('View link expired');
+    }
+    return this.documentService.streamDocumentRange(payload.doc, range, res);
+  }
+
   @Get('test-crypto')
   async testCrypto() {
     if (process.env.NODE_ENV === 'production') {
@@ -441,6 +477,20 @@ export class MedicalDocumentController {
     // userId is optional in query — guard already validated JWT authentication.
     // We keep the param for backward-compat but no longer throw if absent.
     return this.documentService.streamDocumentRange(documentId, range, res);
+  }
+
+  /** Issues a 10-minute view token for a document the caller may view (same guard as `:id/view`). */
+  @Post(':id/view-token')
+  @UseGuards(DocumentAccessGuard)
+  @UseInterceptors(AuditInterceptor)
+  @Action('VIEW')
+  async createViewToken(@Param('id') documentId: string, @Req() req: any) {
+    const ttlSeconds = 600;
+    const token = await this.jwtService.signAsync(
+      { purpose: 'document-view', doc: documentId, sub: req.user?.sub },
+      { secret: this.viewTokenSecret(), expiresIn: ttlSeconds },
+    );
+    return { token, expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString() };
   }
 
   /**

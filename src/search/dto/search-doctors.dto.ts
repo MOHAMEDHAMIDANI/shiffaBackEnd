@@ -24,6 +24,12 @@ export class SearchDoctorsDto {
   @MaxLength(200)
   specialization?: string;
 
+  /** Catalog key (or any alias); preferred over `specialization`. */
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  specialty?: string;
+
   @IsString()
   @IsOptional()
   @MaxLength(200)

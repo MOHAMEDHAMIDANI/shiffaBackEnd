@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as bwipjs from 'bwip-js';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 export interface TubeLabel {
   barcode: string;
@@ -34,7 +35,7 @@ export class LabLabelPdfService {
   async render(labels: TubeLabel[]): Promise<Buffer> {
     const width = 50 * MM;
     const height = 25 * MM;
-    const doc = new PDFDocument({ size: [width, height], margin: 0, autoFirstPage: false });
+    const doc = embedFonts(new PDFDocument({ size: [width, height], margin: 0, autoFirstPage: false }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

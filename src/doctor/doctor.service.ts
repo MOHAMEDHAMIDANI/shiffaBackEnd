@@ -1,3 +1,4 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { DataSource } from 'typeorm';
 import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import {
@@ -134,6 +135,7 @@ export class DoctorService {
 
     const doctorPayload = {
       ...rest,
+      specialization: resolveSpecialty(rest.specialization) ?? rest.specialization,
       primaryBranchId,
     } as CreateDoctorDto;
     const doctor = await this.DoctorRepository.create(
@@ -162,7 +164,10 @@ export class DoctorService {
       );
     }
 
-    return doctor;
+    // The invitation link needs the token, a hidden column: give it from here, never
+    // from a reloaded user (it would be undefined → "claim-invitation?token=undefined")
+    if ((doctor as any).user) (doctor as any).user.invitationToken = invitationToken;
+    return Object.assign(doctor, { invitationToken });
   }
 
   /**
@@ -229,6 +234,7 @@ export class DoctorService {
 
     const doctorPayload = {
       ...rest,
+      specialization: resolveSpecialty(rest.specialization) ?? rest.specialization,
       primaryBranchId,
     } as CreateDoctorDto;
 

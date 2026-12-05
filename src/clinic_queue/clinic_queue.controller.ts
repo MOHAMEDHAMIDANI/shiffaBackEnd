@@ -246,6 +246,15 @@ export class ClinicQueueController {
     return this.queueService.getBranchQueueToday(branchId, req['user']?.sub);
   }
 
+  @Get('branch/:branchId/upcoming')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: 'Tickets already taken for later days (next opening days)' })
+  async upcoming(@Req() req: Request, @Param('branchId') branchId: string, @Query('doctorId') doctorId?: string) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.upcomingSessions(branchId, doctorId && /^[0-9a-f-]{36}$/i.test(doctorId) ? doctorId : null);
+  }
+
   @Post('branch/:branchId/call-next')
   @HttpCode(200)
   @UseGuards(AuthGuard, RolesGuard)

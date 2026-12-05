@@ -1,3 +1,4 @@
+import { matchSpecialtyKeys, specialtyStoredValues } from 'src/specialty/catalog/specialty-catalog.service';
 import {
   BadRequestException,
   ConflictException,
@@ -288,10 +289,27 @@ export class AdminDirectoryService {
   }) {
     const { pg, size, offset } = page(params.page, params.pageSize);
     const args: any[] = [OWNER_ROLES as unknown as string[]];
-    const where = [`u.role = ANY($1)`];
+    // An owner is anyone who owns a facility — an account approved as owner while
+    // it was already a patient or a doctor keeps that user.role.
+    const where = [
+      `(u.role = ANY($1) OR co.id IS NOT NULL OR EXISTS (SELECT 1 FROM facility_ownership fo WHERE fo.user_id = u.id AND fo.is_active = true))`,
+    ];
     if (params.role) {
+      const facilityType: Record<string, string> = {
+        CLINIC_OWNER: 'CLINIC',
+        PHARMACY_OWNER: 'PHARMACY',
+        LAB_OWNER: 'LABORATORY',
+        RADIOLOGY_OWNER: 'RADIOLOGY',
+        HOSPITAL_OWNER: 'HOSPITAL',
+      };
       args.push(params.role);
-      where.push(`u.role = $${args.length}`);
+      const roleArg = `$${args.length}`;
+      args.push(facilityType[params.role] ?? '__none__');
+      const typeArg = `$${args.length}`;
+      where.push(
+        `(u.role = ${roleArg} OR EXISTS (SELECT 1 FROM facility_ownership fo JOIN clinic c ON c.id = fo.clinic_id
+            WHERE fo.user_id = u.id AND fo.is_active = true AND c.facility_type = ${typeArg} AND c.parent_clinic_id IS NULL))`,
+      );
     }
     if (params.search) {
       args.push(`%${params.search}%`);
@@ -307,7 +325,8 @@ export class AdminDirectoryService {
                 u."lastLogin", u."createdAt",
                 co."maxClinics",
                 (SELECT COALESCE(json_agg(json_build_object('id', c.id, 'name', c.name, 'facilityType', c.facility_type)), '[]')
-                   FROM clinic c WHERE c.owner_id = co.id AND c.deleted_at IS NULL AND c.parent_clinic_id IS NULL) AS facilities
+                   FROM clinic c WHERE c.deleted_at IS NULL AND c.parent_clinic_id IS NULL
+                    AND (c.owner_id = co.id OR c.id IN (SELECT fo.clinic_id FROM facility_ownership fo WHERE fo.user_id = u.id AND fo.is_active = true))) AS facilities
            ${base}
           ORDER BY u."createdAt" DESC LIMIT ${size} OFFSET ${offset}`,
         args,
@@ -444,7 +463,9 @@ export class AdminDirectoryService {
       args.push(`%${params.search}%`);
       const p = `$${args.length}`;
       where.push(`((u."firstName" || ' ' || u."lastName") ILIKE ${p} OR u.email ILIKE ${p}
-                   OR u."phoneNumber" ILIKE ${p} OR d.specialization ILIKE ${p} OR d."ordreNumber" ILIKE ${p})`);
+                   OR u."phoneNumber" ILIKE ${p} OR d.specialization ILIKE ${p} OR d."ordreNumber" ILIKE ${p}
+                   OR LOWER(d.specialization) = ANY($${args.length + 1}::text[]))`);
+      args.push(matchSpecialtyKeys(params.search).flatMap((k) => specialtyStoredValues(k)));
     }
     const base = `FROM doctor d JOIN "user" u ON u.id = d.user_id WHERE ${where.join(' AND ')}`;
     const [items, [{ total }]] = await Promise.all([

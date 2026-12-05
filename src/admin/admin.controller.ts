@@ -40,6 +40,7 @@ import { AdminApplicationsService } from './admin-applications.service';
 import {
   AnnouncementDto,
   ApproveApplicationDto,
+  MakeOwnerDoctorDto,
   CreateAdminDto,
   CreateOwnerDto,
   FacilityStatusDto,
@@ -216,6 +217,12 @@ export class AdminController {
       firstName: user.firstName,
       lastName: user.lastName,
     };
+  }
+
+  /** The owner becomes a doctor of one of his clinics (one portal: owner & doctor). */
+  @Post('owners/:userId/make-doctor')
+  makeOwnerDoctor(@Param('userId', ParseUUIDPipe) userId: string, @Body() dto: MakeOwnerDoctorDto) {
+    return this.applications.makeOwnerDoctor(userId, dto.clinicId, dto.specialization);
   }
 
   @Patch('owners/:userId')

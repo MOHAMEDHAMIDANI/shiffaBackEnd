@@ -14,8 +14,9 @@ class AvailabilityQueryDto {
   @MaxLength(2000)
   medications: string;
 
-  @ApiProperty() @Type(() => Number) @IsNumber() @Min(-90) @Max(90) lat: number;
-  @ApiProperty() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) lng: number;
+  /** Without lat/lng: every pharmacy that has the medicines, any distance. */
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsNumber() @Min(-180) @Max(180) lng?: number;
   @ApiPropertyOptional({ default: 15 }) @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(50) radiusKm?: number;
 }
 
@@ -97,6 +98,9 @@ export class PharmacyAvailabilityController {
     if (!names.length) throw new BadRequestException('Type at least one medication');
     // Free text: the name is tried as a brand and as a DCI
     const items: MatchItem[] = names.map((name) => ({ key: name, medicationId: null, dci: name, name, qty: 1, genericAllowed: true }));
+    if (q.lat == null || q.lng == null) {
+      return this.matching.match(items, { origin: { lat: 0, lng: 0 }, anywhere: true, limit: 30 });
+    }
     return this.matching.match(items, { origin: { lat: q.lat, lng: q.lng }, radiusKm: q.radiusKm, limit: 30 });
   }
 }

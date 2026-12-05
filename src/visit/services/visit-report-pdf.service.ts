@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as PDFDocument from 'pdfkit';
@@ -22,6 +23,7 @@ import {
   resolveLogoBuffer,
   resolveFontSet,
   san,
+  sanClinical,
   hasValue,
   calcAge,
   drawLetterhead,
@@ -34,6 +36,7 @@ import {
   HeaderContext,
   DEFAULT_PALETTE,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 export interface VisitReportData {
   visit: VisitEntity;
@@ -41,7 +44,18 @@ export interface VisitReportData {
   medicalDocuments?: MedicalDocumentEntity[];
   note?: NoteEntity | null;
   extraData?: any;
+  /** Specialty records of the visit (SpecialtyRecordService.printableForVisit). */
+  specialtyRecords?: SpecialtyPrintBlock[];
 }
+
+export interface SpecialtyPrintBlock {
+  title: string;
+  context: string | null;
+  rows: Array<{ label: string; value: string }>;
+  flags: Array<{ level: string; label: string }>;
+}
+
+const clinicalText = sanClinical;
 
 // ── A4 page layout ────────────────────────────────────────────────────────────
 const A4 = PAGE_SIZES.A4;
@@ -107,7 +121,7 @@ export class VisitReportPdfService {
 
     return new Promise(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: 'A4',
           margins: { top: 28, bottom: 28, left: MARGIN_X, right: MARGIN_X },
           bufferPages: true,
@@ -119,7 +133,7 @@ export class VisitReportPdfService {
               : 'Médecin',
             Subject: 'Rapport Médical de Consultation',
           },
-        });
+        }));
 
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
@@ -130,7 +144,7 @@ export class VisitReportPdfService {
           ? `Dr. ${san(visit.doctor.user.firstName)} ${san(visit.doctor.user.lastName)}`
           : 'Docteur';
         const specialty =
-          visit.doctor?.specialization ||
+          specialtyPractitioner(visit.doctor?.specialization) ||
           (visit.doctor as any)?.specialty ||
           'Médecine Générale';
 
@@ -408,6 +422,59 @@ export class VisitReportPdfService {
             dropAutoSummary: true,
           });
           currentY += 6;
+        }
+
+        // ── 6b. SUIVI SPÉCIALISÉ (pregnancy, ECG, diabetes… recorded in the visit) ──
+        const specialtyBlocks: SpecialtyPrintBlock[] = isDataObj
+          ? (visitOrData as VisitReportData).specialtyRecords || []
+          : extraData?.specialtyRecords || [];
+        if (specialtyBlocks.length) {
+          if (currentY + 70 > 760) {
+            doc.addPage();
+            currentY = 32;
+          }
+          renderSectionTitle('Suivi spécialisé');
+          const x = MARGIN_X + 8;
+          const w = CONTENT_W - 16;
+          const colW = w / 2;
+          for (const block of specialtyBlocks) {
+            if (currentY + 40 > 760) {
+              doc.addPage();
+              currentY = 32;
+            }
+            doc.font(fonts.bold).fontSize(9).fillColor('#1E293B').text(clinicalText(block.title), x, currentY, { width: w });
+            currentY = doc.y + 1;
+            if (block.context) {
+              doc.font(fonts.regular).fontSize(8).fillColor(theme.accent).text(clinicalText(block.context), x, currentY, { width: w });
+              currentY = doc.y + 2;
+            }
+            // label : value, two per line
+            for (let i = 0; i < block.rows.length; i += 2) {
+              if (currentY + 14 > 760) {
+                doc.addPage();
+                currentY = 32;
+              }
+              let bottom = currentY;
+              block.rows.slice(i, i + 2).forEach((row, j) => {
+                doc
+                  .font(fonts.bold).fontSize(8).fillColor('#475569')
+                  .text(`${clinicalText(row.label)} : `, x + j * colW, currentY, { width: colW - 8, continued: true })
+                  .font(fonts.regular).fillColor('#1E293B')
+                  .text(clinicalText(row.value));
+                bottom = Math.max(bottom, doc.y);
+              });
+              currentY = bottom + 1;
+            }
+            if (block.flags.length) {
+              const danger = block.flags.some((f) => f.level === 'danger');
+              doc
+                .font(fonts.bold).fontSize(8).fillColor(danger ? '#B91C1C' : '#B45309')
+                .text(`Alertes : ${block.flags.map((f) => clinicalText(f.label)).join(' ; ')}`, x, currentY + 1, { width: w });
+              currentY = doc.y;
+            }
+            currentY += 8;
+          }
+          currentY += 2;
         }
 
         // ── 7. PLAN & SUIVI (From Note Form) ──────────────────────────────────

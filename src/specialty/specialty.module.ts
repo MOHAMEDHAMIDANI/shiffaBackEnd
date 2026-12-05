@@ -1,24 +1,22 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { SpecialtyController } from './specialty.controller';
-import { SpecialtyRegistryService } from './specialty-registry.service';
+import { SpecialtyCatalogService } from './catalog/specialty-catalog.service';
 import { DentalModule } from './dental/dental.module';
+import { SpecialtyRecordsModule } from './records/specialty-records.module';
 
 /**
- * Master specialty module.
+ * Specialty catalog + specialty clinical modules (dental today; the shared
+ * specialty-record engine and the other specialties come next).
  *
- * Imports all specialty sub-modules (dental, cardiology, etc.).
- * When adding a new specialty, import its module here.
- *
- * The SpecialtyRegistryService is exported so other modules
- * (e.g. doctor, visit) can check if a specialty has a dedicated page.
+ * Global so any module can inject SpecialtyCatalogService; plain code can
+ * also import the pure helpers (resolveSpecialty, specialtyLabel…) directly.
  */
+@Global()
 @Module({
-  imports: [
-    DentalModule,
-    // Future: CardioModule, NeurologyModule, etc.
-  ],
+  imports: [DentalModule, SpecialtyRecordsModule],
   controllers: [SpecialtyController],
-  providers: [SpecialtyRegistryService],
-  exports: [SpecialtyRegistryService],
+  providers: [SpecialtyCatalogService],
+  // SpecialtyRecordsModule re-exported: the visit report PDF prints the visit's records.
+  exports: [SpecialtyCatalogService, SpecialtyRecordsModule],
 })
 export class SpecialtyModule {}

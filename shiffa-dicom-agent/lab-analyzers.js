@@ -72,9 +72,17 @@ function hl7Ack(controlId) {
 }
 
 /**
- * @param getAuth () => ({ clinicId, webhookSecret }) of the paired gateway, or null.
+ * @param getAuths () => [{ clinicId, webhookSecret }] of every facility the gateway serves
+ *                 (getAuth: the single facility of a v2 agent).
+ * @param getApiUrl () => the Shiffa server the gateway is connected to (apiUrl: fixed fallback).
  */
-function startAnalyzers({ db, log, apiUrl, dataDir, getAuth }) {
+function startAnalyzers({ db, log, apiUrl, getApiUrl, dataDir, getAuth, getAuths }) {
+  const api = () => ((getApiUrl && getApiUrl()) || apiUrl || '').replace(/\/$/, '');
+  const auths = () => {
+    const list = getAuths ? getAuths() : getAuth ? [getAuth()] : [];
+    return (list || []).filter((a) => a && a.clinicId && a.webhookSecret);
+  };
+  const authFor = (clinicId) => auths().find((a) => a.clinicId === clinicId) || null;
   db.exec(`CREATE TABLE IF NOT EXISTS lab_results_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT, analyzer TEXT NOT NULL, payload TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0, createdAt TEXT DEFAULT (datetime('now')))`);
@@ -95,21 +103,27 @@ function startAnalyzers({ db, log, apiUrl, dataDir, getAuth }) {
     }
   }
 
+  /** Analyzers declared in Shiffa, per facility. null for a facility = not refreshed (offline). */
   async function apiAnalyzers() {
-    const auth = getAuth && getAuth();
-    if (!auth || !auth.clinicId || !auth.webhookSecret) return null; // not paired yet
-    try {
-      const { data } = await axios.get(`${apiUrl}/lab-instrument/gateway/instruments`, {
-        headers: { 'x-clinic-id': auth.clinicId, 'x-agent-secret': auth.webhookSecret },
-        timeout: 15_000,
-      });
-      return (data || [])
-        .filter((a) => a.port)
-        .map((a) => ({ id: `api:${a.id}`, name: a.name, protocol: a.protocol, port: Number(a.port) }));
-    } catch (e) {
-      log('WARN', `[lab] analyzer list not refreshed: ${(e.response && e.response.status) || e.message}`);
-      return null; // keep the current listeners while offline
+    const out = new Map();
+    for (const auth of auths()) {
+      try {
+        const { data } = await axios.get(`${api()}/lab-instrument/gateway/instruments`, {
+          headers: { 'x-clinic-id': auth.clinicId, 'x-agent-secret': auth.webhookSecret },
+          timeout: 15_000,
+        });
+        out.set(
+          auth.clinicId,
+          (data || [])
+            .filter((a) => a.port)
+            .map((a) => ({ id: `api:${a.id}`, clinicId: auth.clinicId, name: a.name, protocol: a.protocol, port: Number(a.port) })),
+        );
+      } catch (e) {
+        log('WARN', `[lab] analyzer list not refreshed: ${(e.response && e.response.status) || e.message}`);
+        out.set(auth.clinicId, null); // keep this facility's listeners while offline
+      }
     }
+    return out;
   }
 
   async function send(analyzerId, results) {
@@ -127,14 +141,15 @@ function startAnalyzers({ db, log, apiUrl, dataDir, getAuth }) {
       for (const r of rows) {
         const l = listeners.get(r.analyzer);
         const def = l && l.def;
-        const auth = getAuth && getAuth();
+        // the facility that declared this analyzer (results are never sent to another one)
+        const auth = def && def.clinicId ? authFor(def.clinicId) : auths().length === 1 ? auths()[0] : null;
         let url;
         let headers;
         if (def && def.key) {
-          url = `${apiUrl}/lab-instrument/results`;
+          url = `${api()}/lab-instrument/results`;
           headers = { 'x-lab-instrument-key': def.key };
-        } else if (r.analyzer.startsWith('api:') && auth && auth.clinicId) {
-          url = `${apiUrl}/lab-instrument/gateway/${r.analyzer.slice(4)}/results`;
+        } else if (r.analyzer.startsWith('api:') && auth) {
+          url = `${api()}/lab-instrument/gateway/${r.analyzer.slice(4)}/results`;
           headers = { 'x-clinic-id': auth.clinicId, 'x-agent-secret': auth.webhookSecret };
         } else {
           db.prepare(`DELETE FROM lab_results_queue WHERE id = ?`).run(r.id);
@@ -234,11 +249,14 @@ function startAnalyzers({ db, log, apiUrl, dataDir, getAuth }) {
     }
   }
 
-  let lastApi = [];
+  /** clinicId -> analyzers last read from Shiffa (facilities no longer served are dropped). */
+  let lastApi = new Map();
   async function refresh() {
     const fromApi = await apiAnalyzers();
-    if (fromApi) lastApi = fromApi;
-    reconcile([...lastApi, ...fileAnalyzers()]);
+    const next = new Map();
+    for (const [clinicId, list] of fromApi) next.set(clinicId, list || lastApi.get(clinicId) || []);
+    lastApi = next;
+    reconcile([...[...lastApi.values()].flat(), ...fileAnalyzers()]);
   }
 
   refresh().catch((e) => log('ERROR', `[lab] ${e.message}`));

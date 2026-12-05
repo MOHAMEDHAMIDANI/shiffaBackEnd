@@ -13,6 +13,7 @@ import { PharmacySupplierEntity } from './entity/supplier.entity';
 import { PurchaseOrderEntity, PurchaseOrderItemEntity, PurchaseOrderStatus } from './entity/purchase-order.entity';
 import { documentTotals, lineTotals, suggestedQuantity } from './purchasing-math';
 import { PurchaseOrderQueryDto, SavePurchaseOrderDto, SendPurchaseOrderDto } from './dto/purchasing.dto';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const EDITABLE = [PurchaseOrderStatus.DRAFT];
 const OPEN = [PurchaseOrderStatus.SENT, PurchaseOrderStatus.PARTIALLY_RECEIVED];
@@ -252,7 +253,7 @@ export class PurchaseOrdersService {
       [clinicId, order.branchId],
     );
 
-    const doc = new PDFDocument({ size: 'A4', margin: 40 });
+    const doc = embedFonts(new PDFDocument({ size: 'A4', margin: 40 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

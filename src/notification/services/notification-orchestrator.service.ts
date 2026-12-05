@@ -129,7 +129,7 @@ export class NotificationOrchestrator {
 
       // Send job to pg-boss queue
       await this.boss.send('notification-delivery', jobData, {
-        priority: event.priority === notification_priority.HIGH ? 10 : 1,
+        priority: event.priority === notification_priority.URGENT ? 20 : event.priority === notification_priority.HIGH ? 10 : 1,
         retryLimit: 3,
         retryDelay: 300,
       });

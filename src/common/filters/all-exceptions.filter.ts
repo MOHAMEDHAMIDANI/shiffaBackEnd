@@ -107,7 +107,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (validationErrors?.length) {
         // Print each field + its constraint messages on its own line
         const detail = validationErrors
-          .map((e) => `  • ${e.field}: ${e.errors.join(', ')}`)
+          .map((e: any) => `  • ${e?.field}: ${Array.isArray(e?.errors) ? e.errors.join(', ') : (e?.message ?? JSON.stringify(e))}`)
           .join('\n');
         this.logger.warn(
           `${request.method} ${request.url} ${status} - "${message}"\n${detail}`,

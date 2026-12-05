@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as PDFDocument from 'pdfkit';
 import * as bwipjs from 'bwip-js';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const MM = 72 / 25.4;
 const ascii = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -31,7 +32,7 @@ export class BookletPdfService {
   async coverSticker(token: string, name: string): Promise<Buffer> {
     const w = 50 * MM;
     const h = 30 * MM;
-    const doc = new PDFDocument({ size: [w, h], margin: 0 });
+    const doc = embedFonts(new PDFDocument({ size: [w, h], margin: 0 }));
     const out = done(doc);
     const code = await qr(`${this.frontend()}/carnet/${token}`);
     doc.image(code, 2 * MM, 2 * MM, { width: 26 * MM });
@@ -49,7 +50,7 @@ export class BookletPdfService {
   ): Promise<Buffer> {
     const w = 70 * MM;
     const h = 35 * MM;
-    const doc = new PDFDocument({ size: [w, h], margin: 0 });
+    const doc = embedFonts(new PDFDocument({ size: [w, h], margin: 0 }));
     const out = done(doc);
     const code = await qr(`${this.frontend()}/carnet/${coverToken}`);
     doc.image(code, w - 24 * MM, 2 * MM, { width: 22 * MM });
@@ -77,7 +78,7 @@ export class BookletPdfService {
 
   /** A4 summary of the booklet (vaccinations, allergies, history, screenings). */
   async summary(s: any): Promise<Buffer> {
-    const doc = new PDFDocument({ size: 'A4', margin: 40 });
+    const doc = embedFonts(new PDFDocument({ size: 'A4', margin: 40 }));
     const out = done(doc);
     const W = doc.page.width - 80;
     const title = (t: string) => {

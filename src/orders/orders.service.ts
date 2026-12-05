@@ -563,6 +563,30 @@ export class OrdersService implements OnModuleInit {
         });
       }
     }
+    // Where it is done and whether a signed report exists (patient "My exams" results tab).
+    const ids = orders.filter((o) => o.type === ancillary_order_type.RADIOLOGY || o.type === ancillary_order_type.LAB).map((o) => o.id);
+    if (ids.length) {
+      const rows: Array<{ id: string; place: string | null; report_status: string | null; finalized_at: Date | null; external: number }> =
+        await this.orderRepo.query(
+          `SELECT o.id, dc.name AS place,
+                  rr.report_status AS report_status, rr.finalized_at,
+                  (SELECT count(*)::int FROM external_result_submission s WHERE s.order_id = o.id) AS external
+             FROM ancillary_order o
+             LEFT JOIN clinic dc ON dc.id = o.destination_clinic_id
+             LEFT JOIN radiology_result rr ON rr.order_id = o.id AND rr.parent_result_id IS NULL
+            WHERE o.id = ANY($1::uuid[])`,
+          [ids],
+        );
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      for (const o of orders) {
+        const r = byId.get(o.id);
+        if (!r) continue;
+        o['destinationName'] = r.place;
+        o['reportStatus'] = r.report_status;
+        o['reportFinalizedAt'] = r.finalized_at;
+        o['externalResults'] = r.external;
+      }
+    }
     return orders;
   }
 

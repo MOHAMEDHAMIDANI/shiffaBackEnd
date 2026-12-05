@@ -93,6 +93,10 @@ export class DoctorBranchAssociationEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  /** Overrides the branch's booking mode for this doctor (null = follow the branch). */
+  @Column({ type: 'varchar', length: 12, name: 'booking_mode', nullable: true })
+  bookingMode: 'APPOINTMENTS' | 'QUEUE' | 'BOTH' | null;
+
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
 

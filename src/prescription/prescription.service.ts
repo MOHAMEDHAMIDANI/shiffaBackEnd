@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import {
@@ -1074,7 +1075,7 @@ export class PrescriptionService {
       fullName: prescription.doctor?.user
         ? `${prescription.doctor.user.lastName} ${prescription.doctor.user.firstName}`
         : 'Dr.',
-      specialty: prescription.doctor?.specialization ?? '',
+      specialty: specialtyPractitioner(prescription.doctor?.specialization),
       cnomNumber:
         (prescription.doctor as any)?.registrationNumber ||
         (prescription.doctor as any)?.cnom ||

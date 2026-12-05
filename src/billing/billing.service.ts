@@ -5,7 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Like, Repository } from 'typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InvoiceEntity } from './entity/invoice.entity';
 import { InvoiceItemEntity } from './entity/invoice_item.entity';
@@ -35,7 +35,19 @@ import {
   CreateCorporateAccountDto,
   CreateRefundDto,
   ApproveRefundDto,
+  UpdatePriceListDto,
+  CollectDto,
+  PaymentLineDto,
 } from './dto/billing.dto';
+import { actByCode, normalizeActName } from './acts-catalog/acts-catalog';
+
+/** Money is compared in cents: 0.1 + 0.2 never makes an invoice "unpaid". */
+export const cents = (n: number | string | null | undefined) => Math.round(Number(n || 0) * 100);
+
+/** Invoice statuses that can take a payment. */
+const PAYABLE = [invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID, invoice_status.OVERDUE];
+/** Payment statuses whose amount counts as received (refunds are subtracted separately). */
+const RECEIVED = [payment_status.COMPLETED, payment_status.REFUNDED, payment_status.PARTIALLY_REFUNDED];
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   NotificationChannel,
@@ -44,6 +56,7 @@ import {
 import { StorageService } from 'src/storage/storage.service';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 
 @Injectable()
 export class BillingService {
@@ -100,6 +113,9 @@ export class BillingService {
         insuranceCoverage: 0,
         totalAmount: 0,
         paidAmount: 0,
+        taxType: TaxType.EXEMPT,
+        taxRate: 0,
+        isTaxExempt: true,
         doctorId: visit.doctorId,
         createdById: visit.updatedById,
         updatedById: visit.updatedById,
@@ -229,43 +245,34 @@ export class BillingService {
 
   // ─── Invoice CRUD ──────────────────────────────────────────────────────────
 
-  async generateInvoiceNumber(clinicId: string): Promise<string> {
+  /**
+   * Next number of the facility's yearly sequence, inside the caller's transaction: the
+   * sequence row stays locked until commit, so two invoices finalized at the same moment
+   * never get the same number, and a rolled-back finalize gives its number back.
+   */
+  async nextInvoiceNumber(m: EntityManager, clinicId: string): Promise<string> {
     const year = new Date().getFullYear();
-    let sequence = await this.sequenceRepo.findOne({
-      where: { clinicId, year },
-    });
-
-    if (!sequence) {
-      sequence = this.sequenceRepo.create({
-        clinicId,
-        year,
-        lastSeq: 0,
-        prefix: 'INV',
-      });
+    await m.query(
+      `INSERT INTO billing_invoice_sequence (id, clinic_id, year, last_seq, prefix)
+       VALUES (uuid_generate_v4(), $1, $2, 0, 'INV') ON CONFLICT (clinic_id, year) DO NOTHING`,
+      [clinicId, year],
+    );
+    for (;;) {
+      const res = await m.query(
+        `UPDATE billing_invoice_sequence SET last_seq = last_seq + 1 WHERE clinic_id = $1 AND year = $2 RETURNING last_seq, prefix`,
+        [clinicId, year],
+      );
+      // UPDATE … RETURNING through query() gives [rows, count]
+      const row = Array.isArray(res?.[0]) ? res[0][0] : res?.[0];
+      const number = `${row.prefix}-${year}-${String(row.last_seq).padStart(4, '0')}`;
+      const [taken] = await m.query(`SELECT 1 FROM billing_invoice WHERE clinic_id = $1 AND invoice_number = $2 LIMIT 1`, [clinicId, number]);
+      if (!taken) return number; // numbers given by an older version are skipped
     }
+  }
 
-    let invoiceNumber = '';
-    let exists = true;
-
-    // Safety loop to skip already taken numbers
-    while (exists) {
-      sequence.lastSeq += 1;
-      const seqStr = sequence.lastSeq.toString().padStart(4, '0');
-      invoiceNumber = `${sequence.prefix}-${year}-${seqStr}`;
-
-      // Check if this number is already used in the invoice table for this clinic
-      const existing = await this.invoiceRepo.findOne({
-        where: { clinicId, invoiceNumber },
-        select: ['id'],
-      });
-
-      if (!existing) {
-        exists = false;
-      }
-    }
-
-    await this.sequenceRepo.save(sequence);
-    return invoiceNumber;
+  /** Kept for callers outside a transaction. */
+  async generateInvoiceNumber(clinicId: string): Promise<string> {
+    return this.invoiceRepo.manager.transaction((m) => this.nextInvoiceNumber(m, clinicId));
   }
 
   async createInvoice(
@@ -279,8 +286,9 @@ export class BillingService {
       createdById: userId,
       updatedById: userId,
       status: invoice_status.DRAFT,
-      invoiceNumber:
-        dto.invoiceNumber || (await this.generateInvoiceNumber(clinicId)),
+      // The number is given when the invoice is finalized, so a deleted draft never
+      // leaves a hole in the sequence (an admin may still set one explicitly).
+      invoiceNumber: dto.invoiceNumber || null,
       taxType: dto.taxType || TaxType.VAT,
       taxRate: dto.taxRate ?? (dto.taxType === TaxType.EXEMPT ? 0 : 19),
       isTaxExempt: dto.isTaxExempt || false,
@@ -436,13 +444,16 @@ export class BillingService {
       throw new BadRequestException('Can only add items to DRAFT invoices');
     }
 
-    // Check for existing item to group (by priceListItemId or description)
-    let item = await this.itemRepo.findOne({
-      where: [
-        { invoiceId, priceListItemId: dto.priceListItemId },
-        { invoiceId, description: dto.description },
-      ].filter((w) => w.priceListItemId || w.description),
-    });
+    // Same act again: one line with a bigger quantity. A line tied to its own source
+    // (a dental act, an order) is never merged: each source is billed once, on its own line.
+    let item = dto.sourceId
+      ? null
+      : await this.itemRepo.findOne({
+          where: [
+            ...(dto.priceListItemId ? [{ invoiceId, priceListItemId: dto.priceListItemId, sourceId: IsNull() }] : []),
+            { invoiceId, description: dto.description, sourceId: IsNull() },
+          ],
+        });
 
     if (item) {
       item.quantity = Number(item.quantity) + Number(dto.quantity || 1);
@@ -513,90 +524,178 @@ export class BillingService {
     invoiceId: string,
     userId: string,
   ): Promise<InvoiceEntity> {
-    const invoice = await this.findInvoice(clinicId, invoiceId);
-    if (invoice.status !== invoice_status.DRAFT) {
-      throw new BadRequestException('Only DRAFT invoices can be finalized');
-    }
-    await this.recalculateInvoice(invoice);
-    invoice.status = invoice_status.FINALIZED;
-    invoice.finalizedAt = new Date();
-    invoice.updatedById = userId;
-    const saved = await this.invoiceRepo.save(invoice);
-
-    const payload = {
-      eventName: 'billing.invoice.finalized',
-      invoiceId: saved.id,
-      patientId: saved.patientId,
-      clinicId,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-      context: {
-        invoiceAmount: String(saved.totalAmount),
-      },
-    };
-    this.eventEmitter.emit('billing.invoice.finalized', payload);
+    await this.invoiceRepo.manager.transaction(async (m) => {
+      const invoice = await this.lockInvoice(m, clinicId, invoiceId);
+      if (invoice.status !== invoice_status.DRAFT) throw new BadRequestException('INVOICE_NOT_DRAFT');
+      await this.finalizeLocked(m, invoice, userId);
+    });
+    const saved = await this.findInvoice(clinicId, invoiceId);
+    this.emitFinalized(saved);
     return saved;
   }
 
+  /** Totals, number, status: the draft becomes a real invoice (caller holds the row lock). */
+  private async finalizeLocked(m: EntityManager, invoice: InvoiceEntity, userId: string) {
+    const items = await m.find(InvoiceItemEntity, { where: { invoiceId: invoice.id } });
+    if (!items.length) throw new BadRequestException('INVOICE_EMPTY');
+    this.computeTotals(invoice, items);
+    if (!invoice.invoiceNumber) invoice.invoiceNumber = await this.nextInvoiceNumber(m, invoice.clinicId);
+    invoice.status = invoice_status.FINALIZED;
+    invoice.finalizedAt = new Date();
+    invoice.updatedById = userId;
+    await m.save(InvoiceEntity, invoice);
+  }
+
+  private emitFinalized(saved: InvoiceEntity) {
+    this.eventEmitter.emit('billing.invoice.finalized', {
+      eventName: 'billing.invoice.finalized',
+      invoiceId: saved.id,
+      patientId: saved.patientId,
+      clinicId: saved.clinicId,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+      context: { invoiceAmount: String(saved.totalAmount) },
+    });
+  }
+
+  /** The invoice row, locked until the transaction ends (no relations: FOR UPDATE). */
+  private async lockInvoice(m: EntityManager, clinicId: string, id: string): Promise<InvoiceEntity> {
+    if (!clinicId) throw new BadRequestException('Facility is required');
+    const invoice = await m.getRepository(InvoiceEntity).findOne({ where: { id, clinicId }, lock: { mode: 'pessimistic_write' } });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    return invoice;
+  }
+
+  /**
+   * paidAmount and status from the payments themselves (received − refunded), never by
+   * adding to the previous value: it cannot drift, whatever happened before.
+   */
+  private async settle(m: EntityManager, invoice: InvoiceEntity, userId?: string) {
+    const [p] = await m.query(
+      `SELECT COALESCE(SUM(amount), 0) AS received FROM billing_payment WHERE invoice_id = $1 AND status = ANY($2)`,
+      [invoice.id, RECEIVED],
+    );
+    const [r] = await m.query(
+      `SELECT COALESCE(SUM(amount), 0) AS refunded FROM billing_refund WHERE invoice_id = $1 AND status = 'COMPLETED'`,
+      [invoice.id],
+    );
+    const paid = Math.max(0, cents(p?.received) - cents(r?.refunded));
+    invoice.paidAmount = paid / 100;
+    if (![invoice_status.DRAFT, invoice_status.CANCELLED].includes(invoice.status)) {
+      const total = cents(invoice.totalAmount);
+      if (paid > 0 && paid >= total) invoice.status = invoice_status.PAID;
+      else if (paid > 0) invoice.status = invoice_status.PARTIALLY_PAID;
+      else if (cents(r?.refunded) > 0) invoice.status = invoice_status.REFUNDED;
+      else invoice.status = invoice.dueDate && new Date(invoice.dueDate) < new Date() ? invoice_status.OVERDUE : invoice_status.FINALIZED;
+    }
+    invoice.pdfUrl = null; // legacy stored copy is stale
+    if (userId) invoice.updatedById = userId;
+    await m.save(InvoiceEntity, invoice);
+  }
+
+  /** One payment on a finalized invoice (lab / imaging desks, older screens). */
   async recordPayment(
     clinicId: string,
     invoiceId: string,
     userId: string,
     dto: RecordPaymentDto,
   ): Promise<BillingPaymentEntity> {
-    const invoice = await this.findInvoice(clinicId, invoiceId);
-    if (
-      // An overdue invoice can still be paid.
-      ![invoice_status.FINALIZED, invoice_status.PARTIALLY_PAID, invoice_status.OVERDUE].includes(
-        invoice.status,
-      )
-    ) {
-      throw new BadRequestException(
-        'Invoice must be FINALIZED or PARTIALLY_PAID to record payment',
-      );
-    }
-
-    const payment = this.paymentRepo.create({
-      invoiceId,
-      amount: dto.amount,
-      method: dto.method ?? payment_method.CASH,
-      status: payment_status.COMPLETED,
-      reference: dto.reference,
-      notes: dto.notes,
-      createdById: userId,
+    const res = await this.collect(clinicId, invoiceId, userId, {
+      payments: [{ amount: dto.amount, method: dto.method, reference: dto.reference, notes: dto.notes, cashReceived: (dto as any).cashReceived }],
+      clientKey: (dto as any).clientKey,
+      finalize: false,
     });
-    await this.paymentRepo.save(payment);
+    return res.payments[0];
+  }
 
-    invoice.paidAmount = Number(invoice.paidAmount) + Number(dto.amount);
-    if (invoice.paidAmount >= invoice.totalAmount) {
-      invoice.status = invoice_status.PAID;
-    } else {
-      invoice.status = invoice_status.PARTIALLY_PAID;
-    }
-
-    if (invoice.pdfUrl) {
-      try {
-        await this.deleteInvoicePdf(invoice.pdfUrl);
-      } catch (err) {
-        this.logger.warn(`Failed to delete old PDF: ${err.message}`);
+  /**
+   * Encaisser: (finalize the draft if asked, giving it its number) then record one or more
+   * payments (cash + card…), all or nothing, under a lock on the invoice. More than what is
+   * due is refused. The same clientKey sent twice records nothing the second time.
+   */
+  async collect(
+    clinicId: string,
+    invoiceId: string,
+    userId: string,
+    dto: CollectDto & { finalize?: boolean },
+  ): Promise<{ invoice: InvoiceEntity; payments: BillingPaymentEntity[]; finalized: boolean }> {
+    const lines: PaymentLineDto[] = (dto.payments ?? []).filter((l) => cents(l.amount) > 0);
+    if (!lines.length) throw new BadRequestException('AMOUNT_REQUIRED');
+    let finalized = false;
+    let repeat = false;
+    const payments = await this.invoiceRepo.manager.transaction(async (m) => {
+      const invoice = await this.lockInvoice(m, clinicId, invoiceId);
+      if (dto.clientKey) {
+        const done = await m.find(BillingPaymentEntity, { where: { invoiceId, clientKey: Like(`${dto.clientKey}#%`) } });
+        if (done.length) { repeat = true; return done; }
+      }
+      if (invoice.status === invoice_status.DRAFT && dto.finalize !== false) {
+        await this.finalizeLocked(m, invoice, userId);
+        finalized = true;
+      }
+      if (!PAYABLE.includes(invoice.status)) throw new BadRequestException('INVOICE_NOT_PAYABLE');
+      const due = cents(invoice.totalAmount) - cents(invoice.paidAmount);
+      const sum = lines.reduce((s, l) => s + cents(l.amount), 0);
+      if (sum > due) throw new BadRequestException('AMOUNT_EXCEEDS_DUE');
+      const out: BillingPaymentEntity[] = [];
+      for (const [i, l] of lines.entries()) {
+        const method = l.method ?? payment_method.CASH;
+        const cash = method === payment_method.CASH && l.cashReceived != null && cents(l.cashReceived) >= cents(l.amount) ? Number(l.cashReceived) : null;
+        out.push(await m.save(BillingPaymentEntity, m.create(BillingPaymentEntity, {
+          invoiceId,
+          amount: cents(l.amount) / 100,
+          method,
+          status: payment_status.COMPLETED,
+          reference: l.reference?.trim() || null,
+          notes: l.notes?.trim() || null,
+          cashReceived: cash,
+          clientKey: dto.clientKey ? `${dto.clientKey}#${i}` : null,
+          createdById: userId,
+        })));
+      }
+      await this.settle(m, invoice, userId);
+      return out;
+    });
+    const invoice = await this.findInvoice(clinicId, invoiceId);
+    if (!repeat) {
+      if (finalized) this.emitFinalized(invoice);
+      for (const pay of payments) {
+        this.eventEmitter.emit('billing.payment.confirmed', {
+          eventName: 'billing.payment.confirmed',
+          invoiceId: invoice.id,
+          patientId: invoice.patientId,
+          clinicId,
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          context: { invoiceAmount: String(pay.amount) },
+          data: { paymentId: pay.id },
+        });
       }
     }
-    invoice.pdfUrl = null;
-    invoice.updatedById = userId;
-    await this.invoiceRepo.save(invoice);
+    return { invoice, payments, finalized };
+  }
 
-    const payload = {
-      eventName: 'billing.payment.confirmed',
-      invoiceId: invoice.id,
-      patientId: invoice.patientId,
-      clinicId,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-      context: {
-        invoiceAmount: String(dto.amount),
-      },
-      data: { paymentId: payment.id },
-    };
-    this.eventEmitter.emit('billing.payment.confirmed', payload);
-    return payment;
+  /**
+   * A payment entered by mistake, cancelled the same day: kept (marked CANCELLED, who and
+   * why) for the audit trail, and the invoice is settled again. Later it is a refund.
+   */
+  async cancelPayment(clinicId: string, paymentId: string, userId: string, reason: string) {
+    const why = (reason ?? '').trim();
+    if (!why) throw new BadRequestException('REASON_REQUIRED');
+    await this.invoiceRepo.manager.transaction(async (m) => {
+      const payment = await m.findOne(BillingPaymentEntity, { where: { id: paymentId } });
+      if (!payment) throw new NotFoundException('Payment not found');
+      const invoice = await this.lockInvoice(m, clinicId, payment.invoiceId);
+      const sameDay = new Date(payment.paidAt).toDateString() === new Date().toDateString();
+      const [refund] = await m.query(`SELECT 1 FROM billing_refund WHERE payment_id = $1 AND status <> 'REJECTED' LIMIT 1`, [paymentId]);
+      if (payment.status !== payment_status.COMPLETED || !sameDay || refund) throw new BadRequestException('PAYMENT_NOT_VOIDABLE');
+      payment.status = payment_status.CANCELLED;
+      payment.cancelledAt = new Date();
+      payment.cancelledById = userId;
+      payment.cancelReason = why.slice(0, 300);
+      await m.save(BillingPaymentEntity, payment);
+      await this.settle(m, invoice, userId);
+    });
+    const payment = await this.paymentRepo.findOne({ where: { id: paymentId } });
+    return { payment, invoice: await this.findInvoice(clinicId, payment!.invoiceId) };
   }
 
   async getPayments(
@@ -608,6 +707,111 @@ export class BillingService {
       where: { invoiceId },
       order: { paidAt: 'DESC' },
     });
+  }
+
+  // ─── Cash day (caisse du jour) ─────────────────────────────────────────────
+
+  /**
+   * What came in on a day (Algiers time): payments by method and by cashier, cancelled
+   * payments, refunds, and the invoices finalized that day that are still unpaid.
+   * Computed from the payments themselves: nothing to keep in sync.
+   */
+  async cashDay(clinicId: string, q: { date?: string; branchId?: string; cashierId?: string }) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(q.date ?? '')
+      ? q.date!
+      : new Date(Date.now() + 3600_000).toISOString().slice(0, 10); // today in Algiers (UTC+1)
+    const start = new Date(`${day}T00:00:00+01:00`);
+    const end = new Date(start.getTime() + 86_400_000);
+    const base: any[] = [clinicId, start, end];
+    const branch = q.branchId ? ` AND i.branch_id = $4` : '';
+    if (q.branchId) base.push(q.branchId);
+    const payParams = [...base];
+    let cashier = '';
+    if (q.cashierId) { payParams.push(q.cashierId); cashier = ` AND p.created_by_id = $${payParams.length}`; }
+    const rows: any[] = await this.invoiceRepo.query(
+      `SELECT p.id, p.amount, p.method, p.status, p.reference, p.paid_at AS "paidAt", p.cash_received AS "cashReceived",
+              p.cancel_reason AS "cancelReason", p.created_by_id AS "cashierId",
+              TRIM(CONCAT(u."firstName", ' ', u."lastName")) AS "cashier",
+              i.id AS "invoiceId", i.invoice_number AS "invoiceNumber", i.patient_id AS "patientId", i.patient_name AS "patientName"
+         FROM billing_payment p
+         JOIN billing_invoice i ON i.id = p.invoice_id
+         LEFT JOIN "user" u ON u.id = p.created_by_id
+        WHERE i.clinic_id = $1 AND p.paid_at >= $2 AND p.paid_at < $3${branch}${cashier}
+        ORDER BY p.paid_at`,
+      payParams,
+    );
+    const refunds: any[] = await this.invoiceRepo
+      .query(
+        `SELECT r.id, r.amount, r.reason, r.updated_at AS "at", i.invoice_number AS "invoiceNumber"
+           FROM billing_refund r JOIN billing_invoice i ON i.id = r.invoice_id
+          WHERE i.clinic_id = $1 AND r.status = 'COMPLETED' AND r.updated_at >= $2 AND r.updated_at < $3${branch}`,
+        base,
+      )
+      .catch(() => []);
+    const unpaid: any[] = await this.invoiceRepo.query(
+      `SELECT i.id, i.invoice_number AS "invoiceNumber", i.total_amount AS "total", i.paid_amount AS "paid",
+              i.patient_id AS "patientId", i.patient_name AS "patientName", i.finalized_at AS "finalizedAt",
+              i.status, i.created_at AS "createdAt"
+         FROM billing_invoice i
+        WHERE i.clinic_id = $1${branch} AND i.deleted_at IS NULL
+          AND ((i.status IN ('FINALIZED', 'PARTIALLY_PAID', 'OVERDUE') AND i.finalized_at >= $2 AND i.finalized_at < $3)
+            -- a draft left by the doctor: collecting it finalizes it
+            OR (i.status = 'DRAFT' AND i.total_amount > 0 AND i.created_at >= $2 AND i.created_at < $3))
+        ORDER BY COALESCE(i.finalized_at, i.created_at) DESC`,
+      base,
+    );
+    // patient names are encrypted at rest: read them through the entity
+    const pids = [...new Set([...rows, ...unpaid].map((r) => r.patientId).filter(Boolean))];
+    const names = new Map<string, string>();
+    if (pids.length) {
+      const pats = await this.invoiceRepo.manager
+        .getRepository(PatientEntity)
+        .find({ where: { id: In(pids) }, select: ['id', 'firstName', 'lastName'] });
+      for (const pa of pats) names.set(pa.id, `${pa.firstName ?? ''} ${pa.lastName ?? ''}`.trim());
+    }
+    const who = (r: any) => (r.patientId ? names.get(r.patientId) : null) || r.patientName || '';
+    const payments = rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount),
+      cashReceived: r.cashReceived == null ? null : Number(r.cashReceived),
+      patient: who(r),
+    }));
+    const received = payments.filter((p) => RECEIVED.includes(p.status));
+    const total = (list: { amount: number }[]) => list.reduce((acc, x) => acc + cents(x.amount), 0);
+    const byMethod: Record<string, number> = {};
+    for (const p of received) byMethod[p.method] = (byMethod[p.method] ?? 0) + cents(p.amount);
+    const byCashier = new Map<string, { cashierId: string; cashier: string; count: number; total: number }>();
+    for (const p of received) {
+      const k = p.cashierId ?? '-';
+      const e = byCashier.get(k) ?? { cashierId: k, cashier: p.cashier || '—', count: 0, total: 0 };
+      e.count++;
+      e.total += cents(p.amount);
+      byCashier.set(k, e);
+    }
+    const receivedC = total(received);
+    const refundedC = total(refunds.map((r) => ({ amount: Number(r.amount) })));
+    return {
+      date: day,
+      payments,
+      cancelled: payments.filter((p) => p.status === payment_status.CANCELLED),
+      refunds: refunds.map((r) => ({ ...r, amount: Number(r.amount) })),
+      unpaid: unpaid.map((u) => ({
+        ...u,
+        total: Number(u.total),
+        paid: Number(u.paid),
+        due: (cents(u.total) - cents(u.paid)) / 100,
+        patient: who(u),
+      })),
+      totals: {
+        received: receivedC / 100,
+        refunded: refundedC / 100,
+        net: (receivedC - refundedC) / 100,
+        cash: (byMethod[payment_method.CASH] ?? 0) / 100,
+        count: received.length,
+        byMethod: Object.fromEntries(Object.entries(byMethod).map(([k, v]) => [k, v / 100])),
+      },
+      byCashier: [...byCashier.values()].map((c) => ({ ...c, total: c.total / 100 })),
+    };
   }
 
   // ─── Price List ────────────────────────────────────────────────────────────
@@ -626,10 +830,11 @@ export class BillingService {
     return this.priceListRepo.save(item);
   }
 
+  /** The facility's acts (confirmed and proposed), with who proposed what. */
   async getPriceList(
     clinicId: string,
     branchId?: string,
-  ): Promise<PriceListEntity[]> {
+  ): Promise<(PriceListEntity & { proposedByName?: string | null })[]> {
     const qb = this.priceListRepo
       .createQueryBuilder('pl')
       .where('pl.clinicId = :clinicId', { clinicId })
@@ -638,7 +843,84 @@ export class BillingService {
       qb.andWhere('(pl.branchId = :branchId OR pl.branchId IS NULL)', {
         branchId,
       });
-    return qb.orderBy('pl.serviceName', 'ASC').getMany();
+    const items = await qb.orderBy('pl.serviceName', 'ASC').getMany();
+    const ids = [...new Set(items.map((i) => i.proposedById).filter(Boolean))] as string[];
+    const names = new Map<string, string>();
+    if (ids.length) {
+      const rows = await this.priceListRepo.query(`SELECT id, "firstName" AS "f", "lastName" AS "l" FROM "user" WHERE id = ANY($1::uuid[])`, [ids]).catch(() => []);
+      for (const r of rows) names.set(r.id, `${r.f ?? ''} ${r.l ?? ''}`.trim());
+    }
+    return items.map((i) => Object.assign(i, { proposedByName: i.proposedById ? names.get(i.proposedById) ?? null : null }));
+  }
+
+  async updatePriceListItem(clinicId: string, id: string, userId: string, dto: UpdatePriceListDto): Promise<PriceListEntity> {
+    const item = await this.priceListRepo.findOne({ where: { id, clinicId } });
+    if (!item) throw new NotFoundException('Price list item not found');
+    if (dto.serviceName !== undefined) item.serviceName = dto.serviceName.trim().slice(0, 200);
+    if (dto.serviceCode !== undefined) item.serviceCode = dto.serviceCode?.trim() || null;
+    if (dto.unitPrice !== undefined) item.unitPrice = cents(dto.unitPrice) / 100;
+    if (dto.specialty !== undefined) item.specialty = dto.specialty || null;
+    if (dto.description !== undefined) item.description = dto.description || null;
+    if (dto.isActive !== undefined) item.isActive = dto.isActive;
+    if (dto.confirm) item.status = 'ACTIVE'; // a billing manager confirms a proposed act
+    item.updatedById = userId;
+    return this.priceListRepo.save(item);
+  }
+
+  /**
+   * An act someone needs that is not in the list yet. The same act (code or name, accents and
+   * case ignored) is never created twice: the existing one is returned. A billing manager's
+   * act is confirmed at once; a doctor's is PROPOSED (usable now, confirmed later).
+   */
+  async ensureAct(
+    clinicId: string,
+    userId: string,
+    act: { name: string; price: number; code?: string | null; specialty?: string | null; branchId?: string | null },
+    asManager: boolean,
+  ): Promise<PriceListEntity> {
+    const known = actByCode(act.code);
+    const name = (known?.label.fr ?? act.name ?? '').trim().slice(0, 200);
+    if (!name) throw new BadRequestException('ACT_NAME_REQUIRED');
+    if (!(Number(act.price) >= 0)) throw new BadRequestException('ACT_PRICE_REQUIRED');
+    const list = await this.getPriceList(clinicId, act.branchId ?? undefined);
+    const code = known?.code ?? (act.code?.trim() || null);
+    const same = list.find((i) => (code && i.serviceCode?.toLowerCase() === code.toLowerCase()) || normalizeActName(i.serviceName) === normalizeActName(name));
+    if (same) return same;
+    return this.priceListRepo.save(this.priceListRepo.create({
+      clinicId,
+      branchId: null,
+      serviceName: name,
+      serviceCode: code,
+      unitPrice: cents(act.price) / 100,
+      specialty: act.specialty || null,
+      status: asManager ? 'ACTIVE' : 'PROPOSED',
+      proposedById: asManager ? null : userId,
+      createdById: userId,
+      updatedById: userId,
+    }));
+  }
+
+  /** Change a line (DRAFT only). Price and discount: billing managers only (checked by the caller). */
+  async updateItem(
+    clinicId: string,
+    invoiceId: string,
+    itemId: string,
+    dto: { quantity?: number; unitPrice?: number; discountPct?: number },
+  ): Promise<InvoiceItemEntity> {
+    const invoice = await this.findInvoice(clinicId, invoiceId);
+    if (invoice.status !== invoice_status.DRAFT) throw new BadRequestException('INVOICE_NOT_DRAFT');
+    const item = await this.itemRepo.findOne({ where: { id: itemId, invoiceId } });
+    if (!item) throw new NotFoundException('Invoice item not found');
+    if (dto.quantity !== undefined) {
+      if (!(dto.quantity >= 1 && dto.quantity <= 999)) throw new BadRequestException('Quantity must be between 1 and 999');
+      item.quantity = Math.round(dto.quantity);
+    }
+    if (dto.unitPrice !== undefined) item.unitPrice = cents(dto.unitPrice) / 100;
+    if (dto.discountPct !== undefined) item.discountPct = Math.min(100, Math.max(0, Number(dto.discountPct)));
+    item.total = cents(Number(item.quantity) * Number(item.unitPrice) * (1 - (Number(item.discountPct) || 0) / 100)) / 100;
+    await this.itemRepo.save(item);
+    await this.recalculateInvoice(invoice);
+    return item;
   }
 
   // ─── Insurance & Corporate ─────────────────────────────────────────────────
@@ -679,8 +961,9 @@ export class BillingService {
 
   // ─── Delete Operations ─────────────────────────────────────────────────────
 
+  /** Archived, not deleted: past invoice lines keep pointing to it. */
   async deletePriceListItem(clinicId: string, id: string): Promise<void> {
-    const res = await this.priceListRepo.delete({ id, clinicId });
+    const res = await this.priceListRepo.update({ id, clinicId }, { isActive: false });
     if (!res.affected) throw new NotFoundException('Price list item not found');
   }
 
@@ -747,35 +1030,18 @@ export class BillingService {
       throw new BadRequestException('Refund is not pending');
     }
 
-    const invoice = await this.findInvoice(clinicId, refund.invoiceId);
     const payment = await this.findPayment(clinicId, refund.paymentId);
+    if (cents(refund.amount) > cents(payment.amount)) throw new BadRequestException('REFUND_EXCEEDS_PAYMENT');
 
-    refund.status = refund_status.COMPLETED;
-    refund.approvedById = userId;
-    await this.refundRepo.save(refund);
-
-    // Update payment status
-    payment.status = payment_status.REFUNDED;
-    await this.paymentRepo.save(payment);
-
-    // Recalculate invoice paid amount
-    invoice.paidAmount = Number(invoice.paidAmount) - Number(refund.amount);
-    if (invoice.paidAmount <= 0) {
-      invoice.status = invoice_status.FINALIZED;
-    } else {
-      invoice.status = invoice_status.PARTIALLY_PAID;
-    }
-
-    if (invoice.pdfUrl) {
-      try {
-        await this.deleteInvoicePdf(invoice.pdfUrl);
-      } catch (err) {
-        this.logger.warn(`Failed to delete old PDF: ${err.message}`);
-      }
-    }
-    invoice.pdfUrl = null;
-    await this.invoiceRepo.save(invoice);
-
+    await this.invoiceRepo.manager.transaction(async (m) => {
+      const invoice = await this.lockInvoice(m, clinicId, refund.invoiceId);
+      refund.status = refund_status.COMPLETED;
+      refund.approvedById = userId;
+      await m.save(RefundEntity, refund);
+      payment.status = cents(refund.amount) >= cents(payment.amount) ? payment_status.REFUNDED : payment_status.PARTIALLY_REFUNDED;
+      await m.save(BillingPaymentEntity, payment);
+      await this.settle(m, invoice, userId);
+    });
     return refund;
   }
 
@@ -813,28 +1079,19 @@ export class BillingService {
       where: { invoiceId: invoice.id },
     });
     invoice.items = items; // Update in-memory relation to prevent TypeORM orphan removal on cascade save
-    const subtotal = items.reduce((acc, i) => acc + Number(i.total), 0);
-
-    // Apply Invoice-level Discount
-    const discountFromPct = subtotal * (Number(invoice.discountPct) / 100);
-    const totalAfterDiscount =
-      subtotal - discountFromPct - Number(invoice.discountAmount);
-
-    // Calculate Tax
-    if (invoice.isTaxExempt || invoice.taxType === TaxType.EXEMPT) {
-      invoice.taxAmount = 0;
-    } else {
-      invoice.taxAmount = totalAfterDiscount * (Number(invoice.taxRate) / 100);
-    }
-
-    // Total Amount = (Subtotal - Discounts + Tax) - Insurance Coverage
-    const totalAmount =
-      totalAfterDiscount +
-      Number(invoice.taxAmount) -
-      Number(invoice.insuranceCoverage);
-
-    invoice.subtotal = subtotal;
-    invoice.totalAmount = Math.max(0, totalAmount);
+    this.computeTotals(invoice, items);
     await this.invoiceRepo.save(invoice);
+  }
+
+  /** Subtotal − discounts + tax − insurance coverage, rounded to the cent. */
+  private computeTotals(invoice: InvoiceEntity, items: InvoiceItemEntity[]) {
+    const subtotal = items.reduce((acc, i) => acc + cents(i.total), 0) / 100;
+    const n = (v: unknown) => Number(v) || 0;
+    const totalAfterDiscount = subtotal - subtotal * (n(invoice.discountPct) / 100) - n(invoice.discountAmount);
+    invoice.taxAmount = invoice.isTaxExempt || invoice.taxType === TaxType.EXEMPT
+      ? 0
+      : cents(totalAfterDiscount * (n(invoice.taxRate) / 100)) / 100;
+    invoice.subtotal = subtotal;
+    invoice.totalAmount = Math.max(0, cents(totalAfterDiscount + n(invoice.taxAmount) - n(invoice.insuranceCoverage)) / 100);
   }
 }

@@ -1,11 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
 import {
-  medical_specialty,
   leave_type,
   gender_type,
   employment_type,
   staff_role_type,
 } from '../common/enum/all.enum';
+import { SPECIALTY_KEYS } from '../specialty/catalog/specialties.data';
 import { Public } from '../common/decorators/public.decorator';
 
 @Controller('common')
@@ -13,7 +13,7 @@ export class CommonController {
   @Public()
   @Get('specialties')
   getSpecialties() {
-    return Object.values(medical_specialty);
+    return SPECIALTY_KEYS;
   }
 
   @Public()

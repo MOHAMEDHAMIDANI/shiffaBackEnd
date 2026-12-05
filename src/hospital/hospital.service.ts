@@ -229,7 +229,7 @@ export class HospitalService {
   /** Where a bed is: numbers for display + the clinical service owning its ward. */
   async bedLocation(m: EntityManager | null, bedId: string) {
     const [row] = await (m ?? this.dataSource.manager).query(
-      `SELECT b.bed_number AS "bedNumber", r.room_number AS "roomNumber",
+      `SELECT b."bedNumber" AS "bedNumber", r."roomNumber" AS "roomNumber",
               w.id AS "wardId", w.name AS "wardName", d.id AS "serviceId", d.clinic_id AS "clinicId"
          FROM bed b JOIN room r ON r.id = b.room_id
          JOIN ward w ON w.id = r.ward_id JOIN department d ON d.id = w.department_id
@@ -259,8 +259,22 @@ export class HospitalService {
     }
   }
 
+  /** Live bed board event; the clinic is looked up when the caller does not give it (SSE filters on it). */
   emitBed(event: string, bedId: string, status: bed_status, extra: Record<string, any> = {}) {
-    this.eventEmitter.emit(event, { eventName: event, bedId, status, ...extra });
+    if (extra.clinicId || typeof (this.dataSource as any)?.query !== 'function') {
+      this.eventEmitter.emit(event, { eventName: event, bedId, status, ...extra });
+      return;
+    }
+    this.dataSource
+      .query(
+        `SELECT d.clinic_id, d.branch_id FROM bed b JOIN room r ON r.id = b.room_id JOIN ward w ON w.id = r.ward_id
+           JOIN department d ON d.id = w.department_id WHERE b.id = $1`,
+        [bedId],
+      )
+      .then(([row]: any[]) =>
+        this.eventEmitter.emit(event, { eventName: event, bedId, status, clinicId: row?.clinic_id, branchId: row?.branch_id, ...extra }),
+      )
+      .catch(() => undefined);
   }
 
   /**
@@ -295,6 +309,26 @@ export class HospitalService {
     await this.cancelBedTasks(saved.id);
     this.emitBed('inpatient.bed.discharged', saved.bedId, bed_status.CLEANING);
     return saved;
+  }
+
+  /** Throws when the bed cannot take a patient now (quick admit checks before creating the patient). */
+  async assertBedFree(bedId: string): Promise<void> {
+    const [row] = await this.dataSource.query(
+      `SELECT b.status, b."isActive",
+              EXISTS (SELECT 1 FROM bed_assignment a WHERE a.bed_id = b.id AND a.discharge_date IS NULL) AS taken
+         FROM bed b WHERE b.id = $1`,
+      [bedId],
+    );
+    if (!row || !row.isActive) throw new NotFoundException({ code: 'BED_NOT_FOUND', message: 'Bed not found' });
+    if (row.taken) throw new ConflictException({ code: 'BED_OCCUPIED', message: 'This bed is already taken' });
+    if (row.status !== bed_status.AVAILABLE && row.status !== bed_status.RESERVED) {
+      throw new ConflictException({ code: 'BED_NOT_AVAILABLE', message: 'This bed is not available (cleaning / maintenance)' });
+    }
+  }
+
+  /** Patient record created for an admission — same path as patient management. */
+  createPatientForAdmission(dto: any, actorUserId?: string) {
+    return this.patientService.createClinicPatient(dto, actorUserId);
   }
 
   // ─── Bed Assignment with Inline Patient Creation ────────
@@ -387,6 +421,93 @@ export class HospitalService {
     return qb.getMany();
   }
 
+  // ─── Unit census (bed management list) ───────────────────
+
+  /**
+   * One row per bed (service → ward → room → bed) with its current stay: patient, days in,
+   * attending doctor, reason, open / overdue tasks. Feeds the census list and the board.
+   */
+  async getCensus(clinicId: string, branchId?: string) {
+    const depts = await this.getFullHierarchy(clinicId, branchId, false);
+    const beds: any[] = [];
+    for (const d of depts) {
+      for (const w of d.wards ?? []) {
+        for (const r of w.rooms ?? []) {
+          for (const b of r.beds ?? []) {
+            beds.push({ service: d, ward: w, room: r, bed: b, stay: (b as any).activeAssignment ?? null });
+          }
+        }
+      }
+    }
+    const assignmentIds = beds.map((x) => x.stay?.id).filter(Boolean);
+    const admissionIds = beds.map((x) => x.stay?.admissionId).filter(Boolean);
+    const [tasks, admissions] = await Promise.all([
+      assignmentIds.length
+        ? this.dataSource.query(
+            `SELECT bed_assignment_id AS id,
+                    COUNT(*) FILTER (WHERE status IN ('PENDING','ASSIGNED','IN_PROGRESS','ESCALATED','OVERDUE'))::int AS open,
+                    COUNT(*) FILTER (WHERE status IN ('OVERDUE','ESCALATED')
+                                     OR (status IN ('PENDING','ASSIGNED') AND scheduled_time < now()))::int AS overdue
+               FROM service_request WHERE bed_assignment_id = ANY($1::uuid[]) GROUP BY bed_assignment_id`,
+            [assignmentIds],
+          )
+        : [],
+      admissionIds.length
+        ? this.dataSource.query(
+            `SELECT a.id, a.doctor_id, NULLIF(TRIM(CONCAT(u."firstName", ' ', u."lastName")), '') AS doctor_name
+               FROM inpatient_admission a LEFT JOIN doctor d ON d.id = a.doctor_id LEFT JOIN "user" u ON u.id = d.user_id
+              WHERE a.id = ANY($1::uuid[])`,
+            [admissionIds],
+          )
+        : [],
+    ]);
+    const taskBy = new Map<string, any>(tasks.map((t: any) => [t.id, t]));
+    const admBy = new Map<string, any>(admissions.map((a: any) => [a.id, a]));
+    const day = 24 * 3600 * 1000;
+    return {
+      services: depts.map((d) => ({
+        id: d.id,
+        name: d.name,
+        type: d.type,
+        wards: (d.wards ?? []).map((w) => ({ id: w.id, name: w.name, floor: (w as any).floor ?? null })),
+      })),
+      rows: beds.map(({ service, ward, room, bed, stay }) => {
+        const p: any = stay?.patient;
+        const adm = stay?.admissionId ? admBy.get(stay.admissionId) : null;
+        const t = stay ? taskBy.get(stay.id) : null;
+        return {
+          serviceId: service.id,
+          serviceName: service.name,
+          wardId: ward.id,
+          wardName: ward.name,
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          roomType: room.roomType ?? null,
+          bedId: bed.id,
+          bedNumber: bed.bedNumber,
+          bedStatus: bed.status,
+          equipment: { oxygen: !!(bed as any).hasOxygen, monitor: !!(bed as any).hasMonitor, electric: !!(bed as any).isElectric },
+          stay: stay
+            ? {
+                assignmentId: stay.id,
+                admissionId: stay.admissionId ?? null,
+                since: stay.admissionDate,
+                days: Math.max(0, Math.floor((Date.now() - new Date(stay.admissionDate).getTime()) / day)),
+                reason: stay.reason ?? null,
+                patient: p
+                  ? { id: p.id, firstName: p.firstName, lastName: p.lastName, dateOfBirth: p.dateOfBirth ?? null, gender: p.gender ?? null }
+                  : null,
+                doctorId: adm?.doctor_id ?? null,
+                doctorName: adm?.doctor_name ?? null,
+                openTasks: t?.open ?? 0,
+                overdueTasks: t?.overdue ?? 0,
+              }
+            : null,
+        };
+      }),
+    };
+  }
+
   // ─── Full Hierarchy ──────────────────────────────────────
 
   async getFullHierarchy(
@@ -394,13 +515,13 @@ export class HospitalService {
     branchId?: string,
     includeArchived: boolean = false,
   ): Promise<DepartmentEntity[]> {
-    const where: any = { clinicId };
+    const base: any = { clinicId };
     if (!includeArchived) {
-      where.isActive = true;
+      base.isActive = true;
     }
-    if (branchId) {
-      where.branchId = branchId;
-    }
+    // A service with no branch belongs to the whole hospital: shown on every branch's board
+    // (services are created hospital-wide on Clinic/Services).
+    const where: any = branchId ? [{ ...base, branchId }, { ...base, branchId: IsNull() }] : base;
 
     return this.deptRepo
       .find({
@@ -459,30 +580,50 @@ export class HospitalService {
     await this.deptRepo.update(id, { isActive: false });
   }
 
-  async deleteWard(id: string): Promise<void> {
-    const ward = await this.wardRepo.findOne({
-      where: { id },
-      relations: ['rooms'],
-    });
-    if (!ward) throw new NotFoundException(`Ward ${id} not found`);
-    const hasActiveRooms = ward.rooms?.some((r) => r.isActive);
-    if (hasActiveRooms) {
-      throw new ConflictException('Cannot archive ward with active rooms');
-    }
-    await this.wardRepo.update(id, { isActive: false });
+  /**
+   * Beds still holding a patient (occupied / reserved, or an open bed assignment) among the
+   * given beds — a ward or room can't be archived while someone lies there.
+   */
+  private async bedsWithPatients(bedIds: string[]): Promise<number> {
+    if (!bedIds.length) return 0;
+    const [row] = await this.dataSource.query(
+      `SELECT count(*)::int AS n FROM bed b
+        WHERE b.id = ANY($1::uuid[]) AND b."isActive" = true
+          AND (b.status::text IN ('OCCUPIED', 'RESERVED')
+               OR EXISTS (SELECT 1 FROM bed_assignment ba WHERE ba.bed_id = b.id AND ba.discharge_date IS NULL))`,
+      [bedIds],
+    );
+    return Number(row?.n ?? 0);
   }
 
-  async deleteRoom(id: string): Promise<void> {
-    const room = await this.roomRepo.findOne({
-      where: { id },
-      relations: ['beds'],
-    });
-    if (!room) throw new NotFoundException(`Room ${id} not found`);
-    const hasActiveBeds = room.beds?.some((b) => b.isActive);
-    if (hasActiveBeds) {
-      throw new ConflictException('Cannot archive room with active beds');
+  /** Archive a ward with its rooms and free beds (refused while a patient is in one of them). */
+  async deleteWard(id: string): Promise<void> {
+    const ward = await this.wardRepo.findOne({ where: { id }, relations: ['rooms', 'rooms.beds'] });
+    if (!ward) throw new NotFoundException(`Ward ${id} not found`);
+    const rooms = ward.rooms ?? [];
+    const bedIds = rooms.flatMap((r) => (r.beds ?? []).map((b) => b.id));
+    if (await this.bedsWithPatients(bedIds)) {
+      throw new ConflictException({ code: 'WARD_HAS_PATIENTS', message: 'A patient is still in a bed of this ward' });
     }
-    await this.roomRepo.update(id, { isActive: false });
+    await this.dataSource.transaction(async (m) => {
+      if (bedIds.length) await m.getRepository(BedEntity).update(bedIds, { isActive: false });
+      if (rooms.length) await m.getRepository(RoomEntity).update(rooms.map((r) => r.id), { isActive: false });
+      await m.getRepository(WardEntity).update(id, { isActive: false });
+    });
+  }
+
+  /** Archive a room with its free beds (refused while a patient is in one of them). */
+  async deleteRoom(id: string): Promise<void> {
+    const room = await this.roomRepo.findOne({ where: { id }, relations: ['beds'] });
+    if (!room) throw new NotFoundException(`Room ${id} not found`);
+    const bedIds = (room.beds ?? []).map((b) => b.id);
+    if (await this.bedsWithPatients(bedIds)) {
+      throw new ConflictException({ code: 'ROOM_HAS_PATIENTS', message: 'A patient is still in a bed of this room' });
+    }
+    await this.dataSource.transaction(async (m) => {
+      if (bedIds.length) await m.getRepository(BedEntity).update(bedIds, { isActive: false });
+      await m.getRepository(RoomEntity).update(id, { isActive: false });
+    });
   }
 
   async deleteBed(id: string): Promise<void> {

@@ -66,6 +66,14 @@ export class ClinicMedicationStockEntity {
   @Column({ type: 'int', default: 0 })
   threshold: number;
 
+  /** Stock location (null = the branch's main store) */
+  @Column({ type: 'uuid', name: 'location_id', nullable: true })
+  locationId: string | null;
+
+  /** Quantity to order when below the threshold (null = suggest from the threshold) */
+  @Column({ type: 'int', name: 'reorder_qty', nullable: true })
+  reorderQty: number | null;
+
   @Column({ type: 'enum', enum: stock_status, default: stock_status.IN_STOCK })
   status: stock_status;
 

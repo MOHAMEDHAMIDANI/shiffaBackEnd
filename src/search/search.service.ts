@@ -1,3 +1,8 @@
+import {
+  matchSpecialtyKeys,
+  resolveSpecialty,
+  specialtyStoredValues,
+} from 'src/specialty/catalog/specialty-catalog.service';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -155,6 +160,9 @@ export class SearchService {
             .orWhere('doctor.specialization ILIKE :text', {
               text: `%${searchText}%`,
             })
+            .orWhere('LOWER(doctor.specialization) IN (:...textSpecs)', {
+              textSpecs: textSpecialties(searchText),
+            })
             .orWhere('primaryClinic.name ILIKE :text', {
               text: `%${searchText}%`,
             });
@@ -162,11 +170,17 @@ export class SearchService {
       );
     }
 
-    // Exact specialization filter
-    if (params.specialization) {
-      query.andWhere('doctor.specialization ILIKE :spec', {
-        spec: `%${params.specialization}%`,
-      });
+    // Specialty filter: the catalog key and its sub-specialties
+    const specFilter = params.specialty || params.specialization;
+    if (specFilter) {
+      const key = resolveSpecialty(specFilter);
+      if (key) {
+        query.andWhere('LOWER(doctor.specialization) IN (:...specs)', {
+          specs: specialtyStoredValues(key),
+        });
+      } else {
+        query.andWhere('doctor.specialization ILIKE :spec', { spec: `%${specFilter}%` });
+      }
     }
 
     if (params.clinicName) {
@@ -285,9 +299,22 @@ export class SearchService {
             .orWhere('doctor.specialization ILIKE :text', {
               text: `%${searchText}%`,
             })
+            .orWhere('LOWER(doctor.specialization) IN (:...textSpecs)', {
+              textSpecs: textSpecialties(searchText),
+            })
             .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
         }),
       );
+    }
+
+    // Specialty filter (catalog key or alias): the specialty and its sub-specialties.
+    if (params.specialty) {
+      const key = resolveSpecialty(params.specialty);
+      if (key) {
+        query.andWhere('LOWER(doctor.specialization) IN (:...specs)', { specs: specialtyStoredValues(key) });
+      } else {
+        query.andWhere('doctor.specialization ILIKE :spec', { spec: `%${params.specialty}%` });
+      }
     }
 
     if (params.clinicType) {
@@ -780,4 +807,11 @@ export class SearchService {
 
     return Array.from(pharmacyMap.values());
   }
+}
+
+/** Stored specialization values matching a free-text query (a sentinel keeps IN() valid). */
+function textSpecialties(text: string): string[] {
+  const keys = matchSpecialtyKeys(text);
+  const vals = keys.flatMap((k) => specialtyStoredValues(k));
+  return vals.length ? Array.from(new Set(vals)) : ['__none__'];
 }

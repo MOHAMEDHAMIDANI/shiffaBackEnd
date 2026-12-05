@@ -73,14 +73,16 @@ export class CreateClinicStaffDto {
   @ApiPropertyOptional({
     description: 'Email address of the staff member',
   })
-  @ValidateIf((o) => !o.phoneNumber)
-  @IsEmail()
+  // Required when there is no phone, and checked whenever it is filled (a wrong email
+  // used to be stored when a phone was given, and the invitation could never be claimed)
+  @ValidateIf((o) => !o.phoneNumber || (o.email ?? '') !== '')
+  @IsEmail({}, { message: 'email must be an email' })
   email?: string;
 
   @ApiPropertyOptional({
     description: 'Phone number of the staff member',
   })
-  @ValidateIf((o) => !o.email)
+  @ValidateIf((o) => !o.email || (o.phoneNumber ?? '') !== '')
   @NormalizeAlgerianPhone()
   @IsAlgerianPhoneNumber()
   phoneNumber?: string;

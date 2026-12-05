@@ -364,7 +364,7 @@ export class RadiologyBillingService {
     const invoices = await this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
               i.insurance_coverage::float AS "conventionAmount", i.convention_id AS "conventionId", c.name AS "conventionName",
-              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
+              i.created_at AS "createdAt", COALESCE(i.finalized_at, i.created_at) AS "invoiceDate", i.patient_id AS "patientId", i.patient_name AS "walkInName",
               o.accession_number AS "accessionNumber",
               COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
@@ -372,8 +372,10 @@ export class RadiologyBillingService {
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
        LEFT JOIN billing_convention c ON c.id = i.convention_id
        WHERE i.clinic_id = $1 AND i.deleted_at IS NULL
-         AND i.created_at >= $2::date AND i.created_at < ($2::date + interval '1 day')
-       ORDER BY i.created_at DESC`,
+         AND ((COALESCE(i.finalized_at, i.created_at) >= $2::date AND COALESCE(i.finalized_at, i.created_at) < ($2::date + interval '1 day'))
+              OR EXISTS (SELECT 1 FROM billing_payment p WHERE p.invoice_id = i.id AND p.status = 'COMPLETED'
+                         AND p.paid_at >= $2::date AND p.paid_at < ($2::date + interval '1 day')))
+       ORDER BY COALESCE(i.finalized_at, i.created_at) DESC`,
       [clinicId, day],
     );
     const payments = await this.dataSource.query(
@@ -401,7 +403,7 @@ export class RadiologyBillingService {
     const rows = await this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
               i.insurance_coverage::float AS "conventionAmount", c.name AS "conventionName",
-              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
+              i.created_at AS "createdAt", COALESCE(i.finalized_at, i.created_at) AS "invoiceDate", i.patient_id AS "patientId", i.patient_name AS "walkInName",
               o.accession_number AS "accessionNumber",
               COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName", d.modality::text AS modality
        FROM billing_invoice i
@@ -410,8 +412,8 @@ export class RadiologyBillingService {
        LEFT JOIN radiology_order_detail d ON d.order_id = o.id
        LEFT JOIN billing_convention c ON c.id = i.convention_id
        WHERE i.clinic_id = $1 AND i.deleted_at IS NULL
-         AND i.created_at >= $2::date AND i.created_at < ($3::date + interval '1 day') ${statusSql}
-       ORDER BY i.created_at DESC LIMIT 1000`,
+         AND COALESCE(i.finalized_at, i.created_at) >= $2::date AND COALESCE(i.finalized_at, i.created_at) < ($3::date + interval '1 day') ${statusSql}
+       ORDER BY COALESCE(i.finalized_at, i.created_at) DESC LIMIT 1000`,
       params,
     );
     return attachPatientNames(this.patientRepo, rows);
@@ -421,11 +423,11 @@ export class RadiologyBillingService {
   async report(clinicId: string, from: string, to: string) {
     const re = /^\d{4}-\d{2}-\d{2}$/;
     if (!re.test(from || '') || !re.test(to || '')) throw new BadRequestException('from and to must be YYYY-MM-DD');
-    const range = `i.clinic_id = $1 AND i.deleted_at IS NULL AND i.status::text <> 'CANCELLED'
-                   AND i.created_at >= $2::date AND i.created_at < ($3::date + interval '1 day')`;
+    const range = `i.clinic_id = $1 AND i.deleted_at IS NULL AND i.status::text NOT IN ('CANCELLED', 'DRAFT')
+                   AND COALESCE(i.finalized_at, i.created_at) >= $2::date AND COALESCE(i.finalized_at, i.created_at) < ($3::date + interval '1 day')`;
     const [byDay, byModality, byConvention, payments] = await Promise.all([
       this.dataSource.query(
-        `SELECT to_char(i.created_at, 'YYYY-MM-DD') AS day, COUNT(*)::int AS count,
+        `SELECT to_char(COALESCE(i.finalized_at, i.created_at), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count,
                 SUM(i.total_amount)::float AS billed, SUM(i.insurance_coverage)::float AS covered
          FROM billing_invoice i WHERE ${range} GROUP BY 1 ORDER BY 1`, [clinicId, from, to]),
       this.dataSource.query(
@@ -456,7 +458,7 @@ export class RadiologyBillingService {
   async unpaid(clinicId: string) {
     return this.dataSource.query(
       `SELECT i.id, i.invoice_number AS "invoiceNumber", i.status, i.total_amount::float AS total, i.paid_amount::float AS paid,
-              i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName", o.accession_number AS "accessionNumber",
+              i.created_at AS "createdAt", COALESCE(i.finalized_at, i.created_at) AS "invoiceDate", i.patient_id AS "patientId", i.patient_name AS "walkInName", o.accession_number AS "accessionNumber",
               COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
@@ -474,16 +476,16 @@ export class RadiologyBillingService {
     const convention = await this.conventionRepo.findOne({ where: { id: conventionId, clinicId } });
     if (!convention) throw new NotFoundException('Convention not found');
     const rows = await this.dataSource.query(
-      `SELECT i.id, i.invoice_number AS "invoiceNumber", i.created_at AS "createdAt", i.patient_id AS "patientId", i.patient_name AS "walkInName",
+      `SELECT i.id, i.invoice_number AS "invoiceNumber", i.created_at AS "createdAt", COALESCE(i.finalized_at, i.created_at) AS "invoiceDate", i.patient_id AS "patientId", i.patient_name AS "walkInName",
               i.subtotal::float AS price, i.insurance_coverage::float AS covered,
               o.accession_number AS "accessionNumber",
               COALESCE(e.name, (SELECT string_agg(ii.description, ' · ' ORDER BY ii.created_at) FROM billing_invoice_item ii WHERE ii.invoice_id = i.id)) AS "examName"
        FROM billing_invoice i
        LEFT JOIN ancillary_order o ON o.id = i.order_id
        LEFT JOIN radiology_exam e ON e.id = o.exam_id
-       WHERE i.clinic_id = $1 AND i.convention_id = $2 AND i.status <> 'CANCELLED' AND i.deleted_at IS NULL
-         AND i.created_at >= ($3 || '-01')::date AND i.created_at < (($3 || '-01')::date + interval '1 month')
-       ORDER BY i.created_at ASC`,
+       WHERE i.clinic_id = $1 AND i.convention_id = $2 AND i.status::text NOT IN ('CANCELLED', 'DRAFT') AND i.deleted_at IS NULL
+         AND COALESCE(i.finalized_at, i.created_at) >= ($3 || '-01')::date AND COALESCE(i.finalized_at, i.created_at) < (($3 || '-01')::date + interval '1 month')
+       ORDER BY COALESCE(i.finalized_at, i.created_at) ASC`,
       [clinicId, conventionId, month],
     );
     await attachPatientNames(this.patientRepo, rows);

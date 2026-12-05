@@ -25,6 +25,11 @@ export class CreateClinicPatientDto {
   @IsNotEmpty()
   clinicId: string;
 
+  /** The branch the patient is registered at (must belong to clinicId). */
+  @IsUUID()
+  @IsOptional()
+  branchId?: string;
+
   @IsString()
   @IsOptional()
   firstName?: string;

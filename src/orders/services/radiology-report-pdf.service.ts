@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -38,6 +39,7 @@ import {
   resolveLogoBuffer,
   san,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } = PAGE_SIZES.A4;
 const BOTTOM = PAGE_H - MARGIN - 40;
@@ -173,7 +175,7 @@ export class RadiologyReportPdfService {
 
     const buffer = await new Promise<Buffer>(async (resolve, reject) => {
       try {
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
@@ -182,7 +184,7 @@ export class RadiologyReportPdfService {
             Author: signerName,
             Subject: "Compte rendu d'imagerie",
           },
-        });
+        }));
         const chunks: Buffer[] = [];
         doc.on('data', (c) => chunks.push(c));
         doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -203,7 +205,7 @@ export class RadiologyReportPdfService {
           contactLine: [san(facility?.address || ''), facility?.phoneNumber ? `Tél : ${san(facility.phoneNumber)}` : '']
             .filter(Boolean)
             .join('  ·  '),
-          doctorLine: `${signerName}  ·  ${san(signer?.specialization || 'Radiologie')}`,
+          doctorLine: `${signerName}  ·  ${san(specialtyPractitioner(signer?.specialization) || 'Radiologue')}`,
           ordreNumber: signer?.ordreNumber ?? null,
         };
         if (config.fieldMap.header) {

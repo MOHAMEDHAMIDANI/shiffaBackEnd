@@ -62,6 +62,8 @@ export class NotificationGateway
 
       // Join user-specific room
       client.join(`user:${userId}`);
+      // Platform admins also get live refreshes of the admin portal (new applications…)
+      if (payload.role === 'ADMIN' || payload.role === 'SUPER_ADMIN') client.join('admins');
 
       this.logger.log(
         `Notification client connected: ${client.id} (user: ${userId})`,
@@ -84,6 +86,12 @@ export class NotificationGateway
   emitToUser(userId: string, event: string, data: any) {
     if (!this.server) return;
     this.server.to(`user:${userId}`).emit(event, data);
+  }
+
+  /** Tell every connected platform admin that something changed (lists / badges to reload). */
+  emitToAdmins(event: string, data: any) {
+    if (!this.server) return;
+    this.server.to('admins').emit(event, data);
   }
 
   /**

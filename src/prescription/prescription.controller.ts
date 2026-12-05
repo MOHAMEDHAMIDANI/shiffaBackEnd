@@ -545,8 +545,9 @@ export class PrescriptionController {
     @Req() req: Request,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
+    // A doctor (or an owner acting as this clinic's doctor) may revoke only his own prescriptions
     const doctorId =
-      req.user.role === role_type.DOCTOR ? req.user.sub : undefined;
+      req.user.role === role_type.DOCTOR || (req.user as any).actsAsDoctor ? req.user.sub : undefined;
     return this.signingService.revokePrescription(id, doctorId);
   }
 }

@@ -27,6 +27,7 @@ import {
   UnclaimedQueryDto,
   UpdateInsuranceDto,
 } from './dto/chifa.dto';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const BILLABLE_SALE = [SaleStatus.COMPLETED, SaleStatus.PARTIALLY_RETURNED];
 const cents = (n: number | string | null | undefined) => Math.round((Number(n) || 0) * 100);
@@ -407,7 +408,7 @@ export class ChifaService {
       [ctx.clinicId],
     );
 
-    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 32 });
+    const doc = embedFonts(new PDFDocument({ size: 'A4', layout: 'landscape', margin: 32 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

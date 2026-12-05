@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -41,6 +42,7 @@ const COMMAND_TTL_MS = 24 * 60 * 60 * 1000;
 export const AGENT_BUNDLE_FILES = [
   'agent.js',
   'local-app.js',
+  'lab-analyzers.js',
   'package.json',
   'package-lock.json',
   'Dockerfile',
@@ -250,8 +252,12 @@ export class DicomAgentService {
    * facility's permanent credentials. A new secret is minted here, so a
    * re-install invalidates any previous gateway.
    */
-  async bootstrapAgent(activationCode: string): Promise<{
+  async bootstrapAgent(
+    activationCode: string,
+    companions: Array<{ clinicId?: string; webhookSecret?: string }> = [],
+  ): Promise<{
     clinicId: string;
+    clinicName: string | null;
     webhookSecret: string;
     aeTitle: string;
     orthancPort: number;
@@ -273,6 +279,27 @@ export class DicomAgentService {
       );
     }
 
+    // One gateway PC can serve several facilities, but they share its worklist
+    // (any device on site sees every patient in it): only facilities of the
+    // same owner may share a gateway. Companions = the facilities the PC already
+    // serves, proven by their own secrets; stale ones are ignored.
+    const others: string[] = [];
+    for (const c of (Array.isArray(companions) ? companions : []).slice(0, 20)) {
+      if (!c?.clinicId || !UUID_RE.test(c.clinicId) || c.clinicId === clinic.id) continue;
+      try {
+        await this.verifyAgentSecret(c.clinicId, String(c.webhookSecret || ''));
+        others.push(c.clinicId);
+      } catch {
+        /* no longer connected: the gateway drops it itself */
+      }
+    }
+    if (others.length && !(await this.shareOwner(clinic.id, others))) {
+      throw new ForbiddenException({
+        message: 'This gateway already serves a facility of another owner. Disconnect it there first.',
+        code: 'GATEWAY_OTHER_OWNER',
+      });
+    }
+
     const webhookSecret = crypto.randomBytes(32).toString('hex');
     const aeTitle =
       clinic.facilityConfig?.dicomAeTitle ?? this.defaultAeTitle(clinic.id);
@@ -291,7 +318,39 @@ export class DicomAgentService {
     });
 
     this.logger.log(`Agent bootstrapped for clinic ${clinic.id}`);
-    return { clinicId: clinic.id, webhookSecret, aeTitle, orthancPort: 4242 };
+    return { clinicId: clinic.id, clinicName: clinic.name ?? null, webhookSecret, aeTitle, orthancPort: 4242 };
+  }
+
+  /** Users who own a facility (directly or through its parent). */
+  private async ownersOf(clinicIds: string[]): Promise<Map<string, Set<string>>> {
+    const rows: Array<{ clinic_id: string; user_id: string }> = await this.docRepo.query(
+      `SELECT c.id AS clinic_id, co.user_id
+         FROM clinic c
+         LEFT JOIN clinic p ON p.id = c.parent_clinic_id
+         JOIN clinic_owner co ON co.id IN (c.owner_id, p.owner_id)
+        WHERE c.id = ANY($1::uuid[]) AND co.user_id IS NOT NULL
+       UNION
+       SELECT c.id AS clinic_id, fo.user_id
+         FROM clinic c
+         LEFT JOIN clinic p ON p.id = c.parent_clinic_id
+         JOIN facility_ownership fo ON fo.is_active AND fo.clinic_id IN (c.id, p.id)
+        WHERE c.id = ANY($1::uuid[])`,
+      [clinicIds],
+    );
+    const map = new Map<string, Set<string>>();
+    for (const r of rows) {
+      if (!map.has(r.clinic_id)) map.set(r.clinic_id, new Set());
+      map.get(r.clinic_id)!.add(String(r.user_id));
+    }
+    return map;
+  }
+
+  /** True when every facility in `others` shares at least one owner with `clinicId`. */
+  private async shareOwner(clinicId: string, others: string[]): Promise<boolean> {
+    const owners = await this.ownersOf([clinicId, ...others]);
+    const mine = owners.get(clinicId);
+    if (!mine?.size) return false;
+    return others.every((o) => [...(owners.get(o) ?? [])].some((u) => mine.has(u)));
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -620,6 +679,8 @@ export class DicomAgentService {
     clinic: ClinicEntity,
     body: AgentHeartbeatBody,
   ): Promise<{
+    facilityName: string | null;
+    aeTitle: string;
     desiredState: 'ACTIVE' | 'PAUSED';
     commands: Array<{ id: string; type: string; payload: any }>;
     serverTime: string;
@@ -706,6 +767,8 @@ export class DicomAgentService {
     }
 
     return {
+      facilityName: clinic.name ?? null,
+      aeTitle: clinic.facilityConfig?.dicomAeTitle ?? this.defaultAeTitle(clinic.id),
       desiredState:
         clinic.facilityConfig?.agentDesiredState === 'PAUSED'
           ? 'PAUSED'
@@ -745,7 +808,7 @@ export class DicomAgentService {
     ];
     if (LIVE_ONLY.includes(type) && !this.isReachable(clinic.facilityConfig)) {
       throw new BadRequestException(
-        'The gateway is not responding. It restarts by itself within 5 minutes when Docker is running on the gateway PC.',
+        'The gateway is not responding. Check that the gateway computer is on and connected to the internet; the gateway starts by itself with it.',
       );
     }
 

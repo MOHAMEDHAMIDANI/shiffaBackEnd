@@ -1,3 +1,4 @@
+import { findActingDoctorId, findOwnerRoles, isOwnerRole } from 'src/common/ownership/owner-roles';
 import {
   BadRequestException,
   Inject,
@@ -717,6 +718,7 @@ export class AuthService implements OnModuleInit {
     }
     // Accounts created before every user had a patient profile get one at their next login.
     if (loginMethod !== 'carry') await ensurePatientProfile(this.dataSource.manager, user);
+    this.touchLastSeen(user.id);
     const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
@@ -751,7 +753,7 @@ export class AuthService implements OnModuleInit {
       // Find all contexts
       const ownerships = await this.dataSource
         .getRepository(FacilityOwnershipEntity)
-        .find({ where: { userId: user.id }, relations: ['clinic'] });
+        .find({ where: { userId: user.id, isActive: true }, relations: ['clinic'] });
       const staffAssignments = await this.dataSource
         .getRepository(ClinicStaffEntity)
         .find({ where: { userId: user.id }, relations: ['roles', 'clinic'] });
@@ -775,6 +777,8 @@ export class AuthService implements OnModuleInit {
         });
       });
       staffAssignments.forEach((s) => {
+        // Owner also listed as staff of his own facility: the owner context covers it.
+        if (ownerships.some((o) => o.clinicId === s.clinicId)) return;
         if (s.roles && s.roles.length > 0) {
           s.roles.forEach((r) =>
             contexts.push({
@@ -813,7 +817,7 @@ export class AuthService implements OnModuleInit {
             doctorClinicsSeen.add(row.clinic_id);
             // Owner of this imaging center / lab and also its doctor: one context (the owner's).
             const ownerCtx = contexts.find(
-              (c) => c.facilityId === row.clinic_id && ['RADIOLOGY_OWNER', 'LAB_OWNER'].includes(c.role),
+              (c) => c.facilityId === row.clinic_id && ['RADIOLOGY_OWNER', 'LAB_OWNER', 'CLINIC_OWNER', 'HOSPITAL_OWNER'].includes(c.role),
             );
             if (ownerCtx) return;
             contexts.push({
@@ -889,14 +893,20 @@ export class AuthService implements OnModuleInit {
       if (doctor) payload.doctorId = doctor.id;
     }
     if (
-      user.role === role_type.CLINIC_OWNER ||
-      user.role === role_type.PHARMACY_OWNER ||
-      user.role === role_type.LAB_OWNER ||
-      user.role === role_type.RADIOLOGY_OWNER ||
+      isOwnerRole(user.role) ||
+      isOwnerRole(payload.activeRole) ||
       payload.activeRole === 'OWNER'
     ) {
       const owner = await this.clinicOwnerRepository.findOneById(user.id);
       if (owner) payload.ownerId = owner.id;
+    }
+    // Owner & doctor of this clinic: the owner session is also his doctor session (one portal).
+    if (isOwnerRole(payload.activeRole)) {
+      const actingDoctorId = await findActingDoctorId(this.dataSource, user.id, payload.activeFacilityId);
+      if (actingDoctorId) {
+        payload.doctorId = actingDoctorId;
+        payload.actsAsDoctor = true;
+      }
     }
 
     const accessToken = this.jwtService.sign(payload, {
@@ -1090,6 +1100,21 @@ export class AuthService implements OnModuleInit {
     );
   }
 
+  /**
+   * "Last seen" (user.lastLogin): stamped at every login, context switch and token
+   * refresh, at most once every 5 minutes per user. Never blocks the auth flow.
+   */
+  private touchLastSeen(userId: string): void {
+    if (!userId) return;
+    this.dataSource
+      .query(
+        `UPDATE "user" SET "lastLogin" = now()
+          WHERE id = $1 AND ("lastLogin" IS NULL OR "lastLogin" < now() - interval '5 minutes')`,
+        [userId],
+      )
+      .catch((e) => this.logger.warn(`lastLogin update failed: ${e?.message}`));
+  }
+
   async refreshToken(req: Request, res: Response) {
     const refreshToken = this.readRefreshToken(req);
     if (!refreshToken) {
@@ -1125,6 +1150,7 @@ export class AuthService implements OnModuleInit {
     if (user.suspendedAt) {
       throw new UnauthorizedException('Account suspended');
     }
+    this.touchLastSeen(user.id);
 
     const staySignedIn = payload.staySignedIn ?? false;
     const userPayload: any = {
@@ -1133,19 +1159,23 @@ export class AuthService implements OnModuleInit {
       role: user.role,
       staySignedIn,
     };
-    if (user.role === role_type.DOCTOR) {
+    if (user.role === role_type.DOCTOR || payload.activeRole === 'DOCTOR') {
       const doctor = await this.dataSource
         .getRepository(DoctorEntity)
         .findOne({ where: { userId: user.id } });
       if (doctor) userPayload.doctorId = doctor.id;
-    } else if (
-      user.role === role_type.CLINIC_OWNER ||
-      user.role === role_type.PHARMACY_OWNER ||
-      user.role === role_type.LAB_OWNER ||
-      user.role === role_type.RADIOLOGY_OWNER
-    ) {
+    }
+    if (isOwnerRole(user.role) || isOwnerRole(payload.activeRole)) {
       const owner = await this.clinicOwnerRepository.findOneById(user.id);
       if (owner) userPayload.ownerId = owner.id;
+    }
+    // Owner & doctor: re-checked at every refresh (an unlinked doctor stops acting at once).
+    if (isOwnerRole(payload.activeRole)) {
+      const actingDoctorId = await findActingDoctorId(this.dataSource, user.id, payload.activeFacilityId);
+      if (actingDoctorId) {
+        userPayload.doctorId = actingDoctorId;
+        userPayload.actsAsDoctor = true;
+      }
     }
 
     // The personal health space (activeRole PATIENT, no facility) must survive a refresh too.
@@ -1233,7 +1263,13 @@ export class AuthService implements OnModuleInit {
     let effectiveRole = user.role;
     let activeStaffRecords: ClinicStaffEntity[] = [];
 
-    if (user.role === role_type.CLINIC_OWNER) {
+    // Owner of the facility this session works in — also when the account was
+    // approved as owner while it was a patient/doctor (user.role unchanged).
+    const ownsActiveFacility =
+      user.role === role_type.CLINIC_OWNER ||
+      (!!activeFacilityId &&
+        (await findOwnerRoles(this.dataSource, user.id, activeFacilityId)).size > 0);
+    if (ownsActiveFacility) {
       permissions = Object.values(staff_permission);
     } else {
       const staffRecords = await this.clinicStaffRepo.find({
@@ -1266,11 +1302,16 @@ export class AuthService implements OnModuleInit {
     const isPlatformAdminUser =
       user.role === role_type.ADMIN || user.role === role_type.SUPER_ADMIN;
     if (activeStaffRecords.length > 0 && !isPlatformAdminUser) {
-      const primaryStaff =
-        (context.clinicId
-          ? activeStaffRecords.find((s) => s.clinicId === context.clinicId)
-          : null) ?? activeStaffRecords[0];
+      const contextStaff = context.clinicId
+        ? activeStaffRecords.find((s) => s.clinicId === context.clinicId)
+        : null;
+      const primaryStaff = contextStaff ?? activeStaffRecords[0];
       effectiveRole = primaryStaff.role as unknown as role_type;
+      // Permissions are those given at THIS facility, not the union of every facility
+      // the person works at (what a lab gave must not open pages at a clinic).
+      if (contextStaff && !ownsActiveFacility) {
+        permissions = getEffectiveStaffPermissions(contextStaff);
+      }
 
       const protectedRoles = new Set([
         role_type.CLINIC_OWNER,
@@ -1301,7 +1342,7 @@ export class AuthService implements OnModuleInit {
 
     const staffRoleValues = ALL_CLINIC_ROLES.map((r) => r as string);
     if (
-      staffRoleValues.includes(effectiveRole as string) &&
+      (staffRoleValues.includes(effectiveRole as string) || ownsActiveFacility) &&
       clinicData?.subscription?.plan?.features
     ) {
       permissions = filterPermissionsByPlan(
@@ -1312,7 +1353,7 @@ export class AuthService implements OnModuleInit {
 
     // For Clinic Owners, fetch their account limits (maxClinics)
     let maxClinics = 1;
-    if (user.role === role_type.CLINIC_OWNER) {
+    if (ownsActiveFacility || isOwnerRole(user.role)) {
       const owner = await this.dataSource
         .getRepository(ClinicOwnerEntity)
         .findOne({
@@ -1325,7 +1366,8 @@ export class AuthService implements OnModuleInit {
     let specialization = null;
     if (
       user.role === role_type.DOCTOR ||
-      user.role === role_type.CLINIC_OWNER
+      user.role === role_type.CLINIC_OWNER ||
+      ownsActiveFacility
     ) {
       const doctor = await this.dataSource
         .getRepository(DoctorEntity)

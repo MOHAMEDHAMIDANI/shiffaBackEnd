@@ -9,13 +9,16 @@ import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import { staff_permission, role_type } from '../enum/all.enum';
 import { ClinicStaffRepository } from 'src/clinic_staff/clinic_staff.repository';
 import { Request } from 'express';
-import { getEffectiveStaffPermissions } from '../permissions/staff-permission-catalog';
+import { getEffectiveStaffPermissions, holdsPermission } from '../permissions/staff-permission-catalog';
+import { DataSource } from 'typeorm';
+import { findOwnerRoles } from '../ownership/owner-roles';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(
     private reflector: Reflector,
     private staffRepository: ClinicStaffRepository,
+    private dataSource: DataSource,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -52,6 +55,13 @@ export class PermissionsGuard implements CanActivate {
       request.params?.clinicId ||
       request.query?.clinicId;
 
+    // Owner of the facility (or of any facility when the route names none), whatever
+    // user.role says — accounts approved as owner may still carry PATIENT/DOCTOR.
+    const owned = await findOwnerRoles(this.dataSource, user.sub, clinicId || null);
+    if (owned.size > 0) {
+      return true;
+    }
+
     let staffRecords = [];
 
     if (clinicId) {
@@ -76,10 +86,8 @@ export class PermissionsGuard implements CanActivate {
     // Check if ANY of the user's staff records have the required permissions
     // Merges custom role permissions + direct permissions into a single set
     const hasPermission = staffRecords.some((staff) => {
-      const allPerms = new Set<staff_permission>(
-        getEffectiveStaffPermissions(staff),
-      );
-      return requiredPermissions.some((perm) => allPerms.has(perm));
+      const allPerms = new Set<string>(getEffectiveStaffPermissions(staff));
+      return requiredPermissions.some((perm) => holdsPermission(allPerms, perm));
     });
 
     if (!hasPermission) {

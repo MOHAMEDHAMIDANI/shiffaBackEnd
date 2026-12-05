@@ -448,6 +448,9 @@ export class LabReportService {
     }
     const rows: any[] = await this.dataSource.query(
       `SELECT o.id, o.accession_number AS "accessionNumber", o.status, o.created_at AS "createdAt",
+              o.scheduled_for AS "scheduledFor", o.checked_in_at AS "checkedInAt", o.online_booked AS "onlineBooked",
+              tk.id AS "ticketId", tk."ticketDisplay" AS "ticketDisplay", tk.status AS "ticketStatus", tk."positionInQueue" AS "ticketPosition",
+              (SELECT min(sp.collected_at) FROM lab_specimen sp WHERE sp.order_id = o.id) AS "collectedAt",
               o.destination_clinic_id AS "labId", c.name AS "labName", concat_ws(', ', b.address, b.commune) AS "branchName",
               u."firstName" AS "doctorFirstName", u."lastName" AS "doctorLastName",
               d."requestedTests" AS "requestedTests",
@@ -461,6 +464,7 @@ export class LabReportService {
          LEFT JOIN clinic_branch b ON b.id = o.destination_branch_id
          LEFT JOIN "user" u ON u.id = o.requester_id AND o.destination_mode::text <> 'INTERNAL'
          LEFT JOIN lab_order_detail d ON d.order_id = o.id
+         LEFT JOIN queue_ticket tk ON tk.id = o.queue_ticket_id
          LEFT JOIN LATERAL (SELECT signed_at, version, partial FROM lab_report
                              WHERE order_id = o.id AND status = 'SIGNED' ORDER BY version DESC LIMIT 1) r ON true
         WHERE o.type = 'LAB' AND o.patient_id = $1 AND o.status::text NOT IN ('DRAFT', 'CANCELLED') ${byClinic}
@@ -473,6 +477,14 @@ export class LabReportService {
       accessionNumber: r.accessionNumber,
       status: r.status,
       createdAt: r.createdAt,
+      // Status timeline: asked → booked → arrived (ticket) → sample taken → result
+      scheduledFor: r.scheduledFor ?? null,
+      onlineBooked: !!r.onlineBooked,
+      checkedInAt: r.checkedInAt ?? null,
+      collectedAt: r.collectedAt ?? null,
+      ticket: r.ticketId
+        ? { id: r.ticketId, display: r.ticketDisplay, status: r.ticketStatus, position: r.ticketPosition ?? null }
+        : null,
       lab: r.labId ? { id: r.labId, name: r.labName, branchName: r.branchName } : null,
       requestingDoctor: [r.doctorFirstName, r.doctorLastName].filter(Boolean).join(' ') || null,
       tests: r.tests ?? (r.requestedTests ?? []).map((t: any) => t?.testName ?? t?.name ?? String(t)),

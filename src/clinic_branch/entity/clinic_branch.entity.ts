@@ -25,6 +25,8 @@ export interface AppointmentPreferences {
   advanceBookingDays: number; // how far ahead patients can book
   cancellationWindowHours: number; // how late they can cancel
   reminderEnabled: boolean;
+  /** How patients come: appointments, queue tickets, or both (default). See booking-mode.ts */
+  bookingMode?: 'APPOINTMENTS' | 'QUEUE' | 'BOTH';
 }
 /** One phone number of a branch. */
 export interface BranchPhone {

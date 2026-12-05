@@ -208,6 +208,14 @@ export class HospitalController {
     );
   }
 
+  // ─── Unit census ─────────────────────────────────────────
+
+  @Scope({ kind: 'clinic' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })
+  @Get('census/:clinicId')
+  getCensus(@Param('clinicId') clinicId: string, @Query('branchId') branchId?: string) {
+    return this.hospitalService.getCensus(clinicId, branchId);
+  }
+
   // ─── Full Hierarchy ──────────────────────────────────────
 
   @Scope({ kind: 'clinic' }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true })

@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import { DataSource } from 'typeorm';
 import { Injectable, Logger, Inject } from '@nestjs/common';
@@ -33,6 +34,7 @@ import {
   HeaderContext,
   DEFAULT_PALETTE,
 } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 // ── A5 page layout ────────────────────────────────────────────────────────────
 const { width: PAGE_W, height: PAGE_H, margin: MARGIN, contentW: CONTENT_W } =
@@ -130,7 +132,7 @@ export class AncillaryOrderPdfService {
             ? "DEMANDE D'IMAGERIE MÉDICALE"
             : "DEMANDE D'EXAMEN ANCILLAIRE";
 
-        const doc = new PDFDocument({
+        const doc = embedFonts(new PDFDocument({
           size: [PAGE_W, PAGE_H],
           margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
           bufferPages: true,
@@ -142,7 +144,7 @@ export class AncillaryOrderPdfService {
               : 'Médecin',
             Subject: docTitleText,
           },
-        });
+        }));
 
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
@@ -153,7 +155,7 @@ export class AncillaryOrderPdfService {
           ? `Dr. ${san(requester.firstName)} ${san(requester.lastName)}`
           : 'Dr. Practitioner';
         const specialty =
-          (requester as any)?.doctor?.specialization ||
+          specialtyPractitioner((requester as any)?.doctor?.specialization) ||
           (requester as any)?.specialty ||
           'Médecine Générale';
 

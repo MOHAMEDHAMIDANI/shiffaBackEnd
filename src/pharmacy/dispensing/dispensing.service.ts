@@ -1,3 +1,4 @@
+import { PharmacyRxCopyService } from '../rx-copy/rx-copy.service';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, DataSource, EntityManager, In, MoreThan, Repository } from 'typeorm';
@@ -117,6 +118,7 @@ export class DispensingService {
     private readonly sales: SalesService,
     private readonly sequences: PharmacySequenceService,
     private readonly deliveries: DeliveriesService,
+    private readonly rxCopies: PharmacyRxCopyService,
   ) {}
 
   // ── Intake channel A: QR / token ────────────────────────────────────────
@@ -435,6 +437,20 @@ export class DispensingService {
       }
 
       await src.commit(dispense);
+      // The pharmacy's own copy of the prescription: what was served here, what was not
+      await this.rxCopies.sync(
+        manager,
+        ctx.clinicId,
+        {
+          prescriptionId: dto.prescriptionId ?? null,
+          externalPrescriptionId: dto.externalPrescriptionId ?? null,
+          patientId: src.patientId,
+          patientName: src.patientName,
+          prescriberName: src.prescriberName,
+          number: src.number,
+        },
+        ctx.userId,
+      );
 
       // Patient notification + domain event (plan step 08 creates reminders from it)
       if (src.notifyUserId) {
@@ -844,16 +860,20 @@ export class DispensingService {
             .orderBy('l.expiryDate', 'ASC', 'NULLS LAST')
             .getMany()
         : [];
+      const prices = await Promise.all(
+        entries.map(({ p }) => this.sales.unitPriceFor(clinicId, p, lots.find((l) => l.productId === p.id) ?? null)),
+      );
       result.push(
         entries
-          .map(({ p, exact, generic }) => {
+          .map(({ p, exact, generic }, idx) => {
             const lot = lots.find((l) => l.productId === p.id) ?? null;
             return {
               productId: p.id,
               name: p.name,
               dci: p.dci,
               available: p.totalQuantity - p.reservedQuantity,
-              salePrice: Number(p.salePrice),
+              // The price the sale will charge (box PPA when known), 0 = no price set yet
+              salePrice: prices[idx],
               isExact: exact,
               isGeneric: generic,
               isPsychotrope: p.isPsychotrope,

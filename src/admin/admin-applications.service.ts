@@ -1,3 +1,5 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
+import { ModuleRef } from '@nestjs/core';
 import {
   BadRequestException,
   ConflictException,
@@ -65,6 +67,7 @@ export class AdminApplicationsService {
     private readonly events: EventEmitter2,
     private readonly orchestrator: NotificationOrchestrator,
     private readonly email: EmailChannel,
+    private readonly moduleRef?: ModuleRef,
   ) {}
 
   async list(params: {
@@ -84,7 +87,7 @@ export class AdminApplicationsService {
       qb.andWhere('a.status = :status', { status: params.status });
     if (params.search) {
       qb.andWhere(
-        '(a.clinicName ILIKE :q OR a.email ILIKE :q OR a.phone ILIKE :q OR a.licenseNumber ILIKE :q)',
+        '(a.clinicName ILIKE :q OR a.email ILIKE :q OR a.phone ILIKE :q OR a.licenseNumber ILIKE :q OR a.ownerEmail ILIKE :q OR a.ownerPhone ILIKE :q OR a.ownerLastName ILIKE :q)',
         { q: `%${params.search}%` },
       );
     }
@@ -208,6 +211,22 @@ export class AdminApplicationsService {
       });
     }
 
+    // 3b. The owner is the clinic's doctor (always asked for a SOLO plan): his owner session is
+    //     then also his doctor session (one portal) and a solo clinic has no "Doctors" page.
+    if ((facilityType === FacilityType.CLINIC || facilityType === FacilityType.HOSPITAL) && this.moduleRef) {
+      const isSolo = dto.planId
+        ? (await this.dataSource.query(`SELECT tier FROM subscription_plan WHERE id = $1`, [dto.planId]))[0]?.tier === 'SOLO'
+        : (await this.dataSource.query(
+            `SELECT p.tier FROM clinic_subscription s JOIN subscription_plan p ON p.id = s.plan_id WHERE s.clinic_id = $1`,
+            [clinic.id],
+          ))[0]?.tier === 'SOLO';
+      if (dto.ownerIsDoctor ?? isSolo) {
+        await this.makeOwnerDoctor(owner.id, clinic.id, dto.ownerSpecialization).catch((e) =>
+          this.logger.warn(`owner not added as doctor: ${(e as Error).message}`),
+        );
+      }
+    }
+
     // 4. Ready to work: verified (an admin checked it) + the departments chosen in the plan
     await this.dataSource.getRepository(ClinicEntity).update({ id: clinic.id }, { isVerified: true } as any);
     const { created: departmentsCreated, skipped: departmentsSkipped } = await this.createDepartments(
@@ -226,6 +245,7 @@ export class AdminApplicationsService {
     app.createdOwnerId = owner.id;
     app.createdClinicId = clinic.id;
     await this.appRepo.save(app);
+    this.events.emit('admin.refresh', { kind: 'application_approved', id: app.id });
 
     // 6. Tell the applicant
     await this.notifyApplicant(owner.id, owner.email, 'approved', {
@@ -293,6 +313,7 @@ export class AdminApplicationsService {
     app.reviewedAt = new Date();
     app.rejectionReason = reason?.trim() || null;
     await this.appRepo.save(app);
+    this.events.emit('admin.refresh', { kind: 'application_rejected', id: app.id });
     // No account exists yet: the applicant hears back by email only.
     await this.emailApplicant(app.ownerEmail || app.email || '', {
       title: 'Votre demande Shiffa',
@@ -316,6 +337,27 @@ export class AdminApplicationsService {
     app.status = ClinicApplicationStatus.PENDING;
     app.rejectionReason = null;
     return this.appRepo.save(app);
+  }
+
+  /**
+   * The owner becomes a doctor of his clinic (same account): doctor profile + active link to the
+   * clinic's main branch. Used at approval (SOLO) and from the admin owner page.
+   */
+  async makeOwnerDoctor(ownerUserId: string, clinicId: string, specialization?: string | null) {
+    const [branch] = await this.dataSource.query(
+      `SELECT id FROM clinic_branch WHERE clinic_id = $1 ORDER BY "isMainBranch" DESC, "createdAt" ASC LIMIT 1`,
+      [clinicId],
+    );
+    if (!branch) throw new BadRequestException('This clinic has no branch');
+    // Loaded on use: the doctor module pulls ESM-only packages the unit tests do not load.
+    const { DoctorService } = await import('src/doctor/doctor.service');
+    const doctors: any = this.moduleRef?.get(DoctorService, { strict: false });
+    if (!doctors) throw new BadRequestException('Doctor service unavailable');
+    return doctors.registerSelf(ownerUserId, {
+      primaryBranchId: branch.id,
+      branchIds: [],
+      specialization: resolveSpecialty(specialization) ?? 'GENERAL_MEDICINE',
+    } as any);
   }
 
   private async waitForSubscription(

@@ -1,15 +1,4 @@
-import {
-  IsDateString,
-  IsEnum,
-  IsInt,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { stock_status } from 'src/common/enum/all.enum';
 
 export class CreateClinicMedicationStockDto {
@@ -78,4 +67,15 @@ export class CreateClinicMedicationStockDto {
   @IsNumber()
   @IsOptional()
   unitCost?: number;
+
+  /** Stock location (empty = main store) */
+  @IsOptional()
+  @IsUUID()
+  locationId?: string | null;
+
+  /** Quantity to order when under the threshold */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  reorderQty?: number | null;
 }

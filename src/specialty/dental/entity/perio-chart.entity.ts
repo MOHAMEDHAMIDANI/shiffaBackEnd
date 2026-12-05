@@ -73,11 +73,12 @@ export class PerioChartEntity {
   furcation: Record<string, number> | null;
 
   /**
-   * Gingival recession per tooth (mm).
-   * { "11": 2, "21": 1 }
+   * Gingival margin per site (mm), same shape as pocket depths:
+   * positive = recession below the CEJ, negative = margin above it.
+   * { "11": { "buccal": [0, 2, 1], "lingual": [0, 0, 0] } }
    */
   @Column({ type: 'jsonb', nullable: true })
-  recession: Record<string, number> | null;
+  recession: Record<string, any> | null;
 
   /** Clinical notes for this charting session */
   @Column({ type: 'text', nullable: true })

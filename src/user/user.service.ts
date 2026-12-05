@@ -1,3 +1,4 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { UserRepository } from './user.repository';
@@ -287,7 +288,7 @@ export class UserService {
 
     const updates: Partial<DoctorEntity> = {};
     if (dto.specialization !== undefined)
-      updates.specialization = dto.specialization;
+      updates.specialization = resolveSpecialty(dto.specialization) ?? dto.specialization;
     if (dto.subSpecializations !== undefined)
       updates.subSpecializations = dto.subSpecializations;
     if (dto.languages !== undefined) updates.languages = dto.languages;

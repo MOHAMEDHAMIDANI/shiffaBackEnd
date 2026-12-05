@@ -14,6 +14,7 @@ import { LotStatus, PharmacyLotEntity } from '../products/entity/pharmacy-lot.en
 import { lineValue, lineVariance, needsRecount, appendCountHistory } from './inventory-math';
 import { FreezeMode, InventoryCountEntity, InventorySessionEntity, InventoryStatus, InventoryType } from './entity/inventory.entity';
 import { CountDto, CreateInventoryDto, InventoryLinesQueryDto, ValidateInventoryDto } from './dto/inventory.dto';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 const OPEN = [InventoryStatus.COUNTING, InventoryStatus.REVIEW];
 /** Movements that change a lot's quantity (not reservations / audit rows). */
@@ -305,7 +306,7 @@ export class InventoryService {
     const s = await this.get(ctx, id);
     const lines = await this.dataSource.getRepository(InventoryCountEntity).find({ where: { sessionId: id }, order: { shelfLocation: 'ASC', productName: 'ASC', expiryDate: 'ASC' } });
     const [clinic] = await this.dataSource.query(`SELECT name FROM clinic WHERE id = $1`, [ctx.clinicId]);
-    const doc = new PDFDocument({ size: 'A4', margin: 36 });
+    const doc = embedFonts(new PDFDocument({ size: 'A4', margin: 36 }));
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

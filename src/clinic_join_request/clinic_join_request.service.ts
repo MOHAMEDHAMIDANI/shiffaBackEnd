@@ -62,8 +62,23 @@ export class ClinicJoinRequestService {
       );
       ownsClinic = !!row;
     }
+    // A manager of the facility, or staff given "Doctors" (MANAGE_DOCTORS — or MANAGE_STAFF
+    // from before the split), may link doctors too.
     if (!ownsClinic) {
-      throw new ForbiddenException('You do not own this clinic');
+      const [staff] = await this.joinRequestRepository.query(
+        `SELECT 1 FROM clinic_staff cs
+           LEFT JOIN clinic_role cr ON cr.id = cs.custom_role_id
+          WHERE cs.user_id = $2 AND cs.clinic_id = $1 AND cs.status = 'ACTIVE'
+            AND (cs.role::text = 'CLINIC_ADMIN'
+                 OR cs.permissions::text[] && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF']
+                 OR COALESCE(cr.permissions::text[], '{}') && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF'])
+          LIMIT 1`,
+        [dto.clinicId, requesterId],
+      );
+      ownsClinic = !!staff;
+    }
+    if (!ownsClinic) {
+      throw new ForbiddenException('You do not manage the doctors of this facility');
     }
 
     // 2. Verify all branches belong to this clinic and check max doctors limit

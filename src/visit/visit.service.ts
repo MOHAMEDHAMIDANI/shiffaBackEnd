@@ -3,6 +3,8 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
@@ -31,9 +33,12 @@ import { visit_status } from 'src/common/enum/all.enum';
 
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { NoteEntity } from 'src/note/entity/note.entity';
+import { SpecialtyRecordService } from 'src/specialty/records/specialty-record.service';
 
 @Injectable()
 export class VisitService {
+  private readonly logger = new Logger(VisitService.name);
+
   constructor(
     @InjectRepository(VisitEntity)
     private readonly visitRepo: Repository<VisitEntity>,
@@ -45,6 +50,7 @@ export class VisitService {
     private readonly noteRepo: Repository<NoteEntity>,
     private readonly eventEmitter: EventEmitter2,
     private readonly signing: DocumentSigningService,
+    @Optional() private readonly specialtyRecords?: SpecialtyRecordService,
   ) {}
 
   async create(
@@ -583,11 +589,19 @@ export class VisitService {
         order: { createdAt: 'DESC' },
       }),
     ]);
+    // Specialty records written during the visit (pregnancy, ECG…): printed in the report.
+    const specialtyRecords = this.specialtyRecords
+      ? await this.specialtyRecords.printableForVisit(id).catch((e) => {
+          this.logger.warn(`specialty records of visit ${id}: ${e?.message}`);
+          return [];
+        })
+      : [];
     return {
       visit,
       letters,
       medicalDocuments,
       note,
+      specialtyRecords,
     };
   }
 

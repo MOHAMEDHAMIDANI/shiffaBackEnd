@@ -5,7 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, In, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, In, LessThanOrEqual, MoreThanOrEqual, Raw } from 'typeorm';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InAppChannel } from 'src/notification/channels/in-app.channel';
 import { notification_category } from 'src/common/enum/all.enum';
@@ -42,7 +42,16 @@ export class MedicationReminderService {
    * account gets the caller as notification recipient (userId).
    */
   private ownerWhere(userId: string, patientId?: string): any {
-    return patientId ? { patientId } : { userId };
+    if (patientId) return { patientId };
+    // Own reminders only: a dependent's reminders also carry the guardian's userId
+    // (notification recipient) but belong to the dependent's patient record.
+    return {
+      userId,
+      patientId: Raw(
+        (a) => `(${a} IS NULL OR ${a} IN (SELECT p.id FROM patient p WHERE p.user_id = :ownerUid))`,
+        { ownerUid: userId },
+      ),
+    };
   }
 
   async create(
@@ -119,7 +128,12 @@ export class MedicationReminderService {
     // 1. Fetch active reminders active on targetDate
     const reminders = await this.reminderRepo
       .createQueryBuilder('r')
-      .where(patientId ? 'r.patientId = :owner' : 'r.userId = :owner', { owner: patientId ?? userId })
+      .where(
+        patientId
+          ? 'r.patientId = :owner'
+          : 'r.userId = :owner AND (r.patientId IS NULL OR r.patientId IN (SELECT p.id FROM patient p WHERE p.user_id = :owner))',
+        { owner: patientId ?? userId },
+      )
       .andWhere('r.isActive = true')
       .andWhere('r.startDate <= :targetDate', { targetDate: dateFormatted })
       .andWhere('(r.endDate IS NULL OR r.endDate >= :targetDate)', { targetDate: dateFormatted })
@@ -256,20 +270,11 @@ export class MedicationReminderService {
     const start = new Date();
     start.setDate(end.getDate() - days);
 
-    let logs: MedicationLogEntity[];
-    if (patientId) {
-      const ids = (await this.reminderRepo.find({ where: { patientId }, select: ['id'] })).map((r) => r.id);
-      logs = ids.length
-        ? await this.logRepo.find({ where: { reminderId: In(ids), scheduledFor: Between(start, end) } })
-        : [];
-    } else {
-      logs = await this.logRepo.find({
-        where: {
-          userId,
-          scheduledFor: Between(start, end),
-        },
-      });
-    }
+    // Logs of this person's reminders only (a dependent's doses are logged under the guardian).
+    const ids = (await this.reminderRepo.find({ where: this.ownerWhere(userId, patientId), select: ['id'] })).map((r) => r.id);
+    const logs: MedicationLogEntity[] = ids.length
+      ? await this.logRepo.find({ where: { reminderId: In(ids), scheduledFor: Between(start, end) } })
+      : [];
 
     // PENDING rows are placeholders created when a reminder notification is sent;
     // only doses the user acted on (or that were marked missed) count.

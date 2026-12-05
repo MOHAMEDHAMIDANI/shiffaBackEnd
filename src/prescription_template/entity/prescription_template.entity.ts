@@ -23,11 +23,7 @@ export class PrescriptionTemplateEntity {
   nameAr: string;
 
   @Index()
-  @Column({
-    type: 'enum',
-    enum: medical_specialty,
-    default: medical_specialty.GENERAL_MEDICINE,
-  })
+  @Column({ type: 'varchar', length: 60, default: 'GENERAL_MEDICINE' })
   specialty: medical_specialty;
 
   @Column({

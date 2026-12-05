@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ export class ClinicApplicationService {
     const ownerPhone = dto.ownerPhone || dto.phone || '';
     if (!ownerEmail) throw new BadRequestException("The owner's e-mail is required");
     if (!ownerPhone) throw new BadRequestException("The owner's phone number is required");
+    await this.refuseDuplicate(dto, ownerEmail, ownerPhone);
     try {
       const payload: Partial<ClinicApplication> = {
         clinicName: dto.clinicName,
@@ -103,6 +105,49 @@ export class ClinicApplicationService {
       console.error('Error creating clinic application:', error);
       throw new InternalServerErrorException('Failed to submit application');
     }
+  }
+
+  /**
+   * The same request sent twice (double click, sent again a day later…): a request still
+   * waiting from the same owner (e-mail or phone) for the same facility (licence number,
+   * or same name and type) → "we already received your request". A facility already
+   * approved with that licence number and type → "it is registered: sign in".
+   * The same owner may still ask for another facility.
+   */
+  private async refuseDuplicate(dto: CreateClinicApplicationDto, ownerEmail: string, ownerPhone: string) {
+    const facilityType = typeof dto.subscription?.facilityType === 'string' ? dto.subscription.facilityType.slice(0, 30) : null;
+    const name = (dto.clinicName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const licence = (dto.licenseNumber ?? '').trim().toLowerCase();
+    const phoneDigits = String(ownerPhone).replace(/\D/g, '').slice(-9);
+    const rows: Array<{ status: string; createdAt: Date }> = await this.applicationRepository.query(
+      `SELECT status, "createdAt" FROM clinic_applications
+        WHERE status IN ('PENDING', 'APPROVED')
+          AND (
+            (LOWER(TRIM("licenseNumber")) = $1 AND $1 <> '' AND ($4::text IS NULL OR "facilityType" IS NULL OR "facilityType" = $4))
+            OR (
+              (LOWER(owner_email) = $2 OR RIGHT(regexp_replace(COALESCE(owner_phone, ''), '[^0-9]', '', 'g'), 9) = $3)
+              AND status = 'PENDING'
+              AND (regexp_replace(LOWER(TRIM("clinicName")), '[[:space:]]+', ' ', 'g') = $5
+                   OR ($4::text IS NOT NULL AND "facilityType" = $4))
+            )
+          )
+        ORDER BY (status = 'APPROVED') DESC, "createdAt" DESC
+        LIMIT 1`,
+      [licence, ownerEmail, phoneDigits || '-', facilityType, name],
+    );
+    const hit = rows[0];
+    if (!hit) return;
+    if (hit.status === 'APPROVED') {
+      throw new ConflictException({
+        code: 'FACILITY_ALREADY_REGISTERED',
+        message: 'This facility is already registered on Shiffa: sign in with the owner account.',
+      });
+    }
+    throw new ConflictException({
+      code: 'APPLICATION_ALREADY_RECEIVED',
+      message: 'We already received your request; our team will contact you.',
+      submittedAt: hit.createdAt,
+    });
   }
 
   async updateApplicationStatus(

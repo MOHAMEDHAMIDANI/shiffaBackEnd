@@ -2,6 +2,7 @@ import { StreamableFile } from '@nestjs/common';
 import * as XLSX from 'xlsx';
 import * as PDFDocument from 'pdfkit';
 import { san } from 'src/common/pdf/pdf-theme';
+import { embedFonts } from 'src/common/pdf/pdf-fonts';
 
 export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
 
@@ -57,7 +58,7 @@ function normalize(v: unknown): string | number | boolean | null {
  * Built-in fonts only cover Latin text: other scripts are replaced (san()).
  */
 async function tablePdf<T>(rows: T[], columns: ExportColumn<T>[], filename: string): Promise<StreamableFile> {
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 32, bufferPages: true, info: { Title: filename } });
+  const doc = embedFonts(new PDFDocument({ size: 'A4', layout: 'landscape', margin: 32, bufferPages: true, info: { Title: filename } }));
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

@@ -24,6 +24,12 @@ export class SearchDto {
   @MaxLength(200)
   clinicName?: string;
 
+  /** Doctors of this specialty (catalog key or any alias). */
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  specialty?: string;
+
   @IsString()
   @IsOptional()
   @MaxLength(100)

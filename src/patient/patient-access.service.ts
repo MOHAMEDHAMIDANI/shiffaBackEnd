@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { getEffectiveStaffPermissions } from 'src/common/permissions/staff-permission-catalog';
+import { getEffectiveStaffPermissions, holdsPermission } from 'src/common/permissions/staff-permission-catalog';
 import { staff_permission } from 'src/common/enum/all.enum';
 
 export type AccessScope = 'read' | 'contribute' | 'clinical' | 'write' | 'manage';
@@ -819,11 +819,14 @@ export class PatientAccessService implements OnModuleInit {
         [user.sub, clinicId],
       );
     return (rows ?? []).some((row) =>
-      getEffectiveStaffPermissions({
-        role: row.role,
-        permissions: this.parsePgArray(row.permissions) as staff_permission[] | null,
-        customRole: { permissions: (this.parsePgArray(row.role_permissions) ?? []) as staff_permission[] },
-      }).includes(permission as staff_permission),
+      holdsPermission(
+        getEffectiveStaffPermissions({
+          role: row.role,
+          permissions: this.parsePgArray(row.permissions) as staff_permission[] | null,
+          customRole: { permissions: (this.parsePgArray(row.role_permissions) ?? []) as staff_permission[] },
+        }),
+        permission,
+      ),
     );
   }
 

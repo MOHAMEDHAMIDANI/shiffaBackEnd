@@ -2,6 +2,7 @@ import { AvailabilityService } from 'src/working_hours/availability.service';
 import { applySchedulingSettings } from 'src/clinic_branch/scheduling-mode';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -42,7 +43,9 @@ import {
   ClinicMode,
   FacilityType,
   ROLE_TO_FACILITY_TYPE,
+  ALL_CLINIC_ROLES,
 } from 'src/common/enum/all.enum';
+import { isOwnerRole } from 'src/common/ownership/owner-roles';
 import { DataSource } from 'typeorm';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
@@ -222,7 +225,29 @@ export class ClinicService {
       where: { parentClinicId, isActive: true },
     });
     const closed = await this.availability.closedFacilities(rows.map((r) => r.id));
-    return rows.map((r) => Object.assign(r, { closed: closed.has(r.id), closedUntil: closed.get(r.id) ?? null }));
+    // Where each department is (its main branch), so two departments can be told apart
+    const places: Array<{ clinic_id: string; place: string | null }> = rows.length
+      ? await this.dataSource.query(
+          `SELECT DISTINCT ON (clinic_id) clinic_id,
+                  NULLIF(concat_ws(' · ', NULLIF(commune, ''), NULLIF(address, '')), '') AS place
+             FROM clinic_branch WHERE clinic_id = ANY($1)
+            ORDER BY clinic_id, "isMainBranch" DESC NULLS LAST`,
+          [rows.map((r) => r.id)],
+        )
+      : [];
+    const placeOf = new Map(places.map((p) => [p.clinic_id, p.place]));
+    const key = (r: ClinicEntity) => `${r.facilityType}|${String(r.name ?? '').trim().toLowerCase()}`;
+    const seen = new Map<string, number>();
+    for (const r of rows) seen.set(key(r), (seen.get(key(r)) ?? 0) + 1);
+    return rows.map((r) =>
+      Object.assign(r, {
+        closed: closed.has(r.id),
+        closedUntil: closed.get(r.id) ?? null,
+        place: placeOf.get(r.id) ?? null,
+        // another department of the same kind has the same name: the UI shows more to tell them apart
+        duplicateName: (seen.get(key(r)) ?? 0) > 1,
+      }),
+    );
   }
 
   async createChildFacility(
@@ -276,6 +301,21 @@ export class ClinicService {
       );
       if (parentRow?.parent_clinic_id) {
         throw new BadRequestException('A department cannot have its own departments');
+      }
+      // Two departments of the same kind with the same name cannot be told apart by the
+      // doctors ordering from them (orders went to the "other" lab named "labo").
+      const [sameName] = await manager.query(
+        `SELECT 1 FROM clinic
+          WHERE parent_clinic_id = $1 AND facility_type::text = $2 AND "isActive" = true
+            AND lower(btrim(name)) = lower(btrim($3))
+          LIMIT 1`,
+        [parentClinicId, String(dto.facilityType), String(dto.name ?? '')],
+      );
+      if (sameName) {
+        throw new ConflictException({
+          code: 'DEPARTMENT_NAME_TAKEN',
+          message: 'A department of this kind already has this name',
+        });
       }
 
       // 3. Check subscription plan limits for this facility type. The facility's subscription
@@ -492,6 +532,8 @@ export class ClinicService {
 
     staffAssignments.forEach((s) => {
       if (s.status !== 'ACTIVE') return;
+      // The owner also listed as staff of his own facility: one entry, the owner's.
+      if (contexts.some((c) => c.isOwner && c.facilityId === s.clinicId)) return;
       contexts.push({
         facilityId: s.clinicId,
         facilityType: s.clinic?.facilityType,
@@ -541,11 +583,11 @@ export class ClinicService {
       });
 
       clinicBranchMap.forEach(({ clinic, branches }, clinicId) => {
-        // An owner who is also the radiologist / biologist of his own imaging center or lab
-        // keeps ONE context, the owner's (full rights, and he signs as the facility doctor).
-        // At a clinic the owner and doctor portals differ, so both contexts stay.
+        // An owner who is also a doctor of his own facility keeps ONE entry, "owner & doctor"
+        // (2026-12: also clinics / hospitals). His doctor pages open from the clinic portal
+        // (the doctor session is selected on the fly: auth selectContext accepts DOCTOR there).
         const ownerCtx = contexts.find((c) => c.isOwner && c.facilityId === clinicId);
-        if (ownerCtx && ['RADIOLOGY', 'LABORATORY'].includes(clinic?.facilityType)) {
+        if (ownerCtx && ['RADIOLOGY', 'LABORATORY', 'CLINIC', 'HOSPITAL'].includes(clinic?.facilityType ?? 'CLINIC')) {
           ownerCtx.isAlsoDoctor = true;
           ownerCtx.doctorId = doctorEntity.id;
           return;
@@ -819,6 +861,26 @@ export class ClinicService {
     return response.send({ message: 'Branch deleted successfully' });
   }
 
+  /** Facilities the user owns: legacy clinic_owner.clinics + facility_ownership rows. */
+  private async findOwnedClinics(userId: string): Promise<ClinicEntity[]> {
+    const clinicOwner = await this.clinicOwnerRepository.findOneById(userId);
+    const clinics: ClinicEntity[] = [...(clinicOwner?.clinics ?? [])];
+    const seen = new Set(clinics.map((c) => c.id));
+    const rows: Array<{ clinic_id: string }> = await this.dataSource.query(
+      `SELECT clinic_id FROM facility_ownership WHERE user_id = $1 AND is_active = true`,
+      [userId],
+    );
+    for (const r of rows) {
+      if (seen.has(r.clinic_id)) continue;
+      const clinic = await this.clinicRepository.findByIdWithBranches(r.clinic_id);
+      if (clinic) {
+        clinics.push(clinic);
+        seen.add(clinic.id);
+      }
+    }
+    return clinics;
+  }
+
   /**
    * Clinics and branches a staff member may access (primary branch + associations).
    */
@@ -915,20 +977,21 @@ export class ClinicService {
 
   async findAllClinics(request: Request): Promise<ClinicEntity[]> {
     const userId = request.user.sub;
-    const userRole = request.user.role;
+    // The session's role wins: an owner approved on a patient/doctor account keeps
+    // user.role PATIENT/DOCTOR, and a hospital owner may be HOSPITAL_OWNER.
+    const userRole = (request.user as any).activeRole ?? request.user.role;
 
-    // Clinic owner path
-    if (
-      [
-        'CLINIC_OWNER',
-        'PHARMACY_OWNER',
-        'LAB_OWNER',
-        'RADIOLOGY_OWNER',
-      ].includes(userRole)
-    ) {
-      const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
-      if (!clinic_owner) throw new NotFoundException('Clinic owner not found');
-      return this.withEffectivePlans(clinic_owner.clinics);
+    // Owner path — owner role, or no work role at all but owns facilities.
+    const isStaffOrDoctorSession =
+      userRole === role_type.DOCTOR ||
+      (!isOwnerRole(userRole) &&
+        (ALL_CLINIC_ROLES as string[]).includes(userRole));
+    if (!isStaffOrDoctorSession) {
+      const owned = await this.findOwnedClinics(userId);
+      if (owned.length || isOwnerRole(userRole)) {
+        if (!owned.length) throw new NotFoundException('Clinic owner not found');
+        return this.withEffectivePlans(owned);
+      }
     }
 
     // Doctor path — find clinics via branch associations

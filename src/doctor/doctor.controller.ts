@@ -1,4 +1,6 @@
+import { DataSource } from 'typeorm';
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -43,12 +45,13 @@ export class DoctorController {
     private readonly service: DoctorService,
     private readonly ratingRepository: RatingRepository,
     private readonly patientAccessService: PatientAccessService,
+    private readonly dataSource: DataSource,
   ) {}
 
   @Post()
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   create(@Req() req: Request, @Body() CreateDoctorDto: CreateDoctorDto) {
     const userId = req.user?.sub;
     return this.service.create(CreateDoctorDto, userId);
@@ -96,6 +99,13 @@ export class DoctorController {
       doctor.associations = doctor.associations.filter(
         (a: any) => !['RADIOLOGY', 'LABORATORY', 'PHARMACY'].includes(a.branch?.clinic?.facilityType),
       );
+      // Owner & doctor working from his clinic portal: only this clinic's branches.
+      const u: any = req.user;
+      if (u?.actsAsDoctor && u?.activeFacilityId) {
+        doctor.associations = doctor.associations.filter(
+          (a: any) => (a.branch?.clinicId ?? a.branch?.clinic?.id) === u.activeFacilityId,
+        );
+      }
     }
     return doctor;
   }
@@ -114,10 +124,40 @@ export class DoctorController {
     return this.service.getInvitationDetails(token);
   }
 
+  /**
+   * How patients come to this doctor at one branch: APPOINTMENTS, QUEUE, BOTH, or null to
+   * follow the branch setting. Owners / managers, or staff allowed to manage doctors.
+   */
+  @Patch(':id/branches/:branchId/booking-mode')
+  @Roles(...ALL_CLINIC_ROLES)
+  async setBookingMode(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() body: { mode?: string | null },
+    @Req() req: Request,
+  ) {
+    const mode = body?.mode ?? null;
+    if (mode !== null && !['APPOINTMENTS', 'QUEUE', 'BOTH'].includes(mode)) {
+      throw new BadRequestException('mode must be APPOINTMENTS, QUEUE, BOTH or null');
+    }
+    const [branch] = await this.dataSource.query(`SELECT clinic_id FROM clinic_branch WHERE id = $1`, [branchId]);
+    if (!branch) throw new BadRequestException('Unknown branch');
+    if (!(await this.patientAccessService.hasFacilityPermission(req.user as any, branch.clinic_id, 'MANAGE_DOCTORS'))) {
+      throw new ForbiddenException('You cannot change how patients book this doctor');
+    }
+    const res = await this.dataSource.query(
+      `UPDATE doctor_branch_associations SET booking_mode = $3 WHERE doctor_id = $1 AND branch_id = $2 RETURNING id`,
+      [doctorId, branchId, mode],
+    );
+    const rows = Array.isArray(res?.[0]) ? res[0] : res;
+    if (!rows?.length) throw new BadRequestException('This doctor does not work at this branch');
+    return { doctorId, branchId, mode };
+  }
+
   @Patch(':id/activate')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   activate(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -129,7 +169,7 @@ export class DoctorController {
   @Post(':id/resend-invitation')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   resendInvitation(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -147,7 +187,7 @@ export class DoctorController {
   @Patch(':id')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   update(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
@@ -160,7 +200,7 @@ export class DoctorController {
   @Patch('raw/:id')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   updateRaw(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() payload: Record<string, any>,
@@ -172,7 +212,7 @@ export class DoctorController {
   @Delete(':id')
   @UseGuards(PermissionsGuard)
   @Roles(role_type.CLINIC_OWNER, role_type.CLINIC_ADMIN, ...ALL_CLINIC_ROLES)
-  @Permissions(staff_permission.MANAGE_STAFF)
+  @Permissions(staff_permission.MANAGE_DOCTORS)
   remove(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
