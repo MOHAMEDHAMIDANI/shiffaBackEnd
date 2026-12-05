@@ -718,6 +718,7 @@ export class AuthService implements OnModuleInit {
     }
     // Accounts created before every user had a patient profile get one at their next login.
     if (loginMethod !== 'carry') await ensurePatientProfile(this.dataSource.manager, user);
+    this.touchLastSeen(user.id);
     const payload: any = {
       role: user.role,
       phoneNumber: user.phoneNumber,
@@ -1099,6 +1100,21 @@ export class AuthService implements OnModuleInit {
     );
   }
 
+  /**
+   * "Last seen" (user.lastLogin): stamped at every login, context switch and token
+   * refresh, at most once every 5 minutes per user. Never blocks the auth flow.
+   */
+  private touchLastSeen(userId: string): void {
+    if (!userId) return;
+    this.dataSource
+      .query(
+        `UPDATE "user" SET "lastLogin" = now()
+          WHERE id = $1 AND ("lastLogin" IS NULL OR "lastLogin" < now() - interval '5 minutes')`,
+        [userId],
+      )
+      .catch((e) => this.logger.warn(`lastLogin update failed: ${e?.message}`));
+  }
+
   async refreshToken(req: Request, res: Response) {
     const refreshToken = this.readRefreshToken(req);
     if (!refreshToken) {
@@ -1134,6 +1150,7 @@ export class AuthService implements OnModuleInit {
     if (user.suspendedAt) {
       throw new UnauthorizedException('Account suspended');
     }
+    this.touchLastSeen(user.id);
 
     const staySignedIn = payload.staySignedIn ?? false;
     const userPayload: any = {

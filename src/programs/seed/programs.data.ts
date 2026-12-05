@@ -55,7 +55,7 @@ export const PROGRAMS: SeedProgram[] = [
     audience: { sexes: ['F'], pregnancy: true },
     steps: [
       {
-        key: 'first_visit', type: 'APPOINTMENT', offsetDays: 8 * W, specialty: 'gynecology',
+        key: 'first_visit', type: 'APPOINTMENT', offsetDays: 8 * W, specialty: 'GYNECOLOGY',
         title: { fr: 'Première consultation de grossesse', en: 'First pregnancy visit', ar: 'أول فحص للحمل' },
         body: { fr: 'Avant 12 semaines : confirmation, date du terme, premiers conseils.', en: 'Before 12 weeks: confirmation, due date, first advice.', ar: 'قبل 12 أسبوعا: تأكيد الحمل وتحديد موعد الولادة والنصائح الأولى.' },
       },
@@ -88,7 +88,7 @@ export const PROGRAMS: SeedProgram[] = [
         },
       },
       {
-        key: 'echo_t1', type: 'APPOINTMENT', offsetDays: 12 * W, specialty: 'gynecology',
+        key: 'echo_t1', type: 'APPOINTMENT', offsetDays: 12 * W, specialty: 'GYNECOLOGY',
         title: { fr: 'Échographie du 1er trimestre', en: 'First-trimester ultrasound', ar: 'الفحص بالصدى للثلث الأول' },
         body: { fr: 'Entre 11 et 13 semaines.', en: 'Between 11 and 13 weeks.', ar: 'بين 11 و 13 أسبوعا.' },
       },
@@ -102,7 +102,7 @@ export const PROGRAMS: SeedProgram[] = [
         body: { fr: 'Maux de tête, vision trouble, gonflement brutal : consultez sans attendre.', en: 'Headache, blurred vision, sudden swelling: see a doctor right away.', ar: 'صداع أو تشوش الرؤية أو انتفاخ مفاجئ: استشيري الطبيب فورا.' },
       },
       {
-        key: 'echo_t2', type: 'APPOINTMENT', offsetDays: 22 * W, specialty: 'gynecology',
+        key: 'echo_t2', type: 'APPOINTMENT', offsetDays: 22 * W, specialty: 'GYNECOLOGY',
         title: { fr: 'Échographie morphologique', en: 'Anomaly scan', ar: 'الفحص المورفولوجي بالصدى' },
         body: { fr: 'Vers 22 semaines.', en: 'Around 22 weeks.', ar: 'حوالي 22 أسبوعا.' },
       },
@@ -117,7 +117,7 @@ export const PROGRAMS: SeedProgram[] = [
         body: { fr: 'À voir avec votre médecin selon vos vaccins antérieurs.', en: 'Check with your doctor based on your previous vaccines.', ar: 'حسب تلقيحاتك السابقة وبعد استشارة الطبيب.' },
       },
       {
-        key: 'echo_t3', type: 'APPOINTMENT', offsetDays: 32 * W, specialty: 'gynecology',
+        key: 'echo_t3', type: 'APPOINTMENT', offsetDays: 32 * W, specialty: 'GYNECOLOGY',
         title: { fr: 'Échographie du 3e trimestre', en: 'Third-trimester ultrasound', ar: 'الفحص بالصدى للثلث الثالث' },
       },
       {
@@ -167,7 +167,7 @@ export const PROGRAMS: SeedProgram[] = [
         body: { fr: 'Vers 6 mois, on introduit les aliments un par un, en purée, sans sel ni sucre ajoutés. Le lait reste l\'aliment principal jusqu\'à 1 an.', en: 'Around 6 months, introduce foods one at a time, mashed, with no added salt or sugar. Milk stays the main food until 1 year.', ar: 'حوالي 6 أشهر تدخل الأغذية واحدا تلو الآخر، مهروسة، دون ملح أو سكر. يبقى الحليب الغذاء الرئيسي حتى سنة.' },
       },
       { key: 'v_11m', type: 'VACCINE', offsetDays: 335, vaccineCode: 'ROR', title: { fr: 'Vaccin ROR (rougeole)', en: 'MMR vaccine (measles)', ar: 'لقاح الحصبة' } },
-      { key: 'visit_12m', type: 'APPOINTMENT', offsetDays: 365, specialty: 'pediatrics', title: { fr: 'Visite de 1 an', en: '1-year check-up', ar: 'فحص السنة الأولى' } },
+      { key: 'visit_12m', type: 'APPOINTMENT', offsetDays: 365, specialty: 'PEDIATRICS', title: { fr: 'Visite de 1 an', en: '1-year check-up', ar: 'فحص السنة الأولى' } },
       {
         key: 'quiz_fever', type: 'QUIZ', offsetDays: 13 * M,
         title: { fr: 'Fièvre de bébé', en: 'Baby\'s fever', ar: 'حمى الطفل' },
@@ -183,7 +183,7 @@ export const PROGRAMS: SeedProgram[] = [
       },
       { key: 'v_18m', type: 'VACCINE', offsetDays: 548, vaccineCode: 'ROR', title: { fr: 'Rappels de 18 mois', en: '18-month boosters', ar: 'تذكير 18 شهرا' } },
       { key: 'g_2y', type: 'MEASUREMENT', offsetDays: 730, repeatEveryDays: 182, repeatCount: 8, measurement: 'height', title: { fr: 'Mesurer la taille', en: 'Measure height', ar: 'قياس الطول' } },
-      { key: 'dental_3y', type: 'APPOINTMENT', offsetDays: 3 * 365, specialty: 'dentistry', title: { fr: 'Premier contrôle dentaire', en: 'First dental check-up', ar: 'أول فحص للأسنان' } },
+      { key: 'dental_3y', type: 'APPOINTMENT', offsetDays: 3 * 365, specialty: 'DENTAL', title: { fr: 'Premier contrôle dentaire', en: 'First dental check-up', ar: 'أول فحص للأسنان' } },
       { key: 'vision_4y', type: 'SCREENING', offsetDays: 4 * 365, screeningCode: 'VISION_CHILD', title: { fr: 'Contrôle de la vue', en: 'Eyesight check', ar: 'فحص النظر' } },
       { key: 'v_6y', type: 'VACCINE', offsetDays: 6 * 365, vaccineCode: 'DT_ENFANT', title: { fr: 'Rappels de 6 ans', en: '6-year boosters', ar: 'تذكير 6 سنوات' } },
     ],
@@ -231,7 +231,7 @@ export const PROGRAMS: SeedProgram[] = [
           explanation: { fr: 'Resucrez-vous puis recontrôlez 15 minutes après. Parlez-en à votre médecin si cela se répète.', en: 'Take sugar and check again 15 minutes later. Tell your doctor if it happens again.', ar: 'تناول السكر ثم راقب بعد 15 دقيقة. أخبر طبيبك إذا تكرر ذلك.' },
         },
       },
-      { key: 'review', type: 'APPOINTMENT', offsetDays: 180, repeatEveryDays: 180, repeatCount: 2, specialty: 'endocrinology', title: { fr: 'Consultation de suivi', en: 'Follow-up visit', ar: 'فحص المتابعة' } },
+      { key: 'review', type: 'APPOINTMENT', offsetDays: 180, repeatEveryDays: 180, repeatCount: 2, specialty: 'ENDOCRINOLOGY', title: { fr: 'Consultation de suivi', en: 'Follow-up visit', ar: 'فحص المتابعة' } },
     ],
   },
   {
@@ -262,7 +262,7 @@ export const PROGRAMS: SeedProgram[] = [
         ],
       },
       { key: 'labs', type: 'LAB', offsetDays: 30, labTests: ['BILAN_RENAL', 'IONOGRAMME', 'BILAN_LIPIDIQUE', 'GLY'], title: { fr: 'Bilan annuel', en: 'Yearly tests', ar: 'التحاليل السنوية' } },
-      { key: 'review', type: 'APPOINTMENT', offsetDays: 90, repeatEveryDays: 120, repeatCount: 3, specialty: 'cardiology', title: { fr: 'Consultation de suivi', en: 'Follow-up visit', ar: 'فحص المتابعة' } },
+      { key: 'review', type: 'APPOINTMENT', offsetDays: 90, repeatEveryDays: 120, repeatCount: 3, specialty: 'CARDIOLOGY', title: { fr: 'Consultation de suivi', en: 'Follow-up visit', ar: 'فحص المتابعة' } },
     ],
   },
   {

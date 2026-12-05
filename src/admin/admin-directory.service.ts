@@ -1,3 +1,4 @@
+import { matchSpecialtyKeys, specialtyStoredValues } from 'src/specialty/catalog/specialty-catalog.service';
 import {
   BadRequestException,
   ConflictException,
@@ -462,7 +463,9 @@ export class AdminDirectoryService {
       args.push(`%${params.search}%`);
       const p = `$${args.length}`;
       where.push(`((u."firstName" || ' ' || u."lastName") ILIKE ${p} OR u.email ILIKE ${p}
-                   OR u."phoneNumber" ILIKE ${p} OR d.specialization ILIKE ${p} OR d."ordreNumber" ILIKE ${p})`);
+                   OR u."phoneNumber" ILIKE ${p} OR d.specialization ILIKE ${p} OR d."ordreNumber" ILIKE ${p}
+                   OR LOWER(d.specialization) = ANY($${args.length + 1}::text[]))`);
+      args.push(matchSpecialtyKeys(params.search).flatMap((k) => specialtyStoredValues(k)));
     }
     const base = `FROM doctor d JOIN "user" u ON u.id = d.user_id WHERE ${where.join(' AND ')}`;
     const [items, [{ total }]] = await Promise.all([

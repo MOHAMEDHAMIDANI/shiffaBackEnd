@@ -1,3 +1,4 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { ModuleRef } from '@nestjs/core';
 import {
   BadRequestException,
@@ -355,7 +356,7 @@ export class AdminApplicationsService {
     return doctors.registerSelf(ownerUserId, {
       primaryBranchId: branch.id,
       branchIds: [],
-      specialization: specialization?.trim() || 'Médecine générale',
+      specialization: resolveSpecialty(specialization) ?? 'GENERAL_MEDICINE',
     } as any);
   }
 

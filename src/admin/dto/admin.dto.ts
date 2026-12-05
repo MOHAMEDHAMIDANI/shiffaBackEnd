@@ -1,3 +1,4 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNotEmpty, IsNotIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import {
@@ -227,8 +228,7 @@ export class ApproveApplicationDto {
   ownerIsDoctor?: boolean;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(120)
+  @IsSpecialtyKey()
   ownerSpecialization?: string;
 }
 
@@ -237,8 +237,7 @@ export class MakeOwnerDoctorDto {
   clinicId: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(120)
+  @IsSpecialtyKey()
   specialization?: string;
 }
 

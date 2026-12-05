@@ -1,3 +1,4 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import {
   IsArray,
   IsBoolean,
@@ -21,9 +22,8 @@ export class RegisterSelfAsDoctorDto {
   @IsUUID('4', { each: true })
   branchIds?: string[];
 
-  @IsString()
+  @IsSpecialtyKey()
   @IsNotEmpty()
-  @MaxLength(100)
   specialization: string;
 
   @IsArray()

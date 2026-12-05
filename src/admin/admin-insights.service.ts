@@ -1,3 +1,4 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -151,7 +152,7 @@ export class AdminInsightsService {
           SELECT COALESCE(NULLIF(d.specialization, ''), '—') AS specialty, COUNT(a.id)::int AS appointments,
                  COUNT(DISTINCT d.id)::int AS doctors
             FROM doctor d LEFT JOIN appointment a ON a.doctor_id = d.id AND a."createdAt" BETWEEN $1 AND $2
-           GROUP BY 1 ORDER BY appointments DESC, doctors DESC LIMIT 8`,
+           GROUP BY 1 ORDER BY appointments DESC, doctors DESC`,
         [r.from, r.to],
       ),
       this.q(`
@@ -241,11 +242,8 @@ export class AdminInsightsService {
         appointments: num(d.appointments),
         patients: num(d.patients),
       })),
-      topSpecialties: topSpecialties.map((s) => ({
-        ...s,
-        appointments: num(s.appointments),
-        doctors: num(s.doctors),
-      })),
+      // Merged on the catalog key so legacy spellings of one specialty count together.
+      topSpecialties: mergeSpecialties(topSpecialties as any[], num),
       atRisk,
     };
   }
@@ -736,4 +734,21 @@ export class AdminInsightsService {
       counts: c,
     };
   }
+}
+
+type SpecialtyRow = { specialty: string; appointments: number; doctors: number };
+
+/** Top 8 specialties, merged on the catalog key so legacy spellings count together. */
+function mergeSpecialties(rows: any[], num: (v: unknown) => number): SpecialtyRow[] {
+  const byKey = new Map<string, SpecialtyRow>();
+  for (const s of rows) {
+    const key = resolveSpecialty(s.specialty) ?? s.specialty;
+    const cur = byKey.get(key) ?? { specialty: key, appointments: 0, doctors: 0 };
+    cur.appointments += num(s.appointments);
+    cur.doctors += num(s.doctors);
+    byKey.set(key, cur);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => b.appointments - a.appointments || b.doctors - a.doctors)
+    .slice(0, 8);
 }

@@ -1289,6 +1289,36 @@ export class MedicalDocumentService {
   }
 
   /**
+   * The decrypted bytes of a stored document, for server-side use (photos
+   * printed in a PDF). No access check here: the caller has already checked
+   * access to what the document is attached to. No watermark.
+   */
+  async decryptedBytes(documentId: string): Promise<{ buffer: Buffer; mimeType: string; title: string; fileExtension: string }> {
+    const document = await this.getDocumentByIdWithCrypto(documentId);
+    const ext = String(document.fileExtension || '').toLowerCase();
+    let buffer: Buffer;
+    if (document.formatVersion === 2 || !document.fileUrl) {
+      const chunks: Buffer[] = [];
+      const collector = {
+        status: () => collector,
+        set: () => collector,
+        write: (b: Buffer) => { chunks.push(Buffer.from(b)); return true; },
+        send: (b: Buffer) => { chunks.push(Buffer.from(b)); },
+        end: () => undefined,
+      };
+      await this.streamDocumentRange(documentId, undefined, collector);
+      buffer = Buffer.concat(chunks);
+    } else {
+      const raw = /^https?:\/\//i.test(document.fileUrl)
+        ? Buffer.from((await axios.get(document.fileUrl, { responseType: 'arraybuffer' })).data)
+        : await this.storageService.downloadFile('medoc', document.fileUrl);
+      const metadata = typeof document.encryptionMetadata === 'string' ? JSON.parse(document.encryptionMetadata) : document.encryptionMetadata;
+      buffer = metadata ? this.fileEncryptionService.decryptBuffer(raw, metadata as any) : raw;
+    }
+    return { buffer, mimeType: this.getMimeType(ext), title: document.title, fileExtension: ext };
+  }
+
+  /**
    * Legacy decrypt method — kept for backward compatibility.
    * Prefer using downloadDecryptedDocument() for streaming responses.
    *

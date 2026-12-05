@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -204,7 +205,7 @@ export class RadiologyReportPdfService {
           contactLine: [san(facility?.address || ''), facility?.phoneNumber ? `Tél : ${san(facility.phoneNumber)}` : '']
             .filter(Boolean)
             .join('  ·  '),
-          doctorLine: `${signerName}  ·  ${san(signer?.specialization || 'Radiologie')}`,
+          doctorLine: `${signerName}  ·  ${san(specialtyPractitioner(signer?.specialization) || 'Radiologue')}`,
           ordreNumber: signer?.ordreNumber ?? null,
         };
         if (config.fieldMap.header) {

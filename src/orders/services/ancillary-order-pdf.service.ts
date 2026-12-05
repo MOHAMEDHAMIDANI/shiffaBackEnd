@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import { DataSource } from 'typeorm';
 import { Injectable, Logger, Inject } from '@nestjs/common';
@@ -154,7 +155,7 @@ export class AncillaryOrderPdfService {
           ? `Dr. ${san(requester.firstName)} ${san(requester.lastName)}`
           : 'Dr. Practitioner';
         const specialty =
-          (requester as any)?.doctor?.specialization ||
+          specialtyPractitioner((requester as any)?.doctor?.specialization) ||
           (requester as any)?.specialty ||
           'Médecine Générale';
 

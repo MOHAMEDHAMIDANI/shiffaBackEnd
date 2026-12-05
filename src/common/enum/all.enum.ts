@@ -220,6 +220,8 @@ export enum payment_status {
   FAILED = 'FAILED',
   REFUNDED = 'REFUNDED',
   PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
+  /** Entered by mistake and cancelled the same day (kept for the audit trail). */
+  CANCELLED = 'CANCELLED',
 }
 
 export enum notification_priority {
@@ -236,51 +238,11 @@ export enum insurance_status {
   PENDING_VERIFICATION = 'PENDING_VERIFICATION',
 }
 
-export enum medical_specialty {
-  // ─── PRIMARY / GENERAL ─────────────────────────
-  GENERAL_MEDICINE = 'GENERAL_MEDICINE',
-  INTERNAL_MEDICINE = 'INTERNAL_MEDICINE',
-  EMERGENCY = 'EMERGENCY',
-
-  // ─── SURGICAL ──────────────────────────────────
-  GENERAL_SURGERY = 'GENERAL_SURGERY',
-  ORTHOPEDICS = 'ORTHOPEDICS',
-  NEUROSURGERY = 'NEUROSURGERY',
-  CARDIAC_SURGERY = 'CARDIAC_SURGERY',
-  PLASTIC_SURGERY = 'PLASTIC_SURGERY',
-  UROLOGY = 'UROLOGY',
-  THORACIC_SURGERY = 'THORACIC_SURGERY',
-
-  // ─── MEDICAL ───────────────────────────────────
-  CARDIOLOGY = 'CARDIOLOGY',
-  NEUROLOGY = 'NEUROLOGY',
-  GASTROENTEROLOGY = 'GASTROENTEROLOGY',
-  PULMONOLOGY = 'PULMONOLOGY',
-  PNEUMOLOGY = 'PNEUMOLOGY', // alias kept for backward compat
-  ENDOCRINOLOGY = 'ENDOCRINOLOGY',
-  RHEUMATOLOGY = 'RHEUMATOLOGY',
-  NEPHROLOGY = 'NEPHROLOGY',
-  HEMATOLOGY = 'HEMATOLOGY',
-  INFECTIOUS_DISEASE = 'INFECTIOUS_DISEASE',
-  ONCOLOGY = 'ONCOLOGY',
-
-  // ─── SPECIALIZED ───────────────────────────────
-  DENTAL = 'DENTAL',
-  OPHTHALMOLOGY = 'OPHTHALMOLOGY',
-  DERMATOLOGY = 'DERMATOLOGY',
-  ORL = 'ORL',
-  PSYCHIATRY = 'PSYCHIATRY',
-
-  // ─── WOMEN & CHILDREN ──────────────────────────
-  GYNECOLOGY = 'GYNECOLOGY',
-  PEDIATRICS = 'PEDIATRICS',
-
-  // ─── ALLIED / PARA ────────────────────────────
-  RADIOLOGY = 'RADIOLOGY',
-  ANESTHESIOLOGY = 'ANESTHESIOLOGY',
-  PHYSICAL_MEDICINE = 'PHYSICAL_MEDICINE',
-  PATHOLOGY = 'PATHOLOGY',
-}
+/**
+ * A specialty key from the catalog (src/specialty/catalog/specialties.data.ts).
+ * The old 31-value enum lives on as aliases there; validate with IsSpecialtyKey().
+ */
+export type medical_specialty = string;
 
 export enum clinic_member_source {
   APPOINTMENT = 'APPOINTMENT',

@@ -18,13 +18,18 @@ import { InvoicePdfService } from './invoice-pdf.service';
 import { BillingReportsService } from './billing-reports.service';
 import { OverdueTrackingJob } from './overdue-tracking.job';
 import { BillingController } from './billing.controller';
+import { VisitBillingController } from './visit-billing.controller';
+import { VisitBillingService } from './visit-billing.service';
+import { ReceiptPdfService } from './receipt-pdf.service';
 // StorageModule is @Global() — no need to import it explicitly here
 import { ConfigModule } from '@nestjs/config';
 import { PatientModule } from 'src/patient/patient.module';
 import { forwardRef } from '@nestjs/common';
+import { PrescriptionPrintConfigModule } from 'src/prescription_print_config/prescription_print_config.module';
 
 @Module({
   imports: [
+    PrescriptionPrintConfigModule,
     TypeOrmModule.forFeature([
       InvoiceEntity,
       InvoiceItemEntity,
@@ -43,13 +48,15 @@ import { forwardRef } from '@nestjs/common';
     ConfigModule,
     forwardRef(() => PatientModule),
   ],
-  controllers: [BillingController],
+  controllers: [BillingController, VisitBillingController],
   providers: [
     BillingService,
     InvoicePdfService,
     BillingReportsService,
     OverdueTrackingJob,
+    VisitBillingService,
+    ReceiptPdfService,
   ],
-  exports: [BillingService, InvoicePdfService, BillingReportsService],
+  exports: [BillingService, InvoicePdfService, BillingReportsService, VisitBillingService],
 })
 export class BillingModule {}

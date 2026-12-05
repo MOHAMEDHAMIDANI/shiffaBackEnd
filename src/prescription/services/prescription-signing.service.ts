@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import {
   Injectable,
@@ -256,7 +257,7 @@ export class PrescriptionSigningService {
     const doctorName = doctorUser
       ? `Dr. ${doctorUser.firstName ?? ''} ${doctorUser.lastName ?? ''}`.trim()
       : 'Dr.';
-    const doctorSpecialty = (rx.doctor as any)?.specialty || undefined;
+    const doctorSpecialty = specialtyPractitioner(rx.doctor?.specialization) || undefined;
 
     const clinicName = (rx.clinic as any)?.name || undefined;
     let serviceName: string | undefined;

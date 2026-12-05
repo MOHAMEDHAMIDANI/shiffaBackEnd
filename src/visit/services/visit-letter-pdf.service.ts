@@ -1,3 +1,4 @@
+import { specialtyPractitioner } from 'src/specialty/catalog/specialty-catalog.service';
 import { facilityMainPhone } from 'src/common/utils/facility-phone';
 import { DataSource } from 'typeorm';
 import { Injectable, Logger, Inject } from '@nestjs/common';
@@ -121,7 +122,7 @@ export class VisitLetterPdfService {
           ? `Dr. ${san(letter.doctor.user.firstName)} ${san(letter.doctor.user.lastName)}`
           : 'Docteur';
         const specialty =
-          letter.doctor?.specialization ||
+          specialtyPractitioner(letter.doctor?.specialization) ||
           (letter.doctor as any)?.specialty ||
           'Médecin';
 

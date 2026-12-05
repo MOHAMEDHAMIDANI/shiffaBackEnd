@@ -193,6 +193,23 @@ export function san(text: string | null | undefined): string {
     .replace(/[^\x00-\x7F\u00A0-\u024F]/g, '');
 }
 
+/**
+ * san() for clinical text: symbols the PDF fonts may lack are written out
+ * first (CHA₂DS₂-VASc → CHA2DS2-VASc, ≥ → >=), so san() does not drop them.
+ */
+export function sanClinical(text: string | null | undefined): string {
+  if (!text) return '';
+  return san(
+    String(text)
+      .replace(/[₀-₉]/g, (c) => String(c.charCodeAt(0) - 0x2080))
+      .replace(/≥/g, '>=')
+      .replace(/≤/g, '<=')
+      .replace(/→/g, '->')
+      .replace(/−/g, '-')
+      .replace(/…/g, '...'),
+  );
+}
+
 /** Returns true only for non-empty, non-whitespace strings. */
 export const hasValue = (v: string | null | undefined): v is string =>
   typeof v === 'string' && v.trim().length > 0;

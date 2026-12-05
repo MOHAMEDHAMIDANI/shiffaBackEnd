@@ -36,7 +36,11 @@ import {
   CreateCorporateAccountDto,
   CreateRefundDto,
   ApproveRefundDto,
+  CollectDto,
+  CancelPaymentDto,
+  UpdatePriceListDto,
 } from './dto/billing.dto';
+import { ReceiptPdfService, receiptNumber } from './receipt-pdf.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserId } from 'src/common/decorators/user.decorator';
 import {
@@ -58,6 +62,7 @@ export class BillingController {
     @InjectRepository(PatientEntity)
     private readonly patientRepo: Repository<PatientEntity>,
     private readonly patientAccessService: PatientAccessService,
+    private readonly receiptPdf: ReceiptPdfService,
   ) {}
 
   private async verifyClinicAccess(user: any, clinicId: string) {
@@ -224,7 +229,7 @@ export class BillingController {
     }
 
     // Rendered from the invoice as it is now — never a stale saved copy.
-    const buffer = await this.pdfService.render(invoice);
+    const buffer = await this.pdfService.render(invoice, { devis: req.query?.as === 'devis' });
     // A copy stored by an older version is no longer needed: remove it.
     if (invoice.pdfUrl) {
       const previous = await this.billingService.updateInvoicePdfUrl(invoice.clinicId, id, null);
@@ -392,6 +397,79 @@ export class BillingController {
     return this.billingService.recordPayment(clinicId, id, userId, dto);
   }
 
+  /** Encaisser: finalize the draft if needed and record the payment(s), all or nothing. */
+  @Post('invoices/:id/collect')
+  @HttpCode(HttpStatus.OK)
+  collect(
+    @BillingClinicId() clinicId: string,
+    @GetUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CollectDto,
+  ) {
+    return this.billingService.collect(clinicId, id, userId, dto);
+  }
+
+  /** A payment entered by mistake, the same day (kept, marked cancelled). */
+  @Post('payments/:paymentId/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancelPayment(
+    @BillingClinicId() clinicId: string,
+    @GetUserId() userId: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @Body() dto: CancelPaymentDto,
+  ) {
+    return this.billingService.cancelPayment(clinicId, paymentId, userId, dto.reason);
+  }
+
+  @Get('payments/:paymentId/receipt')
+  async paymentReceipt(
+    @BillingClinicId() clinicId: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @Res() res,
+  ) {
+    const payment = await this.billingService.findPayment(clinicId, paymentId);
+    const invoice = await this.billingService.findInvoice(clinicId, payment.invoiceId);
+    const buffer = await this.receiptPdf.receipt(invoice, payment);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename=${receiptNumber(payment)}.pdf`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(buffer);
+  }
+
+  /** Caisse du jour: what came in, by method and cashier, cancelled, refunded, still due. */
+  @Get('cash-day')
+  cashDay(
+    @BillingClinicId() clinicId: string,
+    @Query('date') date?: string,
+    @Query('branchId') branchId?: string,
+    @Query('cashierId') cashierId?: string,
+  ) {
+    return this.billingService.cashDay(clinicId, { date, branchId, cashierId });
+  }
+
+  @Get('cash-day/pdf')
+  async cashDayPdf(
+    @BillingClinicId() clinicId: string,
+    @Req() req: any,
+    @Res() res,
+    @Query('date') date?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    const day = await this.billingService.cashDay(clinicId, { date, branchId });
+    const [me] = await this.patientRepo.query(`SELECT TRIM(CONCAT("firstName", ' ', "lastName")) AS name FROM "user" WHERE id = $1`, [req.user.sub]);
+    const buffer = await this.receiptPdf.cashDay(clinicId, branchId ?? null, day, me?.name);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename=caisse-${day.date}.pdf`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(buffer);
+  }
+
   @Get('invoices/:id/payments')
   getPayments(
     @BillingClinicId() clinicId: string,
@@ -453,6 +531,17 @@ export class BillingController {
       );
     }
     return this.billingService.createPriceListItem(cid, userId, dto);
+  }
+
+  /** Edit an act of the tariff list, or confirm one a doctor proposed. */
+  @Patch('price-list/:id')
+  updatePriceListItem(
+    @BillingClinicId() clinicId: string,
+    @GetUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePriceListDto,
+  ) {
+    return this.billingService.updatePriceListItem(clinicId, id, userId, dto);
   }
 
   @Get('price-list')

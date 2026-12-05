@@ -1,3 +1,4 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import {
   IsArray,
   IsBoolean,
@@ -28,9 +29,8 @@ export class CreateDoctorDto {
   @IsNotEmpty()
   user: createUserDto;
 
-  @IsString()
+  @IsSpecialtyKey()
   @IsNotEmpty()
-  @MaxLength(100)
   specialization: string;
 
   @IsArray()

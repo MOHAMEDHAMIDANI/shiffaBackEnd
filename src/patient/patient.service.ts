@@ -107,14 +107,18 @@ export class PatientService {
       );
     }
 
-    const patient = await this.patientRepository.createClinicPatient(
-      createClinicPatientDto,
+    // The branch the patient was registered at: the one picked in the UI, else the
+    // doctor's branch in this clinic, else the main branch (never "the newest one").
+    const branchId = await this.pickBranchId(
+      createClinicPatientDto.clinicId,
+      createClinicPatientDto.branchId,
+      createClinicPatientDto.doctorId,
     );
 
-    // Resolve a valid Branch ID for the junction table (avoid FK 500 errors)
-    const branchId = await this.resolveToBranchId(
-      createClinicPatientDto.clinicId,
-    );
+    const patient = await this.patientRepository.createClinicPatient({
+      ...createClinicPatientDto,
+      branchId: branchId || undefined,
+    } as CreateClinicPatientDto);
 
     // Add junction table entry for multi-clinic support
     await this.patientRepository.addClinicAssociation(patient.id, branchId);
@@ -661,9 +665,12 @@ export class PatientService {
     });
 
     // 3 – Create the patient linked to user + clinic
+    const branchId = await this.pickBranchId(dto.clinicId, dto.branchId, dto.doctorId);
+
     const patient = await this.patientRepository.createPatient({
       userId: newUser.id,
       clinicId: dto.clinicId,
+      ...({ branchId: branchId || undefined } as Partial<CreatePatientDto>),
       firstName: dto.user.firstName,
       lastName: dto.user.lastName,
       dateOfBirth: dto.dateOfBirth,
@@ -681,9 +688,6 @@ export class PatientService {
       emergencyContactRelation: dto.emergencyContactRelation,
       documentConsent: dto.documentConsent,
     });
-
-    // Resolve a valid Branch ID for the junction table
-    const branchId = await this.resolveToBranchId(dto.clinicId);
 
     // Add junction table entry for multi-clinic support
     let clinicName = 'Shiffa Clinic';
@@ -772,8 +776,10 @@ export class PatientService {
     }
 
     if (clinicId || branchId) {
-      const resolvedBranchId =
-        branchId || (clinicId ? await this.resolveToBranchId(clinicId) : null);
+      const resolvedBranchId = await this.pickBranchId(clinicId, branchId, doctorId);
+      if (resolvedBranchId && !patient.branchId) {
+        await this.patientRepository.updatePatient(patient.id, { branchId: resolvedBranchId } as any);
+      }
       if (resolvedBranchId) {
         await this.patientRepository.addClinicAssociation(
           patient.id,
@@ -1140,6 +1146,43 @@ export class PatientService {
    */
   async getDoctorPatients(doctorId: string, status: PatientListStatus = 'active'): Promise<PatientEntity[]> {
     return this.patientRepository.findPatientsByDoctorId(doctorId, status);
+  }
+
+  /**
+   * The branch a patient is attached to when a facility adds them.
+   * 1. the branch picked in the UI, when it belongs to that clinic;
+   * 2. the facility id itself when it is a branch;
+   * 3. the doctor's primary branch / active association in that clinic;
+   * 4. the clinic's main branch (then the oldest active one).
+   */
+  private async pickBranchId(facilityId?: string, branchId?: string, doctorId?: string): Promise<string | null> {
+    if (!facilityId && !branchId) return null;
+    const asBranch = facilityId ? await this.clinicBranchRepository.findById(facilityId) : null;
+    const clinicId = asBranch ? asBranch.clinicId : facilityId;
+    if (branchId) {
+      const picked = await this.clinicBranchRepository.findById(branchId);
+      if (picked && (!clinicId || picked.clinicId === clinicId)) return picked.id;
+    }
+    if (asBranch) return asBranch.id;
+    if (!clinicId) return null;
+    const branches = (await this.clinicBranchRepository.findAllByClinicId(clinicId)).filter((b) => b.isActive !== false);
+    if (!branches.length) return clinicId;
+    if (doctorId && this.dataSource) {
+      try {
+        const rows: { id: string }[] = await this.dataSource.query(
+          `SELECT primary_branch_id AS id FROM doctor WHERE id = $1 AND primary_branch_id IS NOT NULL
+           UNION ALL
+           SELECT branch_id AS id FROM doctor_branch_associations WHERE doctor_id = $1 AND "isActive" = true`,
+          [doctorId],
+        );
+        const ids = new Set(branches.map((b) => b.id));
+        const mine = rows.find((r) => ids.has(r.id));
+        if (mine) return mine.id;
+      } catch (e) {
+        this.logger.warn(`pickBranchId doctor lookup failed: ${(e as Error).message}`);
+      }
+    }
+    return branches[0].id;
   }
 
   /**

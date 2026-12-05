@@ -1,3 +1,4 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import {
   IsArray,
   IsBoolean,
@@ -109,7 +110,7 @@ export class CreatePrescriptionTemplateDto {
   @MaxLength(200)
   nameAr?: string;
 
-  @IsEnum(medical_specialty)
+  @IsSpecialtyKey()
   @IsNotEmpty()
   specialty: medical_specialty;
 

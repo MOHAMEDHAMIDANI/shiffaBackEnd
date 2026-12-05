@@ -5,6 +5,7 @@ import { PrescriptionTemplateEntity } from './entity/prescription_template.entit
 import { PrescriptionTemplateItemEntity } from './entity/prescription_template_item.entity';
 import { CreatePrescriptionTemplateDto } from './dto/create-prescription_template.dto';
 import { medical_specialty } from 'src/common/enum/all.enum';
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 
 @Injectable()
 export class PrescriptionTemplateRepository {
@@ -49,7 +50,7 @@ export class PrescriptionTemplateRepository {
     specialty: medical_specialty,
   ): Promise<PrescriptionTemplateEntity[]> {
     return this.templateRepo.find({
-      where: { specialty, isActive: true },
+      where: { specialty: resolveSpecialty(specialty) ?? specialty, isActive: true },
       relations: ['items'],
       order: { usageCount: 'DESC' },
     });

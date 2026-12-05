@@ -38,4 +38,21 @@ export class BillingPaymentEntity {
 
   @CreateDateColumn({ type: 'timestamptz', name: 'paid_at' })
   paidAt: Date;
+
+  /** Cash handed over by the patient (≥ amount): the receipt shows the change given back. */
+  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'cash_received', nullable: true })
+  cashReceived: number | null;
+
+  /** Sent by the screen: the same request sent twice records one payment. */
+  @Column({ type: 'varchar', length: 80, name: 'client_key', nullable: true })
+  clientKey: string | null;
+
+  @Column({ type: 'timestamptz', name: 'cancelled_at', nullable: true })
+  cancelledAt: Date | null;
+
+  @Column({ type: 'uuid', name: 'cancelled_by_id', nullable: true })
+  cancelledById: string | null;
+
+  @Column({ type: 'varchar', length: 300, name: 'cancel_reason', nullable: true })
+  cancelReason: string | null;
 }

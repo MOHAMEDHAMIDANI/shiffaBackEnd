@@ -1,3 +1,4 @@
+import { IsSpecialtyKey } from 'src/specialty/catalog/is-specialty-key.decorator';
 import {
   IsArray,
   IsBoolean,
@@ -63,8 +64,7 @@ export class VerifyContactChangeDto {
 /** Update doctor-specific profile fields */
 export class UpdateDoctorProfileDto {
   @IsOptional()
-  @IsString()
-  @MaxLength(100)
+  @IsSpecialtyKey()
   specialization?: string;
 
   @IsOptional()

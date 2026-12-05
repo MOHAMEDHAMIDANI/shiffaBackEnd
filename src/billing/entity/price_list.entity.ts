@@ -36,6 +36,20 @@ export class PriceListEntity extends BaseClinicScopedEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   consumables: ConsumableRef[] | null; // future: BOMs per exam
+
+  /** Specialty catalog key the act belongs to (null = any). */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  specialty: string | null;
+
+  /**
+   * ACTIVE: confirmed by a billing manager. PROPOSED: created by a doctor from a consultation
+   * because it was missing; usable at once, shown "proposé" until a manager confirms it.
+   */
+  @Column({ type: 'varchar', length: 12, default: 'ACTIVE' })
+  status: 'ACTIVE' | 'PROPOSED';
+
+  @Column({ type: 'uuid', name: 'proposed_by_id', nullable: true })
+  proposedById: string | null;
 }
 
 export interface ConsumableRef {

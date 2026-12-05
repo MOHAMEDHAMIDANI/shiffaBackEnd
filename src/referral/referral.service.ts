@@ -1,3 +1,4 @@
+import { resolveSpecialty, specialtyStoredValues } from 'src/specialty/catalog/specialty-catalog.service';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import {
   BadRequestException,
@@ -217,7 +218,9 @@ export class ReferralService {
         toClinicId,
         toName: dto.toName?.trim() || null,
         mode,
-        specialty: dto.specialty?.trim() || to?.specialization || null,
+        specialty:
+          resolveSpecialty(dto.specialty) ??
+          (dto.specialty?.trim() || resolveSpecialty(to?.specialization) || to?.specialization || null),
         urgency: dto.urgency ?? ReferralUrgency.ROUTINE,
         reason: dto.reason.trim(),
         clinicalSummary: dto.clinicalSummary?.trim() || null,
@@ -483,7 +486,11 @@ export class ReferralService {
     if (needle) {
       qb.andWhere(`(u.firstName ILIKE :q OR u.lastName ILIKE :q OR CONCAT(u.firstName, ' ', u.lastName) ILIKE :q OR d.specialization ILIKE :q OR c.name ILIKE :q)`, { q: `%${needle}%` });
     }
-    if (specialty?.trim()) qb.andWhere('d.specialization ILIKE :sp', { sp: `%${specialty.trim()}%` });
+    if (specialty?.trim()) {
+      const key = resolveSpecialty(specialty);
+      if (key) qb.andWhere('LOWER(d.specialization) IN (:...sps)', { sps: specialtyStoredValues(key) });
+      else qb.andWhere('d.specialization ILIKE :sp', { sp: `%${specialty.trim()}%` });
+    }
     const doctors = await qb.orderBy('u.lastName', 'ASC').take(60).getMany();
     // on leave today → shown with the return date (a referral has no date, so it is not blocked)
     const onLeave = new Map<string, string | null>();

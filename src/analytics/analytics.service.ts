@@ -1,3 +1,4 @@
+import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -254,7 +255,7 @@ export class AnalyticsService {
         doctor: apt.doctor?.user
           ? `Dr. ${apt.doctor.user.firstName ?? ''} ${apt.doctor.user.lastName ?? ''}`.trim()
           : 'Médecin',
-        specialty: apt.doctor?.specialization ?? 'Médecine générale',
+        specialty: resolveSpecialty(apt.doctor?.specialization) ?? apt.doctor?.specialization ?? 'GENERAL_MEDICINE',
         day: String(dateObj.getDate()).padStart(2, '0'),
         month: months[dateObj.getMonth()],
         time: apt.slot?.startTime
@@ -913,7 +914,7 @@ export class AnalyticsService {
         name: a.doctor.user
           ? `Dr. ${a.doctor.user.firstName ?? ''} ${a.doctor.user.lastName ?? ''}`.trim()
           : 'Docteur',
-        specialty: a.doctor.specialization ?? 'Médecine générale',
+        specialty: resolveSpecialty(a.doctor.specialization) ?? a.doctor.specialization ?? 'GENERAL_MEDICINE',
         clinic: a.branch?.clinic?.name ?? 'Clinique',
       }));
   }
