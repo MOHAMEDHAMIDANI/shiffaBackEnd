@@ -14,7 +14,14 @@ export interface RxCopySource {
   prescriptionDate?: string | Date | null;
 }
 
-const parseLines = (raw: string | null | undefined): RxCopyLine[] => {
+/**
+ * The `lines` column goes through the encryption transformer, whose `from` already JSON-parses:
+ * a loaded row holds the ARRAY, a row built in memory holds the JSON string. Accept both
+ * (parsing the array again threw and turned every loaded copy into "no lines").
+ */
+const parseLines = (raw: unknown): RxCopyLine[] => {
+  if (Array.isArray(raw)) return raw as RxCopyLine[];
+  if (typeof raw !== 'string') return [];
   try {
     const v = JSON.parse(raw || '[]');
     return Array.isArray(v) ? v : [];

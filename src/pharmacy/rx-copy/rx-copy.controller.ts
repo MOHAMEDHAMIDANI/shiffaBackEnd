@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Query, Res, UseGuards } from '@nestjs/common';
+import { Response } from 'express';
+import { PrescriptionService } from 'src/prescription/prescription.service';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -22,7 +24,10 @@ class RxCopyNoteDto {
 @UseGuards(AuthGuard, PharmacyAccessGuard)
 @PharmacyPermission(P.DISPENSE_MEDICATION, P.MANAGE_PRESCRIPTIONS, P.PHARMACY_REPORTS)
 export class PharmacyRxCopyController {
-  constructor(private readonly service: PharmacyRxCopyService) {}
+  constructor(
+    private readonly service: PharmacyRxCopyService,
+    private readonly prescriptions: PrescriptionService,
+  ) {}
 
   @Get()
   list(
@@ -38,6 +43,25 @@ export class PharmacyRxCopyController {
   @Get(':id')
   get(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.get(ctx.clinicId, id);
+  }
+
+  /**
+   * The prescription itself (PDF) for a Shiffa prescription this pharmacy holds a copy of.
+   * Access = the copy belongs to this pharmacy (the patient brought it here); paper
+   * prescriptions have no PDF.
+   */
+  @Get(':id/prescription.pdf')
+  async prescriptionPdf(@PharmacyCtx() ctx: PharmacyContext, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const copy = await this.service.get(ctx.clinicId, id);
+    if (!copy.prescriptionId) throw new NotFoundException('No PDF for a paper prescription');
+    const buffer = await this.prescriptions.generatePdf(copy.prescriptionId);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="ordonnance-${copy.prescriptionNumber ?? copy.prescriptionId}.pdf"`,
+      'Content-Length': String(buffer.length),
+      'Cache-Control': 'private, no-store',
+    });
+    res.end(buffer);
   }
 
   @Patch(':id')
