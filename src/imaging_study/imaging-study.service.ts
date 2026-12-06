@@ -275,8 +275,8 @@ export class ImagingStudyService {
   // ─── Share links ─────────────────────────────────────────────────────────
 
   /** Time-limited link to the images (e.g. for a doctor outside Shiffa). */
-  async createPublicLink(user: any, studyId: string, days = 7) {
-    const study = await this.canShare(user, studyId);
+  async createPublicLink(user: any, studyId: string, days = 7, facilityId?: string) {
+    const study = await this.canShare(user, studyId, facilityId);
     if (!study.documentId) throw new BadRequestException('This study has no images');
     const ttl = Math.min(30, Math.max(1, Math.floor(Number(days) || 7)));
     const token = randomUUID();
@@ -289,18 +289,25 @@ export class ImagingStudyService {
     return { token, expiresAt };
   }
 
-  async revokePublicLink(user: any, studyId: string) {
-    const study = await this.canShare(user, studyId);
+  async revokePublicLink(user: any, studyId: string, facilityId?: string) {
+    const study = await this.canShare(user, studyId, facilityId);
     if (study.documentId) {
       await this.docRepo.update(study.documentId, { publicToken: null, publicTokenCreatedAt: null, publicTokenExpiresAt: null } as any);
     }
     return { revoked: true };
   }
 
-  /** Patient owner, or staff who can handle images in the study's facility. */
-  private async canShare(user: any, studyId: string) {
+  /**
+   * Who may make (or revoke) a link: staff first — the facility that holds the
+   * images, or a facility that sees the study in the patient's imaging (it ordered
+   * the exam, or the report was shared with it) — then the patient, once the
+   * images are shared with them and the report is signed. Staff first, so a doctor
+   * who is also this patient (own test file, family) keeps the doctor's rights.
+   */
+  private async canShare(user: any, studyId: string, facilityId?: string) {
     const study = await this.repo.findOne({ where: { id: studyId } });
     if (!study) throw new NotFoundException('Study not found');
+    if (await this.staffSees(user, study, facilityId)) return study;
     const own = study.patientId ? await this.access.isOwnPatient(user, study.patientId) : false;
     if (own) {
       if (!study.sharedWithPatient) throw new ForbiddenException('Not shared with you yet');
@@ -313,8 +320,29 @@ export class ImagingStudyService {
       }
       return study;
     }
-    await this.assertPerform(user, study.clinicId);
-    return study;
+    throw new ForbiddenException('Imaging permission required');
+  }
+
+  /** Staff of the study's facility, or of a facility that sees it in the patient's imaging (same rule as listForPatient). */
+  private async staffSees(user: any, study: ImagingStudyEntity, facilityId?: string): Promise<boolean> {
+    const canHandle = async (fid: string) =>
+      (await this.access.canActOnImagingFacility(user, fid, 'perform')) ||
+      (await this.access.canActOnImagingFacility(user, fid, 'report')) ||
+      (await this.access.canManageClinic(user, fid));
+    if (UUID_RE.test(study.clinicId || '') && (await canHandle(study.clinicId))) return true;
+    if (!UUID_RE.test(facilityId || '') || !study.patientId) return false;
+    if (!(await this.access.canAccessClinic(user, facilityId!)) || !(await this.access.canReadPatient(user, study.patientId))) return false;
+    const clinicId = await this.access.resolveToClinicId(facilityId!);
+    const rows: any[] = await this.dataSource.query(
+      `SELECT 1 FROM imaging_study s
+       LEFT JOIN ancillary_order o ON o.id = s.order_id
+       WHERE s.id = $1 AND (
+         s.clinic_id = $2 OR o.clinic_id = $2 OR o.ordering_clinic_id = $2
+         OR EXISTS (SELECT 1 FROM radiology_result_share sh WHERE sh.order_id = o.id AND sh.shared_with_clinic_id = $2)
+       ) LIMIT 1`,
+      [study.id, clinicId],
+    );
+    return rows.length > 0;
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ const PATIENT = '22222222-2222-4222-8222-222222222222';
 const CLINIC = '33333333-3333-4333-8333-333333333333';
 const DOC = '44444444-4444-4444-8444-444444444444';
 
-function build(opts: { study?: any; own?: boolean; perform?: boolean; doc?: any; reportStatus?: string } = {}) {
+function build(opts: { study?: any; own?: boolean; perform?: boolean; doc?: any; reportStatus?: string; seenFrom?: boolean } = {}) {
   const docUpdates: any[] = [];
   const repo: any = { findOne: jest.fn().mockResolvedValue(opts.study ?? null), save: jest.fn((s) => Promise.resolve(s)), create: jest.fn((s) => s) };
   const docRepo: any = {
@@ -20,9 +20,14 @@ function build(opts: { study?: any; own?: boolean; perform?: boolean; doc?: any;
     canManageClinic: jest.fn().mockResolvedValue(false),
     canAccessClinic: jest.fn().mockResolvedValue(true),
     canContributePatient: jest.fn().mockResolvedValue(true),
+    canReadPatient: jest.fn().mockResolvedValue(true),
     resolveToClinicId: jest.fn().mockResolvedValue(CLINIC),
   };
-  const dataSource: any = { query: jest.fn().mockResolvedValue(opts.reportStatus ? [{ report_status: opts.reportStatus }] : []) };
+  const dataSource: any = {
+    query: jest.fn((sql: string) =>
+      Promise.resolve(sql.includes('FROM imaging_study s') ? (opts.seenFrom ? [{ '?column?': 1 }] : []) : opts.reportStatus ? [{ report_status: opts.reportStatus }] : []),
+    ),
+  };
   const none: any = {};
   const svc = new ImagingStudyService(repo, none, none, docRepo, patientRepo, access, dataSource, { emit: jest.fn() } as any);
   return { svc, docUpdates, repo, access };
@@ -63,6 +68,25 @@ describe('ImagingStudyService share links', () => {
   it('refuses staff without imaging permission', async () => {
     const { svc } = build({ study: { id: STUDY, clinicId: CLINIC, documentId: DOC, patientId: PATIENT, sharedWithPatient: true } });
     await expect(svc.createPublicLink(user, STUDY, 7)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("a doctor who is also this patient keeps the doctor's rights (no waiting for the report)", async () => {
+    const { svc } = build({
+      study: { id: STUDY, clinicId: CLINIC, documentId: DOC, patientId: PATIENT, orderId: 'o1', sharedWithPatient: false },
+      own: true,
+      perform: true,
+      reportStatus: 'DRAFT',
+    });
+    await expect(svc.createPublicLink(user, STUDY, 7)).resolves.toHaveProperty('token');
+  });
+
+  it('staff of a facility that sees the study (it ordered the exam) can share it', async () => {
+    const OTHER = '55555555-5555-4555-8555-555555555555';
+    const { svc } = build({ study: { id: STUDY, clinicId: CLINIC, documentId: DOC, patientId: PATIENT, orderId: 'o1' }, seenFrom: true });
+    await expect(svc.createPublicLink(user, STUDY, 7, OTHER)).resolves.toHaveProperty('token');
+    // the same facility, but the study is not in its view: refused
+    const b = build({ study: { id: STUDY, clinicId: CLINIC, documentId: DOC, patientId: PATIENT, orderId: 'o1' }, seenFrom: false });
+    await expect(b.svc.createPublicLink(user, STUDY, 7, OTHER)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('revoking clears the token', async () => {

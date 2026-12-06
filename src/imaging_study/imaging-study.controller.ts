@@ -50,12 +50,12 @@ export class ImagingStudyController {
   }
 
   @Post(':id/public-link')
-  publicLink(@Param('id', uuid) id: string, @Body() dto: PublicLinkDto, @Req() req: any) {
-    return this.svc.createPublicLink(req.user, id, dto?.days);
+  publicLink(@Param('id', uuid) id: string, @Body() dto: PublicLinkDto, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.createPublicLink(req.user, id, dto?.days, clinicId);
   }
 
   @Delete(':id/public-link')
-  revokePublicLink(@Param('id', uuid) id: string, @Req() req: any) {
-    return this.svc.revokePublicLink(req.user, id);
+  revokePublicLink(@Param('id', uuid) id: string, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.revokePublicLink(req.user, id, clinicId);
   }
 }
