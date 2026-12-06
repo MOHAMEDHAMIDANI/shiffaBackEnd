@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { SpecialtyRecordService, SpecialtyActor } from './specialty-record.service';
 import { specialtyModules } from '../catalog/specialty-catalog.service';
+import { getRecordType } from './record-types';
 
 /** Minimal in-memory TypeORM repository (find/findOne with plain equality + In/IsNull). */
 function fakeRepo<T extends { id?: string }>() {
@@ -203,6 +204,30 @@ describe('SpecialtyRecordService', () => {
     await expect(
       svc.createRecord('pat-1', actor('CARDIOLOGY'), { recordType: 'BP_FOLLOWUP', data: { bpSys: 120, bpDia: 80 }, attachments: ['doc-a'] }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('3D chart pictures: kept per chart field that has a value, dropped when the values change without new ones', async () => {
+    const { svc, records } = setup();
+    const derm = actor('DERMATOLOGY');
+    const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    const rec = await svc.createRecord('pat-1', derm, {
+      recordType: 'SKIN_LESION',
+      data: { site: 'BACK', location: { view: 'back', x: 40, y: 30, p3: [1, 2, 3] } },
+      chartImages: { location: jpeg, site: jpeg, other: jpeg },
+    });
+    const row = records.rows.find((r: any) => r.id === rec.id);
+    expect(row.chartImages).toEqual({ location: jpeg }); // only the chart field
+    // not a picture, or a chart without a value: nothing kept
+    const def = getRecordType('SKIN_LESION')!;
+    expect(svc.checkChartImages(def, { site: 'BACK' }, { location: jpeg })).toBeNull();
+    expect(svc.checkChartImages(def, { location: {} }, { location: 'data:text/html;base64,PHA+' })).toBeNull();
+    expect(svc.checkChartImages(def, { location: {} }, { location: 'x'.repeat(10) })).toBeNull();
+    // the values change without new pictures: the old ones go (the PDF then draws 2D)
+    await svc.updateRecord('pat-1', rec.id, derm, { data: { site: 'BACK', location: { view: 'front', x: 50, y: 50 } } });
+    expect(row.chartImages).toBeNull();
+    // new pictures with the new values: kept
+    await svc.updateRecord('pat-1', rec.id, derm, { data: { site: 'BACK', location: { view: 'front', x: 50, y: 50 } }, chartImages: { location: jpeg } });
+    expect(row.chartImages).toEqual({ location: jpeg });
   });
 
   it('session notes are confidential: only the same specialty reads them, never the patient or the visit report', async () => {

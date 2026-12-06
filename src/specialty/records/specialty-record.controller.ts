@@ -25,6 +25,8 @@ class CreateRecordDto {
   @IsOptional() @IsUUID() episodeId?: string;
   @IsOptional() @IsUUID() visitId?: string;
   @IsOptional() @IsArray() @IsUUID('all', { each: true }) attachments?: string[];
+  /** Pictures of the 3D charts, per chart field (checked by the service). */
+  @IsOptional() @IsObject() chartImages?: Record<string, string>;
 }
 const DIARY_KEYS = RECORD_TYPES.filter((r) => r.patientDiary).map((r) => r.key);
 class DiaryEntryDto {
@@ -40,6 +42,7 @@ class UpdateRecordDto {
   @IsOptional() @IsObject() data?: Record<string, any>;
   @IsOptional() @Matches(DAY) recordedOn?: string;
   @IsOptional() @IsArray() @IsUUID('all', { each: true }) attachments?: string[];
+  @IsOptional() @IsObject() chartImages?: Record<string, string>;
 }
 class PreviewDto {
   @IsIn(RECORD_KEYS) recordType: string;

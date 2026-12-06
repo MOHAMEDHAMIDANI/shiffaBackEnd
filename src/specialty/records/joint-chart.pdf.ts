@@ -79,6 +79,8 @@ export function drawJointChart(
   w: number,
   fonts: { regular: string; bold: string },
   scores: Array<{ label: string; value: string; level?: string | null; levelText?: string | null }>,
+  /** Picture of the 3D joint chart (body + both hands), drawn instead of the 2D one. */
+  picture?: Buffer | null,
 ) {
   const v: JointsValue = {
     tender: Array.isArray(raw?.tender) ? raw.tender : [],
@@ -91,34 +93,42 @@ export function drawJointChart(
   // white: the hands' wrists fade into it
   doc.roundedRect(x0, y0, H, H, 8).lineWidth(0.6).fillAndStroke('#FFFFFF', '#E2E8F0');
 
-  doc.save();
-  doc.translate(x0, y0).scale(s);
-  // body
-  doc.save();
-  doc.translate(120, 0);
-  const skin = doc.linearGradient(0, 0, 0, 440);
-  skin.stop(0, SKIN_TOP).stop(1, SKIN_BOTTOM);
-  doc.path(BODY_OUTLINE).fill(skin);
-  doc.save();
-  doc.path(BODY_OUTLINE).clip();
-  doc.path(BODY_OUTLINE).lineWidth(7).strokeOpacity(0.35).stroke('#C9AE9A');
-  doc.restore();
-  doc.strokeOpacity(1);
-  doc.path(BODY_OUTLINE).lineWidth(0.9).stroke(SKIN_EDGE);
-  doc.font(fonts.bold).fontSize(11).fillColor('#94A3B8');
-  doc.text('D', 4, 8, { lineBreak: false });
-  doc.text('G', 186, 8, { lineBreak: false });
-  for (const j of BODY_JOINTS) jointDot(doc, j.x, j.y, 7, v.tender.includes(j.id), v.swollen.includes(j.id));
-  doc.restore();
-  // hands
-  for (const h of HAND_PLACES) {
+  if (picture) {
     doc.save();
-    doc.translate(h.x, 140).scale(1.05);
-    hand(doc, h.side, v, h.suffix);
+    doc.roundedRect(x0, y0, H, H, 8).clip();
+    doc.image(picture, x0 + 1, y0 + 1, { fit: [H - 2, H - 2], align: 'center', valign: 'center' });
     doc.restore();
-    doc.font(fonts.regular).fontSize(12).fillColor('#64748B').text(h.label, h.x, 300, { width: 126, align: 'center', lineBreak: false });
+    doc.roundedRect(x0, y0, H, H, 8).lineWidth(0.6).stroke('#E2E8F0');
+  } else {
+    doc.save();
+    doc.translate(x0, y0).scale(s);
+    // body
+    doc.save();
+    doc.translate(120, 0);
+    const skin = doc.linearGradient(0, 0, 0, 440);
+    skin.stop(0, SKIN_TOP).stop(1, SKIN_BOTTOM);
+    doc.path(BODY_OUTLINE).fill(skin);
+    doc.save();
+    doc.path(BODY_OUTLINE).clip();
+    doc.path(BODY_OUTLINE).lineWidth(7).strokeOpacity(0.35).stroke('#C9AE9A');
+    doc.restore();
+    doc.strokeOpacity(1);
+    doc.path(BODY_OUTLINE).lineWidth(0.9).stroke(SKIN_EDGE);
+    doc.font(fonts.bold).fontSize(11).fillColor('#94A3B8');
+    doc.text('D', 4, 8, { lineBreak: false });
+    doc.text('G', 186, 8, { lineBreak: false });
+    for (const j of BODY_JOINTS) jointDot(doc, j.x, j.y, 7, v.tender.includes(j.id), v.swollen.includes(j.id));
+    doc.restore();
+    // hands
+    for (const h of HAND_PLACES) {
+      doc.save();
+      doc.translate(h.x, 140).scale(1.05);
+      hand(doc, h.side, v, h.suffix);
+      doc.restore();
+      doc.font(fonts.regular).fontSize(12).fillColor('#64748B').text(h.label, h.x, 300, { width: 126, align: 'center', lineBreak: false });
+    }
+    doc.restore();
   }
-  doc.restore();
 
   // beside the chart: counts, joints named, scores
   const px = x0 + H + 14;

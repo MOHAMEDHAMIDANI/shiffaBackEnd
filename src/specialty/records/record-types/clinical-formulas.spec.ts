@@ -256,6 +256,11 @@ describe('body map spot', () => {
     expect(errors).toEqual([]);
     expect(data.location).toEqual({ view: 'back', x: 41.2, y: 30 });
   });
+  it('keeps the 3D point of a spot placed on the 3D body', () => {
+    const { data } = validateData(def.fields, { site: 'BACK', location: { view: 'back', x: 41, y: 30, p3: [-120.04, 1300, -80], n3: [0, 0, -1] } });
+    expect(data.location).toEqual({ view: 'back', x: 41, y: 30, p3: [-120, 1300, -80], n3: [0, 0, -1] });
+    expect(validateData(def.fields, { site: 'BACK', location: { view: 'back', x: 41, y: 30, p3: [0, 9e9, 0] } }).data.location).toEqual({ view: 'back', x: 41, y: 30 });
+  });
   it('refuses an unknown view or a spot off the drawing', () => {
     expect(validateData(def.fields, { site: 'BACK', location: { view: 'side', x: 1, y: 1 } }).errors[0].field).toBe('location');
     expect(validateData(def.fields, { site: 'BACK', location: { view: 'front', x: 120, y: 1 } }).errors[0].field).toBe('location');
@@ -272,6 +277,21 @@ describe('marks drawn on a picture (eye, fundus, eardrum)', () => {
     expect(errors).toEqual([]);
     expect(data.fundusMarks[0]).toEqual({ side: 'right', x: 30, y: 40.3, note: 'Hémorragie en flammèche' });
     expect(formatValue(def, 'fundusMarks', data, 'fr')).toBe('OD : Hémorragie en flammèche · OG : 1 repère(s)');
+  });
+  it('keeps a 3D position and normal when well formed, drops it otherwise', () => {
+    const { data, errors } = validateData(def.fields, {
+      fundusMarks: [
+        { side: 'right', x: 30, y: 40, note: '', p3: [1.234, -5, 10.06], n3: [0, 0.70711, -0.70711], extra: 1 },
+        { side: 'left', x: 50, y: 50, note: '', p3: [1, 2], n3: [0, 0, 1] },
+        { side: 'left', x: 50, y: 50, note: '', p3: [1, 2, 3], n3: [0, 9, 1] },
+        { side: 'left', x: 50, y: 50, note: '', p3: [1, 'x', 3] },
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(data.fundusMarks[0]).toEqual({ side: 'right', x: 30, y: 40, note: '', p3: [1.2, -5, 10.1], n3: [0, 0.707, -0.707] });
+    expect(data.fundusMarks[1]).toEqual({ side: 'left', x: 50, y: 50, note: '' });
+    expect(data.fundusMarks[2]).toEqual({ side: 'left', x: 50, y: 50, note: '', p3: [1, 2, 3] });
+    expect(data.fundusMarks[3]).toEqual({ side: 'left', x: 50, y: 50, note: '' });
   });
   it('refuses a mark without a side or off the picture', () => {
     expect(validateData(def.fields, { fundusMarks: [{ x: 1, y: 1 }] }).errors[0].field).toBe('fundusMarks');

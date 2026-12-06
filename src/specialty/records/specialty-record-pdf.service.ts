@@ -84,9 +84,23 @@ function bodyGroups(rec: RecordPrintInput) {
         ...fields.filter((f) => f.type !== 'bilateral' && f.type !== 'joints').map((f) => ({ label: f.label.fr, value: formatValue(def, f.key, rec.values, 'fr') })),
         ...computed.filter((c) => !panel.has(c.key)).map((c) => ({ label: c.label.fr, value: formatValue(def, c.key, rec.values, 'fr') })),
       ].filter((l) => l.value);
-      return { title: g.title, pairs, lines, joints };
+      // the body spot, eye / ear marks: their 3D pictures under the lines
+      const pictures = fields.filter((f) => (f.type === 'mapPoint' || f.type === 'marks') && rec.values[f.key] != null && chartPicture(rec, f.key));
+      return { title: g.title, pairs, lines, joints, pictures };
     })
-    .filter((g) => g.pairs.length || g.lines.length || g.joints.length);
+    .filter((g) => g.pairs.length || g.lines.length || g.joints.length || g.pictures.length);
+}
+
+/** A 3D chart picture of the record (saved with it), as image bytes; null when none. */
+function chartPicture(rec: RecordPrintInput, key: string): Buffer | null {
+  const url = rec.chartImages?.[key];
+  const m = typeof url === 'string' ? /^data:image\/(?:jpeg|png);base64,(.+)$/.exec(url) : null;
+  if (!m) return null;
+  try {
+    return Buffer.from(m[1], 'base64');
+  } catch {
+    return null;
+  }
 }
 
 const AUDIOGRAM_CHART_H = 190;
@@ -179,8 +193,8 @@ function pageFor(rec: RecordPrintInput, photos: RecordPhoto[]): Page {
     0,
   );
   const chart = rec.def.key === 'AUDIOGRAM' ? AUDIOGRAM_CHART_H + AUDIOGRAM_TABLE_H + 14 : 0;
-  // photos are worth the room of an A4 page
-  if (photos.length) return PAGE_SIZES.A4;
+  // photos and 3D chart pictures are worth the room of an A4 page
+  if (photos.length || Object.keys(rec.chartImages ?? {}).length) return PAGE_SIZES.A4;
   // header + patient bar + title ≈ 150, signature + footer ≈ 115
   return body + chart > PAGE_SIZES.A5.height - 2 * PAGE_SIZES.A5.margin - 150 - 115 ? PAGE_SIZES.A4 : PAGE_SIZES.A5;
 }
@@ -197,6 +211,8 @@ export interface RecordPrintInput {
   values: Record<string, any>;
   /** Medical document ids (photos…), already checked as the patient's. */
   attachments?: string[];
+  /** Pictures of the 3D charts per field (data URLs), printed instead of / beside the 2D charts. */
+  chartImages?: Record<string, string>;
 }
 
 /** A photo of the record, decoded for the PDF. */
@@ -382,7 +398,7 @@ export class SpecialtyRecordPdfService {
       doc.y = top + AUDIOGRAM_CHART_H + AUDIOGRAM_TABLE_H + 4;
     }
 
-    for (const { title, pairs, lines, joints } of bodyGroups(rec)) {
+    for (const { title, pairs, lines, joints, pictures } of bodyGroups(rec)) {
       ensure(40 + (joints.length ? jointChartHeight(w) : 0));
       if (title) {
         // not upper-cased: units such as dB must keep their case
@@ -393,7 +409,7 @@ export class SpecialtyRecordPdfService {
       for (const f of joints) {
         ensure(jointChartHeight(w) + 8);
         const top = doc.y;
-        const h = drawJointChart(doc, rec.values[f.key], x, top, w, fonts, jointPanel(rec).scores);
+        const h = drawJointChart(doc, rec.values[f.key], x, top, w, fonts, jointPanel(rec).scores, chartPicture(rec, f.key));
         doc.x = MARGIN;
         doc.y = top + h + 10;
       }
@@ -432,6 +448,30 @@ export class SpecialtyRecordPdfService {
           .text(`${sanClinical(l.label)} : `, x, doc.y, { width: w, continued: true })
           .font(fonts.regular).fillColor('#0F172A').text(sanClinical(l.value));
         doc.y += 2;
+      }
+
+      for (const f of pictures) {
+        const buf = chartPicture(rec, f.key)!;
+        let img: any;
+        try {
+          img = (doc as any).openImage(buf);
+        } catch {
+          continue; // not a picture PDFKit can read: the line above already says it
+        }
+        const maxH = f.type === 'mapPoint' ? 300 : 210;
+        const scale = Math.min(w / img.width, maxH / img.height);
+        const iw = img.width * scale;
+        const ih = img.height * scale;
+        ensure(ih + 10);
+        const top = doc.y + 4;
+        const left = x + (w - iw) / 2;
+        doc.save();
+        doc.roundedRect(left, top, iw, ih, 8).clip();
+        doc.image(img, left, top, { width: iw, height: ih });
+        doc.restore();
+        doc.roundedRect(left, top, iw, ih, 8).lineWidth(0.6).stroke('#E2E8F0');
+        doc.x = MARGIN;
+        doc.y = top + ih + 8;
       }
       doc.y += 6;
     }

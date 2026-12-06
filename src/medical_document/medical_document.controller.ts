@@ -1,4 +1,5 @@
 import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
+import { ALLOWED_UPLOAD_EXTENSIONS } from './upload-rules';
 import {
   Controller,
   Inject,
@@ -236,19 +237,7 @@ export class MedicalDocumentController {
           const fileExtension =
             parts.length > 1 ? parts.pop()!.toLowerCase() : '';
 
-          const ALLOWED = [
-            'pdf',
-            'jpg',
-            'jpeg',
-            'png',
-            'dicom',
-            'dcm',
-            'tiff',
-            'tif',
-            'doc',
-            'docx',
-            'zip',
-          ];
+          const ALLOWED = ALLOWED_UPLOAD_EXTENSIONS;
           if (!ALLOWED.includes(fileExtension)) {
             file.resume(); // drain stream to prevent backpressure/stall
             return reject(
