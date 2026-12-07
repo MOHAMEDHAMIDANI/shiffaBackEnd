@@ -214,6 +214,8 @@ export class AppointmentDayRepository {
         this.logger.debug(
           `Doctor ${doctorId} does not work on day ${dayOfWeek} (${workingDay.source} hours): no day created.`,
         );
+        await queryRunner.rollbackTransaction();
+        transactionCommitted = true;
         return null; // Do not create a day
       }
       const startTime = workingDay.start;

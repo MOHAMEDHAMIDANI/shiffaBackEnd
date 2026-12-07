@@ -151,7 +151,7 @@ export class BranchScheduleListener {
   }) {
     const { branchId, clinicId } = payload;
     const [branchRow] = await this.dataSource.query(
-      `SELECT "schedulingMode" AS mode FROM clinic_branch WHERE id = $1`,
+      `SELECT scheduling_mode AS mode FROM clinic_branch WHERE id = $1`,
       [branchId],
     );
     const shared = branchRow?.mode === 'SHARED';
