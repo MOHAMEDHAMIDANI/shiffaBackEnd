@@ -259,7 +259,7 @@ export class ImagingStudyService {
 
   // ─── Patient ─────────────────────────────────────────────────────────────
 
-  /** The patient's own studies: images once the report is signed (or no report expected). */
+  /** The patient's own studies: images once the report is signed, or the exam closed without a report (clinic imaging). */
   async listMine(userId: string, actingPatientId?: string) {
     const patients = actingPatientId
       ? [{ id: actingPatientId }]
@@ -267,7 +267,7 @@ export class ImagingStudyService {
     if (!patients.length) return [];
     return this.query(
       `s.patient_id = ANY($1::uuid[]) AND s.shared_with_patient = true
-       AND (s.order_id IS NULL OR r.report_status IN ('FINAL', 'ADDENDUM'))`,
+       AND (s.order_id IS NULL OR r.report_status IN ('FINAL', 'ADDENDUM') OR o.status = 'COMPLETED')`,
       [patients.map((p) => p.id)],
     );
   }
