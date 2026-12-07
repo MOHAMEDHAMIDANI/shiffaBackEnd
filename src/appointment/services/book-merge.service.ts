@@ -26,6 +26,9 @@ import { pickSlot } from '../utils/pick-slot';
 export type BookMode = 'PER_DOCTOR' | 'SHARED';
 
 const UPCOMING = ['PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED'];
+/** Why a switch marked a booking "needs a new time" (rescheduledReason). */
+const NO_DOCTOR = 'No doctor chosen for the new agenda';
+const NO_TIME = 'Time not free in the new agenda';
 
 export interface MergeBooking {
   appointmentId: string;
@@ -173,6 +176,39 @@ export class BookMergeService {
     return free ?? null;
   }
 
+  /**
+   * Bookings an earlier switch marked "needs a new time" whose own slot is in
+   * the book of `target` (still held for them): switching back gives them
+   * their time again. Only upcoming days; nobody else may have taken the slot.
+   */
+  private async restorable(branchId: string, target: BookMode): Promise<MergeBooking[]> {
+    const book = target === 'SHARED' ? 'd.doctor_id IS NULL' : 'd.doctor_id = a.doctor_id';
+    const rows: any[] = await this.dataSource.query(
+      `SELECT a.id, to_char(d.date, 'YYYY-MM-DD') AS date, to_char(s."startTime", 'HH24:MI') AS start, a.doctor_id,
+              NULLIF(trim(coalesce(du."firstName", '') || ' ' || coalesce(du."lastName", '')), '') AS doctor_name
+         FROM appointment a
+         JOIN appointment_slot s ON s.id = a.slot_id
+         JOIN appointment_day d ON d.id = s.appointment_day_id
+         LEFT JOIN doctor dr ON dr.id = a.doctor_id
+         LEFT JOIN "user" du ON du.id = dr.user_id
+        WHERE d.branch_id = $1 AND ${book} AND d.date >= CURRENT_DATE
+          AND a.status = 'NEEDS_RESCHEDULING' AND a."rescheduledReason" = ANY($2)
+          AND NOT EXISTS (SELECT 1 FROM appointment o WHERE o.slot_id = s.id AND o.id <> a.id
+                            AND o.status = ANY($3::appointment_status_enum[]))
+        ORDER BY d.date, s."startTime"`,
+      [branchId, [NO_DOCTOR, NO_TIME], UPCOMING],
+    );
+    return rows.map((r) => ({
+      appointmentId: r.id,
+      date: r.date,
+      startTime: r.start,
+      patientName: null,
+      doctorId: r.doctor_id ?? null,
+      doctorName: r.doctor_name ?? null,
+      suggestedDoctorId: null,
+    }));
+  }
+
   /** Patients waiting in an open queue of the layout the switch leaves (they move to the new queues). */
   private async waitingToMove(branchId: string, target: BookMode, current: BookMode): Promise<number> {
     if (target === current) return 0;
@@ -241,6 +277,8 @@ export class BookMergeService {
       openQueue: blocked > 0,
       queuePatientsWithoutDoctor: blocked,
       queueWaitingToMove: await this.waitingToMove(branchId, mode, b.mode ?? 'PER_DOCTOR'),
+      restored:
+        mode !== (b.mode ?? 'PER_DOCTOR') ? (await this.restorable(branchId, mode)).length : 0,
       bookings,
       doctors,
     };
@@ -289,10 +327,23 @@ export class BookMergeService {
         await this.needsNewTime(
           x,
           mode === 'PER_DOCTOR' && !doctorId
-            ? 'No doctor chosen for the new agenda'
-            : 'Time not free in the new agenda',
+            ? NO_DOCTOR
+            : NO_TIME,
         );
         toReschedule++;
+      }
+    }
+
+    // back in the book they were taken from: they keep their time
+    let restored = 0;
+    if (switching) {
+      for (const x of await this.restorable(branchId, mode)) {
+        await this.dataSource.query(
+          `UPDATE appointment SET status = 'CONFIRMED', "rescheduledReason" = NULL, "statusChangedAt" = now() WHERE id = $1`,
+          [x.appointmentId],
+        );
+        await this.notifyNewTime(x, x.startTime, 'The appointment keeps its time');
+        restored++;
       }
     }
 
@@ -305,9 +356,9 @@ export class BookMergeService {
       });
     }
     this.logger.log(
-      `Branch ${branchId} book ${mode}: ${moved} moved, ${toReschedule} to reschedule`,
+      `Branch ${branchId} book ${mode}: ${moved} moved, ${restored} restored, ${toReschedule} to reschedule`,
     );
-    return { mode, switched: switching, moved, toReschedule };
+    return { mode, switched: switching, moved, restored, toReschedule };
   }
 
   /** Same day and time in the target book; false when that time is not free there. */
@@ -411,7 +462,11 @@ export class BookMergeService {
     }
   }
 
-  private async notifyNewTime(x: MergeBooking, time: string) {
+  private async notifyNewTime(
+    x: MergeBooking,
+    time: string,
+    reason = 'The facility moved to one agenda',
+  ) {
     const [a] = await this.dataSource.query(
       `SELECT id, user_id, doctor_id, clinic_id FROM appointment WHERE id = $1`,
       [x.appointmentId],
@@ -429,7 +484,7 @@ export class BookMergeService {
         date: x.date,
         time,
         rescheduledBy: 'SYSTEM',
-        reason: 'The facility moved to one agenda',
+        reason,
       },
       data: { appointmentId: a.id },
     });
