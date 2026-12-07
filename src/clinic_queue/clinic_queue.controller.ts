@@ -241,6 +241,15 @@ export class ClinicQueueController {
     };
   }
 
+  @Get('branch/:branchId/doctors-today')
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)
+  @ApiOperation({ summary: "Each doctor's day at the branch: works today, queue, appointments" })
+  async getBranchDoctorsToday(@Req() req: Request, @Param('branchId') branchId: string) {
+    await this.assertBranchStaff(req, branchId);
+    return this.queueService.branchDoctorsToday(branchId);
+  }
+
   @Get('branch/:branchId/shared')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(role_type.DOCTOR, role_type.RECEPTIONIST, role_type.NURSE, role_type.CLINIC_ADMIN, role_type.CLINIC_OWNER)

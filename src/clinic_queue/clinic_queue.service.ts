@@ -1406,6 +1406,71 @@ export class ClinicQueueService {
     return this.queueRepo.getTicket(newTicket.id);
   }
 
+  // ==================== Doctors' day (pickers) ====================
+
+  /**
+   * One line per active doctor of the branch for today, for the doctor pickers
+   * of the queue and agenda pages: does he work today, his queue (open /
+   * paused / closed, waiting, with a patient) and his appointments.
+   * Shared branch: the queue is the branch one; a doctor's numbers are the
+   * tickets he took and the bookings in his name.
+   */
+  async branchDoctorsToday(branchId: string) {
+    const branch = await this.branchRepo.findOne({ where: { id: branchId } });
+    if (!branch) throw new NotFoundException('Branch not found');
+    const shared = isSharedBranch(branch);
+    const { date } = algeriaNow();
+    const weekday = new Date(`${date}T12:00:00`).getDay();
+    const doctors: { id: string }[] = await this.dataSource.query(
+      `SELECT doctor_id AS id FROM doctor_branch_associations WHERE branch_id = $1 AND "isActive" = true`,
+      [branchId],
+    );
+    const sessions: { id: string; doctor_id: string | null; status: string }[] = await this.dataSource.query(
+      `SELECT id, doctor_id, status::text AS status FROM queue_session
+        WHERE branch_id = $1 AND service_id IS NULL AND date = $2::date`,
+      [branchId, date],
+    );
+    const tickets: { doctor_id: string | null; status: string; n: number }[] = await this.dataSource.query(
+      `SELECT COALESCE(s.doctor_id, t.assigned_doctor_id) AS doctor_id, t.status::text AS status, count(*)::int AS n
+         FROM queue_ticket t JOIN queue_session s ON s.id = t.queue_session_id
+        WHERE s.branch_id = $1 AND s.service_id IS NULL AND s.date = $2::date
+        GROUP BY 1, 2`,
+      [branchId, date],
+    );
+    const appts: { doctor_id: string; total: number; upcoming: number }[] = await this.dataSource.query(
+      `SELECT COALESCE(a.doctor_id, d.doctor_id) AS doctor_id, count(*)::int AS total,
+              count(*) FILTER (WHERE s."startTime" >= (now() AT TIME ZONE 'Africa/Algiers')::time)::int AS upcoming
+         FROM appointment a JOIN appointment_slot s ON s.id = a.slot_id JOIN appointment_day d ON d.id = s.appointment_day_id
+        WHERE d.branch_id = $1 AND d.date = $2::date
+          AND a.status::text IN ('PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED', 'CHECKED_IN', 'IN_PROGRESS')
+        GROUP BY 1`,
+      [branchId, date],
+    );
+    const sharedSession = sessions.find((x) => !x.doctor_id) ?? null;
+    const out = [];
+    for (const d of doctors) {
+      const own = sessions.find((x) => x.doctor_id === d.id) ?? null;
+      const session = shared ? sharedSession : own;
+      const mine = tickets.filter((x) => x.doctor_id === d.id);
+      const count = (st: string[]) => mine.filter((x) => st.includes(x.status)).reduce((n, x) => n + x.n, 0);
+      const windows = await this.hours.windowsFor(branch, d.id, weekday).catch(() => []);
+      const a = appts.find((x) => x.doctor_id === d.id);
+      out.push({
+        doctorId: d.id,
+        worksToday: windows.length > 0,
+        queue: {
+          status: session?.status ?? null,
+          // shared queue: unassigned waiting patients belong to nobody yet (not counted per doctor)
+          waiting: count(['WAITING', 'ON_HOLD']),
+          withPatient: count(['CALLED', 'IN_PROGRESS']),
+          served: count(['COMPLETED']),
+        },
+        appointments: { total: a?.total ?? 0, upcoming: a?.upcoming ?? 0 },
+      });
+    }
+    return { branchId, shared, date, doctors: out };
+  }
+
   // ==================== Agenda mode switch ====================
 
   /**

@@ -948,6 +948,10 @@ export class AuthService implements OnModuleInit {
         activeRole: payload.activeRole,
         activeFacilityId: payload.activeFacilityId,
         activeFacilityType: payload.activeFacilityType,
+        // owner & doctor of this facility: same flags as /auth/myProfile, so the
+        // doctor actions show right after the context is chosen
+        actsAsDoctor: !!payload.actsAsDoctor,
+        ...(payload.actsAsDoctor ? { doctorId: payload.doctorId } : {}),
       },
       requiresContextSelection: false,
       ...this.mobileTokens(res, { accessToken, refreshToken }),
