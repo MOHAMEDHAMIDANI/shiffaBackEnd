@@ -23,6 +23,7 @@ import {
 } from './dto/user.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { StorageService } from 'src/storage/storage.service';
+import { shrinkUpload } from 'src/common/image/shrink-image';
 
 @Controller('user')
 @UseGuards(AuthGuard)
@@ -61,6 +62,8 @@ export class UserController {
     const previousUrl = user.profileImageUrl || null;
     // 1) store the new image (verified), 2) point the profile at it,
     // 3) only then delete the old one — a failure never leaves the user without a photo
+    // (shown at most 512 px: stored at that size, WebP)
+    file = await shrinkUpload(file, 'avatar');
     const { message, path, publicUrl } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
