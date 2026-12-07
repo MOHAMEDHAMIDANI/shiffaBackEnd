@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { settleQueuesForModeSwitch } from 'src/clinic_queue/queue-mode-switch';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource, In } from 'typeorm';
 import { AppointmentEntity } from '../entity/appointment.entity';
@@ -164,13 +165,8 @@ export class BookMergeService {
     const b = await this.branch(branchId);
     const switching = (b.mode ?? 'PER_DOCTOR') !== mode;
     if (switching) {
-      const [q] = await this.dataSource.query(
-        `SELECT count(*)::int AS n FROM queue_session WHERE branch_id = $1 AND status IN ('OPEN', 'PAUSED')`,
-        [branchId],
-      );
-      if (q?.n) {
-        throw new HttpException({ code: 'QUEUE_OPEN', message: 'Close the open queue before changing the agenda mode' }, HttpStatus.CONFLICT);
-      }
+      // patients waiting stop the switch; empty open queues are closed
+      await settleQueuesForModeSwitch(this.dataSource, branchId);
       // the new book must exist before bookings can move into it (a shared day needs SHARED mode)
       await this.dataSource.query(
         `UPDATE clinic_branch

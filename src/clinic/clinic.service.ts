@@ -1,4 +1,5 @@
 import { AvailabilityService } from 'src/working_hours/availability.service';
+import { settleQueuesForModeSwitch } from 'src/clinic_queue/queue-mode-switch';
 import { applySchedulingSettings } from 'src/clinic_branch/scheduling-mode';
 import {
   BadRequestException,
@@ -681,6 +682,9 @@ export class ClinicService {
             HttpStatus.CONFLICT,
           );
         }
+        // The queue layout follows the mode: waiting patients stop the switch,
+        // empty open queues are closed (none left behind, invisible).
+        await settleQueuesForModeSwitch(manager, branchId);
       }
       Object.assign(branch, plainFields);
       const modeBefore = branch.schedulingMode;
