@@ -329,21 +329,23 @@ export class ScheduleResetService {
               `${day.doctor.user.firstName || ''} ${day.doctor.user.lastName || ''}`.trim();
           }
 
-          this.eventEmitter.emit('appointment.rescheduled', {
-            eventName: 'appointment.rescheduled',
-            appointmentId: app.id,
-            patientId: app.userId,
-            doctorId: app.doctorId,
-            clinicId: app.clinicId,
-            channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-            context: {
-              doctorName,
-              date: formattedDate,
-              time: newSlot.startTime.substring(0, 5),
-              rescheduledBy: 'SYSTEM',
-              reason: 'Clinic working hours were updated',
-            },
-          });
+          // Same time again: nothing changed for the patient, nobody is told
+          if (this.normalizeTimeKey(newSlot.startTime) !== targetTime)
+            this.eventEmitter.emit('appointment.rescheduled', {
+              eventName: 'appointment.rescheduled',
+              appointmentId: app.id,
+              patientId: app.userId,
+              doctorId: app.doctorId,
+              clinicId: app.clinicId,
+              channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+              context: {
+                doctorName,
+                date: formattedDate,
+                time: newSlot.startTime.substring(0, 5),
+                rescheduledBy: 'SYSTEM',
+                reason: 'Clinic working hours were updated',
+              },
+            });
         } else {
           await queryRunner.manager.update(AppointmentEntity, app.id, {
             status: appointment_status.NEEDS_RESCHEDULING,
