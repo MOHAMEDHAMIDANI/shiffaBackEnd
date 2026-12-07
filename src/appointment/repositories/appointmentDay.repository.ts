@@ -121,7 +121,9 @@ export class AppointmentDayRepository {
     date: string,
     branchId?: string,
   ): Promise<AppointmentDayEntity | null> {
-    if (!doctorId) return this.ensureBranchDayWithSlots(clinicId, date, branchId);
+    // A branch with one shared book never gets per-doctor days (that would be a second book).
+    if (!doctorId || (await this.isSharedBranchId(branchId)))
+      return this.ensureBranchDayWithSlots(clinicId, date, branchId);
     // Normalize date to avoid timezone issues - use local timezone, NOT UTC
     const normalizedDate = new Date(date);
     normalizedDate.setHours(0, 0, 0, 0);
@@ -359,8 +361,9 @@ export class AppointmentDayRepository {
     slotDuration?: string,
     branchId?: string,
   ): Promise<AppointmentDayEntity[]> {
-    // Shared branch book (no doctor): one branch day per date.
-    if (!doctorId) {
+    // Shared branch book (no doctor): one branch day per date. Also when a
+    // doctor is asked for in a branch that runs one shared book.
+    if (!doctorId || (await this.isSharedBranchId(branchId))) {
       const days: AppointmentDayEntity[] = [];
       const cursor = new Date(startDate);
       cursor.setHours(0, 0, 0, 0);
@@ -524,7 +527,7 @@ export class AppointmentDayRepository {
           const allNewSlots: Partial<AppointmentSlotEntity>[] = [];
 
           for (const day of daysNeedingSlots) {
-            const daySlots = this.prepareSlotsForDay(day);
+            const daySlots = this.prepareSlotsForDay(day, await this.bufferFor(day));
             allNewSlots.push(...daySlots);
           }
 
@@ -570,6 +573,7 @@ export class AppointmentDayRepository {
    */
   private prepareSlotsForDay(
     day: AppointmentDayEntity,
+    bufferMinutes = 0,
   ): Partial<AppointmentSlotEntity>[] {
     const slots: Partial<AppointmentSlotEntity>[] = [];
 
@@ -650,7 +654,7 @@ export class AppointmentDayRepository {
           status: appointment_status.AVAILABLE,
         });
 
-        currentTotalMinutes += slotDurationMinutes;
+        currentTotalMinutes += slotDurationMinutes + Math.max(0, bufferMinutes);
         slotNumber++;
       }
     } catch (err) {
@@ -659,6 +663,31 @@ export class AppointmentDayRepository {
     }
 
     return slots;
+  }
+
+  /**
+   * Pause between two slots (appointmentPreferences.bufferTimeBetweenSlots).
+   * Not used in a shared book that takes several patients per slot length:
+   * there slots are staggered on purpose.
+   */
+  private readonly bufferCache = new Map<string, { at: number; v: number }>();
+  /** Read fresh every time: a mode switch must be seen at once (book merge). */
+  private async isSharedBranchId(branchId?: string | null): Promise<boolean> {
+    if (!branchId) return false;
+    const [branch] = await this.clinicBranchRepository.findByIds([branchId]);
+    return isSharedBranch(branch);
+  }
+  private async bufferFor(day: Pick<AppointmentDayEntity, 'branchId' | 'doctorId'>): Promise<number> {
+    if (!day.branchId) return 0;
+    const key = `${day.branchId}:${day.doctorId ? 'd' : 's'}`;
+    const hit = this.bufferCache.get(key);
+    if (hit && Date.now() - hit.at < 30_000) return hit.v;
+    const [branch] = await this.clinicBranchRepository.findByIds([day.branchId]);
+    const prefs: any = branch?.appointmentPreferences || {};
+    let v = Math.min(120, Math.max(0, Number(prefs.bufferTimeBetweenSlots) || 0));
+    if (!day.doctorId && Math.max(1, Number(prefs.maxPatientsPerSlot) || 1) > 1) v = 0;
+    this.bufferCache.set(key, { at: Date.now(), v });
+    return v;
   }
 
   /**
@@ -682,7 +711,7 @@ export class AppointmentDayRepository {
       return [];
     }
 
-    const slots = this.prepareSlotsForDay(day);
+    const slots = this.prepareSlotsForDay(day, await this.bufferFor(day));
 
     if (slots.length > 0) {
       try {

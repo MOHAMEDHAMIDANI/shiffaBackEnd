@@ -12,6 +12,7 @@ import {
 import { AppointmentDayRepository } from '../repositories/appointmentDay.repository';
 import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
+import { isSharedBranch } from 'src/clinic_branch/scheduling-mode';
 
 /** Statuses that represent live appointments and must be kept on reset. */
 const PRESERVE_APPOINTMENT_STATUSES: appointment_status[] = [
@@ -64,6 +65,17 @@ export class ScheduleResetService {
     const branch = branches[0];
     if (!branch) {
       throw new Error(`Branch ${branchId} not found`);
+    }
+    // One book for the facility: doctors have no own agenda here. Never build
+    // one (it would be a second book); the shared book is refreshed instead.
+    if (isSharedBranch(branch)) {
+      await this.associationRepo.updateAssociation(doctorId, branchId, {
+        scheduleNeedsReset: false,
+      });
+      this.logger.log(
+        `Schedule reset skipped: branch ${branchId} uses one shared book`,
+      );
+      return;
     }
 
     const openingTime = this.clinicBranchRepository.normalizeTime(
@@ -122,12 +134,9 @@ export class ScheduleResetService {
           );
 
           appointmentsToReassign = linkedAppointments
-            .filter(
-              (app) =>
-                PRESERVE_APPOINTMENT_STATUSES.includes(app.status) &&
-                app.doctorId === doctorId &&
-                app.clinicId === clinicId,
-            )
+            // Every live appointment of this doctor's days is kept, even one that
+            // carries another doctor id (old reschedules): it is on his agenda.
+            .filter((app) => PRESERVE_APPOINTMENT_STATUSES.includes(app.status))
             .map((app) => ({
               id: app.id,
               userId: app.userId,
@@ -177,27 +186,42 @@ export class ScheduleResetService {
     this.logger.log(
       `Generating new slots (${openingTime} – ${closingTime}, ${slotDuration})…`,
     );
-    await this.appointmentDayRepo.generateDaysForDateRange(
-      doctorId,
-      clinicId,
-      today,
-      maxDate,
-      openingTime,
-      closingTime,
-      slotDuration,
-      branchId,
-    );
-
-    if (appointmentsToReassign.length > 0) {
-      this.logger.log(
-        `Reassigning ${appointmentsToReassign.length} appointment(s)…`,
-      );
-      await this.reassignAppointments(
-        appointmentsToReassign,
+    try {
+      await this.appointmentDayRepo.generateDaysForDateRange(
         doctorId,
         clinicId,
+        today,
+        maxDate,
+        openingTime,
+        closingTime,
+        slotDuration,
         branchId,
       );
+
+      if (appointmentsToReassign.length > 0) {
+        this.logger.log(
+          `Reassigning ${appointmentsToReassign.length} appointment(s)…`,
+        );
+        await this.reassignAppointments(
+          appointmentsToReassign,
+          doctorId,
+          clinicId,
+          branchId,
+        );
+      }
+    } finally {
+      // Never lose a patient: anyone still without a slot (rebuild or move
+      // failed) goes to the "needs a new time" list instead of vanishing.
+      const ids = appointmentsToReassign.map((a) => a.id);
+      if (ids.length) {
+        await this.dataSource.query(
+          `UPDATE appointment SET status = 'NEEDS_RESCHEDULING',
+                  "rescheduledReason" = 'Clinic schedule was updated, suitable slot not found',
+                  "statusChangedAt" = now()
+            WHERE id = ANY($1) AND slot_id IS NULL AND status::text <> 'NEEDS_RESCHEDULING'`,
+          [ids],
+        );
+      }
     }
 
     await this.associationRepo.updateAssociation(doctorId, branchId, {
@@ -286,6 +310,7 @@ export class ScheduleResetService {
         if (newSlot) {
           await queryRunner.manager.update(AppointmentEntity, app.id, {
             slotId: newSlot.id,
+            doctorId,
             rescheduledReason: 'Clinic schedule was updated',
           });
           await queryRunner.manager.update(AppointmentSlotEntity, newSlot.id, {

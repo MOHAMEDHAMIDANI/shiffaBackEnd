@@ -108,6 +108,8 @@ export class CentralCronWorker implements OnApplicationBootstrap {
       { queue: 'cron-booklet-daily', event: 'cron.booklet.daily' },
       { queue: 'cron-programs-daily', event: 'cron.programs.daily' },
       { queue: 'cron-lab-critical-escalation', event: 'cron.lab.critical-escalation' },
+      { queue: 'cron-schedule-reset-sweep', event: 'cron.schedule.reset-sweep' },
+      { queue: 'cron-agenda-past-cleanup', event: 'cron.agenda.past-cleanup' },
     ];
 
     for (const { queue, event } of cronJobs) {

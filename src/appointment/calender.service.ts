@@ -12,6 +12,7 @@ import { AppointmentRepository } from './repositories/appointment.repository';
 import { MemoryCacheService } from 'src/cache/memory-cache.service';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 import { In } from 'typeorm';
+import { isSharedBranch } from 'src/clinic_branch/scheduling-mode';
 import { AppointmentSlotEntity } from './entity/appointment_slot.entity';
 import { patientRepository } from 'src/patient/patient.repository';
 
@@ -99,6 +100,49 @@ export class CalenderService {
   ) {}
   logger = new Logger(CalenderService.name);
 
+  /**
+   * History kept in the other agenda book. Before a branch switched between
+   * "one book for the facility" and "one book per doctor", its appointments
+   * lived in the other book; upcoming ones were moved, past ones were not.
+   * Past days therefore also show them (read only):
+   *  - a doctor's view: the shared book's appointments that were his;
+   *  - the shared view: every doctor's own book.
+   */
+  private async otherBookSlots(
+    branchId: string,
+    doctorId: string | null | undefined,
+    from: Date,
+    to: Date,
+  ): Promise<Array<{ slot: AppointmentSlotEntity; dateKey: string }>> {
+    if (!branchId) return [];
+    const today = this.formatDateLocal(new Date());
+    const fromKey = this.formatDateLocal(from);
+    if (fromKey >= today) return [];
+    const toKey = this.formatDateLocal(to);
+    const qb = this.appointmentSlotRepository
+      .createQueryBuilder('slot')
+      .innerJoinAndSelect('slot.appointmentDay', 'd')
+      .where('d.branchId = :branchId', { branchId })
+      .andWhere('CAST(d.date AS DATE) >= CAST(:fromKey AS DATE)', { fromKey })
+      .andWhere('CAST(d.date AS DATE) <= CAST(:toKey AS DATE)', { toKey })
+      .andWhere('CAST(d.date AS DATE) < CAST(:today AS DATE)', { today });
+    if (doctorId) {
+      qb.andWhere('d.doctorId IS NULL').andWhere(
+        'EXISTS (SELECT 1 FROM appointment a WHERE a.slot_id = slot.id AND a.doctor_id = :doctorId)',
+        { doctorId },
+      );
+    } else {
+      qb.andWhere('d.doctorId IS NOT NULL').andWhere(
+        'EXISTS (SELECT 1 FROM appointment a WHERE a.slot_id = slot.id)',
+      );
+    }
+    const rows = await qb.orderBy('slot.startTime', 'ASC').getMany();
+    return rows.map((slot) => ({
+      slot,
+      dateKey: this.formatDateLocal(new Date((slot as any).appointmentDay.date)),
+    }));
+  }
+
   // ==================== MONTH VIEW ====================
 
   async getMonthView(
@@ -126,6 +170,8 @@ export class CalenderService {
         });
       }
 
+      // One book for the facility: a doctor's view is that book (never a second one).
+      if (isSharedBranch(branch)) doctorId = null;
       const cacheKey = `calendar:month:${clinicId}:${branchId}:${doctorId || 'shared'}:${year}:${month}`;
       this.logger.log(`Fetching month view for ${year}-${month}`);
 
@@ -206,32 +252,9 @@ export class CalenderService {
         branchId,
       );
 
-    // Fetch appointments for the month
-    const appointments = await this.appointmentRepository
-      .createQueryBuilder('apt')
-      .leftJoinAndSelect('apt.slot', 'slot')
-      .leftJoinAndSelect('slot.appointmentDay', 'day')
-      .where(doctorId ? 'apt.doctorId = :doctorId' : 'day.doctorId IS NULL', { doctorId })
-      .andWhere('day.branchId = :branchId', { branchId })
-      .andWhere('day.date BETWEEN :start AND :end', {
-        start: startDate,
-        end: endDate,
-      })
-      .getMany();
-
-    // Group appointments by date
-    const appointmentsByDate = new Map<string, number>();
-    appointments.forEach((apt) => {
-      const dayDate = apt.slot?.appointmentDay?.date ?? apt.slot?.startTime;
-      if (dayDate) {
-        const dateKey = new Date(dayDate).toISOString().split('T')[0];
-        appointmentsByDate.set(
-          dateKey,
-          (appointmentsByDate.get(dateKey) || 0) + 1,
-        );
-      }
-    });
-
+    // Booked count per day = taken slots of that day in this agenda: exactly what the
+    // day view shows (an appointment-based count missed rescheduled / shared-agenda
+    // bookings, counted cancelled ones and used a UTC day).
     // Group appointment days by date
     const appointmentDaysByDate = new Map(
       appointmentDays
@@ -241,6 +264,7 @@ export class CalenderService {
 
     // Fetch slot counts for all days in a single query
     const slotsByDayId = new Map<string, number>();
+    const bookedByDayId = new Map<string, number>();
     if (appointmentDays.length > 0) {
       const dayIds = appointmentDays.map((d) => d.id);
       const slotStats = await this.appointmentSlotRepository
@@ -251,13 +275,20 @@ export class CalenderService {
           'SUM(CASE WHEN slot.isBooked = false AND slot.isBlocked = false THEN 1 ELSE 0 END)',
           'available',
         )
+        .addSelect('SUM(CASE WHEN slot.isBooked = true THEN 1 ELSE 0 END)', 'booked')
         .where('slot.appointmentDayId IN (:...dayIds)', { dayIds })
         .groupBy('slot.appointmentDayId')
         .getRawMany();
 
       slotStats.forEach((stat) => {
         slotsByDayId.set(stat.dayId, parseInt(stat.available) || 0);
+        bookedByDayId.set(stat.dayId, parseInt(stat.booked) || 0);
       });
+    }
+
+    const historyByDate = new Map<string, number>();
+    for (const h of await this.otherBookSlots(branchId, doctorId, startDate, endDate)) {
+      historyByDate.set(h.dateKey, (historyByDate.get(h.dateKey) || 0) + 1);
     }
 
     const days = [];
@@ -269,7 +300,8 @@ export class CalenderService {
     while (currentDate <= endDate) {
       const dateKey = this.formatDateLocal(currentDate);
       const appointmentDay = appointmentDaysByDate.get(dateKey);
-      const appointmentCount = appointmentsByDate.get(dateKey) || 0;
+      const appointmentCount =
+        (appointmentDay?.id ? bookedByDayId.get(appointmentDay.id) || 0 : 0) + (historyByDate.get(dateKey) || 0);
       const isCurrentMonth = currentDate.getMonth() === month - 1;
       const isPast = this.isPastDate(currentDate);
       const isToday = this.isToday(currentDate);
@@ -355,6 +387,8 @@ export class CalenderService {
       weekStart.setDate(normalizedStart.getDate() - dayOfWeek);
       weekStart.setHours(0, 0, 0, 0);
 
+      // One book for the facility: a doctor's view is that book (never a second one).
+      if (isSharedBranch(branch)) doctorId = null;
       const cacheKey = `calendar:week:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(weekStart)}`;
 
       this.logger.log(
@@ -427,6 +461,14 @@ export class CalenderService {
             order: { slotNumber: 'ASC' },
           })
         : [];
+
+    // Past days: appointments kept in the other agenda book
+    const extraByDate = new Map<string, AppointmentSlotEntity[]>();
+    for (const h of await this.otherBookSlots(branchId, doctorId, startDate, endDate)) {
+      if (!extraByDate.has(h.dateKey)) extraByDate.set(h.dateKey, []);
+      extraByDate.get(h.dateKey).push(h.slot);
+      allSlots.push(h.slot);
+    }
 
     // 3. Fetch all appointments and related data in bulk
     const allSlotIds = allSlots.map((s) => s.id);
@@ -502,8 +544,9 @@ export class CalenderService {
       const dateKey = this.formatDateLocal(currentDate);
 
       const appointmentDay = appointmentDaysByDate.get(dateKey);
+      const extraSlots = extraByDate.get(dateKey) || [];
 
-      if (!appointmentDay) {
+      if (!appointmentDay && !extraSlots.length) {
         weekDays.push({
           date: dateKey,
           dayOfWeek: currentDate.getDay(),
@@ -522,7 +565,10 @@ export class CalenderService {
         continue;
       }
 
-      const daySlots = slotsByDayId.get(appointmentDay.id) || [];
+      const daySlots = [
+        ...((appointmentDay && slotsByDayId.get(appointmentDay.id)) || []),
+        ...extraSlots,
+      ].sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
       const calendarSlots: CalendarSlot[] = daySlots.map((slot) => {
         const appointment = appointmentsBySlot.get(slot.id);
         return {
@@ -613,6 +659,8 @@ export class CalenderService {
       const [year, month, day] = dateStr.split('-').map(Number);
       const normalizedDate = new Date(year, month - 1, day, 0, 0, 0, 0);
 
+      // One book for the facility: a doctor's view is that book (never a second one).
+      if (isSharedBranch(branch)) doctorId = null;
       const cacheKey = `calendar:day:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(normalizedDate)}`;
 
       const cachedData = await this.redis.get(cacheKey);
@@ -667,7 +715,11 @@ export class CalenderService {
         branchId,
       );
 
-    if (!appointmentDay) {
+    const extraSlots = (
+      await this.otherBookSlots(branchId, doctorId, normalizedDate, normalizedDate)
+    ).map((h) => h.slot);
+
+    if (!appointmentDay && !extraSlots.length) {
       const dateString = this.formatDateLocal(normalizedDate);
       return {
         date: dateString,
@@ -687,9 +739,12 @@ export class CalenderService {
       };
     }
 
-    // Fetch all slots for this day
-    const slots = await this.appointmentSlotRepository.findSlotsByDay(
-      appointmentDay.id,
+    // Fetch all slots for this day (+ past appointments kept in the other book)
+    const ownSlots = appointmentDay
+      ? await this.appointmentSlotRepository.findSlotsByDay(appointmentDay.id)
+      : [];
+    const slots = [...ownSlots, ...extraSlots].sort((a, b) =>
+      String(a.startTime).localeCompare(String(b.startTime)),
     );
 
     const slotIds = slots.map((s) => s.id);
@@ -832,6 +887,8 @@ export class CalenderService {
         });
       }
 
+      // One book for the facility: a doctor's view is that book (never a second one).
+      if (isSharedBranch(branch)) doctorId = null;
       const cacheKey = `calendar:grid:${clinicId}:${branchId}:${doctorId || 'shared'}:${this.formatDateLocal(startDate)}:${this.formatDateLocal(endDate)}`;
 
       const cachedData = await this.redis.get(cacheKey);
