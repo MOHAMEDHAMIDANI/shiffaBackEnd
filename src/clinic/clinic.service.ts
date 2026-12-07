@@ -673,7 +673,10 @@ export class ClinicService {
           `SELECT count(*)::int AS n FROM appointment a
              JOIN appointment_slot s ON s.id = a.slot_id JOIN appointment_day d ON d.id = s.appointment_day_id
             WHERE d.branch_id = $1 AND d.date >= CURRENT_DATE
-              AND a.status IN ('PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED')`,
+              AND (a.status IN ('PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED')
+                   -- marked by an earlier switch: switching back may give them their time again
+                   OR (a.status = 'NEEDS_RESCHEDULING'
+                       AND a."rescheduledReason" IN ('No doctor chosen for the new agenda', 'Time not free in the new agenda')))`,
           [branchId],
         );
         if (booked?.n) {
@@ -682,9 +685,9 @@ export class ClinicService {
             HttpStatus.CONFLICT,
           );
         }
-        // The queue layout follows the mode: waiting patients stop the switch,
-        // empty open queues are closed (none left behind, invisible).
-        await settleQueuesForModeSwitch(manager, branchId);
+        // The queue layout follows the mode: empty queues of the old layout close
+        // now, waiting patients are carried over after commit (branch.mode.changed).
+        await settleQueuesForModeSwitch(manager, branchId, schedulingMode);
       }
       Object.assign(branch, plainFields);
       const modeBefore = branch.schedulingMode;

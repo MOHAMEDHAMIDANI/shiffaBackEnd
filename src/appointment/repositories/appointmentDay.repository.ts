@@ -214,6 +214,8 @@ export class AppointmentDayRepository {
         this.logger.debug(
           `Doctor ${doctorId} does not work on day ${dayOfWeek} (${workingDay.source} hours): no day created.`,
         );
+        await queryRunner.rollbackTransaction();
+        transactionCommitted = true;
         return null; // Do not create a day
       }
       const startTime = workingDay.start;
@@ -766,6 +768,63 @@ export class AppointmentDayRepository {
     }
   }
 
+  /** Hours and slot step of the branch's shared book on a date (null = closed). */
+  private sharedDayConfig(branch: any, date: Date) {
+    const workingDay = resolveWorkingDay({ branch, doctorId: null, rows: [], queueSchedule: null }, date.getDay());
+    if (!workingDay.open) return null;
+    const baseMinutes =
+      this.parseDurationToMinutes(branch.appointmentDuration) ||
+      Number(branch.appointmentPreferences?.defaultSlotDuration) ||
+      30;
+    const capacity = Math.max(1, Number(branch.appointmentPreferences?.maxPatientsPerSlot) || 1);
+    const stepMinutes = Math.max(5, Math.round(baseMinutes / capacity));
+    return { startTime: workingDay.start, endTime: workingDay.end, slotDuration: `${stepMinutes} minutes`, breaks: null };
+  }
+
+  /**
+   * Slots of one book's day, creating nothing: the existing ones, else the ones
+   * the day would get (doctorId null = the branch's shared book), whatever mode
+   * the branch is in now. Used to preview a book merge.
+   */
+  async plannedSlots(
+    clinicId: string,
+    branchId: string,
+    doctorId: string | null,
+    date: string,
+  ): Promise<Array<{ startTime: string; endTime: string; free: boolean }>> {
+    const qb = this.appointmentDayRepository
+      .createQueryBuilder('day')
+      .where('day.branchId = :branchId', { branchId })
+      .andWhere('CAST(day.date AS DATE) = :date', { date });
+    if (doctorId) qb.andWhere('day.doctorId = :doctorId', { doctorId });
+    else qb.andWhere('day.doctorId IS NULL');
+    const day = await qb.getOne();
+    if (day) {
+      const slots = await this.appointmentSlotRepository.find({ where: { appointmentDayId: day.id }, order: { startTime: 'ASC' } });
+      if (slots.length) return slots.map((s) => ({ startTime: s.startTime, endTime: s.endTime, free: !s.isBooked && !s.isBlocked }));
+    }
+    const d = new Date(`${date}T00:00:00`);
+    let cfg: { startTime: string; endTime: string; slotDuration: string; breaks: any } | null = null;
+    if (doctorId) {
+      const wd = resolveWorkingDay(await this.workingHours.context(branchId, doctorId, clinicId), d.getDay());
+      if (wd.open) cfg = { startTime: wd.start, endTime: wd.end, slotDuration: wd.slotDuration, breaks: wd.breaks };
+    } else {
+      const [branch] = await this.clinicBranchRepository.findByIds([branchId]);
+      cfg = branch ? this.sharedDayConfig(branch, d) : null;
+    }
+    if (!cfg) return [];
+    try {
+      const fake = { id: 'preview', doctorId, clinicId, branchId, date: d, ...cfg } as any;
+      return this.prepareSlotsForDay(fake, await this.bufferFor({ branchId, doctorId } as any)).map((s) => ({
+        startTime: s.startTime as string,
+        endTime: s.endTime as string,
+        free: true,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * Shared appointment book of a branch (scheduling mode SHARED): one day per
    * branch and date, no doctor. Hours and slot length come from the branch;
@@ -804,18 +863,8 @@ export class AppointmentDayRepository {
       }
       return existing ?? null;
     }
-    const workingDay = resolveWorkingDay(
-      { branch, doctorId: null, rows: [], queueSchedule: null },
-      normalizedDate.getDay(),
-    );
-    if (!workingDay.open) return null;
-
-    const baseMinutes =
-      this.parseDurationToMinutes(branch.appointmentDuration) ||
-      Number(branch.appointmentPreferences?.defaultSlotDuration) ||
-      30;
-    const capacity = Math.max(1, Number(branch.appointmentPreferences?.maxPatientsPerSlot) || 1);
-    const stepMinutes = Math.max(5, Math.round(baseMinutes / capacity));
+    const cfg = this.sharedDayConfig(branch, normalizedDate);
+    if (!cfg) return null;
 
     let day: AppointmentDayEntity;
     try {
@@ -825,9 +874,9 @@ export class AppointmentDayRepository {
           clinicId: effectiveClinicId,
           branchId,
           date: normalizedDate,
-          startTime: workingDay.start,
-          endTime: workingDay.end,
-          slotDuration: `${stepMinutes} minutes`,
+          startTime: cfg.startTime,
+          endTime: cfg.endTime,
+          slotDuration: cfg.slotDuration,
           maxPatientsPerSlot: 1,
           breaks: null,
           isActive: true,

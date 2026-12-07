@@ -545,6 +545,7 @@ export class AppointmentRepository {
     skip: number,
     limit: number,
     userId?: string,
+    branchId?: string,
   ): Promise<AppointmentEntity[]> {
     const query = this.appointmentRepository
       .createQueryBuilder('apt')
@@ -558,6 +559,10 @@ export class AppointmentRepository {
     if (userId) {
       query.andWhere('apt.userId = :userId', { userId });
     }
+    // one branch: its bookings (and the few that lost their slot)
+    if (branchId) {
+      query.andWhere('(day.branchId = :branchId OR apt.slotId IS NULL)', { branchId });
+    }
 
     return query
       .skip(skip)
@@ -570,14 +575,20 @@ export class AppointmentRepository {
     clinicId: string,
     status: appointment_status,
     userId?: string,
+    branchId?: string,
   ): Promise<number> {
     const query = this.appointmentRepository
       .createQueryBuilder('apt')
+      .leftJoin('apt.slot', 'slot')
+      .leftJoin('slot.appointmentDay', 'day')
       .where('apt.clinicId = :clinicId', { clinicId })
       .andWhere('apt.status = :status', { status });
 
     if (userId) {
       query.andWhere('apt.userId = :userId', { userId });
+    }
+    if (branchId) {
+      query.andWhere('(day.branchId = :branchId OR apt.slotId IS NULL)', { branchId });
     }
 
     return query.getCount();
