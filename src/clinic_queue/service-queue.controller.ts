@@ -8,6 +8,7 @@ import { Scope } from 'src/common/scope/scope.decorator';
 import { role_type } from 'src/common/enum/all.enum';
 import { ServiceQueueService } from './service-queue.service';
 import { JoinQueueDto, OnlineJoinQueueDto } from './dto/join-queue.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const HOSPITAL_STAFF = [
   role_type.DOCTOR,
@@ -26,6 +27,7 @@ const HOSPITAL_STAFF = [
 /** Hospital ticket queues: one per service and day (hospitals have no appointments). */
 @ApiTags('Queue')
 @Controller('queue/service')
+@AuthorizedInHandler('preview is public, online join is for the caller (GetUserId)')
 export class ServiceQueueController {
   constructor(private readonly serviceQueue: ServiceQueueService) {}
 

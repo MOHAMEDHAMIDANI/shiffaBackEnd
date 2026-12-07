@@ -18,6 +18,7 @@ import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 class RateDto {
   @IsInt()
@@ -31,6 +32,7 @@ class RateDto {
 }
 
 @Controller('ratings')
+@AuthorizedInHandler('own rating (req.user.sub), reviews are public')
 export class RatingController {
   constructor(
     private readonly ratingRepo: RatingRepository,

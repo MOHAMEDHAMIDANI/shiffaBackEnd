@@ -21,9 +21,11 @@ import { CreateClinicCatalogItemDto } from './dto/create-clinic-catalog-item.dto
 import { UpdateClinicCatalogItemDto } from './dto/update-clinic-catalog-item.dto';
 import { CreateMedicalCatalogDto } from './dto/create-medical-catalog.dto';
 import { MergeClinicCatalogItemDto } from './dto/merge-clinic-catalog-item.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('medical-catalog')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('shared reference catalog, clinic items via MedicalCatalogService.resolveClinicId (membership)')
 export class MedicalCatalogController {
   constructor(private readonly service: MedicalCatalogService) {}
 

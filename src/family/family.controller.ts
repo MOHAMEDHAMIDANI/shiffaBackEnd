@@ -4,6 +4,7 @@ import { IsBoolean, IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, Matches
 import { AuthGuard } from 'src/auth/auth.guard';
 import { FamilyPermission, FamilyRelation } from './entity/family-link.entity';
 import { FamilyService } from './family.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const uuid = new ParseUUIDPipe();
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -53,6 +54,7 @@ class ClaimDto {
 /** Family members: dependents, invitations, access to my record, hand-over. */
 @Controller('family')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('own family only: every call passes req.user.sub, links checked by managingLink / owner / grantee')
 export class FamilyController {
   constructor(private readonly family: FamilyService) {}
 

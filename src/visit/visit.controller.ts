@@ -20,6 +20,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { Scope } from 'src/common/scope/scope.decorator';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 import { Request, Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { VisitService } from './visit.service';
@@ -61,6 +62,7 @@ export class VisitController {
 
   /** Live PDF preview of a letter being written. Nothing is saved. */
   @Scope({ kind: 'clinic', in: 'context' })
+  @AuthorizedInHandler('canClinicalPatient on the letter patient')
   @Post('letter/preview')
   async previewLetter(
     @GetUserClinicId() clinicId: string,
@@ -80,6 +82,7 @@ export class VisitController {
   }
 
   /** Digitally sign a letter / certificate (issuing doctor only). */
+  @AuthorizedInHandler('VisitService.signLetter: issuing doctor only')
   @Patch('letter/:letterId/sign')
   signLetter(
     @GetUserId() userId: string,
@@ -181,11 +184,18 @@ export class VisitController {
   }
 
   @Scope({ kind: 'clinic', in: 'context' })
+  @AuthorizedInHandler('canReadPatient when filtered by patient, else clinic filter')
   @Get()
-  findAll(
+  async findAll(
     @GetUserClinicId() clinicId: string,
     @Query() filter: VisitFilterDto,
+    @Req() req: Request,
   ) {
+    // A patient's history is not filtered by clinic (doctor / branch views): the caller
+    // must be allowed to read that patient.
+    if (filter?.patientId && !(await this.patientAccessService.canReadPatient(req.user as any, filter.patientId))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
     return this.visitService.findAll(clinicId, filter);
   }
 
@@ -200,6 +210,8 @@ export class VisitController {
     return this.visitService.getVisitsByPatient(clinicId, patientId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'visit' })
   @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id')
   findOne(
@@ -247,6 +259,8 @@ export class VisitController {
     return this.visitService.createLetter(clinicId, visitId, userId, dto);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'visit' })
   @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id/letters')
   getLetters(
@@ -279,6 +293,8 @@ export class VisitController {
   }
 
   /** Create a letter directly for a patient (no visit context required) */
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('clinical', { source: 'body', paramName: 'patientId' })
   @Scope({ kind: 'clinic', in: 'context' })
   @Post('patient-letter')
   createStandaloneLetter(
@@ -338,6 +354,8 @@ export class VisitController {
     return this.visitService.signReport(clinicId, id, userId);
   }
 
+  @UseGuards(PatientAccessGuard)
+  @PatientAccess('read', { source: 'param', paramName: 'id', via: 'visit' })
   @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id/pdf')
   async getVisitReportPdf(

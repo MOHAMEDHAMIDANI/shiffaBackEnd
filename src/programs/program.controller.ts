@@ -3,6 +3,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, Matches,
 import { AuthGuard } from 'src/auth/auth.guard';
 import { ActingPatient, ActingPatientAware, ActingPatientContext } from 'src/patient/acting-patient';
 import { ProgramService } from './program.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const uuid = new ParseUUIDPipe();
 
@@ -41,6 +42,7 @@ export class ProgramController {
   }
 
   /** Steps of the week for the user and everyone they follow (dashboard card). */
+  @AuthorizedInHandler('own programs only (req.user.sub)')
   @Get('week')
   week(@Req() req: any) {
     return this.programs.week(req.user.sub);

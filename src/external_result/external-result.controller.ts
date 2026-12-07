@@ -18,6 +18,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ActingPatient, ActingPatientAware, ActingPatientContext } from 'src/patient/acting-patient';
 import { ExternalResultService, MAX_FILE_BYTES } from './external-result.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const uuid = new ParseUUIDPipe();
 const UPLOAD = { limits: { fileSize: MAX_FILE_BYTES, files: 10 } };
@@ -62,6 +63,7 @@ export class PublicResultDepositController {
 /** Signed-in readers: prescriber / clinic, and the patient (or family). */
 @Controller('external-results')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('ExternalResultService: canAccessOrder / prescriber or canClinicalPatient')
 export class ExternalResultController {
   constructor(private readonly svc: ExternalResultService) {}
 

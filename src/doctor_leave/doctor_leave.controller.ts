@@ -33,6 +33,7 @@ import {
   BulkResolveConflictsDto,
   CancelAllConflictsDto,
 } from './dto/resolve-conflict.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('doctor-leave')
 @UseGuards(AuthGuard, RolesGuard, PermissionsGuard)
@@ -61,6 +62,7 @@ export class DoctorLeaveController {
   /**
    * Get leave requests for the current doctor
    */
+  @AuthorizedInHandler('own leave requests only (req.user.sub)')
   @Get()
   findForDoctor(
     @Req() req: Request,

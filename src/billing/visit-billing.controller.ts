@@ -4,6 +4,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { VisitBillingService } from './visit-billing.service';
 import { VisitLineDto, VisitLineUpdateDto } from './dto/billing.dto';
 import { actsForSpecialty } from './acts-catalog/acts-catalog';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * The consultation's invoice, reached through the visit: the visit's doctor or the facility's
@@ -14,6 +15,7 @@ import { actsForSpecialty } from './acts-catalog/acts-catalog';
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @Controller('billing')
+@AuthorizedInHandler('VisitBillingService.context: visit doctor or MANAGE_BILLING at the visit facility')
 export class VisitBillingController {
   constructor(private readonly visits: VisitBillingService) {}
 

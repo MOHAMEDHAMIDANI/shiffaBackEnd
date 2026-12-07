@@ -3,10 +3,12 @@ import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { ReferralService } from './referral.service';
 import { CreateReferralDto, RespondReferralDto } from './dto/referral.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /** Patient referrals (orientation) between doctors. Identity always from the session. */
 @Controller('referrals')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('ReferralService: canClinicalPatient / canReadPatient, sender or receiver of the referral')
 export class ReferralController {
   constructor(private readonly referrals: ReferralService) {}
 

@@ -14,6 +14,9 @@ import {
   HttpStatus,
   Sse,
   MessageEvent,
+  Req,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { Scope } from 'src/common/scope/scope.decorator';
 import { Observable } from 'rxjs';
@@ -26,15 +29,21 @@ import {
   TransferBedDto,
 } from './dto/inpatient.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { PatientAccessService } from 'src/patient/patient-access.service';
 import { GetUserClinicId, GetUserId } from 'src/common/decorators';
 import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @ApiTags('Inpatient')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @Controller('inpatient')
+@AuthorizedInHandler('writes: token facility must be a hospital (RequireFacilityType), reads: canReadPatient when not facility-filtered')
 export class InpatientController {
-  constructor(private readonly inpatientService: InpatientService) {}
+  constructor(
+    private readonly inpatientService: InpatientService,
+    private readonly access: PatientAccessService,
+  ) {}
 
   @Scope({ kind: 'clinic', in: 'context' })
   // Admitting / changing a stay: hospitals only (reading past stays works everywhere)
@@ -51,11 +60,16 @@ export class InpatientController {
 
   @Scope({ kind: 'clinic', in: 'context' })
   @Get()
-  findAll(
+  async findAll(
     @GetUserClinicId() clinicId: string,
+    @Req() req: any,
     @Query('patientId') patientId?: string,
     @Query('doctorId') doctorId?: string,
   ) {
+    // A patient's stays are not always filtered by facility (doctor view): check the patient.
+    if (patientId && !(await this.access.canReadPatient(req.user, patientId))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
     return this.inpatientService.findAll(clinicId, patientId, doctorId);
   }
 
@@ -70,11 +84,17 @@ export class InpatientController {
 
   @Scope({ kind: 'clinic', in: 'context' })
   @Get(':id')
-  findOne(
+  async findOne(
     @GetUserClinicId() clinicId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
   ) {
-    return this.inpatientService.findOne(clinicId, id);
+    const admission = await this.inpatientService.findOne(clinicId, id);
+    // No facility in context: the lookup was not filtered by facility, so check the patient.
+    if (!clinicId && !(await this.access.canReadPatient(req.user, admission.patientId))) {
+      throw new NotFoundException('Admission not found');
+    }
+    return admission;
   }
 
   @Scope({ kind: 'clinic', in: 'context' })

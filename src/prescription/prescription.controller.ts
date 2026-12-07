@@ -36,6 +36,7 @@ import { UpdatePrescriptionPrintConfigDto } from 'src/prescription_print_config/
 import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
 import { ClinicAccessGuard, ClinicAccess } from 'src/patient/clinic-access.guard';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('prescription')
 @UseGuards(AuthGuard, RolesGuard)
@@ -161,6 +162,7 @@ export class PrescriptionController {
     );
   }
 
+  @AuthorizedInHandler('canAccessDoctorPatients')
   @Get('doctor/:doctorId')
   async findByDoctor(
     @Req() req: Request,
@@ -189,14 +191,20 @@ export class PrescriptionController {
     return this.prescriptionService.getPrescriptionsByClinic(clinicId, filters);
   }
 
+  @AuthorizedInHandler('assertCanReadPrescription: patient access, its clinic, or its doctor')
   @Get('appointment/:appointmentId')
-  findByAppointment(
+  async findByAppointment(
+    @Req() req: Request,
     @Param('appointmentId', new ParseUUIDPipe({ version: '4' }))
     appointmentId: string,
   ) {
-    return this.prescriptionService.getPrescriptionByAppointment(appointmentId);
+    const prescription = await this.prescriptionService.getPrescriptionByAppointment(appointmentId);
+    if (!prescription) return null;
+    await this.assertCanReadPrescription(req, prescription.id);
+    return prescription;
   }
 
+  @AuthorizedInHandler('assertCanReadPrescription: patient access, its clinic, or its doctor')
   @Get(':id')
   async findOne(
     @Req() req: Request,
@@ -204,28 +212,7 @@ export class PrescriptionController {
   ) {
     const prescription = await this.prescriptionService.getPrescription(id);
     if (!prescription) return null;
-    const patientId =
-      prescription.patientId ||
-      (prescription.userId
-        ? await this.patientAccessService.resolvePatientFromUser(
-            prescription.userId,
-          )
-        : null);
-    const canRead =
-      this.patientAccessService.isPlatformAdmin(req.user) ||
-      (patientId &&
-        (await this.patientAccessService.canReadPatient(req.user, patientId))) ||
-      (prescription.clinicId &&
-        (await this.patientAccessService.canAccessClinic(
-          req.user,
-          prescription.clinicId,
-        ))) ||
-      prescription.doctorId === req.user.sub;
-    if (!canRead) {
-      throw new ForbiddenException(
-        'You do not have permission to access this resource',
-      );
-    }
+    await this.assertCanReadPrescription(req, id);
     return prescription;
   }
 

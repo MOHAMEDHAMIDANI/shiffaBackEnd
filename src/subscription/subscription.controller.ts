@@ -32,12 +32,14 @@ import { CreateClinicOverrideDto } from './dto/create-clinic-override.dto';
 import { UpdateClinicOverrideDto } from './dto/update-clinic-override.dto';
 import { SubscriptionRenewalService } from './subscription-renewal.service';
 import { RenewalRequestDto } from './dto/renewal.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @ApiTags('Subscription')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 @Controller('subscription')
+@AuthorizedInHandler('resolveManagedClinicId (owner / manager) for renewals, plans are public reference data')
 export class SubscriptionController {
   constructor(
     private readonly planService: PlanService,

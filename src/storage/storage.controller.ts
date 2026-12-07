@@ -13,11 +13,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { StorageService } from './storage.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @ApiTags('Storage')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @Controller('storage')
+@AuthorizedInHandler('own leave-proof files only (ownsKey)')
 export class StorageController {
   constructor(private readonly storageService: StorageService) {}
 

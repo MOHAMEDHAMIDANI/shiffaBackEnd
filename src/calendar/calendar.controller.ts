@@ -17,9 +17,11 @@ import { CreateClinicEventDto } from './dto/create-clinic-event.dto';
 import { UpdateClinicEventDto } from './dto/update-clinic-event.dto';
 import { AuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('calendar')
 @UseGuards(AuthGuard, RolesGuard)
+@AuthorizedInHandler('own events only: findAll / create by req.user.sub, assertOwnEvent for changes')
 export class CalendarController {
   constructor(
     private readonly calendarService: CalendarService,

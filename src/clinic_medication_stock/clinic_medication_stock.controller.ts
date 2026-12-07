@@ -17,9 +17,11 @@ import { ClinicMedicationStockService } from './clinic_medication_stock.service'
 import { CreateClinicMedicationStockDto } from './dto/create-clinic_medication_stock.dto';
 import { UpdateClinicMedicationStockDto } from './dto/update-clinic_medication_stock.dto';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('clinic-medication-stock')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('assertClinicAccess / assertItemAccess in every handler')
 export class ClinicMedicationStockController {
   constructor(
     private readonly service: ClinicMedicationStockService,

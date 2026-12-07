@@ -19,6 +19,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { ALL_CLINIC_ROLES, role_type } from 'src/common/enum/all.enum';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('clinic-join-requests')
 @UseGuards(AuthGuard)
@@ -137,6 +138,7 @@ export class ClinicJoinRequestController {
   /**
    * Get a single request by ID (accessible by both owner and doctor)
    */
+  @AuthorizedInHandler('JoinRequestService.getRequestById: requester or managers only')
   @Get(':id')
   async getRequestById(
     @Param('id', ParseUUIDPipe) id: string,

@@ -11,6 +11,7 @@ import { ClinicMemberService } from './clinic_member.service';
 import { ClinicMemberEntity } from './entity/clinic_member.entity';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Scope } from 'src/common/scope/scope.decorator';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('clinic-member')
 @UseGuards(AuthGuard)
@@ -21,6 +22,7 @@ export class ClinicMemberController {
    * Get doctors associated with a clinic
    * GET /clinic-member/clinic/:clinicId/doctors
    */
+  @AuthorizedInHandler('public directory of the doctors of a facility')
   @Get('clinic/:clinicId/doctors')
   async getClinicDoctors(
     @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,

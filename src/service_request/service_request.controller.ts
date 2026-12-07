@@ -15,6 +15,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { Scope } from 'src/common/scope/scope.decorator';
 import { ServiceRequestService } from './service_request.service';
 import { role_type, service_request_status } from 'src/common/enum/all.enum';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('service-request')
 @UseGuards(AuthGuard)
@@ -45,6 +46,7 @@ export class ServiceRequestController {
     return this.srService.getRequestsByClinic(clinicId, status, branchId);
   }
 
+  @AuthorizedInHandler('own task list only (or platform admin)')
   @Get('assignee/:assigneeId')
   async getByAssignee(
     @Param('assigneeId') assigneeId: string,

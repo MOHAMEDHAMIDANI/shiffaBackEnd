@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { FacilityScoped } from 'src/common/decorators/facility-scoped.decorator';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Public } from 'src/common/decorators/public.decorator';
 import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
@@ -28,6 +29,7 @@ const uuid = new ParseUUIDPipe();
 // ═════════════════════════════════════════════════════════════════════════════
 @Controller('lab-desk/:clinicId')
 @UseGuards(AuthGuard)
+@FacilityScoped() // member() / can() against :clinicId in every handler
 export class LabDeskController {
   constructor(
     private readonly svc: LabBookingService,

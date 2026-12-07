@@ -12,6 +12,7 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { role_type, ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { LabReportPdfService } from './lab-report-pdf.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const uuid = new ParseUUIDPipe();
 
@@ -46,6 +47,7 @@ function sendPdf(res: Response, buffer: Buffer, fileName: string) {
  */
 @Controller('lab-results')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('LabReportsService.assertCanRead / reportForReader / ackCritical check the order, home sampling is public lab info')
 export class LabResultsController {
   constructor(
     private readonly reports: LabReportService,

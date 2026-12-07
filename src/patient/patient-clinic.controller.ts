@@ -3,6 +3,7 @@ import { Controller, Get, Param, UseGuards, Req } from '@nestjs/common';
 import { PatientClinicRepository } from './patient-clinic.repository';
 import { PatientService } from './patient.service';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { Scope } from 'src/common/scope/scope.decorator';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { Request } from 'express';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
@@ -19,6 +20,8 @@ export class PatientClinicController {
    * Get all clinics a patient has visited (by patientId param)
    * GET /patient-clinic/patient/:patientId/clinics
    */
+  // Where a person is treated is health data: the patient, or someone who may read their record.
+  @Scope({ kind: 'patient', key: 'patientId' })
   @Get('patient/:patientId/clinics')
   async getClinicsForPatient(
     @Param('patientId') patientId: string,

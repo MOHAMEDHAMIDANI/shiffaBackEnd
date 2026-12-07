@@ -34,6 +34,7 @@ import {
 } from 'src/common/enum/all.enum';
 import { MedicalDocumentService } from 'src/medical_document/medical_document.service';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Agent-facing endpoints.
@@ -336,6 +337,7 @@ export class DicomAgentController {
 
 @Controller('imaging-gateway')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('canAccessClinic / assertCanManage against :clinicId in every handler')
 export class ImagingGatewayController {
   constructor(
     private readonly agentService: DicomAgentService,

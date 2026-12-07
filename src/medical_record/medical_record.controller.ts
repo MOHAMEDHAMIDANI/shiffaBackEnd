@@ -23,6 +23,7 @@ import { UpdateMedicalRecordDto } from './dto/update-medical_record.dto';
 import { MedicalRecordEntity } from './entity/medical_record.entity';
 import { PatientService } from '../patient/patient.service';
 import { PatientAccessGuard, PatientAccess } from '../patient/patient-access.guard';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('medical-records')
 @UseGuards(AuthGuard)
@@ -203,6 +204,7 @@ export class MedicalRecordController {
     return this.recordService.getRecordTypes(userId);
   }
 
+  @AuthorizedInHandler('own records only (or platform admin)')
   @Get('creator/:createdBy')
   async getRecordsByCreator(
     @Param('createdBy') createdBy: string,
