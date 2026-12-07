@@ -100,7 +100,8 @@ export class DoctorBranchAssociationEntity {
   @Column({ type: 'int', default: 1 })
   maxPatientsPerSlot: number;
 
-  @Column({ type: 'int', default: 0 })
+  /** Cached copy of the leave ledger's balance (the ledger is the reference). */
+  @Column({ type: 'numeric', precision: 7, scale: 2, default: 0, transformer: { to: (v: number) => v, from: (v: string | null) => (v == null ? (v as any) : Number(v)) } })
   leaveCredits: number;
   /**
    * 📋 CONTRACT/AGREEMENT DETAILS

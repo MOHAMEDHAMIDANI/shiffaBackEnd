@@ -56,16 +56,21 @@ export class LeaveCreditTransactionEntity {
   branchAssociationId: string;
 
   /**
-   * The change in credits (positive = credit added, negative = credit used)
+   * The change in credits (positive = credit added, negative = credit used).
+   * Days, to the hundredth (monthly earning: 2.5 days).
    */
-  @Column({ type: 'int' })
+  @Column({ type: 'numeric', precision: 7, scale: 2, transformer: { to: (v: number) => v, from: (v: string | null) => (v == null ? (v as any) : Number(v)) } })
   change: number;
 
   /**
    * Running balance after this transaction (cached for quick lookups)
    */
-  @Column({ type: 'int' })
+  @Column({ type: 'numeric', precision: 7, scale: 2, transformer: { to: (v: number) => v, from: (v: string | null) => (v == null ? (v as any) : Number(v)) } })
   balanceAfter: number;
+
+  /** Period earned (ACCRUAL:M:2026-03…): one row per period, never twice. */
+  @Column({ name: 'cycle_key', type: 'varchar', length: 40, nullable: true })
+  cycleKey: string | null;
 
   @Column({
     type: 'enum',

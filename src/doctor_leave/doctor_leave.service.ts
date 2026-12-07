@@ -23,12 +23,9 @@ import {
   appointment_status,
   NotificationChannel,
 } from 'src/common/enum/all.enum';
-import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import {
-  DEFAULT_ANNUAL_LEAVE_DAYS,
-  MAX_LEAVE_CREDIT_BALANCE,
-  getAnniversaryRenewalCycle,
-} from 'src/common/constants/leave.constants';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { LeaveBalanceService } from 'src/leave/leave-balance.service';
+import { consumesBalance, leaveDays } from 'src/leave/leave-rules';
 import { DoctorRepository } from 'src/doctor/doctor.repository';
 import { ClinicOwnerRepository } from 'src/clinic_owner/clinic_owner.repository';
 import { ClinicOwnerEntity } from 'src/clinic_owner/entity/clinic_owner.entity';
@@ -175,6 +172,7 @@ export class DoctorLeaveService {
     private readonly appointmentService: AppointmentService,
     @Inject(forwardRef(() => ClosureImpactService))
     private readonly closureImpact: ClosureImpactService,
+    private readonly leaveBalance: LeaveBalanceService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -318,6 +316,7 @@ export class DoctorLeaveService {
       uniqueBranchIds,
       startDate,
       endDate,
+      dto.leaveType ?? leave_type.SICK,
     );
     await this.ensureNoLeaveConflicts(
       dto.doctorId,
@@ -631,6 +630,7 @@ export class DoctorLeaveService {
       branchIds,
       leave.startDate,
       leave.endDate,
+      leave.leaveType,
     );
     await this.ensureNoLeaveConflicts(
       leave.doctorId,
@@ -1049,9 +1049,7 @@ export class DoctorLeaveService {
       throw new NotFoundException('Doctor is not associated with this branch');
     }
 
-    const balance = await this.creditTransactionRepository.getCurrentBalance(
-      association.id,
-    );
+    const balance = await this.leaveBalance.balance({ kind: 'doctor', associationId: association.id });
     return { balance, branchAssociationId: association.id };
   }
 
@@ -1102,7 +1100,7 @@ export class DoctorLeaveService {
     amount: number,
     reason: string,
     createdBy: string,
-    type: LeaveCreditTransactionType = LeaveCreditTransactionType.ACCRUAL,
+    type: LeaveCreditTransactionType = LeaveCreditTransactionType.ADJUSTMENT,
   ): Promise<{ newBalance: number }> {
     if (createdBy) {
       const ownerContext = await this.resolveOwnerContext(createdBy);
@@ -1120,46 +1118,30 @@ export class DoctorLeaveService {
       throw new NotFoundException('Doctor is not associated with this branch');
     }
 
-    const currentBalance =
-      await this.creditTransactionRepository.getCurrentBalance(association.id);
-
-    if (amount > 0 && currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
-      throw new BadRequestException(
-        `Le solde de congés est déjà au plafond maximal (${MAX_LEAVE_CREDIT_BALANCE} jours). Impossible d'ajouter des crédits.`,
-      );
+    // signed: the owner adds or removes days (with a reason); only additions are capped
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value === 0) {
+      throw new BadRequestException({ code: 'LEAVE_CREDIT_AMOUNT', message: 'Credit amount must be a non-zero number' });
     }
-
-    if (amount > 0 && currentBalance + amount > MAX_LEAVE_CREDIT_BALANCE) {
-      throw new BadRequestException(
-        `L'ajout de ${amount} jour(s) dépasserait le plafond maximal autorisé (${MAX_LEAVE_CREDIT_BALANCE} jours). Solde actuel : ${currentBalance} jours. Maximum possible à ajouter : ${MAX_LEAVE_CREDIT_BALANCE - currentBalance} jour(s).`,
-      );
+    const account = { kind: 'doctor' as const, associationId: association.id };
+    const policy = await this.leaveBalance.policyFor(association.branch?.clinicId ?? (await this.leaveBalance.accountInfo(account))!.clinicId);
+    const currentBalance = await this.leaveBalance.balance(account);
+    if (value > 0 && currentBalance + value > policy.maxBalance) {
+      throw new BadRequestException({
+        code: 'LEAVE_CREDIT_CAP',
+        message: `Adding ${value} day(s) would exceed the facility's maximum balance (${policy.maxBalance} days). Current balance: ${currentBalance}.`,
+        max: policy.maxBalance,
+        balance: currentBalance,
+      });
     }
-
-    const transaction = await this.entityManager.transaction(
-      async (manager) => {
-        const txn =
-          await this.creditTransactionRepository.createTransactionWithLock(
-            {
-              doctorId,
-              branchAssociationId: association.id,
-              change: Math.abs(amount),
-              transactionType: type,
-              reason,
-              createdBy,
-            },
-            manager,
-          );
-
-        // Update cached balance on association
-        await manager.update(DoctorBranchAssociationEntity, association.id, {
-          leaveCredits: txn.balanceAfter,
-        });
-
-        return txn;
-      },
-    );
-
-    return { newBalance: transaction.balanceAfter };
+    const res = await this.leaveBalance.post(account, {
+      amount: value,
+      kind: type === LeaveCreditTransactionType.ACCRUAL ? 'accrual' : 'adjust',
+      reason: reason || (value > 0 ? 'Ajout manuel' : 'Retrait manuel'),
+      by: createdBy,
+      doctorId,
+    });
+    return { newBalance: res!.balance };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1180,7 +1162,7 @@ export class DoctorLeaveService {
     }
 
     if (endDate < startDate) {
-      throw new BadRequestException('End date must be after start date');
+      throw new BadRequestException({ code: 'LEAVE_BAD_RANGE', message: 'End date must be after start date' });
     }
 
     startDate.setHours(0, 0, 0, 0);
@@ -1285,47 +1267,32 @@ export class DoctorLeaveService {
     return { defaultClinicId, associations };
   }
 
+  /**
+   * A leave of a type that uses the balance (facility policy) must be covered in
+   * every branch it covers (balance from the ledger, plus the days of advance).
+   */
   private async ensureSufficientCredits(
     doctorId: string,
     branchIds: string[],
     startDate: Date | string,
     endDate: Date | string,
+    leaveType: string,
   ): Promise<void> {
     const startDateObj = this.normalizeDate(startDate);
     const endDateObj = this.normalizeDate(endDate);
-
-    if (
-      Number.isNaN(startDateObj.valueOf()) ||
-      Number.isNaN(endDateObj.valueOf())
-    ) {
+    if (Number.isNaN(startDateObj.valueOf()) || Number.isNaN(endDateObj.valueOf())) {
       throw new BadRequestException('Invalid date range for credit check');
     }
-
-    const requestedDays =
-      Math.ceil(
-        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
-      ) + 1;
-
-    const associations =
-      await this.doctorBranchAssociationRepository.findByDoctorId(doctorId);
-    const relevantAssociations = associations.filter((assoc) =>
-      branchIds.includes(assoc.branchId),
-    );
-
-    if (!relevantAssociations.length) {
-      throw new BadRequestException(
-        'Doctor is not associated with the requested branches',
-      );
+    const requestedDays = leaveDays(startDateObj, endDateObj);
+    const associations = await this.doctorBranchAssociationRepository.findByDoctorId(doctorId);
+    const relevant = associations.filter((assoc) => branchIds.includes(assoc.branchId));
+    if (!relevant.length) {
+      throw new BadRequestException('Doctor is not associated with the requested branches');
     }
-
-    const minCredits = Math.min(
-      ...relevantAssociations.map((assoc) => assoc.leaveCredits ?? 0),
-    );
-
-    if (minCredits < requestedDays) {
-      throw new BadRequestException(
-        `Insufficient leave credits. Available: ${minCredits} days, Requested: ${requestedDays} days`,
-      );
+    for (const assoc of relevant) {
+      const policy = await this.leaveBalance.policyFor(assoc.branch.clinicId);
+      const balance = await this.leaveBalance.balance({ kind: 'doctor', associationId: assoc.id });
+      this.leaveBalance.assertCanTake(policy, leaveType, balance, requestedDays);
     }
   }
 
@@ -1350,9 +1317,10 @@ export class DoctorLeaveService {
     );
 
     if (conflicts.length) {
-      throw new BadRequestException(
-        'Doctor already has a leave in this period',
-      );
+      throw new BadRequestException({
+        code: 'LEAVE_OVERLAP',
+        message: 'Doctor already has a leave in this period',
+      });
     }
   }
 
@@ -1398,106 +1366,48 @@ export class DoctorLeaveService {
     await this.conflictRepository.createConflicts(conflictInputs);
   }
 
-  /**
-   * Deduct credits when leave is approved
-   */
+  /** Approved: the days are taken from each branch's balance (leave types that use it only). */
   private async deductCreditsForLeave(
     leave: DoctorLeaveRequestEntity,
     approvedBy: string,
   ): Promise<void> {
     const startDateObj = this.normalizeDate(leave.startDate);
     const endDateObj = this.normalizeDate(leave.endDate);
-    const requestedDays =
-      Math.ceil(
-        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
-      ) + 1;
-
+    const days = leaveDays(startDateObj, endDateObj);
     const branchIds = leave.branches.map((b) => b.clinicBranchId);
-    const associations =
-      await this.doctorBranchAssociationRepository.findByDoctorId(
-        leave.doctorId,
-      );
-    const relevantAssociations = associations.filter((assoc) =>
-      branchIds.includes(assoc.branchId),
-    );
-
+    const associations = await this.doctorBranchAssociationRepository.findByDoctorId(leave.doctorId);
+    const relevant = associations.filter((assoc) => branchIds.includes(assoc.branchId));
+    const period = `${startDateObj.toISOString().split('T')[0]} → ${endDateObj.toISOString().split('T')[0]}`;
     await this.entityManager.transaction(async (manager) => {
-      for (const association of relevantAssociations) {
-        // Create deduction transaction
-        const txn =
-          await this.creditTransactionRepository.createTransactionWithLock(
-            {
-              doctorId: leave.doctorId,
-              branchAssociationId: association.id,
-              change: -requestedDays,
-              transactionType: LeaveCreditTransactionType.DEDUCTION,
-              reason: `Leave approved: ${leave.leaveType} from ${startDateObj.toISOString().split('T')[0]} to ${endDateObj.toISOString().split('T')[0]}`,
-              leaveRequestId: leave.id,
-              createdBy: approvedBy,
-            },
-            manager,
-          );
-
-        // Update cached balance
-        await manager.update(DoctorBranchAssociationEntity, association.id, {
-          leaveCredits: txn.balanceAfter,
-        });
+      for (const association of relevant) {
+        const policy = await this.leaveBalance.policyFor(association.branch.clinicId, manager);
+        if (!consumesBalance(policy, leave.leaveType)) continue;
+        await this.leaveBalance.post(
+          { kind: 'doctor', associationId: association.id },
+          { amount: -days, kind: 'debit', reason: `Congé approuvé (${leave.leaveType}, ${period})`, leaveRequestId: leave.id, by: approvedBy, doctorId: leave.doctorId },
+          manager,
+        );
       }
     });
   }
 
-  /**
-   * Reverse credits when approved leave is cancelled
-   */
+  /** Cancelled after approval: the days taken are given back (exactly what was taken). */
   private async reverseCreditsForLeave(
     leave: DoctorLeaveRequestEntity,
     cancelledBy: string,
   ): Promise<void> {
-    const startDateObj = this.normalizeDate(leave.startDate);
-    const endDateObj = this.normalizeDate(leave.endDate);
-    const requestedDays =
-      Math.ceil(
-        (endDateObj.getTime() - startDateObj.getTime()) / (1000 * 60 * 60 * 24),
-      ) + 1;
-
     const branchIds = leave.branches.map((b) => b.clinicBranchId);
-    const associations =
-      await this.doctorBranchAssociationRepository.findByDoctorId(
-        leave.doctorId,
-      );
-    const relevantAssociations = associations.filter((assoc) =>
-      branchIds.includes(assoc.branchId),
-    );
-
+    const associations = await this.doctorBranchAssociationRepository.findByDoctorId(leave.doctorId);
+    const relevant = associations.filter((assoc) => branchIds.includes(assoc.branchId));
     await this.entityManager.transaction(async (manager) => {
-      for (const association of relevantAssociations) {
-        // Find original deduction
-        const originalDeduction =
-          await this.creditTransactionRepository.findDeductionForLeave(
-            leave.id,
-            association.id,
-          );
-
-        // Create reversal transaction
-        const txn =
-          await this.creditTransactionRepository.createTransactionWithLock(
-            {
-              doctorId: leave.doctorId,
-              branchAssociationId: association.id,
-              change: requestedDays,
-              transactionType: LeaveCreditTransactionType.REVERSAL,
-              reason: `Leave cancelled: credits restored`,
-              leaveRequestId: leave.id,
-              reversedTransactionId: originalDeduction?.id,
-              createdBy: cancelledBy,
-            },
-            manager,
-          );
-
-        // Update cached balance
-        await manager.update(DoctorBranchAssociationEntity, association.id, {
-          leaveCredits: txn.balanceAfter,
-        });
+      for (const association of relevant) {
+        const original = await this.creditTransactionRepository.findDeductionForLeave(leave.id, association.id);
+        if (!original || !(Number(original.change) < 0)) continue;
+        await this.leaveBalance.post(
+          { kind: 'doctor', associationId: association.id },
+          { amount: -Number(original.change), kind: 'return', reason: 'Congé annulé : jours rendus', leaveRequestId: leave.id, reversedId: original.id, by: cancelledBy, doctorId: leave.doctorId },
+          manager,
+        );
       }
     });
   }
@@ -1582,157 +1492,14 @@ export class DoctorLeaveService {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
+  // LEAVE EARNING — done by the shared engine (LeaveBalanceService), nightly
   // ═══════════════════════════════════════════════════════════════════════════
-  // 📅 ERP: ANNIVERSARY-BASED ANNUAL LEAVE CREDIT RENEWAL
-  // ═══════════════════════════════════════════════════════════════════════════
 
-  /**
-   * Renew annual leave credits for doctors based on their join/creation anniversary.
-   *
-   * Rules:
-   * 1. Join date = assoc.contractStartDate || assoc.createdAt.
-   * 2. Onboarding (Year 0): Doctor already received 30 days initial credit on creation.
-   * 3. Anniversaries occur every full year (Year 1, 2, 3...) on the anniversary of joinDate.
-   * 4. If doctor has not completed 1 full year, renewal is skipped (not due).
-   * 5. CAP RULE: If balance is already >= MAX_LEAVE_CREDIT_BALANCE (30), NO credits are added.
-   *    A ledger entry with change = 0 is recorded to mark this anniversary evaluated.
-   * 6. If balance < 30, it is topped up to max 30 (never exceeds 30).
-   * 7. Idempotent: Skips if this anniversary cycle is already recorded in the ledger.
-   */
-  async renewAllDoctorAnnualCredits(
-    asOfDate: Date | string = new Date(),
-    clinicId?: string,
-  ): Promise<{
-    evaluatedCount: number;
-    renewedCount: number;
-    skippedAlreadyRenewed: number;
-    skippedMaxed: number;
-    notDueCount: number;
-    asOfDate: string;
-  }> {
-    const targetDate =
-      typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
-    const assocRepo = this.entityManager.getRepository(
-      DoctorBranchAssociationEntity,
-    );
-    const txnRepo = this.entityManager.getRepository(
-      LeaveCreditTransactionEntity,
-    );
-
-    let associations: DoctorBranchAssociationEntity[];
-    if (clinicId) {
-      associations = await assocRepo
-        .createQueryBuilder('a')
-        .leftJoin('a.branch', 'b')
-        .where('a.isActive = true')
-        .andWhere('b.clinicId = :clinicId', { clinicId })
-        .getMany();
-    } else {
-      associations = await assocRepo.find({ where: { isActive: true } });
-    }
-
-    let renewedCount = 0;
-    let skippedAlreadyRenewed = 0;
-    let skippedMaxed = 0;
-    let notDueCount = 0;
-
-    for (const assoc of associations) {
-      const joinDate = assoc.contractStartDate
-        ? new Date(assoc.contractStartDate)
-        : new Date(assoc.createdAt);
-
-      const cycle = getAnniversaryRenewalCycle(joinDate, targetDate);
-
-      if (!cycle || !cycle.isDue) {
-        notDueCount++;
-        continue;
-      }
-
-      const renewalReasonPrefix = `Renouvellement annuel (${cycle.cycleKey})`;
-
-      // Check if this specific anniversary cycle was already processed
-      const existingTxn = await txnRepo
-        .createQueryBuilder('txn')
-        .where('txn.branchAssociationId = :branchAssociationId', {
-          branchAssociationId: assoc.id,
-        })
-        .andWhere('txn.reason LIKE :reason', {
-          reason: `%${cycle.cycleKey}%`,
-        })
-        .getOne();
-
-      if (existingTxn) {
-        skippedAlreadyRenewed++;
-        continue;
-      }
-
-      // Check current balance with locking
-      const currentBalance =
-        await this.creditTransactionRepository.getCurrentBalance(assoc.id);
-
-      // CAP ENFORCEMENT: If already maxed (>= 30), do NOT add credits!
-      if (currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
-        await this.entityManager.transaction(async (manager) => {
-          await manager.save(LeaveCreditTransactionEntity, {
-            doctorId: assoc.doctorId,
-            branchAssociationId: assoc.id,
-            change: 0,
-            balanceAfter: currentBalance,
-            transactionType: LeaveCreditTransactionType.ACCRUAL,
-            reason: `${renewalReasonPrefix} - Solde déjà au plafond maximal (${currentBalance}/${MAX_LEAVE_CREDIT_BALANCE} j)`,
-          });
-        });
-        skippedMaxed++;
-        continue;
-      }
-
-      // Top up to MAX_LEAVE_CREDIT_BALANCE (max 30 days)
-      const change = Math.min(
-        DEFAULT_ANNUAL_LEAVE_DAYS,
-        MAX_LEAVE_CREDIT_BALANCE - currentBalance,
-      );
-
-      await this.entityManager.transaction(async (manager) => {
-        const txn =
-          await this.creditTransactionRepository.createTransactionWithLock(
-            {
-              doctorId: assoc.doctorId,
-              branchAssociationId: assoc.id,
-              change,
-              transactionType: LeaveCreditTransactionType.ACCRUAL,
-              reason: renewalReasonPrefix,
-            },
-            manager,
-          );
-
-        await manager.update(DoctorBranchAssociationEntity, assoc.id, {
-          leaveCredits: txn.balanceAfter,
-        });
-      });
-
-      renewedCount++;
-    }
-
-    this.logger.log(
-      `[ERP] Anniversary doctor leave renewal as of ${targetDate.toISOString().slice(0, 10)}: ` +
-        `evaluated=${associations.length}, renewed=${renewedCount}, maxed=${skippedMaxed}, alreadyRenewed=${skippedAlreadyRenewed}, notDue=${notDueCount}`,
-    );
-
-    return {
-      evaluatedCount: associations.length,
-      renewedCount,
-      skippedAlreadyRenewed,
-      skippedMaxed,
-      notDueCount,
-      asOfDate: targetDate.toISOString().slice(0, 10),
-    };
-  }
-
-  @OnEvent('cron.leave.annual-renewal')
-  async handleDoctorAnnualLeaveRenewalCron(payload?: { asOfDate?: string }) {
-    const targetDate = payload?.asOfDate ? new Date(payload.asOfDate) : new Date();
-    this.logger.log(`[CRON] Triggered daily anniversary leave renewal check for doctors`);
-    return this.renewAllDoctorAnnualCredits(targetDate);
+  /** Earns what is due now (kept for the manual endpoint; the nightly run does the same). */
+  async renewAllDoctorAnnualCredits(asOfDate: Date | string = new Date(), clinicId?: string) {
+    const asOf = typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
+    const r = await this.leaveBalance.accrueAll(asOf, clinicId);
+    return { ...r, asOfDate: asOf.toISOString().slice(0, 10) };
   }
 }
 

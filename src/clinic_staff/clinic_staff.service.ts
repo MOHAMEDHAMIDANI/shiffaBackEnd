@@ -8,18 +8,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import {
-  DEFAULT_ANNUAL_LEAVE_DAYS,
-  MAX_LEAVE_CREDIT_BALANCE,
-  getAnniversaryRenewalCycle,
-} from 'src/common/constants/leave.constants';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { LEAVE_MEMBER_JOINED, LeaveBalanceService } from 'src/leave/leave-balance.service';
+import { consumesBalance, leaveDays } from 'src/leave/leave-rules';
 import { NotificationChannel } from 'src/common/enum/all.enum';
 import { ClinicStaffRepository } from './clinic_staff.repository';
 import { StaffScheduleRepository } from './staff_schedule.repository';
 import { StaffLeaveRepository } from './staff_leave.repository';
 import { StaffLeaveCreditRepository } from './staff_leave_credit.repository';
-import { StaffLeaveCreditType } from './entity/staff_leave_credit.entity';
+import { StaffLeaveCreditTransactionEntity, StaffLeaveCreditType } from './entity/staff_leave_credit.entity';
 import { ClinicRoleRepository } from './clinic_role.repository';
 import { UserRepository } from 'src/user/user.repository';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
@@ -84,6 +81,7 @@ export class ClinicStaffService {
     @InjectRepository(ClinicEntity)
     private readonly clinicRepo: Repository<ClinicEntity>,
     private readonly eventEmitter: EventEmitter2,
+    private readonly leaveBalance: LeaveBalanceService,
   ) {}
 
   private async getPlanFeatures(
@@ -478,20 +476,9 @@ export class ClinicStaffService {
       branchAssignment.allBranches,
     );
 
-    // 🏥 ERP: Allocate default annual leave credit on onboarding (30 days)
-    try {
-      await this.addLeaveCredits(
-        staff.id,
-        DEFAULT_ANNUAL_LEAVE_DAYS,
-        'Allocation initiale de congés (ERP Onboarding)',
-        adminId,
-        StaffLeaveCreditType.GRANT,
-      );
-    } catch (creditErr) {
-      this.logger.error(
-        `Failed to assign initial leave credits to staff ${staff.id}: ${creditErr.message}`,
-      );
-    }
+    // Leave days earned under the facility's policy (first month at once; the
+    // nightly run catches up if this fails)
+    this.eventEmitter.emit(LEAVE_MEMBER_JOINED, { kind: 'staff', staffId: staff.id });
 
     // 5. Audit Log (Staff Created)
     if (adminId) {
@@ -1088,6 +1075,9 @@ export class ClinicStaffService {
       await this.verifyClinicAccess(requesterUserId, staff.clinicId);
     }
 
+    // a leave type that uses the balance (facility policy) must be covered
+    await this.ensureStaffCanTake(staff, dto.leaveType, dto.startDate, dto.endDate);
+
     const leave = await this.leaveRepository.create({
       ...dto,
       attachmentUrl: dto.attachmentUrl ?? null,
@@ -1175,6 +1165,13 @@ export class ClinicStaffService {
 
     // Multi-tenant: verify approver belongs to same clinic
     await this.verifyClinicAccess(approvedById, leave.staff.clinicId);
+    if (leave.status !== leave_request_status.PENDING) {
+      throw new BadRequestException({ code: 'LEAVE_NOT_PENDING', message: `Only pending leave can be approved (status ${leave.status})` });
+    }
+
+    // checked again (the balance may have changed), then taken from the balance
+    await this.ensureStaffCanTake(leave.staff, leave.leaveType, leave.startDate, leave.endDate);
+    await this.debitStaffLeave(leave, approvedById);
 
     const result = await this.leaveRepository.update(leaveId, {
       status: leave_request_status.APPROVED,
@@ -1265,6 +1262,9 @@ export class ClinicStaffService {
     // Multi-tenant: verify rejector belongs to same clinic
     await this.verifyClinicAccess(approvedById, leave.staff.clinicId);
 
+    // refused after approval: the days taken are given back
+    if (leave.status === leave_request_status.APPROVED) await this.returnStaffLeave(leave, approvedById);
+
     const result = await this.leaveRepository.update(leaveId, {
       status: leave_request_status.REJECTED,
       approvedById,
@@ -1347,37 +1347,29 @@ export class ClinicStaffService {
       await this.verifyClinicAccess(grantedById, staff.clinicId);
     }
 
-    if (!amount || amount === 0) {
-      throw new BadRequestException('Credit amount must be non-zero');
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value === 0) {
+      throw new BadRequestException({ code: 'LEAVE_CREDIT_AMOUNT', message: 'Credit amount must be a non-zero number' });
     }
-
-    const currentBalance = await this.leaveCreditRepository.getBalance(staffId);
-
-    if (amount > 0 && currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
-      throw new BadRequestException(
-        `Le solde de congés est déjà au plafond maximal (${MAX_LEAVE_CREDIT_BALANCE} jours). Impossible d'ajouter des crédits.`,
-      );
+    const account = { kind: 'staff' as const, staffId };
+    const policy = await this.leaveBalance.policyFor(staff.clinicId);
+    const currentBalance = await this.leaveBalance.balance(account);
+    // only additions are capped (the facility's maximum balance)
+    if (value > 0 && currentBalance + value > policy.maxBalance) {
+      throw new BadRequestException({
+        code: 'LEAVE_CREDIT_CAP',
+        message: `Adding ${value} day(s) would exceed the facility's maximum balance (${policy.maxBalance} days). Current balance: ${currentBalance}.`,
+        max: policy.maxBalance,
+        balance: currentBalance,
+      });
     }
-
-    if (amount > 0 && currentBalance + amount > MAX_LEAVE_CREDIT_BALANCE) {
-      throw new BadRequestException(
-        `L'ajout de ${amount} jour(s) dépasserait le plafond maximal autorisé (${MAX_LEAVE_CREDIT_BALANCE} jours). Solde actuel : ${currentBalance} jours. Maximum possible à ajouter : ${MAX_LEAVE_CREDIT_BALANCE - currentBalance} jour(s).`,
-      );
-    }
-
-    const txType =
-      transactionType ||
-      (amount > 0 ? StaffLeaveCreditType.GRANT : StaffLeaveCreditType.DEDUCT);
-
-    await this.leaveCreditRepository.addTransaction({
-      staffId,
-      amount,
-      transactionType: txType,
-      reason: reason ?? null,
-      grantedById: grantedById || null,
+    const res = await this.leaveBalance.post(account, {
+      amount: value,
+      kind: 'adjust',
+      reason: reason || (value > 0 ? 'Ajout manuel' : 'Retrait manuel'),
+      by: grantedById || null,
     });
-
-    const balance = await this.leaveCreditRepository.getBalance(staffId);
+    const balance = res!.balance;
 
     // Audit log
     if (grantedById) {
@@ -1406,124 +1398,48 @@ export class ClinicStaffService {
     return this.leaveCreditRepository.getHistory(staffId);
   }
 
-  /**
-   * 📅 ERP: Renew annual leave credits for active staff based on join/hire anniversary.
-   *
-   * Rules:
-   * 1. Join date = staff.hiredAt || staff.createdAt.
-   * 2. Onboarding (Year 0): Staff already received 30 days initial credit on creation.
-   * 3. Anniversaries occur every full year (Year 1, 2, 3...) on the anniversary of joinDate.
-   * 4. If staff has not completed 1 full year, renewal is skipped (not due).
-   * 5. CAP RULE: If balance is already >= MAX_LEAVE_CREDIT_BALANCE (30), NO credits are added.
-   *    A ledger entry with amount = 0 is recorded to mark this anniversary evaluated.
-   * 6. If balance < 30, it is topped up to max 30 (never exceeds 30).
-   * 7. Idempotent: Skips if this anniversary cycle is already recorded in the ledger.
-   */
-  async renewAllStaffAnnualCredits(
-    asOfDate: Date | string = new Date(),
-    clinicId?: string,
-  ): Promise<{
-    evaluatedCount: number;
-    renewedCount: number;
-    skippedAlreadyRenewed: number;
-    skippedMaxed: number;
-    notDueCount: number;
-    asOfDate: string;
-  }> {
-    const targetDate =
-      typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
-    const whereClause: any = { status: staff_status.ACTIVE };
-    if (clinicId) whereClause.clinicId = clinicId;
-
-    const activeStaff = await this.staffRepository.find({
-      where: whereClause,
-      relations: ['user'],
-    });
-
-    let renewedCount = 0;
-    let skippedAlreadyRenewed = 0;
-    let skippedMaxed = 0;
-    let notDueCount = 0;
-
-    for (const staff of activeStaff) {
-      const joinDate = staff.hiredAt
-        ? new Date(staff.hiredAt)
-        : new Date(staff.createdAt);
-
-      const cycle = getAnniversaryRenewalCycle(joinDate, targetDate);
-
-      if (!cycle || !cycle.isDue) {
-        notDueCount++;
-        continue;
-      }
-
-      const renewalReasonPrefix = `Renouvellement annuel (${cycle.cycleKey})`;
-
-      // Check if this anniversary cycle was already processed
-      const history = await this.leaveCreditRepository.getHistory(staff.id);
-      const alreadyRenewed = history.some(
-        (h) => h.reason && h.reason.includes(cycle.cycleKey),
-      );
-
-      if (alreadyRenewed) {
-        skippedAlreadyRenewed++;
-        continue;
-      }
-
-      const currentBalance = await this.leaveCreditRepository.getBalance(staff.id);
-
-      // CAP ENFORCEMENT: If already maxed (>= 30), do NOT add credits!
-      if (currentBalance >= MAX_LEAVE_CREDIT_BALANCE) {
-        await this.leaveCreditRepository.addTransaction({
-          staffId: staff.id,
-          amount: 0,
-          transactionType: StaffLeaveCreditType.GRANT,
-          reason: `${renewalReasonPrefix} - Solde déjà au plafond maximal (${currentBalance}/${MAX_LEAVE_CREDIT_BALANCE} j)`,
-          grantedById: null,
-        });
-        skippedMaxed++;
-        continue;
-      }
-
-      // Top up to MAX_LEAVE_CREDIT_BALANCE (max 30 days)
-      const change = Math.min(
-        DEFAULT_ANNUAL_LEAVE_DAYS,
-        MAX_LEAVE_CREDIT_BALANCE - currentBalance,
-      );
-
-      await this.leaveCreditRepository.addTransaction({
-        staffId: staff.id,
-        amount: change,
-        transactionType: StaffLeaveCreditType.GRANT,
-        reason: renewalReasonPrefix,
-        grantedById: null,
-      });
-
-      renewedCount++;
-    }
-
-    this.logger.log(
-      `[ERP] Anniversary staff leave renewal as of ${targetDate.toISOString().slice(0, 10)}: ` +
-        `evaluated=${activeStaff.length}, renewed=${renewedCount}, maxed=${skippedMaxed}, alreadyRenewed=${skippedAlreadyRenewed}, notDue=${notDueCount}`,
-    );
-
-    return {
-      evaluatedCount: activeStaff.length,
-      renewedCount,
-      skippedAlreadyRenewed,
-      skippedMaxed,
-      notDueCount,
-      asOfDate: targetDate.toISOString().slice(0, 10),
-    };
+  /** Earns what is due now (kept for the manual endpoint; the nightly engine run does the same). */
+  async renewAllStaffAnnualCredits(asOfDate: Date | string = new Date(), clinicId?: string) {
+    const asOf = typeof asOfDate === 'string' ? new Date(asOfDate) : asOfDate;
+    const r = await this.leaveBalance.accrueAll(asOf, clinicId);
+    return { ...r, asOfDate: asOf.toISOString().slice(0, 10) };
   }
 
-  @OnEvent('cron.leave.annual-renewal')
-  async handleAnnualLeaveRenewalCron(payload?: { asOfDate?: string }) {
-    const targetDate = payload?.asOfDate ? new Date(payload.asOfDate) : new Date();
-    this.logger.log(
-      `[CRON] Triggered daily anniversary leave renewal check for staff`,
+  // ==================== Leave days and the balance ====================
+
+  /** A leave of a type that uses the balance must be covered (policy: balance + days of advance). */
+  private async ensureStaffCanTake(staff: { id: string; clinicId: string }, leaveType: string, start: Date | string, end: Date | string) {
+    const policy = await this.leaveBalance.policyFor(staff.clinicId);
+    if (!consumesBalance(policy, leaveType)) return;
+    const days = leaveDays(start, end);
+    if (days <= 0) throw new BadRequestException({ code: 'LEAVE_BAD_RANGE', message: 'End date must be after start date' });
+    const balance = await this.leaveBalance.balance({ kind: 'staff', staffId: staff.id });
+    this.leaveBalance.assertCanTake(policy, leaveType, balance, days);
+  }
+
+  /** Approved: the days are taken from the balance (once per leave: LEAVE:<id>). */
+  private async debitStaffLeave(leave: any, by: string) {
+    const policy = await this.leaveBalance.policyFor(leave.staff.clinicId);
+    if (!consumesBalance(policy, leave.leaveType)) return;
+    const days = leaveDays(leave.startDate, leave.endDate);
+    await this.leaveBalance.post(
+      { kind: 'staff', staffId: leave.staffId },
+      { amount: -days, kind: 'debit', cycleKey: `LEAVE:${leave.id}`, reason: `Congé approuvé (${leave.leaveType}, ${days} j)`, by },
     );
-    return this.renewAllStaffAnnualCredits(targetDate);
+  }
+
+  /** Refused after approval: exactly the days taken come back (once: RETURN:<id>). */
+  private async returnStaffLeave(leave: any, by: string) {
+    const taken = await this.leaveCreditRepo().findOne({ where: { staffId: leave.staffId, cycleKey: `LEAVE:${leave.id}` } as any });
+    if (!taken || !(Number(taken.amount) < 0)) return;
+    await this.leaveBalance.post(
+      { kind: 'staff', staffId: leave.staffId },
+      { amount: -Number(taken.amount), kind: 'return', cycleKey: `RETURN:${leave.id}`, reason: 'Congé refusé après approbation : jours rendus', by },
+    );
+  }
+
+  private leaveCreditRepo() {
+    return this.clinicRepo.manager.getRepository(StaffLeaveCreditTransactionEntity);
   }
 
   async removeStaff(id: string, adminId: string): Promise<any> {
@@ -1613,6 +1529,8 @@ export class ClinicStaffService {
     const savedUser = await this.userRepository.save(user);
     // Staff members are patients too: staff profile + patient profile
     await ensurePatientProfile(this.clinicRepo.manager, savedUser);
+    // their leave days (no-op when already earned)
+    for (const staff of staffRecords) this.eventEmitter.emit(LEAVE_MEMBER_JOINED, { kind: 'staff', staffId: staff.id });
 
     // Return sanitized user info
     const { otp, invitationToken, invitationExpiresAt, ...safeUser } =

@@ -35,9 +35,13 @@ export class StaffLeaveCreditTransactionEntity {
   @Column({ name: 'staff_id' })
   staffId: string;
 
-  /** Positive = credit granted; Negative = credit deducted */
-  @Column({ type: 'numeric', precision: 5, scale: 1 })
+  /** Positive = credit granted; Negative = credit deducted (days, to the hundredth) */
+  @Column({ type: 'numeric', precision: 7, scale: 2, transformer: { to: (v: number) => v, from: (v: string | null) => (v == null ? (v as any) : Number(v)) } })
   amount: number;
+
+  /** Period earned (ACCRUAL:M:2026-03…), or the leave a deduction / return belongs to. */
+  @Column({ name: 'cycle_key', type: 'varchar', length: 60, nullable: true })
+  cycleKey: string | null;
 
   @Column({ type: 'enum', enum: StaffLeaveCreditType })
   transactionType: StaffLeaveCreditType;

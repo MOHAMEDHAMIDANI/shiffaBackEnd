@@ -28,6 +28,8 @@ import { OtpModule } from 'src/otp/otp.module';
 import { JwtModule } from '@nestjs/jwt';
 import { StaffLeaveScheduler } from './staff_leave.scheduler';
 
+import { LeaveModule } from 'src/leave/leave.module';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -42,6 +44,7 @@ import { StaffLeaveScheduler } from './staff_leave.scheduler';
       ClinicEntity,
     ]),
     forwardRef(() => SubscriptionModule),
+    LeaveModule,
     forwardRef(() => UserModule),
     forwardRef(() => ClinicModule),
     forwardRef(() => ClinicBranchModule),
