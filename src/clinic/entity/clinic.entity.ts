@@ -175,5 +175,15 @@ export class ClinicEntity {
   parentBranch: ClinicBranchEntity | null;
 
   @DeleteDateColumn({ type: 'timestamptz', name: 'deleted_at', nullable: true })
-  deletedAt: Date | null;
+  deletedAt: Date | null; 
+
+  /** Closed (archived) facility: hidden everywhere, history kept, can be reopened for 90 days. */
+  @Column({ type: 'timestamptz', name: 'closed_at', nullable: true })
+  closedAt: Date | null;
+
+  @Column({ type: 'uuid', name: 'closed_by', nullable: true })
+  closedBy: string | null;
+
+  @Column({ type: 'varchar', length: 300, name: 'close_reason', nullable: true })
+  closeReason: string | null;
 }

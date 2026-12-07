@@ -1,3 +1,4 @@
+import { FacilityArchiveService } from './facility-archive.service';
 import { PatientAccessService } from 'src/patient/patient-access.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -35,7 +36,7 @@ import { SubscriptionModule } from 'src/subscription/subscription.module';
   ],
   controllers: [ClinicController, FacilityStampController],
   // PatientAccessService only needs DataSource; provided directly like other modules.
-  providers: [ClinicService, ClinicRepository, PatientAccessService, FacilityStampService],
-  exports: [ClinicRepository, ClinicService, FacilityStampService],
+  providers: [ClinicService, ClinicRepository, PatientAccessService, FacilityStampService, FacilityArchiveService],
+  exports: [ClinicRepository, ClinicService, FacilityStampService, FacilityArchiveService],
 })
 export class ClinicModule {}

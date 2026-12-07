@@ -33,8 +33,11 @@ import { Request, Response } from 'express';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { ClinicEntity } from './entity/clinic.entity';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { shrinkUpload } from 'src/common/image/shrink-image';
 import { StorageService } from 'src/storage/storage.service';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { FacilityArchiveService, parseClosingMode } from './facility-archive.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('clinic')
 @UseGuards(AuthGuard, RolesGuard)
@@ -51,6 +54,7 @@ export class ClinicController {
     private readonly clinicService: ClinicService,
     private readonly storageService: StorageService,
     private readonly patientAccessService: PatientAccessService,
+    private readonly archive: FacilityArchiveService,
   ) {}
 
   @Post('createClinicWithFirstBranch')
@@ -115,14 +119,78 @@ export class ClinicController {
     );
   }
 
+  /** Real deletion: only a branch without history (else 409 BRANCH_HAS_HISTORY: close it). */
   @Delete('removeBranch/:clinicId/:branchId')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner (any owner of the facility)')
   deleteBranch(
     @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
     @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
     @Req() req: Request,
-    @Res() res: Response,
   ) {
-    return this.clinicService.deleteBranch(clinicId, branchId, req, res);
+    return this.archive.deleteBranch(req.user, clinicId, branchId);
+  }
+
+  // ─── Closing (archiving) instead of deleting ────────────────────────────
+
+  /** The owner's closed facilities (reopen within 90 days). */
+  @Get('closed')
+  @AuthorizedInHandler('only the facilities the caller owns')
+  closedFacilities(@Req() req: Request) {
+    return this.archive.closedFacilities(req.user);
+  }
+
+  /** What closing a branch would do, and what stops it. */
+  @Get(':clinicId/branches/:branchId/closing')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  branchClosing(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Req() req: Request,
+  ) {
+    return this.archive.checkBranch(req.user, clinicId, branchId);
+  }
+
+  @Post(':clinicId/branches/:branchId/close')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  closeBranch(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Body() body: { appointments?: string; reason?: string },
+    @Req() req: Request,
+  ) {
+    return this.archive.closeBranch(req.user, clinicId, branchId, { appointments: parseClosingMode(body?.appointments), reason: body?.reason });
+  }
+
+  @Post(':clinicId/branches/:branchId/reopen')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  reopenBranch(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Param('branchId', new ParseUUIDPipe({ version: '4' })) branchId: string,
+    @Req() req: Request,
+  ) {
+    return this.archive.reopenBranch(req.user, clinicId, branchId);
+  }
+
+  @Get(':clinicId/closing')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  facilityClosing(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Req() req: Request) {
+    return this.archive.checkFacility(req.user, clinicId);
+  }
+
+  @Post(':clinicId/close')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  closeFacility(
+    @Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string,
+    @Body() body: { reason?: string },
+    @Req() req: Request,
+  ) {
+    return this.archive.closeFacility(req.user, clinicId, body ?? {});
+  }
+
+  @Post(':clinicId/reopen')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner')
+  reopenFacility(@Param('clinicId', new ParseUUIDPipe({ version: '4' })) clinicId: string, @Req() req: Request) {
+    return this.archive.reopenFacility(req.user, clinicId);
   }
 
   @Get('findAllClinics')
@@ -190,13 +258,14 @@ export class ClinicController {
     return this.clinicService.upgradeToFullClinic(id, req.user.sub);
   }
 
+  /** Real deletion: only a facility without history (else 409 FACILITY_HAS_HISTORY: close it). */
   @Delete(':id')
+  @AuthorizedInHandler('FacilityArchiveService.assertOwner (any owner of the facility)')
   remove(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: Request,
-    @Res() res: Response,
   ) {
-    return this.clinicService.deleteClinic(id, req, res);
+    return this.archive.deleteFacility(req.user, id, () => this.clinicService.hardDeleteClinic(id, req.user?.sub));
   }
 
   @Post('upload-logo/:type/:id')
@@ -242,6 +311,8 @@ export class ClinicController {
     kind: 'logo' | 'banner',
   ): Promise<{ publicUrl: string }> {
     if (!file?.buffer?.length) throw new BadRequestException('No file uploaded');
+    // served at the size it is shown (logo ≤ 512 px, banner ≤ 1920 px), WebP
+    file = await shrinkUpload(file, kind);
     const { publicUrl, path } = await this.storageService.uploadFile(file, {
       bucket: 'profile',
       folder: 'profile',
