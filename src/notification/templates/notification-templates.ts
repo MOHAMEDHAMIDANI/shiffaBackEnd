@@ -857,6 +857,28 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     },
   },
 
+  // ==================== Billing / stay (patient) ====================
+  'billing.invoice.finalized': {
+    ar: { title: 'فاتورتك جاهزة', body: 'فاتورة بمبلغ {{invoiceAmount}} دج متاحة في حسابك.' },
+    fr: { title: 'Votre facture est disponible', body: 'Une facture de {{invoiceAmount}} DA est disponible dans votre espace.' },
+    en: { title: 'Your invoice is ready', body: 'An invoice of {{invoiceAmount}} DZD is available in your account.' },
+  },
+  'billing.payment.confirmed': {
+    ar: { title: 'تم تأكيد الدفع', body: 'تم تسجيل دفعة بمبلغ {{invoiceAmount}} دج.' },
+    fr: { title: 'Paiement confirmé', body: 'Un paiement de {{invoiceAmount}} DA a été enregistré.' },
+    en: { title: 'Payment confirmed', body: 'A payment of {{invoiceAmount}} DZD was recorded.' },
+  },
+  'inpatient.admission.confirmed': {
+    ar: { title: 'تم تأكيد الدخول إلى المستشفى', body: 'الغرفة {{roomNumber}}، السرير {{bedNumber}}.' },
+    fr: { title: 'Admission confirmée', body: 'Chambre {{roomNumber}}, lit {{bedNumber}}.' },
+    en: { title: 'Admission confirmed', body: 'Room {{roomNumber}}, bed {{bedNumber}}.' },
+  },
+  'inpatient.discharge.ready': {
+    ar: { title: 'الخروج من المستشفى جاهز', body: 'يمكنك مغادرة الغرفة {{roomNumber}}. راجع الاستقبال لإتمام الإجراءات.' },
+    fr: { title: 'Votre sortie est prête', body: "Vous pouvez quitter la chambre {{roomNumber}}. Passez à l'accueil pour finaliser." },
+    en: { title: 'Your discharge is ready', body: 'You can leave room {{roomNumber}}. Please stop at the front desk.' },
+  },
+
   // ==================== Community Requests ====================
   'community.request.nearby': {
     ar: {
@@ -870,6 +892,22 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     en: {
       title: 'Help request nearby',
       body: '{{requestTitle}} — {{requestDescription}}',
+    },
+  },
+
+  // Subject is ours (blood type + wilaya): the requester's own text only goes in the body.
+  'community.blood.nearby': {
+    ar: {
+      title: 'نداء تبرع بالدم {{bloodType}} — {{wilaya}}',
+      body: 'مريض قريب منك يحتاج إلى دم {{bloodType}}، وفصيلتك متوافقة. {{requestTitle}} — {{requestDescription}}',
+    },
+    fr: {
+      title: 'Besoin de sang {{bloodType}} — {{wilaya}}',
+      body: 'Un patient près de chez vous a besoin de sang {{bloodType}} et votre groupe est compatible. {{requestTitle}} — {{requestDescription}}',
+    },
+    en: {
+      title: 'Blood needed: {{bloodType}} — {{wilaya}}',
+      body: 'A patient near you needs {{bloodType}} blood and your type is compatible. {{requestTitle}} — {{requestDescription}}',
     },
   },
 
@@ -931,6 +969,57 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
       title: 'Medical Document Request',
       body: '{{doctorName}} needs you to send the document: {{documentName}}',
     },
+  },
+  // ==================== Orders (doctor / staff) ====================
+  'order.submitted': {
+    ar: { title: "طلب جديد", body: "طلب جديد للمريض {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Nouvelle demande", body: "Nouvelle demande pour {{patientName}} (n° {{accessionNumber}})." },
+    en: { title: "New request", body: "New request for {{patientName}} (no. {{accessionNumber}})." },
+  },
+  'order.received': {
+    ar: { title: "تم استلام الطلب", body: "تم استلام طلب {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Demande reçue", body: "La demande de {{patientName}} a été reçue (n° {{accessionNumber}})." },
+    en: { title: "Request received", body: "The request for {{patientName}} was received (no. {{accessionNumber}})." },
+  },
+  'order.in_progress': {
+    ar: { title: "الفحص جارٍ", body: "فحص {{patientName}} قيد الإنجاز (رقم {{accessionNumber}})." },
+    fr: { title: "Examen en cours", body: "L'examen de {{patientName}} est en cours (n° {{accessionNumber}})." },
+    en: { title: "Exam in progress", body: "The exam for {{patientName}} is in progress (no. {{accessionNumber}})." },
+  },
+  'order.result_ready': {
+    ar: { title: "النتيجة جاهزة", body: "نتيجة {{patientName}} جاهزة (رقم {{accessionNumber}})." },
+    fr: { title: "Résultat disponible", body: "Le résultat de {{patientName}} est disponible (n° {{accessionNumber}})." },
+    en: { title: "Result ready", body: "The result for {{patientName}} is ready (no. {{accessionNumber}})." },
+  },
+  'order.images_ready': {
+    ar: { title: "الصور متاحة", body: "صور {{patientName}} متاحة (رقم {{accessionNumber}})، دون تقرير." },
+    fr: { title: "Images disponibles", body: "Les images de {{patientName}} sont disponibles (n° {{accessionNumber}}), sans compte rendu." },
+    en: { title: "Images available", body: "The images for {{patientName}} are available (no. {{accessionNumber}}), without a report." },
+  },
+  'order.critical_finding': {
+    ar: { title: "⚠ نتيجة حرجة", body: "نتيجة حرجة للمريض {{patientName}} (رقم {{accessionNumber}}): يرجى الاطلاع فورًا." },
+    fr: { title: "⚠ Résultat critique", body: "Résultat critique pour {{patientName}} (n° {{accessionNumber}}) : à consulter sans délai." },
+    en: { title: "⚠ Critical result", body: "Critical result for {{patientName}} (no. {{accessionNumber}}): please review now." },
+  },
+  'order.critical_finding_alert': {
+    ar: { title: "⚠ نتيجة حرجة في الأشعة", body: "نتيجة حرجة في أشعة {{patientName}} (رقم {{accessionNumber}}): يرجى الاطلاع فورًا." },
+    fr: { title: "⚠ Découverte critique en imagerie", body: "Découverte critique sur l'imagerie de {{patientName}} (n° {{accessionNumber}}) : à consulter sans délai." },
+    en: { title: "⚠ Critical imaging finding", body: "Critical finding on the imaging for {{patientName}} (no. {{accessionNumber}}): please review now." },
+  },
+  'order.rejected': {
+    ar: { title: "تم رفض الطلب", body: "رُفض طلب {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Demande refusée", body: "La demande de {{patientName}} a été refusée (n° {{accessionNumber}})." },
+    en: { title: "Request rejected", body: "The request for {{patientName}} was rejected (no. {{accessionNumber}})." },
+  },
+  'order.cancelled': {
+    ar: { title: "تم إلغاء الطلب", body: "أُلغي طلب {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Demande annulée", body: "La demande de {{patientName}} a été annulée (n° {{accessionNumber}})." },
+    en: { title: "Request cancelled", body: "The request for {{patientName}} was cancelled (no. {{accessionNumber}})." },
+  },
+  'order.patient_upload_completed': {
+    ar: { title: "تم استلام المستند", body: "أرسل {{patientName}} المستند المطلوب (رقم {{accessionNumber}})." },
+    fr: { title: "Document reçu", body: "{{patientName}} a envoyé le document demandé (n° {{accessionNumber}})." },
+    en: { title: "Document received", body: "{{patientName}} sent the requested document (no. {{accessionNumber}})." },
   },
   // ==================== Subscription (platform) ====================
   'subscription.expiry.warning': {

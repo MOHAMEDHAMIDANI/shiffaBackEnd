@@ -11,6 +11,17 @@ import { NotificationEntity } from '../entity/notification.entity';
 import { NotificationGateway } from '../notification.gateway';
 import { pushSseToUser } from '../notification.sse.controller';
 import { PushService } from '../push/push.service';
+import { normalizeLink } from '../notification-links';
+
+/**
+ * What the client gets in `data`: contact details stay on the server, and the
+ * target page is always `data.link` (older emitters used `url` or `route`).
+ */
+function clientData(data: Record<string, any> | undefined): Record<string, any> {
+  const { email, phoneNumber, ...rest } = data ?? {};
+  const link = normalizeLink(rest);
+  return link ? { ...rest, link } : rest;
+}
 
 @Injectable()
 export class InAppChannel implements INotificationChannel {
@@ -26,15 +37,17 @@ export class InAppChannel implements INotificationChannel {
 
   async send(payload: ChannelPayload): Promise<DeliveryResult> {
     try {
+      const data = clientData(payload.data);
+      const type = String(payload.type || payload.category).slice(0, 50);
       // 1. Persist notification to DB (let PrimaryGeneratedColumn('uuid') generate the id)
       const notification = this.notificationRepo.create({
         userId: payload.userId,
-        type: payload.category,
+        type,
         category: payload.category,
         channel: NotificationChannel.IN_APP,
         title: payload.title,
         message: payload.message,
-        data: payload.data,
+        data,
       });
       const saved = await this.notificationRepo.save(notification);
       // Store the real UUID so the processor can reference it
@@ -45,8 +58,9 @@ export class InAppChannel implements INotificationChannel {
         id: saved.id,
         title: payload.title,
         message: payload.message,
+        type,
         category: payload.category,
-        data: payload.data,
+        data,
         createdAt: new Date(),
       });
 
@@ -54,7 +68,8 @@ export class InAppChannel implements INotificationChannel {
       void this.push.sendToUser(payload.userId, {
         title: payload.title,
         body: payload.message,
-        data: { notificationId: saved.id, category: payload.category, ...(payload.data ?? {}) },
+        // category / type last: a `data.category` must never replace the notification's.
+        data: { ...data, notificationId: saved.id, category: payload.category, type },
       });
 
       // 4. Push via SSE (fallback)
@@ -64,8 +79,9 @@ export class InAppChannel implements INotificationChannel {
           id: saved.id,
           title: payload.title,
           message: payload.message,
+          type,
           category: payload.category,
-          data: payload.data,
+          data,
         },
       });
 

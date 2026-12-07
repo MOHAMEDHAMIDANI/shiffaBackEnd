@@ -424,7 +424,7 @@ export class RadiologyBookingService {
       recipientIds: [p.user_id],
       title: `Examen réservé : ${exam.name}`,
       message: `${centerName}, ${when}.${exam.preparationText ? ` Préparation : ${exam.preparationText}` : ''}`,
-      data: { examId: exam.id },
+      data: { examId: exam.id, link: '/User/MyExams' },
       channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
     });
   }

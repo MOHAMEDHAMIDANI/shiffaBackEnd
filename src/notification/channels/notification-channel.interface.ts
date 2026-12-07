@@ -9,6 +9,8 @@ export interface ChannelPayload {
   title: string;
   message: string;
   category: notification_category;
+  /** The event name (e.g. "order.result_ready"); stored as the notification type. */
+  type?: string;
   data?: Record<string, any>;
   // Channel-specific fields
   email?: string;

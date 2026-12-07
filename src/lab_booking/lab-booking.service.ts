@@ -274,7 +274,7 @@ export class LabBookingService {
       recipientIds: [p.user_id],
       title: `Analyses réservées : ${labName}`,
       message: `${when} — ${items.map((i) => i.nameFr).join(', ')}.${fasting ? ' À jeun.' : ''}`,
-      data: {},
+      data: { link: '/User/LabResults' },
       channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
     });
   }

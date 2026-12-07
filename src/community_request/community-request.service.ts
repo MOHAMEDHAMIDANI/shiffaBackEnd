@@ -3,17 +3,20 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan } from 'typeorm';
+import { Repository, LessThan, MoreThan, Not } from 'typeorm';
+import { MemoryCacheService } from 'src/cache/memory-cache.service';
+import { compatibleDonors, normalizeBloodType } from './blood-compatibility';
 import { CommunityRequestEntity } from './entity/community-request.entity';
 import { CommunityResponseEntity } from './entity/community-response.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import {
-  blood_type,
   community_request_category,
   community_request_status,
   community_request_urgency,
@@ -30,9 +33,22 @@ import { NotificationEvent } from 'src/notification/events/notification-events';
 import { StorageService } from 'src/storage/storage.service';
 import { ALLOWED_CATEGORIES } from './dto/create-community-request.dto';
 import { RespondCommunityRequestDto } from './dto/respond-community-request.dto';
+import { shrinkUpload } from 'src/common/image/shrink-image';
 
-/** Max users per email batch to protect the SMTP server */
+/** Recipients per dispatched event (the listener handles each one in turn). */
 const BLOOD_DONOR_BATCH_SIZE = 50;
+/** One request reaches at most this many people in-app … */
+const MAX_IN_APP_RECIPIENTS = 2000;
+/** … and at most this many by email (nearest donors first). */
+const MAX_EMAIL_RECIPIENTS = 300;
+/** A donor gets at most this many blood-request emails a day (in-app has no cap). */
+const MAX_BLOOD_EMAILS_PER_DONOR_PER_DAY = 3;
+/** What one account may post. */
+const LIMITS = {
+  bloodPerDay: 2,
+  bloodActive: 3,
+  otherPerDay: 5,
+};
 
 @Injectable()
 export class CommunityRequestService {
@@ -49,7 +65,40 @@ export class CommunityRequestService {
     private readonly userRepo: Repository<UserEntity>,
     private readonly eventEmitter: EventEmitter2,
     private readonly storageService: StorageService,
+    private readonly cache: MemoryCacheService,
   ) {}
+
+  /** Stops one account from flooding the area (each blood request emails many donors). */
+  private async assertWithinLimits(userId: string, category: string) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const tooMany = (message: string) =>
+      new HttpException({ code: 'COMMUNITY_REQUEST_LIMIT', message }, HttpStatus.TOO_MANY_REQUESTS);
+    if (category === community_request_category.BLOOD_DONATION) {
+      const lastDay = await this.requestRepo.count({
+        where: { requester_id: userId, category: community_request_category.BLOOD_DONATION as any, createdAt: MoreThan(since) },
+      });
+      if (lastDay >= LIMITS.bloodPerDay) {
+        throw tooMany(`You can post at most ${LIMITS.bloodPerDay} blood requests per 24 hours`);
+      }
+      const active = await this.requestRepo.count({
+        where: { requester_id: userId, category: community_request_category.BLOOD_DONATION as any, status: community_request_status.ACTIVE },
+      });
+      if (active >= LIMITS.bloodActive) {
+        throw tooMany(`You already have ${LIMITS.bloodActive} active blood requests: close one first`);
+      }
+      return;
+    }
+    const lastDay = await this.requestRepo.count({
+      where: {
+        requester_id: userId,
+        category: Not(community_request_category.BLOOD_DONATION) as any,
+        createdAt: MoreThan(since),
+      },
+    });
+    if (lastDay >= LIMITS.otherPerDay) {
+      throw tooMany(`You can post at most ${LIMITS.otherPerDay} requests per 24 hours`);
+    }
+  }
 
   /**
    * Periodic cron handler triggered by pg-boss via CentralCronWorker
@@ -101,6 +150,8 @@ export class CommunityRequestService {
       );
     }
 
+    await this.assertWithinLimits(userId, data.category);
+
     // Photo validation
     const uploadedFiles = files || [];
     if (
@@ -140,6 +191,16 @@ export class CommunityRequestService {
     }
     const cleanMetadata = this.sanitizeMetadata(data.category, parsedMetadata);
 
+    // Blood requests go to compatible donors only: the blood type is required.
+    if (data.category === community_request_category.BLOOD_DONATION) {
+      const bt = normalizeBloodType(cleanMetadata.bloodType ?? cleanMetadata.blood_type);
+      if (!bt) {
+        throw new BadRequestException({ code: 'BLOOD_TYPE_REQUIRED', message: 'Choose the blood type needed' });
+      }
+      cleanMetadata.bloodType = bt;
+      delete cleanMetadata.blood_type;
+    }
+
     // Auto-resolve wilaya from coordinates; silently fallback to input
     let resolvedWilaya: string | null = data.wilaya ?? null;
     if (data.latitude != null && data.longitude != null) {
@@ -155,7 +216,8 @@ export class CommunityRequestService {
     // Upload photos if present (removed again if anything below fails)
     const photoKeys: string[] = [];
     try {
-      for (const file of uploadedFiles) {
+      for (const original of uploadedFiles) {
+        const file = await shrinkUpload(original, 'banner'); // photos ≤ 1920 px, WebP
         const uploaded = await this.storageService.uploadFile(file, {
           bucket: 'profile',
           folder: 'community-requests',
@@ -434,8 +496,11 @@ export class CommunityRequestService {
         requestId: request.id,
         responderName,
         requestTitle: request.title,
+        link: '/User/CommunityRequests?request=' + request.id,
       },
       channels,
+      // One notification per response (a shared key would drop a 2nd response within 5 min).
+      groupKey: `community-response:${response.id}`,
     } as NotificationEvent);
 
     return response;
@@ -574,14 +639,7 @@ export class CommunityRequestService {
   private resolveRequestBloodType(
     request: CommunityRequestEntity,
   ): string | null {
-    const bloodType =
-      request.metadata?.bloodType || request.metadata?.blood_type;
-    if (!bloodType || typeof bloodType !== 'string') return null;
-
-    const normalized = bloodType.trim().toUpperCase();
-    return Object.values(blood_type).includes(normalized as blood_type)
-      ? normalized
-      : null;
+    return normalizeBloodType(request.metadata?.bloodType || request.metadata?.blood_type);
   }
 
   private extractWilayaCode(input: string): string | null {
@@ -602,21 +660,17 @@ export class CommunityRequestService {
   }
 
   /**
-   * Broadcast notification for new community requests.
+   * Tells nearby people about a new request.
    *
-   * Blood donation:
-   *   - Filters patients by matching blood type (from their patient profile).
-   *   - Sends IN_APP + EMAIL notifications in batches of BLOOD_DONOR_BATCH_SIZE
-   *     with a 200 ms pause between batches to protect the SMTP server.
+   * Who: patients within 10 / 25 / 50 km (by urgency), nearest first, then the
+   * request's wilaya (always for CRITICAL, otherwise only when nobody is near).
+   * Blood requests go to compatible donors only.
    *
-   * Other categories:
-   *   - IN_APP only, sent in a single dispatch (no email, no batching needed).
-   *
-   * Location logic:
-   *   Step 1 — Haversine radius query on patient coordinates.
-   *   Step 2 — Wilaya fallback (always added for CRITICAL urgency, otherwise
-   *             only when step 1 yields zero results).
-   *   Recipients are deduplicated via a Set before dispatch.
+   * How much (protects the mail provider and the shared notification queue):
+   * - in-app to at most MAX_IN_APP_RECIPIENTS people;
+   * - blood requests are also emailed to the MAX_EMAIL_RECIPIENTS nearest
+   *   donors, each donor getting at most MAX_BLOOD_EMAILS_PER_DONOR_PER_DAY a day;
+   * - emails go through the low-priority bulk queue (`bulk: true`).
    */
   private async broadcastByLocationThenWilaya(
     request: CommunityRequestEntity,
@@ -626,10 +680,15 @@ export class CommunityRequestService {
     const requestedBloodType = isBloodDonation
       ? this.resolveRequestBloodType(request)
       : null;
+    // Never broadcast a blood request without a blood type (older rows): it would reach everyone.
+    if (isBloodDonation && !requestedBloodType) {
+      this.logger.warn(`Blood request ${request.id} has no blood type: not broadcast`);
+      return;
+    }
+    const donorTypes = requestedBloodType ? compatibleDonors(requestedBloodType) : [];
 
     let priority = notification_priority.NORMAL;
     let radius = 10; // km
-
     if (request.urgency === community_request_urgency.HIGH) {
       radius = 25;
       priority = notification_priority.HIGH;
@@ -638,27 +697,38 @@ export class CommunityRequestService {
       priority = notification_priority.URGENT;
     }
 
-    const title = isBloodDonation
-      ? `Besoin de sang${requestedBloodType ? ` (${requestedBloodType})` : ''}: ${request.title}`
-      : `Appel à l'aide: ${request.title}`;
-    const fallbackMessage = isBloodDonation
-      ? 'Besoin de sang dans votre région.'
-      : 'Besoin urgent dans votre région.';
+    const wilayaCode = request.wilaya ? this.extractWilayaCode(request.wilaya) : null;
+    const wilayaName = (wilayaCode ? getWilayaByCode(wilayaCode)?.name : null) || request.wilaya || '';
+
     const message = request.description
-      ? request.description.substring(0, 100)
-      : fallbackMessage;
+      ? request.description.substring(0, 160)
+      : isBloodDonation
+        ? 'Besoin de sang dans votre région.'
+        : 'Besoin urgent dans votre région.';
 
     const notifData: Record<string, any> = {
       requestId: request.id,
       requestTitle: request.title,
       requestDescription: message,
-      category: request.category,
+      // Not `category`: that key is the notification category on the client side.
+      requestCategory: request.category,
+      wilaya: wilayaName,
+      link: '/entraide?request=' + request.id,
+      actionLabel: isBloodDonation ? 'Je peux donner / يمكنني التبرع' : 'Voir la demande / عرض الطلب',
     };
     if (requestedBloodType) notifData.bloodType = requestedBloodType;
 
-    const recipientSet = new Set<string>();
+    // Ordered, de-duplicated recipients: nearest first.
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const add = (id?: string) => {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(id);
+      }
+    };
 
-    // ── Step 1: Location-based Haversine query ──────────────────────────────
+    // ── Step 1: within the radius, nearest first ──
     if (request.latitude != null && request.longitude != null) {
       const distanceExpr =
         `( 6371 * acos( LEAST(1.0, GREATEST(-1.0,` +
@@ -672,49 +742,33 @@ export class CommunityRequestService {
         .innerJoin('p.user', 'user')
         .select('user.id', 'userId')
         .where('user.isActive = :isActive', { isActive: true })
-        .andWhere('user.id != :requesterId', {
-          requesterId: request.requester_id,
-        })
+        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
         .andWhere('p.latitude IS NOT NULL AND p.longitude IS NOT NULL')
         .addSelect(distanceExpr, 'distance')
         .andWhere(`${distanceExpr} < :radius`, {
           lat: request.latitude,
           lng: request.longitude,
           radius,
-        });
+        })
+        .orderBy('distance', 'ASC')
+        .limit(MAX_IN_APP_RECIPIENTS);
+      if (donorTypes.length) locationQb.andWhere('p.bloodType IN (:...donorTypes)', { donorTypes });
 
-      // For blood donations, restrict to patients whose blood type matches
-      if (isBloodDonation && requestedBloodType) {
-        locationQb.andWhere('p.bloodType = :bt', { bt: requestedBloodType });
-      }
-
-      const nearbyPatients =
-        await locationQb.getRawMany<{ userId: string }>();
-      for (const r of nearbyPatients) {
-        if (r.userId) recipientSet.add(r.userId);
-      }
+      for (const r of await locationQb.getRawMany<{ userId: string }>()) add(r.userId);
     }
 
-    // ── Step 2: Wilaya query (CRITICAL always + fallback when step 1 empty) ──
+    // ── Step 2: the wilaya (CRITICAL always, else only when nobody is near) ──
     const isCritical = request.urgency === community_request_urgency.CRITICAL;
-    if ((isCritical || recipientSet.size === 0) && request.wilaya) {
-      const wilayaCode = this.extractWilayaCode(request.wilaya);
-      const wilayaInfo = wilayaCode ? getWilayaByCode(wilayaCode) : null;
-      const wilayaName = wilayaInfo?.name || request.wilaya;
-
+    if ((isCritical || ordered.length === 0) && request.wilaya && ordered.length < MAX_IN_APP_RECIPIENTS) {
       const wilayaQb = this.patientRepo
         .createQueryBuilder('p')
         .innerJoin('p.user', 'user')
         .leftJoin('p.branch', 'br')
-        .select('user.id', 'userId')
+        .select('DISTINCT user.id', 'userId')
         .where(
           '(' +
-            (wilayaCode
-              ? 'p.wilaya = :wilayaCode OR br.wilaya = :wilayaCode'
-              : '1=0') +
-            (wilayaName
-              ? ' OR br.wilaya ILIKE :wilayaName OR p.wilaya ILIKE :wilayaName'
-              : '') +
+            (wilayaCode ? 'p.wilaya = :wilayaCode OR br.wilaya = :wilayaCode' : '1=0') +
+            (wilayaName ? ' OR br.wilaya ILIKE :wilayaName OR p.wilaya ILIKE :wilayaName' : '') +
             ')',
           {
             ...(wilayaCode ? { wilayaCode } : {}),
@@ -722,82 +776,66 @@ export class CommunityRequestService {
           },
         )
         .andWhere('user.isActive = :isActive', { isActive: true })
-        .andWhere('user.id != :requesterId', {
-          requesterId: request.requester_id,
-        });
+        .andWhere('user.id != :requesterId', { requesterId: request.requester_id })
+        .limit(MAX_IN_APP_RECIPIENTS);
+      if (donorTypes.length) wilayaQb.andWhere('p.bloodType IN (:...donorTypes)', { donorTypes });
 
-      // For blood donations, restrict to patients whose blood type matches
-      if (isBloodDonation && requestedBloodType) {
-        wilayaQb.andWhere('p.bloodType = :bt', { bt: requestedBloodType });
-      }
-
-      const wilayaRecipients =
-        await wilayaQb.getRawMany<{ userId: string }>();
-      for (const r of wilayaRecipients) {
-        if (r.userId) recipientSet.add(r.userId);
-      }
+      for (const r of await wilayaQb.getRawMany<{ userId: string }>()) add(r.userId);
     }
 
-    const finalRecipients = Array.from(recipientSet);
-    if (finalRecipients.length === 0) {
+    const recipients = ordered.slice(0, MAX_IN_APP_RECIPIENTS);
+    if (recipients.length === 0) {
       this.logger.log(
         `No eligible recipients for community request ${request.id} (bloodType=${requestedBloodType ?? 'N/A'})`,
       );
       return;
     }
 
+    // Emails: nearest donors first, skipping donors who already had their share today.
+    const emailRecipients: string[] = [];
+    if (isBloodDonation) {
+      const day = new Date().toISOString().slice(0, 10);
+      for (const id of recipients) {
+        if (emailRecipients.length >= MAX_EMAIL_RECIPIENTS) break;
+        const key = `blood:donor-emails:${id}:${day}`;
+        const count = await this.cache.incr(key);
+        if (count === 1) await this.cache.expire(key, 26 * 60 * 60);
+        if (count <= MAX_BLOOD_EMAILS_PER_DONOR_PER_DAY) emailRecipients.push(id);
+      }
+    }
+
     this.logger.log(
-      `Broadcasting community request ${request.id} to ${finalRecipients.length} recipient(s)` +
-        (requestedBloodType ? ` [blood type: ${requestedBloodType}]` : ''),
+      `Community request ${request.id}: ${recipients.length} in-app` +
+        (isBloodDonation ? `, ${emailRecipients.length} email` : '') +
+        (ordered.length > recipients.length ? ` (${ordered.length - recipients.length} over the cap)` : '') +
+        (requestedBloodType ? ` [needs ${requestedBloodType}, donors ${donorTypes.join(' ')}]` : ''),
     );
 
-    if (isBloodDonation) {
-      // ── Batched dispatch for blood donation (EMAIL + IN_APP) ──────────────
-      // Split into chunks to prevent SMTP overload for large wilaya broadcasts
-      const chunks: string[][] = [];
-      for (let i = 0; i < finalRecipients.length; i += BLOOD_DONOR_BATCH_SIZE) {
-        chunks.push(finalRecipients.slice(i, i + BLOOD_DONOR_BATCH_SIZE));
-      }
-
-      for (let batchIndex = 0; batchIndex < chunks.length; batchIndex++) {
-        const batch = chunks[batchIndex];
+    const type = isBloodDonation ? 'community.blood.nearby' : 'community.request.nearby';
+    const send = async (ids: string[], channels: NotificationChannel[], groupKey: string, bulk: boolean) => {
+      for (let i = 0; i < ids.length; i += BLOOD_DONOR_BATCH_SIZE) {
         this.eventEmitter.emit('notification.dispatch', {
-          type: 'community.request.nearby',
+          type,
           category: notification_category.COMMUNITY_REQUEST_NEARBY,
-          recipientIds: batch,
-          title,
+          recipientIds: ids.slice(i, i + BLOOD_DONOR_BATCH_SIZE),
+          title: type,
           message,
           data: notifData,
-          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+          channels,
           priority,
+          groupKey,
+          bulk,
         } as NotificationEvent);
-
-        this.logger.log(
-          `Dispatched blood donor batch ${batchIndex + 1}/${chunks.length}` +
-            ` (${batch.length} recipients) for request ${request.id}`,
-        );
-
-        // Brief pause between batches to avoid SMTP queue saturation
-        if (batchIndex < chunks.length - 1) {
+        if (i + BLOOD_DONOR_BATCH_SIZE < ids.length) {
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
       }
-    } else {
-      // ── Single dispatch for non-blood requests (IN_APP only) ─────────────
-      this.eventEmitter.emit('notification.dispatch', {
-        type: 'community.request.nearby',
-        category: notification_category.COMMUNITY_REQUEST_NEARBY,
-        recipientIds: finalRecipients,
-        title,
-        message,
-        data: notifData,
-        channels: [NotificationChannel.IN_APP],
-        priority,
-      } as NotificationEvent);
+    };
 
-      this.logger.log(
-        `Dispatched community notification to ${finalRecipients.length} recipient(s) for request ${request.id}`,
-      );
+    await send(recipients, [NotificationChannel.IN_APP], `community:${request.id}`, false);
+    if (emailRecipients.length) {
+      // Separate key: the in-app dispatch above must not dedup the email away.
+      await send(emailRecipients, [NotificationChannel.EMAIL], `community:${request.id}:email`, true);
     }
   }
 }

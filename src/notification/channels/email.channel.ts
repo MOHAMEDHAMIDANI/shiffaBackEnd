@@ -11,6 +11,16 @@ import {
   INotificationChannel,
 } from './notification-channel.interface';
 
+/** Text from users (request titles…) must never become HTML in an email. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 @Injectable()
 export class EmailChannel implements INotificationChannel {
   channel = NotificationChannel.EMAIL;
@@ -156,6 +166,12 @@ export class EmailChannel implements INotificationChannel {
         const uploadUrl = orderId
           ? `${frontendUrl}/User/MyRequests?orderId=${orderId}`
           : `${frontendUrl}/User/MyRequests`;
+        // Button to the exact page the notification is about (internal paths only).
+        const link = payload.data?.link;
+        const actionUrl =
+          typeof link === 'string' && link.startsWith('/') && !link.startsWith('//')
+            ? `${frontendUrl}${link}`
+            : null;
         return template({
           title: payload.title,
           message: payload.message,
@@ -164,6 +180,9 @@ export class EmailChannel implements INotificationChannel {
           uploadUrl,
           year: new Date().getFullYear(),
           ...payload.data,
+          actionUrl,
+          actionLabel: payload.data?.actionLabel || 'Ouvrir / فتح',
+          settingsUrl: `${frontendUrl}/notifications`,
         });
       }
     } catch (error) {
@@ -179,8 +198,8 @@ export class EmailChannel implements INotificationChannel {
           <h1 style="margin: 0;">Shiffa</h1>
         </div>
         <div style="padding: 20px; background: #f9f9f9;">
-          <h2>${payload.title}</h2>
-          <p>${payload.message}</p>
+          <h2>${escapeHtml(payload.title)}</h2>
+          <p>${escapeHtml(payload.message)}</p>
         </div>
         <div style="padding: 10px; text-align: center; color: #999; font-size: 12px;">
           <p>Shiffa Healthcare Platform</p>

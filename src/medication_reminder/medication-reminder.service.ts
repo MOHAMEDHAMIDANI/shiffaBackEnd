@@ -351,10 +351,12 @@ export class MedicationReminderService {
             await this.inAppChannel.send({
               userId: reminder.userId,
               category: notification_category.GENERAL_ALERT,
+              type: 'MEDICATION_DOSE_REMINDER',
               title: `Rappel Médicament : ${reminder.medicationName}`,
               message: `Il est bientôt l'heure (${timeStr}) de prendre votre ${reminder.medicationName} (${reminder.dosage} ${reminder.unit || ''}).`,
               data: {
                 type: 'MEDICATION_DOSE_REMINDER',
+                link: '/User/Medications',
                 reminderId: reminder.id,
                 scheduledFor: scheduledFor.toISOString(),
                 medicationName: reminder.medicationName,

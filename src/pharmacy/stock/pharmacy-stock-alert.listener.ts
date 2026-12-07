@@ -50,7 +50,7 @@ export class PharmacyStockAlertListener {
           currentStock: event.quantity,
           threshold: event.minStock,
         },
-        data: { productId: event.productId, route: 'Pharmacy-Stock' },
+        data: { productId: event.productId, link: `/Pharmacy/Stock?product=${event.productId}` },
       });
     } catch (err: any) {
       this.logger.error(`Stock alert failed for product ${event.productId}: ${err.message}`);

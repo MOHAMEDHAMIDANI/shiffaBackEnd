@@ -63,6 +63,7 @@ export class PgBossModule implements OnModuleInit, OnModuleDestroy {
     try {
       const queues = [
         'notification-delivery',
+        'notification-bulk',
         'appointment-generation',
         'queue-processing',
         'generate-recurring-initial',

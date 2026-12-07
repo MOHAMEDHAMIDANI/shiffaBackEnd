@@ -127,6 +127,16 @@ export class NotificationOrchestrator {
         phoneNumber,
       };
 
+      // Mass mailings use their own paced queue: they must not hold up the
+      // transactional notifications (results, appointments…) behind them.
+      if (event.bulk && channel === NotificationChannel.EMAIL) {
+        await this.boss.send('notification-bulk', jobData, {
+          retryLimit: 2,
+          retryDelay: 600,
+        });
+        continue;
+      }
+
       // Send job to pg-boss queue
       await this.boss.send('notification-delivery', jobData, {
         priority: event.priority === notification_priority.URGENT ? 20 : event.priority === notification_priority.HIGH ? 10 : 1,

@@ -13,6 +13,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { CommunityRequestService } from './community-request.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -26,6 +27,7 @@ export class CommunityRequestController {
   constructor(private readonly service: CommunityRequestService) {}
 
   @Post()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @UseGuards(AuthGuard)
   @UseInterceptors(
     FilesInterceptor('photos', 10, {
@@ -83,6 +85,7 @@ export class CommunityRequestController {
   }
 
   @Post(':id/respond')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseGuards(AuthGuard)
   respondToRequest(
     @Req() req: any,
