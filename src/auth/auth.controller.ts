@@ -19,6 +19,7 @@ import {
   RecoverPhoneConfirmDto,
   RecoverPhoneRequestDto,
   ResetPasswordConfirmDto,
+  ReauthVerifyDto,
   ResetPasswordRequestDto,
   RestoreAccountDto,
   SetPasswordDto,
@@ -238,6 +239,23 @@ export class AuthController {
       request,
       response,
     );
+  }
+
+  /** "Confirm it's you" code for the signed-in account (keeps the session). */
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/reauth/request-otp')
+  async requestReauthOtp(@Req() req: Request) {
+    return this.authService.requestReauthOtp(req.user.sub, req);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 900000 } })
+  @UseGuards(AuthGuard)
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+  @Post('/reauth/verify')
+  async verifyReauthOtp(@Req() req: Request, @Body() dto: ReauthVerifyDto) {
+    return this.authService.verifyReauthOtp(req.user.sub, dto.otp);
   }
 
   @Throttle({ default: { limit: 5, ttl: 900000 } })
