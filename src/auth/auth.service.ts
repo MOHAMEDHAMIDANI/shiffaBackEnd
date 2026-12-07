@@ -2212,6 +2212,70 @@ export class AuthService implements OnModuleInit {
     return await this.issueTokens(user, res, undefined, false, 'password');
   }
 
+  private getReauthKey = (userId: string) => `reauth:pwd:${userId}`;
+  private getReauthOkKey = (userId: string) => `reauth:pwd:ok:${userId}`;
+
+  /**
+   * "Confirm it's you" for a signed-in account (password set or change
+   * without the current password). A code goes to the account's e-mail (else
+   * its phone); the session is not touched — unlike signing in again, which
+   * would drop the chosen workspace.
+   */
+  async requestReauthOtp(userId: string, req: Request) {
+    const user = await this.dataSource
+      .getRepository(UserEntity)
+      .findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException({ code: 'REAUTH_NO_ACCOUNT', message: 'Account not found' });
+    const channel: 'email' | 'phone' = user.email ? 'email' : 'phone';
+    const target = channel === 'email' ? user.email : user.phoneNumber;
+    if (!target) {
+      throw new BadRequestException({ code: 'REAUTH_NO_CONTACT', message: 'No e-mail or phone to send a code to' });
+    }
+    const otp = await this.OtpService.generateOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await this.redisCache.set(
+      this.getReauthKey(userId),
+      JSON.stringify({ otpHash: await bcrypt.hash(String(otp), 10), attempts: 0 }),
+      'EX',
+      600,
+    );
+    if (channel === 'email') {
+      const toName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Utilisateur';
+      await this.OtpService.sendEmailOtp(target, otp, toName, expiresAt);
+    } else {
+      await this.OtpService.sendSmsOtp(target, otp);
+    }
+    this.logSecurityEvent({
+      eventType: SecurityEventType.OTP_SENT,
+      userId,
+      email: user.email,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
+      metadata: { action: 'reauth_request_otp', channel },
+      timestamp: new Date(),
+    });
+    return { channel, target: this.maskIdentifier(target) };
+  }
+
+  /** Checks the code; the account may then set its password for 10 minutes. */
+  async verifyReauthOtp(userId: string, otp: string) {
+    const key = this.getReauthKey(userId);
+    const raw = await this.redisCache.get(key);
+    if (!raw) {
+      throw new BadRequestException({ code: 'REAUTH_CODE_EXPIRED', message: 'Code expired: ask for a new one' });
+    }
+    const entry = JSON.parse(raw) as { otpHash: string; attempts: number };
+    if (!(await bcrypt.compare(String(otp ?? '').trim(), entry.otpHash))) {
+      entry.attempts = (entry.attempts ?? 0) + 1;
+      if (entry.attempts >= 5) await this.redisCache.del(key);
+      else await this.redisCache.set(key, JSON.stringify(entry), 'EX', 600);
+      throw new BadRequestException({ code: 'REAUTH_CODE_INVALID', message: 'Incorrect code' });
+    }
+    await this.redisCache.del(key);
+    await this.redisCache.set(this.getReauthOkKey(userId), '1', 'EX', 600);
+    return { ok: true };
+  }
+
   async setPassword(
     userId: string,
     dto: SetPasswordDto,
@@ -2237,10 +2301,15 @@ export class AuthService implements OnModuleInit {
     const hadPassword = !!user.passwordSetAt; // snapshot BEFORE save
 
     const OTP_GRACE_MS = 10 * 60 * 1000;
-    const hasRecentOtp = !!(
-      req.user?.otpVerifiedAt &&
-      Date.now() - req.user.otpVerifiedAt < OTP_GRACE_MS
-    );
+    // A code just confirmed for this signed-in account (POST /auth/reauth/verify)
+    const reauthOk =
+      (await this.redisCache.get(this.getReauthOkKey(userId))) !== null;
+    const hasRecentOtp =
+      reauthOk ||
+      !!(
+        req.user?.otpVerifiedAt &&
+        Date.now() - req.user.otpVerifiedAt < OTP_GRACE_MS
+      );
 
     if (hasRecentOtp) {
       // OTP-authenticated: covers first-set AND forgot-password reset
@@ -2271,6 +2340,7 @@ export class AuthService implements OnModuleInit {
     user.password = await bcrypt.hash(dto.newPassword, 12);
     user.passwordSetAt = new Date();
     await this.userRepository.save(user);
+    if (reauthOk) await this.redisCache.del(this.getReauthOkKey(userId));
 
     await this.blacklistAllUserRefreshTokens(userId);
 

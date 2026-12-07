@@ -347,3 +347,10 @@ export class ResetPasswordConfirmDto {
   readonly newPassword: string;
 }
 
+
+/** POST /auth/reauth/verify — the code sent by /auth/reauth/request-otp. */
+export class ReauthVerifyDto {
+  @IsNotEmpty()
+  @IsString()
+  readonly otp: string;
+}
