@@ -23,6 +23,7 @@ import {
 } from './dto/report_template.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * Report templates belong to a facility. The facility comes from the
@@ -32,6 +33,7 @@ import { PatientAccessService } from 'src/patient/patient-access.service';
  */
 @Controller('report-templates')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('forRead / forWrite verify the facility in every handler')
 export class ReportTemplateController {
   constructor(
     private readonly templateService: ReportTemplateService,

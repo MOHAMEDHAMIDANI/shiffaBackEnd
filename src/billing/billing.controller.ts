@@ -17,6 +17,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FacilityScoped } from 'src/common/decorators/facility-scoped.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { BillingService } from './billing.service';
@@ -53,6 +54,7 @@ import {
 @ApiTags('Billing')
 @ApiBearerAuth()
 @UseGuards(AuthGuard, BillingClinicGuard)
+@FacilityScoped() // BillingClinicGuard: facility membership, MANAGE_BILLING for writes
 @Controller('billing')
 export class BillingController {
   constructor(

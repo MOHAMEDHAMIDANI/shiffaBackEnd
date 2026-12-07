@@ -2,18 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DoctorBranchAssociationEntity } from './doctor_branch_associations.entity';
-import {
-  LeaveCreditTransactionEntity,
-  LeaveCreditTransactionType,
-} from 'src/doctor_leave/entity/leave_credit_transaction.entity';
-import { DEFAULT_ANNUAL_LEAVE_DAYS } from 'src/common/constants/leave.constants';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { LEAVE_MEMBER_JOINED } from 'src/leave/leave-balance.service';
 
 @Injectable()
 export class DoctorBranchAssociationRepository {
   constructor(
     @InjectRepository(DoctorBranchAssociationEntity)
     private readonly repository: Repository<DoctorBranchAssociationEntity>,
+    private readonly events: EventEmitter2,
   ) {}
+
+  /**
+   * A doctor joined a branch (new or reactivated link): the leave engine gives
+   * the days earned under the facility's policy (the nightly run catches up if
+   * this fails).
+   */
+  private joined(associationId: string) {
+    this.events.emit(LEAVE_MEMBER_JOINED, { kind: 'doctor', associationId });
+  }
+
+  /** The link for this doctor and branch, active or not. */
+  async findAnyByDoctorAndBranch(doctorId: string, branchId: string): Promise<DoctorBranchAssociationEntity | null> {
+    return this.repository.findOne({ where: { doctorId, branchId } });
+  }
 
   async findByDoctorId(
     doctorId: string,
@@ -53,6 +65,7 @@ export class DoctorBranchAssociationRepository {
       if (row.isActive) return false;
       row.isActive = true;
       await this.repository.save(row);
+      this.joined(row.id);
       return true;
     }
     await this.create({ doctorId, branchId, associationType: 'PART_TIME' });
@@ -90,8 +103,8 @@ export class DoctorBranchAssociationRepository {
   async replaceDoctorAssociations(
     doctorId: string,
     branchIds: string[],
-    defaultCredits = DEFAULT_ANNUAL_LEAVE_DAYS,
   ): Promise<void> {
+    const joinedIds: string[] = [];
     await this.repository.manager.transaction(
       async (transactionalEntityManager) => {
         const existing = await transactionalEntityManager.find(
@@ -117,7 +130,8 @@ export class DoctorBranchAssociationRepository {
           const current = existingMap.get(bId);
 
           if (current) {
-            // Preserve existing association and keep its accrued leaveCredits
+            // Preserve existing association and keep its accrued leave days
+            if (current.isActive === false) joinedIds.push(current.id);
             current.isActive = true;
             current.associationType = isPrimary ? 'PRIMARY' : 'PART_TIME';
             await transactionalEntityManager.save(
@@ -125,7 +139,7 @@ export class DoctorBranchAssociationRepository {
               current,
             );
           } else {
-            // Brand new association: allocate default annual credits (ERP Onboarding)
+            // Brand new association: its leave days come from the facility's policy (after commit)
             const newAssoc = transactionalEntityManager.create(
               DoctorBranchAssociationEntity,
               {
@@ -134,35 +148,18 @@ export class DoctorBranchAssociationRepository {
                 isActive: true,
                 associationType: isPrimary ? 'PRIMARY' : 'PART_TIME',
                 employmentType: 'CONTRACTOR',
-                leaveCredits: defaultCredits,
               },
             );
             const savedAssoc = await transactionalEntityManager.save(
               DoctorBranchAssociationEntity,
               newAssoc,
             );
-
-            if (defaultCredits > 0) {
-              const txn = transactionalEntityManager.create(
-                LeaveCreditTransactionEntity,
-                {
-                  doctorId,
-                  branchAssociationId: savedAssoc.id,
-                  change: defaultCredits,
-                  balanceAfter: defaultCredits,
-                  transactionType: LeaveCreditTransactionType.ACCRUAL,
-                  reason: 'Allocation initiale de congés (ERP Onboarding)',
-                },
-              );
-              await transactionalEntityManager.save(
-                LeaveCreditTransactionEntity,
-                txn,
-              );
-            }
+            joinedIds.push(savedAssoc.id);
           }
         }
       },
     );
+    joinedIds.forEach((id) => this.joined(id));
   }
 
   async create(data: {
@@ -171,9 +168,7 @@ export class DoctorBranchAssociationRepository {
     consultationFee?: number;
     associationType?: string;
     isActive?: boolean;
-    leaveCredits?: number;
   }): Promise<DoctorBranchAssociationEntity> {
-    const credits = data.leaveCredits ?? DEFAULT_ANNUAL_LEAVE_DAYS;
     const entity = this.repository.create({
       doctorId: data.doctorId,
       branchId: data.branchId,
@@ -181,22 +176,9 @@ export class DoctorBranchAssociationRepository {
       associationType: data.associationType || 'PART_TIME',
       employmentType: 'CONTRACTOR',
       isActive: data.isActive ?? true,
-      leaveCredits: credits,
-    });
-    const saved = await this.repository.save(entity);
-
-    if (credits > 0) {
-      const txn = this.repository.manager.create(LeaveCreditTransactionEntity, {
-        doctorId: data.doctorId,
-        branchAssociationId: saved.id,
-        change: credits,
-        balanceAfter: credits,
-        transactionType: LeaveCreditTransactionType.ACCRUAL,
-        reason: 'Allocation initiale de congés (ERP Onboarding)',
-      });
-      await this.repository.manager.save(LeaveCreditTransactionEntity, txn);
-    }
-
+    } as any);
+    const saved = (await this.repository.save(entity)) as unknown as DoctorBranchAssociationEntity;
+    if (saved.isActive !== false) this.joined(saved.id);
     return saved;
   }
 

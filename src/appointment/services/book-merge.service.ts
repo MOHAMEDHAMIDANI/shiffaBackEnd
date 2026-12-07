@@ -1,0 +1,267 @@
+import { HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { settleQueuesForModeSwitch } from 'src/clinic_queue/queue-mode-switch';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DataSource, In } from 'typeorm';
+import { AppointmentEntity } from '../entity/appointment.entity';
+import { appointment_status, NotificationChannel } from 'src/common/enum/all.enum';
+import { queryRows } from 'src/common/utils/query-rows';
+import { AppointmentDayRepository } from '../repositories/appointmentDay.repository';
+import { CalenderService } from '../calender.service';
+
+export type BookMode = 'PER_DOCTOR' | 'SHARED';
+
+const UPCOMING = ['PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED'];
+
+export interface MergeBooking {
+  appointmentId: string;
+  date: string;
+  startTime: string;
+  patientName: string | null;
+  doctorId: string | null;
+  doctorName: string | null;
+  /** shared → per doctor: a doctor who works then and is free (null = none found) */
+  suggestedDoctorId: string | null;
+}
+
+/**
+ * A branch has ONE appointment book: shared (days without a doctor) or per
+ * doctor. Switching mode used to leave the upcoming bookings of the old book
+ * where they were — invisible in the new mode, and their times bookable twice.
+ * This moves them into the book in use, same day and time:
+ *   per doctor → shared  the booking keeps its doctor;
+ *   shared → per doctor  staff pick the doctor for each (suggested: one who
+ *                        works then and is free);
+ * a booking whose time is not free there (or without a doctor) goes to the
+ * "needs a new time" list and the patient is told. Past bookings stay as they
+ * were (history).
+ */
+@Injectable()
+export class BookMergeService {
+  private readonly logger = new Logger(BookMergeService.name);
+
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly days: AppointmentDayRepository,
+    private readonly calendar: CalenderService,
+    private readonly events: EventEmitter2,
+  ) {}
+
+  private async branch(branchId: string) {
+    const [b] = await this.dataSource.query(
+      `SELECT id, clinic_id, scheduling_mode AS mode FROM clinic_branch WHERE id = $1`,
+      [branchId],
+    );
+    if (!b) throw new NotFoundException('Branch not found');
+    return b as { id: string; clinic_id: string; mode: BookMode };
+  }
+
+  /** Upcoming bookings that are NOT in the book of `target`. */
+  private async strays(branchId: string, target: BookMode): Promise<MergeBooking[]> {
+    const otherBook = target === 'SHARED' ? 'd.doctor_id IS NOT NULL' : 'd.doctor_id IS NULL';
+    const rows: any[] = await this.dataSource.query(
+      `SELECT a.id, to_char(d.date, 'YYYY-MM-DD') AS date, to_char(s."startTime", 'HH24:MI') AS start,
+              COALESCE(a.doctor_id, d.doctor_id) AS doctor_id,
+              NULLIF(trim(coalesce(du."firstName", '') || ' ' || coalesce(du."lastName", '')), '') AS doctor_name,
+              NULLIF(trim(coalesce(pu."firstName", '') || ' ' || coalesce(pu."lastName", '')), '') AS patient_name
+         FROM appointment a
+         JOIN appointment_slot s ON s.id = a.slot_id
+         JOIN appointment_day d ON d.id = s.appointment_day_id
+         LEFT JOIN doctor dr ON dr.id = COALESCE(a.doctor_id, d.doctor_id)
+         LEFT JOIN "user" du ON du.id = dr.user_id
+         LEFT JOIN "user" pu ON pu.id = a.user_id
+        WHERE d.branch_id = $1 AND ${otherBook} AND d.date >= CURRENT_DATE
+          AND a.status = ANY($2::appointment_status_enum[])
+        ORDER BY d.date, s."startTime"`,
+      [branchId, UPCOMING],
+    );
+    // walk-in guests: the name is an encrypted column, read through the entity
+    const guests = rows.filter((r) => !r.patient_name).map((r) => r.id);
+    const guestNames = new Map<string, string | null>();
+    if (guests.length) {
+      const list = await this.dataSource.manager.find(AppointmentEntity, { where: { id: In(guests) }, select: ['id', 'guestName'] });
+      list.forEach((a) => guestNames.set(a.id, (a as any).guestName ?? null));
+    }
+    return rows.map((r) => ({
+      appointmentId: r.id,
+      date: r.date,
+      startTime: r.start,
+      patientName: r.patient_name ?? guestNames.get(r.id) ?? null,
+      doctorId: r.doctor_id ?? null,
+      doctorName: r.doctor_name ?? null,
+      suggestedDoctorId: null,
+    }));
+  }
+
+  /** Active doctors of the branch. */
+  private async doctors(branchId: string): Promise<{ id: string; name: string }[]> {
+    return this.dataSource.query(
+      `SELECT d.id, NULLIF(trim(coalesce(u."firstName", '') || ' ' || coalesce(u."lastName", '')), '') AS name
+         FROM doctor_branch_associations a JOIN doctor d ON d.id = a.doctor_id JOIN "user" u ON u.id = d.user_id
+        WHERE a.branch_id = $1 AND a."isActive" = true
+        ORDER BY name`,
+      [branchId],
+    );
+  }
+
+  /**
+   * A doctor who works at that weekday / time here (weekly availability) and has
+   * no other booking then. Reads only: nothing is created for a preview.
+   */
+  private async suggestDoctor(branchId: string, date: string, start: string, doctorIds: string[], taken: Set<string>) {
+    if (!doctorIds.length) return null;
+    // works then: his weekly availability here covers that time, or he has none of
+    // his own (follows the facility hours); free: no booking of his at that time
+    const rows: { doctor_id: string }[] = await this.dataSource.query(
+      `SELECT doc.id AS doctor_id
+         FROM unnest($2::uuid[]) AS doc(id)
+        WHERE (
+                NOT EXISTS (SELECT 1 FROM doctor_availability x WHERE x.branch_id = $1 AND x.doctor_id = doc.id)
+                OR EXISTS (
+                  SELECT 1 FROM doctor_availability av
+                   WHERE av.branch_id = $1 AND av.doctor_id = doc.id AND av."isAvailable" = true
+                     AND av."dayOfWeek" = EXTRACT(DOW FROM $3::date)
+                     AND $4::time >= av."startTime" AND $4::time < av."endTime"
+                     AND NOT ($4::time >= COALESCE(av."breakStartTime", '23:59') AND $4::time < COALESCE(av."breakEndTime", '00:00')))
+              )
+          AND NOT EXISTS (
+            SELECT 1 FROM appointment a2
+              JOIN appointment_slot s2 ON s2.id = a2.slot_id
+              JOIN appointment_day d2 ON d2.id = s2.appointment_day_id
+             WHERE COALESCE(a2.doctor_id, d2.doctor_id) = doc.id AND d2.date = $3::date
+               AND to_char(s2."startTime", 'HH24:MI') = $6::text AND a2.status = ANY($5::appointment_status_enum[]))
+        ORDER BY doc.id`,
+      [branchId, doctorIds, date, start, UPCOMING, start],
+    );
+    const free = rows.map((r) => r.doctor_id).find((id) => !taken.has(`${id}|${date}|${start}`));
+    if (free) taken.add(`${free}|${date}|${start}`);
+    return free ?? null;
+  }
+
+  /** What would move into the book of `target` (default: the branch's current book). */
+  async preview(branchId: string, target?: BookMode) {
+    const b = await this.branch(branchId);
+    const mode = target ?? b.mode ?? 'PER_DOCTOR';
+    const bookings = await this.strays(branchId, mode);
+    const doctors = await this.doctors(branchId);
+    if (mode === 'PER_DOCTOR') {
+      const taken = new Set<string>();
+      for (const x of bookings) {
+        x.suggestedDoctorId = x.doctorId ?? (await this.suggestDoctor(branchId, x.date, x.startTime, doctors.map((d) => d.id), taken));
+      }
+    }
+    const [q] = await this.dataSource.query(
+      `SELECT count(*)::int AS n FROM queue_session WHERE branch_id = $1 AND status IN ('OPEN', 'PAUSED')`,
+      [branchId],
+    );
+    return { branchId, currentMode: b.mode ?? 'PER_DOCTOR', mode, openQueue: (q?.n ?? 0) > 0, bookings, doctors };
+  }
+
+  /**
+   * Switches the branch to `mode` (when different) and moves the stray upcoming
+   * bookings into its book. `doctors`: shared → per doctor, the doctor chosen
+   * for each booking (missing / null = "needs a new time").
+   */
+  async apply(branchId: string, mode: BookMode, doctors: Record<string, string | null | undefined> = {}) {
+    const b = await this.branch(branchId);
+    const switching = (b.mode ?? 'PER_DOCTOR') !== mode;
+    if (switching) {
+      // patients waiting stop the switch; empty open queues are closed
+      await settleQueuesForModeSwitch(this.dataSource, branchId);
+      // the new book must exist before bookings can move into it (a shared day needs SHARED mode)
+      await this.dataSource.query(
+        `UPDATE clinic_branch
+            SET scheduling_mode = $2::text::branch_scheduling_mode,
+                "branchQueueSettings" = jsonb_set(COALESCE("branchQueueSettings"::jsonb, '{}'::jsonb), '{useSharedQueue}', to_jsonb($2::text = 'SHARED'))::json
+          WHERE id = $1`,
+        [branchId, mode],
+      );
+    }
+
+    const strays = await this.strays(branchId, mode);
+    let moved = 0;
+    let toReschedule = 0;
+    for (const x of strays) {
+      const doctorId = mode === 'SHARED' ? x.doctorId : (x.doctorId ?? doctors[x.appointmentId] ?? null);
+      const ok = mode === 'PER_DOCTOR' && !doctorId ? false : await this.moveOne(b.clinic_id, branchId, x, mode, doctorId);
+      if (ok) moved++;
+      else {
+        await this.needsNewTime(x, mode === 'PER_DOCTOR' && !doctorId ? 'No doctor chosen for the new agenda' : 'Time not free in the new agenda');
+        toReschedule++;
+      }
+    }
+
+    if (switching) {
+      // the old book's future days are empty now: the usual cleanup removes them
+      this.events.emit('branch.mode.changed', { branchId, clinicId: b.clinic_id, mode });
+    }
+    this.logger.log(`Branch ${branchId} book ${mode}: ${moved} moved, ${toReschedule} to reschedule`);
+    return { mode, switched: switching, moved, toReschedule };
+  }
+
+  /** Same day and time in the target book; false when that time is not free there. */
+  private async moveOne(clinicId: string, branchId: string, x: MergeBooking, mode: BookMode, doctorId: string | null) {
+    const day = await this.days.ensureDayWithSlots(mode === 'SHARED' ? (null as any) : doctorId!, clinicId, x.date, branchId);
+    if (!day) return false;
+    try {
+      return await this.dataSource.transaction(async (m) => {
+        const [appt] = await m.query(`SELECT id, slot_id, user_id, status FROM appointment WHERE id = $1 FOR UPDATE`, [x.appointmentId]);
+        if (!appt || !UPCOMING.includes(appt.status)) return false;
+        const [old] = await m.query(`SELECT id, user_id, patient_id, status::text AS status FROM appointment_slot WHERE id = $1`, [appt.slot_id]);
+        // first free slot of that day at that time (shared books open several slots per time)
+        const target = queryRows(
+          await m.query(
+            `UPDATE appointment_slot SET "isBooked" = true, user_id = $3, patient_id = $5, status = $4::text::appointment_slot_status_enum
+              WHERE id = (SELECT id FROM appointment_slot
+                           WHERE appointment_day_id = $1 AND to_char("startTime", 'HH24:MI') = $2
+                             AND "isBooked" = false AND "isBlocked" = false
+                           ORDER BY "slotNumber" LIMIT 1 FOR UPDATE SKIP LOCKED)
+              RETURNING id`,
+            [day.id, x.startTime, old?.user_id ?? null, !old?.status || old.status === 'AVAILABLE' ? 'BOOKED' : old.status, old?.patient_id ?? null],
+          ),
+        );
+        if (!target.length) return false;
+        await m.query(
+          // the doctor of the agenda it lands in (shared slot: the chosen / kept doctor)
+          `UPDATE appointment
+              SET slot_id = $2,
+                  doctor_id = COALESCE((SELECT doctor_id FROM appointment_slot WHERE id = $2), $3::uuid, doctor_id),
+                  "updatedAt" = now()
+            WHERE id = $1`,
+          [x.appointmentId, target[0].id, doctorId],
+        );
+        if (old) {
+          await m.query(`UPDATE appointment_slot SET "isBooked" = false, user_id = NULL, patient_id = NULL, status = 'AVAILABLE' WHERE id = $1`, [old.id]);
+        }
+        return true;
+      });
+    } finally {
+      await this.calendar.invalidateDayCache(clinicId, branchId, doctorId as any, new Date(x.date)).catch(() => undefined);
+      if (x.doctorId) await this.calendar.invalidateDayCache(clinicId, branchId, x.doctorId, new Date(x.date)).catch(() => undefined);
+      await this.calendar.invalidateDayCache(clinicId, branchId, null as any, new Date(x.date)).catch(() => undefined);
+    }
+  }
+
+  private async needsNewTime(x: MergeBooking, reason: string) {
+    const [a] = await this.dataSource.query(`SELECT id, user_id, doctor_id, clinic_id FROM appointment WHERE id = $1`, [x.appointmentId]);
+    if (!a) return;
+    await this.dataSource.query(
+      `UPDATE appointment SET status = 'NEEDS_RESCHEDULING', "rescheduledReason" = $2, "statusChangedAt" = now() WHERE id = $1`,
+      [x.appointmentId, reason],
+    );
+    this.events.emit('appointment.needs_rescheduling', {
+      eventName: 'appointment.needs_rescheduling',
+      appointmentId: a.id,
+      patientId: a.user_id,
+      doctorId: a.doctor_id,
+      clinicId: a.clinic_id,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+      context: { doctorName: x.doctorName ?? '', date: x.date, reason },
+      data: { appointmentId: a.id },
+    });
+  }
+}
+
+export function parseBookMode(v: unknown): BookMode {
+  if (v === 'SHARED' || v === 'PER_DOCTOR') return v;
+  throw new HttpException({ code: 'BOOK_MODE_INVALID', message: 'mode must be SHARED or PER_DOCTOR' }, HttpStatus.BAD_REQUEST);
+}

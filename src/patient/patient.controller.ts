@@ -31,6 +31,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { Request } from 'express';
 import { PatientAccessGuard, PatientAccess } from './patient-access.guard';
 import { ClinicAccessGuard, ClinicAccess } from './clinic-access.guard';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 function parseListStatus(status?: string): PatientListStatus {
   return status === 'archived' || status === 'all' ? status : 'active';
@@ -38,11 +39,27 @@ function parseListStatus(status?: string): PatientListStatus {
 
 @Controller('patient')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('canAccessClinic / canReadPatient / canLinkAccount / canAccessDoctorPatients / assertMayLinkDoctor, own profile for POST /patient')
 export class PatientController {
   constructor(
     private readonly patientService: PatientService,
     private readonly patientAccessService: PatientAccessService,
   ) {}
+
+  /**
+   * A doctor link gives that doctor read access to the record, so the doctor must be the
+   * caller (standalone doctor) or work at the facility the request targets (front desk).
+   */
+  private async assertMayLinkDoctor(user: any, doctorId: string | undefined, target: string | undefined) {
+    if (!doctorId || this.patientAccessService.isPlatformAdmin(user)) return;
+    const links = await this.patientAccessService.getDoctorLinks(doctorId);
+    if (links.userId && links.userId === user?.sub) return;
+    if (target) {
+      const clinicId = await this.patientAccessService.resolveToClinicId(target);
+      if (links.clinicIds.includes(clinicId)) return;
+    }
+    throw new ForbiddenException('This doctor does not work at this facility');
+  }
 
   /**
    * Create a patient record linked to a user
@@ -53,8 +70,15 @@ export class PatientController {
     @Body() createPatientDto: CreatePatientDto,
     @Req() req: Request,
   ): Promise<PatientEntity> {
-    if (!createPatientDto.userId && req.user?.sub) {
-      createPatientDto.userId = req.user.sub;
+    // Your own patient profile only: the service also sets the account's role to PATIENT,
+    // so a foreign userId would let anyone demote another account. Platform admins excepted.
+    const callerId = req.user?.sub;
+    if (!callerId) throw new ForbiddenException('Not authenticated');
+    if (!createPatientDto.userId || !this.patientAccessService.isPlatformAdmin(req.user as any)) {
+      if (createPatientDto.userId && createPatientDto.userId !== callerId) {
+        throw new ForbiddenException('You can only create your own patient profile');
+      }
+      createPatientDto.userId = callerId;
     }
     return this.patientService.createPatient(createPatientDto);
   }
@@ -76,6 +100,7 @@ export class PatientController {
         throw new ForbiddenException('You do not have permission to add patients to this clinic');
       }
     }
+    await this.assertMayLinkDoctor(req.user, createClinicPatientDto.doctorId, target);
     return this.patientService.createClinicPatient(createClinicPatientDto, req.user?.sub);
   }
 
@@ -96,6 +121,7 @@ export class PatientController {
         throw new ForbiddenException('You do not have permission to add patients to this clinic');
       }
     }
+    await this.assertMayLinkDoctor(req.user, createPatientWithUserDto.doctorId, target);
     return this.patientService.createPatientWithUser(createPatientWithUserDto, req.user?.sub);
   }
 
@@ -125,6 +151,7 @@ export class PatientController {
         throw new ForbiddenException('You do not have permission to link patients to this clinic');
       }
     }
+    await this.assertMayLinkDoctor(req.user, body.doctorId, target);
     return this.patientService.linkExistingUserToClinic(
       body.userId,
       body.clinicId,

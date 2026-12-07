@@ -118,6 +118,20 @@ export class ClinicBranchEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  /** Closed (archived) branch: hidden everywhere, history kept, can be reopened for 90 days. */
+  @Column({ type: 'timestamptz', name: 'closed_at', nullable: true })
+  closedAt: Date | null;
+
+  @Column({ type: 'uuid', name: 'closed_by', nullable: true })
+  closedBy: string | null;
+
+  @Column({ type: 'varchar', length: 300, name: 'close_reason', nullable: true })
+  closeReason: string | null;
+
+  /** What closing switched off, put back on reopening (see FacilityArchiveService). */
+  @Column({ type: 'jsonb', name: 'close_snapshot', nullable: true, select: false })
+  closeSnapshot: Record<string, any> | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

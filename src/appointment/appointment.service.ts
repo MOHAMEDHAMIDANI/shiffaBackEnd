@@ -254,6 +254,20 @@ export class AppointmentService {
           };
         }
       }
+      // Most appointments a day in this book (the doctor's, or the facility's shared one).
+      // Staff may still add more by hand.
+      const maxDaily = Number(prefs.maxDailyAppointments) || 0;
+      if (maxDaily > 0) {
+        const [cnt] = await this.dataSource.query(
+          `SELECT count(*)::int AS n FROM appointment_slot s2
+            WHERE s2.appointment_day_id = (SELECT appointment_day_id FROM appointment_slot WHERE id = $1)
+              AND s2."isBooked" = true`,
+          [slotId],
+        );
+        if ((cnt?.n ?? 0) >= maxDaily) {
+          return { status: 409, body: { code: 'BOOKING_DAY_FULL', max: maxDaily, message: 'No more appointments can be booked on this day' } };
+        }
+      }
     }
     return null;
   }
@@ -648,6 +662,28 @@ export class AppointmentService {
       });
     }
 
+    // Too late to cancel online (appointmentPreferences.cancellationWindowHours):
+    // the patient calls the facility, staff can still cancel.
+    if (appointment.slotId) {
+      const [w] = await this.dataSource.query(
+        `SELECT EXTRACT(EPOCH FROM ((d.date + s."startTime"::time) - (now() AT TIME ZONE 'Africa/Algiers'))) / 3600 AS hours,
+                b."appointmentPreferences" AS prefs
+           FROM appointment_slot s
+           JOIN appointment_day d ON d.id = s.appointment_day_id
+           LEFT JOIN clinic_branch b ON b.id = COALESCE(s.branch_id, d.branch_id)
+          WHERE s.id = $1`,
+        [appointment.slotId],
+      );
+      const windowHours = Number(w?.prefs?.cancellationWindowHours) || 0;
+      if (windowHours > 0 && w && Number(w.hours) < windowHours && Number(w.hours) > 0) {
+        return res.status(409).send({
+          code: 'CANCEL_TOO_LATE',
+          hours: windowHours,
+          message: `Appointments can be cancelled online up to ${windowHours} hours before`,
+        });
+      }
+    }
+
     // Do cancel inside a transaction to keep appointment status and slot consistent
     try {
       await this.dataSource.transaction(async (manager) => {
@@ -744,6 +780,12 @@ export class AppointmentService {
       }
       if (!dto.clinicId || !dto.branchId) {
         return res.status(400).send({ message: 'clinicId and branchId are required' });
+      }
+      // The series is created in this clinic / branch: the caller must work there.
+      for (const facility of [dto.clinicId, dto.branchId]) {
+        if (!(await this.patientAccess.canAccessClinic(req.user as any, facility))) {
+          return res.status(403).send({ message: 'You do not have access to this facility' });
+        }
       }
 
       // Doctor: the one chosen, the caller, or none in a shared branch book.
@@ -1070,9 +1112,11 @@ export class AppointmentService {
             throw new Error('Requested slot is not available');
           }
 
-          // update appointment to reference the new slot
+          // update appointment to reference the new slot (and its doctor, when the slot has one)
+          const movedTo = await manager.findOne(AppointmentSlotEntity, { where: { id: newSlotId }, select: ['id', 'doctorId'] as any });
           await manager.update(AppointmentEntity, { id }, {
             slotId: newSlotId,
+            ...(movedTo?.doctorId ? { doctorId: movedTo.doctorId } : {}),
             status: appointment_status.PENDING,
             statusChangedAt: new Date(),
             rescheduleReason: reason,
@@ -1958,6 +2002,11 @@ export class AppointmentService {
         return res.status(404).send({ message: 'Appointment not found' });
       }
 
+      // Staff roles confirm appointments of their own facility only.
+      if (isPrivileged && !(await this.patientAccess.canAccessClinic(req.user as any, appointment.clinicId))) {
+        return res.status(403).send({ message: 'You do not have access to this appointment' });
+      }
+
       if (!isPrivileged) {
         if (!doctor) {
           return res.status(403).send({ message: 'Doctor profile not found' });
@@ -2277,9 +2326,11 @@ export class AppointmentService {
           },
         );
 
-        // 3. Update appointment with new slot
+        // 3. Update appointment with new slot (and the doctor whose agenda it now is in:
+        // an appointment from the shared agenda had none)
         await manager.update(AppointmentEntity, { id }, {
           slotId: newSlotId,
+          ...(newSlot.doctorId ? { doctorId: newSlot.doctorId } : {}),
           status: appointment_status.CONFIRMED,
           rescheduledReason: reason || 'Rescheduled by doctor',
           statusChangedAt: new Date(),

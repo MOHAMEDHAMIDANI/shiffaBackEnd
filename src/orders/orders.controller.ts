@@ -32,9 +32,11 @@ import { PatientAccessService } from 'src/patient/patient-access.service';
 
 import { Public } from 'src/common/decorators/public.decorator';
 import { GetUserId } from 'src/common/decorators';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('orders')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('canAccessOrder / canClinicalPatient / canActOnImagingFacility / assertCanSignResult in every handler')
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
@@ -657,6 +659,21 @@ export class OrdersController {
     );
   }
 
+  /**
+   * Clinic / hospital imaging: send the images to the ordering doctor without a
+   * report (closes the exam). The team performing the exam only.
+   */
+  @Post(':id/radiology-images/deliver')
+  async deliverImages(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: any) {
+    if (!(await this.patientAccessService.canActOnImagingOrder(req.user, id, 'perform'))) {
+      throw new ForbiddenException({
+        code: 'IMAGING_TEAM_ONLY',
+        message: 'Only the imaging team of the performing facility can send these images',
+      });
+    }
+    return this.ordersService.deliverImagesWithoutReport(id, req.user?.sub);
+  }
+
   /** `:id` is the radiology RESULT id. Signing doctors only. */
   @Post(':id/radiology-results/notify-critical')
   async notifyCritical(@Param('id') resultId: string, @Req() req: any) {
@@ -730,6 +747,9 @@ export class OrdersController {
     // Only the performing radiology team sees drafts. Referring doctors and
     // patients see a report once it is signed.
     const isFinal = ['FINAL', 'ADDENDUM'].includes(result.reportStatus);
+    // Clinic imaging closed without a report: the images are the whole result.
+    const deliveredWithoutReport =
+      !isFinal && (await this.ordersService.findOrderById(id).catch(() => null))?.status === ancillary_order_status.COMPLETED;
     if (!isFinal) {
       const isTeam = await this.patientAccessService.canActOnImagingOrder(
         req.user,
@@ -750,10 +770,11 @@ export class OrdersController {
           dicomStudyInstanceUid: result.dicomStudyInstanceUid,
           studyDate: result.studyDate,
           addenda: [],
+          deliveredWithoutReport,
         };
       }
     }
-    return result;
+    return deliveredWithoutReport ? { ...result, deliveredWithoutReport } : result;
   }
 
   @Get(':id/radiology-detail')

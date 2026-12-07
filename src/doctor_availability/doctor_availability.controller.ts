@@ -18,9 +18,11 @@ import { DoctorAvailabilityService } from './doctor_availability.service';
 import { QueryDoctorAvailabilityDto } from './dto/query-doctor_availability.dto';
 import { CreateDoctorAvailabilityDto } from './dto/create-doctor_availability.dto';
 import { UpdateDoctorAvailabilityDto } from './dto/update-doctor_availability.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('doctor-availability')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('writes: assertCanEdit (doctor or facility manager), reads: public opening hours used for booking')
 export class DoctorAvailabilityController {
   constructor(
     private readonly doctorAvailabilityService: DoctorAvailabilityService,

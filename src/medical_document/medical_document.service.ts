@@ -28,24 +28,13 @@ import { Readable } from 'stream';
 import { StorageService } from 'src/storage/storage.service';
 import axios from 'axios';
 import { PatientsGateway } from 'src/patient/patients.gateway';
+import { ALLOWED_UPLOAD_EXTENSIONS, maxUploadBytes, maxUploadLabel } from './upload-rules';
 
 @Injectable()
 export class MedicalDocumentService {
   private readonly logger = new Logger(MedicalDocumentService.name);
 
-  private readonly ALLOWED_EXTENSIONS = [
-    'pdf',
-    'jpg',
-    'jpeg',
-    'png',
-    'dicom',
-    'dcm',
-    'tiff',
-    'tif',
-    'doc',
-    'docx',
-    'zip',
-  ];
+  private readonly ALLOWED_EXTENSIONS = ALLOWED_UPLOAD_EXTENSIONS;
 
   constructor(
     private readonly documentRepository: MedicalDocumentRepository,
@@ -103,10 +92,10 @@ export class MedicalDocumentService {
 
     // Validate file size and ZIP magic bytes
     const isZip = fileExtension === 'zip';
-    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
+    const maxFileSize = maxUploadBytes(fileExtension);
     if (file.size > maxFileSize) {
       throw new BadRequestException(
-        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}. Received: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
+        `File size exceeds maximum limit of ${maxUploadLabel(fileExtension)}. Received: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
       );
     }
 
@@ -296,12 +285,12 @@ export class MedicalDocumentService {
     }
 
     const isZip = ext === 'zip';
-    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
+    const maxFileSize = maxUploadBytes(ext);
     // `fileSize` is the whole multipart request (fields included) → small margin;
     // the exact file size is enforced while streaming below.
     if (fileSize > maxFileSize + 1024 * 1024) {
       throw new BadRequestException(
-        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`,
+        `File size exceeds maximum limit of ${maxUploadLabel(ext)}.`,
       );
     }
 
@@ -334,7 +323,7 @@ export class MedicalDocumentService {
       receivedBytes += chunk.length;
       if (receivedBytes > maxFileSize) {
         fileStream.destroy(
-          new BadRequestException(`File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}.`),
+          new BadRequestException(`File size exceeds maximum limit of ${maxUploadLabel(ext)}.`),
         );
         return;
       }
@@ -977,11 +966,10 @@ export class MedicalDocumentService {
     }
 
     // Validate file size and ZIP limits
-    const isZip = ext === 'zip';
-    const maxFileSize = (isZip ? 500 : 50) * 1024 * 1024;
+    const maxFileSize = maxUploadBytes(ext);
     if (createDto.fileSize > maxFileSize) {
       throw new BadRequestException(
-        `File size exceeds maximum limit of ${isZip ? '500MB' : '50MB'}. Received: ${(createDto.fileSize / 1024 / 1024).toFixed(2)}MB`,
+        `File size exceeds maximum limit of ${maxUploadLabel(ext)}. Received: ${(createDto.fileSize / 1024 / 1024).toFixed(2)}MB`,
       );
     }
 
@@ -1282,6 +1270,9 @@ export class MedicalDocumentService {
       dicom: 'application/dicom',
       dcm: 'application/dicom',
       zip: 'application/zip',
+      stl: 'model/stl',
+      ply: 'application/ply',
+      obj: 'model/obj',
       tiff: 'image/tiff',
       tif: 'image/tiff',
     };

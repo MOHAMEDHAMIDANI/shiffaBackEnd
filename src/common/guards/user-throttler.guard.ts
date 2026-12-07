@@ -1,5 +1,8 @@
 import { Injectable, ExecutionContext } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerRequest } from '@nestjs/throttler';
+
+/** Same as ThrottlerModule.forRoot in app.module (60 requests / minute). */
+const DEFAULT_LIMIT = 60;
 
 import * as crypto from 'crypto';
 
@@ -30,6 +33,19 @@ export class UserThrottlerGuard extends ThrottlerGuard {
 
     // 3. Otherwise fall back to the real client IP address
     return `ip-${this.getClientIp(req)}`;
+  }
+
+  /**
+   * Reading pages (GET) gets 5x the default limit: reloading a screen a few
+   * times fires many reads and must not lock the user out. Writes keep the
+   * default, and handlers with their own stricter @Throttle keep theirs.
+   */
+  protected async handleRequest(requestProps: ThrottlerRequest): Promise<boolean> {
+    const { req } = this.getRequestResponse(requestProps.context);
+    if (req?.method === 'GET' && requestProps.limit === DEFAULT_LIMIT) {
+      return super.handleRequest({ ...requestProps, limit: DEFAULT_LIMIT * 5 });
+    }
+    return super.handleRequest(requestProps);
   }
 
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {

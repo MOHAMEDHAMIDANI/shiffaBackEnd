@@ -4,6 +4,7 @@ import { OnboardingService } from './onboarding.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { GetUserId } from 'src/common/decorators/user.decorator';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /** Onboarding v2: page tours + "Getting started" checklist (progress per user / portal / facility). */
 @ApiTags('Onboarding')
@@ -11,6 +12,7 @@ import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 @UseGuards(AuthGuard)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
 @Controller('onboarding')
+@AuthorizedInHandler('own onboarding state only (GetUserId)')
 export class OnboardingController {
   constructor(private readonly onboarding: OnboardingService) {}
 

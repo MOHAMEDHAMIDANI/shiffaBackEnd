@@ -17,6 +17,11 @@ export interface NotificationEvent {
   groupKey?: string;
   templateContext?: Record<string, any>;
   priority?: notification_priority;
+  /**
+   * Mass mailing (e.g. a blood request to many donors): emails go to the paced,
+   * low-priority `notification-bulk` queue so they never delay normal notifications.
+   */
+  bulk?: boolean;
 }
 
 // ==================== Domain Event Payloads ====================
@@ -310,6 +315,8 @@ export const NOTIFICATION_EVENTS = {
   ORDER_RECEIVED: 'order.received',
   ORDER_IN_PROGRESS: 'order.in_progress',
   ORDER_RESULT_READY: 'order.result_ready',
+  /** Clinic imaging without a report: the images are the result. */
+  ORDER_IMAGES_READY: 'order.images_ready',
   ORDER_CRITICAL_FINDING: 'order.critical_finding',
   CRITICAL_FINDING_ALERT: 'order.critical_finding_alert',
   ORDER_REJECTED: 'order.rejected',
@@ -467,6 +474,8 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
     notification_category.ORDER_IN_PROGRESS,
   [NOTIFICATION_EVENTS.ORDER_RESULT_READY]:
     notification_category.ORDER_RESULT_READY,
+  [NOTIFICATION_EVENTS.CRITICAL_FINDING_ALERT]: notification_category.ORDER_CRITICAL_FINDING,
+  [NOTIFICATION_EVENTS.ORDER_IMAGES_READY]: notification_category.ORDER_RESULT_READY,
   [NOTIFICATION_EVENTS.ORDER_CRITICAL_FINDING]:
     notification_category.ORDER_CRITICAL_FINDING,
   [NOTIFICATION_EVENTS.ORDER_REJECTED]: notification_category.ORDER_REJECTED,

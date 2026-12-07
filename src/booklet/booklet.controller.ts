@@ -8,6 +8,7 @@ import { Public } from 'src/common/decorators/public.decorator';
 import { ActingPatient, ActingPatientAware, ActingPatientContext } from 'src/patient/acting-patient';
 import { BookletActor, BookletService } from './booklet.service';
 import { BookletPdfService } from './booklet-pdf.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const uuid = new ParseUUIDPipe();
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -104,6 +105,7 @@ function sendPdf(res: Response, buf: Buffer, name: string) {
  */
 @Controller('booklet')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('BookletService: assertCanRead (canReadPatient) / doctorActor (canClinicalPatient), own booklet for my routes')
 export class BookletController {
   constructor(
     private readonly booklet: BookletService,

@@ -19,9 +19,11 @@ import { AuthGuard } from '../auth/auth.guard';
 import { MedicationCatalogService } from './medication_catalog.service';
 import { CreateMedicationCatalogDto } from './dto/create-medication_catalog.dto';
 import { UpdateMedicationCatalogDto } from './dto/update-medication_catalog.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('medication-catalog')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('shared reference catalog, clinic-private items via resolveClinicId (membership)')
 export class MedicationCatalogController {
   constructor(
     private readonly service: MedicationCatalogService,
@@ -80,15 +82,20 @@ export class MedicationCatalogController {
   }
 
   @Get('search')
-  search(
+  async search(
+    @Req() req: any,
     @Query('q') query: string,
     @Query('limit') limit?: number,
     @Query('clinicId') clinicId?: string,
   ) {
+    // A clinic's private medications only for its members (else the shared catalog only).
+    const verifiedClinicId = clinicId
+      ? await this.access.resolveClinicId(req.user?.sub, clinicId).catch(() => undefined)
+      : undefined;
     return this.service.search(
       query || '',
       limit ? Number(limit) : undefined,
-      clinicId,
+      verifiedClinicId,
     );
   }
 

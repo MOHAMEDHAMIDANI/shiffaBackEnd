@@ -277,7 +277,9 @@ export class LabReportService {
       recipientIds,
       title: complete ? 'Vos résultats d\'analyses sont prêts' : 'Une partie de vos résultats est prête',
       message: `${lab?.name ?? 'Le laboratoire'} · ${order.accessionNumber}${report.version > 1 ? ' (version corrigée)' : ''}`,
-      data: { orderId: order.id, patientId: order.patientId, route: '/User/LabResults' },
+      data: { orderId: order.id, patientId: order.patientId, link: `/User/LabResults?order=${order.id}` },
+      // One per report version: a corrected report is a new notification.
+      groupKey: `lis:${order.id}:${report.version}`,
       channels: [NotificationChannel.IN_APP, NotificationChannel.SMS],
     });
   }

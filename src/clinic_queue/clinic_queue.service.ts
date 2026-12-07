@@ -112,7 +112,7 @@ export class ClinicQueueService {
     const branch = await this.branchRepo.findOne({ where: { id: branchId } });
     if (!branch) throw new NotFoundException('Branch not found');
     if (!isSharedBranch(branch)) {
-      throw new BadRequestException('This branch uses one queue per doctor');
+      throw new BadRequestException({ code: 'QUEUE_PER_DOCTOR_BRANCH', message: 'This branch uses one queue per doctor' });
     }
     const day = date || algeriaNow().date;
     const initial = await this.initialStatusFor(branch, null, day);
@@ -241,7 +241,7 @@ export class ClinicQueueService {
     if (!branch) throw new NotFoundException('Branch not found');
     const owner = isSharedBranch(branch) ? null : doctorId || null;
     if (!owner && !isSharedBranch(branch)) {
-      throw new BadRequestException('Choose a doctor: this branch has one queue per doctor');
+      throw new BadRequestException({ code: 'QUEUE_CHOOSE_DOCTOR', message: 'Choose a doctor: this branch has one queue per doctor' });
     }
     const find = (date: string) =>
       owner
@@ -355,7 +355,7 @@ export class ClinicQueueService {
     }
     const session = await this.getOrOpenBranchSession(branchId, callerUserId);
     if (session.status !== queue_session_status.OPEN) {
-      throw new BadRequestException('Queue session is not open');
+      throw new BadRequestException({ code: 'QUEUE_NOT_OPEN', message: 'Queue session is not open' });
     }
     // Reception (not a doctor): call the next unassigned patient; the doctor
     // who starts the consultation takes him.
@@ -393,7 +393,7 @@ export class ClinicQueueService {
     const ticket = await this.getTicketOrFail(ticketId);
     // Once a doctor called or is seeing the patient, the ticket is his.
     if (ticket.status !== queue_ticket_status.WAITING) {
-      throw new BadRequestException('Only waiting tickets can be reassigned');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_NOT_WAITING', message: 'Only waiting tickets can be reassigned' });
     }
     await this.queueRepo.updateTicket(ticketId, { assignedDoctorId: doctorId } as any);
     await this.eventPublisher.publishQueue('queue:ticketAssigned', {
@@ -496,9 +496,7 @@ export class ClinicQueueService {
     }
 
     if (session.status === queue_session_status.CLOSED) {
-      throw new BadRequestException(
-        'Session for this date was already closed. Cannot reopen.',
-      );
+      throw new BadRequestException({ code: 'QUEUE_CLOSED_TODAY', message: 'Session for this date was already closed. Cannot reopen.' });
     }
 
     const settings = branch.branchQueueSettings;
@@ -524,7 +522,7 @@ export class ClinicQueueService {
   async pauseQueue(sessionId: string): Promise<QueueSessionEntity> {
     const session = await this.getSessionOrFail(sessionId);
     if (session.status !== queue_session_status.OPEN) {
-      throw new BadRequestException('Can only pause OPEN sessions');
+      throw new BadRequestException({ code: 'QUEUE_PAUSE_NOT_OPEN', message: 'Can only pause OPEN sessions' });
     }
     const updated = await this.queueRepo.updateSession(sessionId, {
       status: queue_session_status.PAUSED,
@@ -539,7 +537,7 @@ export class ClinicQueueService {
   async resumeQueue(sessionId: string): Promise<QueueSessionEntity> {
     const session = await this.getSessionOrFail(sessionId);
     if (session.status !== queue_session_status.PAUSED) {
-      throw new BadRequestException('Can only resume PAUSED sessions');
+      throw new BadRequestException({ code: 'QUEUE_RESUME_NOT_PAUSED', message: 'Can only resume PAUSED sessions' });
     }
     const updated = await this.queueRepo.updateSession(sessionId, {
       status: queue_session_status.OPEN,
@@ -554,7 +552,7 @@ export class ClinicQueueService {
   async closeQueue(sessionId: string): Promise<QueueSessionEntity> {
     const session = await this.getSessionOrFail(sessionId);
     if (session.status === queue_session_status.CLOSED) {
-      throw new BadRequestException('Session is already closed');
+      throw new BadRequestException({ code: 'QUEUE_ALREADY_CLOSED', message: 'Session is already closed' });
     }
     const updated = await this.queueRepo.updateSession(sessionId, {
       status: queue_session_status.CLOSED,
@@ -657,7 +655,7 @@ export class ClinicQueueService {
       } else {
         const branch = await this.branchRepo.findOne({ where: { id: dto.branchId } });
         if (!branch) throw new NotFoundException('Branch not found');
-        if (!isSharedBranch(branch)) throw new BadRequestException('This branch uses one queue per doctor');
+        if (!isSharedBranch(branch)) throw new BadRequestException({ code: 'QUEUE_PER_DOCTOR_BRANCH', message: 'This branch uses one queue per doctor' });
         session = await this.sessionForNewTicket(branch, null);
       }
     } else if (dto.doctorId && dto.branchId) {
@@ -698,7 +696,7 @@ export class ClinicQueueService {
       const waitingCount = (await this.queueRepo.getWaitingTickets(session.id))
         .length;
       if (waitingCount >= branch.branchQueueSettings.maxQueueSize) {
-        throw new BadRequestException('Queue is full');
+        throw new BadRequestException({ code: 'QUEUE_FULL', message: 'Queue is full' });
       }
     }
 
@@ -757,9 +755,7 @@ export class ClinicQueueService {
         patientId: dto.patientId,
       });
       if (hasActive) {
-        throw new ConflictException(
-          'You already have an active ticket with this doctor today.',
-        );
+        throw new ConflictException({ code: 'QUEUE_ALREADY_HAS_TICKET', message: 'You already have an active ticket with this doctor today.' });
       }
     }
 
@@ -775,9 +771,7 @@ export class ClinicQueueService {
         (t) => t.patientPhone === dto.patientPhone,
       );
       if (hasPhoneConflict) {
-        throw new ConflictException(
-          'A ticket with this phone number already exists for this doctor today.',
-        );
+        throw new ConflictException({ code: 'QUEUE_PHONE_HAS_TICKET', message: 'A ticket with this phone number already exists for this doctor today.' });
       }
     }
 
@@ -828,9 +822,7 @@ export class ClinicQueueService {
         error.message?.includes('uq_active_ticket_per_user_session') ||
         error.message?.includes('uq_active_ticket_per_patient_session')
       ) {
-        throw new ConflictException(
-          'You already have an active ticket with this doctor today.',
-        );
+        throw new ConflictException({ code: 'QUEUE_ALREADY_HAS_TICKET', message: 'You already have an active ticket with this doctor today.' });
       }
       throw error;
     }
@@ -889,9 +881,7 @@ export class ClinicQueueService {
         branch?.branchQueueSettings &&
         branch.branchQueueSettings.onlineJoinEnabled === false
       ) {
-        throw new BadRequestException(
-          'Online queue join is not enabled for this branch',
-        );
+        throw new BadRequestException({ code: 'QUEUE_ONLINE_DISABLED', message: 'Online queue join is not enabled for this branch' });
       }
     }
 
@@ -956,14 +946,14 @@ export class ClinicQueueService {
   ): Promise<QueueTicketEntity | null> {
     const session = await this.getSessionOrFail(sessionId);
     if (session.status !== queue_session_status.OPEN) {
-      throw new BadRequestException('Queue session is not open');
+      throw new BadRequestException({ code: 'QUEUE_NOT_OPEN', message: 'Queue session is not open' });
     }
 
     let nextTicket = await this.queueRepo.findNextInQueue(sessionId);
     if (ticketId) {
       const picked = await this.queueRepo.getTicket(ticketId);
       if (!picked || picked.queueSessionId !== sessionId || picked.status !== queue_ticket_status.WAITING) {
-        throw new BadRequestException('Ticket is not waiting in this queue');
+        throw new BadRequestException({ code: 'QUEUE_TICKET_NOT_WAITING', message: 'Ticket is not waiting in this queue' });
       }
       nextTicket = picked;
     }
@@ -1067,7 +1057,7 @@ export class ClinicQueueService {
   async startService(ticketId: string, callerUserId?: string): Promise<QueueTicketEntity> {
     let ticket = await this.getTicketOrFail(ticketId);
     if (![queue_ticket_status.CALLED, queue_ticket_status.WAITING].includes(ticket.status)) {
-      throw new BadRequestException('Can only start service on waiting or called tickets');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_CANT_START', message: 'Can only start service on waiting or called tickets' });
     }
     // Make sure the consultation can open on a real patient record.
     if (!ticket.patientId) {
@@ -1120,7 +1110,7 @@ export class ClinicQueueService {
   async completeService(ticketId: string): Promise<QueueTicketEntity> {
     const ticket = await this.getTicketOrFail(ticketId);
     if (ticket.status !== queue_ticket_status.IN_PROGRESS) {
-      throw new BadRequestException('Can only complete IN_PROGRESS tickets');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_CANT_COMPLETE', message: 'Can only complete IN_PROGRESS tickets' });
     }
 
     const now = new Date();
@@ -1172,9 +1162,7 @@ export class ClinicQueueService {
       ticket.status !== queue_ticket_status.CALLED &&
       ticket.status !== queue_ticket_status.WAITING
     ) {
-      throw new BadRequestException(
-        'Can only mark CALLED or WAITING tickets as NO_SHOW',
-      );
+      throw new BadRequestException({ code: 'QUEUE_TICKET_CANT_NOSHOW', message: 'Can only mark CALLED or WAITING tickets as NO_SHOW' });
     }
 
     const updated = await this.queueRepo.updateTicket(ticketId, {
@@ -1204,7 +1192,7 @@ export class ClinicQueueService {
       ticket.status !== queue_ticket_status.WAITING &&
       ticket.status !== queue_ticket_status.CALLED
     ) {
-      throw new BadRequestException('Can only skip WAITING or CALLED tickets');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_CANT_SKIP', message: 'Can only skip WAITING or CALLED tickets' });
     }
 
     const updated = await this.queueRepo.updateTicket(ticketId, {
@@ -1238,9 +1226,7 @@ export class ClinicQueueService {
       ticket.status !== queue_ticket_status.CALLED &&
       ticket.status !== queue_ticket_status.IN_PROGRESS
     ) {
-      throw new BadRequestException(
-        'Can only put WAITING, CALLED, or IN_PROGRESS tickets on hold',
-      );
+      throw new BadRequestException({ code: 'QUEUE_TICKET_CANT_HOLD', message: 'Can only put WAITING, CALLED, or IN_PROGRESS tickets on hold' });
     }
 
     const updated = await this.queueRepo.updateTicket(ticketId, {
@@ -1263,7 +1249,7 @@ export class ClinicQueueService {
   async resumeFromHold(ticketId: string): Promise<QueueTicketEntity> {
     const ticket = await this.getTicketOrFail(ticketId);
     if (ticket.status !== queue_ticket_status.ON_HOLD) {
-      throw new BadRequestException('Ticket is not ON_HOLD');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_NOT_ON_HOLD', message: 'Ticket is not ON_HOLD' });
     }
 
     const session = await this.queueRepo.getSession(ticket.queueSessionId);
@@ -1351,7 +1337,7 @@ export class ClinicQueueService {
       ticket.status === queue_ticket_status.COMPLETED ||
       ticket.status === queue_ticket_status.CANCELLED
     ) {
-      throw new BadRequestException('Ticket is already completed or cancelled');
+      throw new BadRequestException({ code: 'QUEUE_TICKET_FINISHED', message: 'Ticket is already completed or cancelled' });
     }
 
     const updated = await this.queueRepo.updateTicket(ticketId, {
@@ -1394,7 +1380,7 @@ export class ClinicQueueService {
     const targetSession = await this.getSessionOrFail(dto.targetQueueSessionId);
 
     if (targetSession.status === queue_session_status.CLOSED) {
-      throw new BadRequestException('Target queue session is closed');
+      throw new BadRequestException({ code: 'QUEUE_TARGET_CLOSED', message: 'Target queue session is closed' });
     }
 
     const ticketNumber = await this.queueRepo.getNextTicketNumber(

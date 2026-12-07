@@ -42,7 +42,7 @@ export class NotificationTemplateService {
   private interpolate(text: string, context: Record<string, any>): string {
     return text.replace(/\{\{(\w+)\}\}/g, (match, key) => {
       const value = context[key];
-      if (value === undefined || value === null) return match;
+      if (value === undefined || value === null) return ''; // never show a raw {{placeholder}} to a user
       return String(value);
     });
   }

@@ -27,6 +27,25 @@ function isEmpty(v: unknown) {
   return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 }
 
+/**
+ * Optional 3D position of a spot or mark placed on a 3D model (millimetres in the
+ * model's frame) and the surface normal there. Kept only when well formed; the 2D
+ * x / y stay the reference (PDFs and 2D views use them).
+ */
+function vec3(raw: unknown, limit: number, digits: number): [number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 3) return undefined;
+  const v = raw.map(Number);
+  if (v.some((n) => !Number.isFinite(n) || Math.abs(n) > limit)) return undefined;
+  const k = 10 ** digits;
+  return v.map((n) => Math.round(n * k) / k) as [number, number, number];
+}
+function with3d<T extends object>(out: T, src: any): T {
+  const p3 = vec3(src?.p3, 5000, 1);
+  if (!p3) return out;
+  const n3 = vec3(src?.n3, 1.01, 3);
+  return { ...out, p3, ...(n3 ? { n3 } : {}) };
+}
+
 /** Validate / coerce one scalar against a field shape. Returns [value, error]. */
 function scalar(f: { type: string } & Record<string, any>, raw: unknown): [any, string | null] {
   switch (f.type) {
@@ -66,19 +85,19 @@ function scalar(f: { type: string } & Record<string, any>, raw: unknown): [any, 
       const x = Number(p?.x), y = Number(p?.y);
       if (!p || typeof p !== 'object' || !views.includes(String(p.view))) return [null, 'is not a valid spot'];
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) return [null, 'is not a valid spot'];
-      return [{ view: String(p.view), x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, null];
+      return [with3d({ view: String(p.view), x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, p), null];
     }
     case 'marks': {
       if (!Array.isArray(raw)) return [null, 'must be a list'];
       if (raw.length > MARKS_MAX) return [null, `at most ${MARKS_MAX} marks`];
-      const out: Array<{ side: string; x: number; y: number; note: string }> = [];
+      const out: Array<{ side: string; x: number; y: number; note: string; p3?: number[]; n3?: number[] }> = [];
       for (const m of raw as any[]) {
         const x = Number(m?.x), y = Number(m?.y);
         const note = typeof m?.note === 'string' ? m.note.trim() : '';
         if (!['right', 'left'].includes(m?.side)) return [null, 'has a mark without a side'];
         if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) return [null, 'has a mark off the picture'];
         if (note.length > MARK_NOTE_MAX) return [null, 'has a note that is too long'];
-        out.push({ side: m.side, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, note });
+        out.push(with3d({ side: m.side, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, note }, m));
       }
       return [out, null];
     }

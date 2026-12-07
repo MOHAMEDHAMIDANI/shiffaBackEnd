@@ -29,21 +29,21 @@ export class RxRequestNotifier {
 
   async toPatient(event: RxJourneyEvent, req: RxRequestEntity, context: Record<string, unknown> = {}) {
     const [pharmacy] = await this.dataSource.query(`SELECT name FROM clinic WHERE id = $1`, [req.clinicId]);
-    this.emit(event, [req.userId], req, { pharmacyName: pharmacy?.name ?? '', number: req.number, ...context }, 'User-MyPharmacyOrders');
+    this.emit(event, [req.userId], req, { pharmacyName: pharmacy?.name ?? '', number: req.number, ...context }, `/User/MyPharmacyOrders?request=${req.id}`);
   }
 
   async toPharmacy(event: RxJourneyEvent, req: RxRequestEntity, context: Record<string, unknown> = {}) {
     const recipients = await pharmacyStaffRecipients(this.dataSource, req.clinicId);
-    if (recipients.length) this.emit(event, recipients, req, { number: req.number, ...context }, 'Pharmacy-Dispensing');
+    if (recipients.length) this.emit(event, recipients, req, { number: req.number, ...context }, '/Pharmacy/Dispensing?tab=requests');
   }
 
-  private emit(event: RxJourneyEvent, recipientIds: string[], req: RxRequestEntity, context: Record<string, unknown>, route: string) {
+  private emit(event: RxJourneyEvent, recipientIds: string[], req: RxRequestEntity, context: Record<string, unknown>, link: string) {
     this.eventEmitter.emit(event, {
       eventName: event,
       recipientIds,
       channels: [NotificationChannel.IN_APP],
       context,
-      data: { requestId: req.id, prescriptionId: req.prescriptionId, status: req.status, route },
+      data: { requestId: req.id, prescriptionId: req.prescriptionId, status: req.status, link },
     });
   }
 }

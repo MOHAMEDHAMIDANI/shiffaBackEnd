@@ -1,4 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { HospitalModule } from 'src/hospital/hospital.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
@@ -11,6 +12,7 @@ import { InpatientController } from './inpatient.controller';
     TypeOrmModule.forFeature([InpatientAdmissionEntity]),
     JwtModule,
     forwardRef(() => HospitalModule),
+    PatientResolverModule,
   ],
   controllers: [InpatientController],
   providers: [InpatientService],

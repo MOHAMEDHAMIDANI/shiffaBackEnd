@@ -492,7 +492,14 @@ export class AppointmentRepository {
       query.andWhere('apt.clinicId = :clinicId', { clinicId });
     }
     if (branchId) {
-      query.andWhere('day.branchId = :branchId', { branchId });
+      // also those moved out of a closed branch of the same facility (rebooked from here)
+      query.andWhere(
+        `(day.branchId = :branchId OR day.branchId IN (
+           SELECT cb.id FROM clinic_branch cb
+            WHERE cb.closed_at IS NOT NULL
+              AND cb.clinic_id = (SELECT clinic_id FROM clinic_branch WHERE id = :branchId)))`,
+        { branchId },
+      );
     }
 
     return query
@@ -519,7 +526,14 @@ export class AppointmentRepository {
       query.andWhere('apt.clinicId = :clinicId', { clinicId });
     }
     if (branchId) {
-      query.andWhere('day.branchId = :branchId', { branchId });
+      // also those moved out of a closed branch of the same facility (rebooked from here)
+      query.andWhere(
+        `(day.branchId = :branchId OR day.branchId IN (
+           SELECT cb.id FROM clinic_branch cb
+            WHERE cb.closed_at IS NOT NULL
+              AND cb.clinic_id = (SELECT clinic_id FROM clinic_branch WHERE id = :branchId)))`,
+        { branchId },
+      );
     }
 
     return query.getCount();

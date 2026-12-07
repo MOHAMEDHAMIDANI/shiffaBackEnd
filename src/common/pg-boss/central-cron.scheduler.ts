@@ -66,6 +66,8 @@ export class CentralCronScheduler implements OnApplicationBootstrap {
       { name: 'cron-pharmacy-credit-reminders', cron: '0 10 * * *' }, // 10 AM daily — SMS reminders for customer credit (when enabled)
       { name: 'cron-booklet-daily', cron: '0 9 * * *' }, // 9 AM daily — carnet de santé: vaccines / screenings due
       { name: 'cron-programs-daily', cron: '30 9 * * *' }, // 9:30 AM daily — guided health programs: steps due
+      { name: 'cron-agenda-past-cleanup', cron: '30 3 * * *' }, // 3:30 AM daily — drop past slots nobody booked
+      { name: 'cron-schedule-reset-sweep', cron: '*/5 * * * *' }, // every 5 min — rebuild agendas still flagged after an hours change
       { name: 'cron-lab-critical-escalation', cron: '*/10 * * * *' }, // every 10 min — unacknowledged critical lab values
     ];
 

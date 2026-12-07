@@ -12,6 +12,10 @@ import type { ComputeContext, EpisodeKindDef, RecordTypeDef } from './record-typ
 import { effectiveLmp } from './record-types/gynecology';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Field types drawn as 3D charts, whose pictures are kept for the PDF. */
+const CHART_FIELD_TYPES = ['mapPoint', 'joints', 'marks'];
+const CHART_IMAGE = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
+const CHART_IMAGE_MAX = 1_400_000; // characters of base64 ≈ 1 MB
 const today = () => new Date().toISOString().slice(0, 10);
 
 export interface SpecialtyActor {
@@ -184,6 +188,22 @@ export class SpecialtyRecordService {
    * report PDF: one block per record (title, label/value rows, flags), with
    * the banner of the follow-up it belongs to (e.g. "24+3 SA · terme …").
    */
+  /**
+   * Pictures of the 3D charts: one image per chart field that has a value
+   * (body spot, joints, eye / ear marks), JPEG or PNG, ~1 MB at most each.
+   * Anything else is dropped (not an error: the PDF then draws the 2D chart).
+   */
+  checkChartImages(def: RecordTypeDef, data: Record<string, any>, raw: unknown): Record<string, string> | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out: Record<string, string> = {};
+    for (const f of def.fields) {
+      if (!CHART_FIELD_TYPES.includes(f.type) || data[f.key] == null) continue;
+      const v = (raw as Record<string, unknown>)[f.key];
+      if (typeof v === 'string' && v.length <= CHART_IMAGE_MAX && CHART_IMAGE.test(v)) out[f.key] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   /** Attached documents must exist and belong to this patient (and the type must accept them). */
   private async checkAttachments(patientId: string, def: RecordTypeDef | undefined, ids?: string[]): Promise<string[]> {
     const list = [...new Set(ids ?? [])];
@@ -263,7 +283,14 @@ export class SpecialtyRecordService {
       def,
       values: { ...view.data, ...view.computed },
       attachments: row.attachments ?? [],
+      chartImages: await this.chartImagesOf(row.id),
     };
+  }
+
+  /** The record's 3D chart pictures (left out of every other read: they are heavy). */
+  private async chartImagesOf(id: string): Promise<Record<string, string>> {
+    const r = await this.records.findOne({ where: { id }, select: { id: true, chartImages: true } });
+    return r?.chartImages ?? {};
   }
 
   // ─── Records ───────────────────────────────────────────────────────────────
@@ -304,7 +331,7 @@ export class SpecialtyRecordService {
   async createRecord(
     patientId: string,
     actor: SpecialtyActor,
-    dto: { recordType: string; data: any; recordedOn?: string; episodeId?: string; visitId?: string; attachments?: string[] },
+    dto: { recordType: string; data: any; recordedOn?: string; episodeId?: string; visitId?: string; attachments?: string[]; chartImages?: Record<string, string> },
   ) {
     const def = this.recordDef(dto.recordType);
     this.assertModule(actor, def.module);
@@ -332,6 +359,7 @@ export class SpecialtyRecordService {
         recordedOn,
         data,
         attachments: await this.checkAttachments(patientId, def, dto.attachments),
+        chartImages: this.checkChartImages(def, data, dto.chartImages),
         facilityId: actor.facilityId,
         doctorId: actor.doctorId,
         recordedByUserId: actor.userId,
@@ -345,14 +373,20 @@ export class SpecialtyRecordService {
     return this.recordView(row, await this.patientCtx(patientId), episode);
   }
 
-  async updateRecord(patientId: string, id: string, actor: SpecialtyActor, dto: { data?: any; recordedOn?: string; attachments?: string[] }) {
+  async updateRecord(patientId: string, id: string, actor: SpecialtyActor, dto: { data?: any; recordedOn?: string; attachments?: string[]; chartImages?: Record<string, string> }) {
     const row = await this.records.findOne({ where: { id, patientId, deletedAt: IsNull() } });
     if (!row) throw new NotFoundException('Record not found');
     const def = this.recordDef(row.recordType);
     this.assertModule(actor, def.module);
     if (def.confidential && row.recordedByUserId !== actor.userId) throw new ForbiddenException('Only the author can change these notes');
     await this.assertVisitOpen(patientId, row.visitId);
-    if (dto.data !== undefined) row.data = this.assertValid(def.fields, dto.data);
+    if (dto.data !== undefined) {
+      row.data = this.assertValid(def.fields, dto.data);
+      // pictures belong to the values they were taken from: new values without new pictures → none (the PDF draws 2D)
+      row.chartImages = this.checkChartImages(def, row.data, dto.chartImages);
+    } else if (dto.chartImages !== undefined) {
+      row.chartImages = this.checkChartImages(def, row.data, dto.chartImages);
+    }
     if (dto.recordedOn && DAY.test(dto.recordedOn)) row.recordedOn = dto.recordedOn;
     if (dto.attachments) row.attachments = await this.checkAttachments(patientId, getRecordType(row.recordType), dto.attachments);
     const saved = await this.records.save(row);

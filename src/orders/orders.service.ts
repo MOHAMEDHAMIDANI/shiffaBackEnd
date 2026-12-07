@@ -1388,6 +1388,76 @@ export class OrdersService implements OnModuleInit {
     return saved;
   }
 
+  /**
+   * Clinic / hospital imaging (no radiologist report): the images are the result.
+   * Closes the exam and tells the ordering doctor the images are there. Radiology
+   * centers still complete an exam by signing its report (finalizeResult).
+   */
+  async deliverImagesWithoutReport(orderId: string, userId: string): Promise<AncillaryOrderEntity> {
+    const order = await this.orderRepo.findOne({ where: { id: orderId } });
+    if (!order || order.type !== ancillary_order_type.RADIOLOGY) {
+      throw new NotFoundException('Imaging exam not found');
+    }
+    const facilityId = order.destinationClinicId || order.clinicId;
+    const [facility] = facilityId
+      ? await this.orderRepo.query(
+          // the facility itself, or the clinic a branch belongs to
+          `SELECT facility_type AS type FROM clinic WHERE id = $1
+           UNION ALL
+           SELECT c.facility_type FROM clinic_branch b JOIN clinic c ON c.id = b.clinic_id WHERE b.id = $1
+           LIMIT 1`,
+          [facilityId],
+        )
+      : [];
+    if (String(facility?.type ?? '').toUpperCase() === 'RADIOLOGY') {
+      throw new BadRequestException({
+        code: 'REPORT_REQUIRED',
+        message: 'A radiology center completes an exam by signing its report.',
+      });
+    }
+    if (
+      ![
+        ancillary_order_status.RECEIVED,
+        ancillary_order_status.IN_PROGRESS,
+        ancillary_order_status.RESULT_READY,
+      ].includes(order.status)
+    ) {
+      throw new BadRequestException({ code: 'ORDER_NOT_IN_PROGRESS', message: `Cannot send images from status ${order.status}` });
+    }
+    const [images] = await this.orderRepo.query(
+      `SELECT 1 FROM radiology_result r
+        WHERE r.order_id = $1 AND r.parent_result_id IS NULL
+          AND (r.result_document_id IS NOT NULL OR r.dicom_study_instance_uid IS NOT NULL)
+       UNION ALL
+       SELECT 1 FROM imaging_study s WHERE s.order_id = $1 AND s.document_id IS NOT NULL
+       LIMIT 1`,
+      [orderId],
+    );
+    if (!images) {
+      throw new BadRequestException({ code: 'NO_IMAGES', message: 'Add the images before sending them to the doctor.' });
+    }
+
+    await this.orderRepo.update(orderId, { status: ancillary_order_status.COMPLETED });
+    await this.syncMwlWithStatus(orderId, ancillary_order_status.COMPLETED);
+    this.logger.log(`Imaging ${order.accessionNumber}: images sent to the doctor without a report by ${userId}`);
+
+    if (order.requesterId) {
+      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_IMAGES_READY, {
+        eventName: NOTIFICATION_EVENTS.ORDER_IMAGES_READY,
+        orderId: order.id,
+        accessionNumber: order.accessionNumber,
+        orderType: order.type,
+        patientId: order.patientId,
+        requesterId: order.requesterId,
+        recipientIds: [order.requesterId],
+        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        context: { accessionNumber: order.accessionNumber },
+        data: { orderId: order.id, orderType: order.type },
+      });
+    }
+    return this.findOrderById(orderId);
+  }
+
   async createAddendum(
     originalResultId: string,
     radiologistId: string,

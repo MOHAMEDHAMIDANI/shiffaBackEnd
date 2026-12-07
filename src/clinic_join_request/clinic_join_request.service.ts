@@ -308,14 +308,17 @@ export class ClinicJoinRequestService {
 
       // Create doctor-branch associations
       for (const branchId of request.branchIds) {
-        // Check if association already exists
+        // Check if association already exists (active or not: an old inactive link
+        // is reactivated, a new row would break the doctor+branch unique key)
         const existingAssociation =
-          await this.doctorBranchAssociationRepository.findByDoctorAndBranch(
+          await this.doctorBranchAssociationRepository.findAnyByDoctorAndBranch(
             doctor.id,
             branchId,
           );
 
-        if (!existingAssociation) {
+        if (existingAssociation && existingAssociation.isActive === false) {
+          await this.doctorBranchAssociationRepository.ensureActiveLink(doctor.id, branchId);
+        } else if (!existingAssociation) {
           await this.doctorBranchAssociationRepository.create({
             doctorId: doctor.id,
             branchId,

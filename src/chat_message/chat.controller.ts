@@ -22,6 +22,7 @@ import { MessageService } from './message.service';
 import { ConversationService } from './conversation.service';
 import { StorageService } from 'src/storage/storage.service';
 import { CHAT_UPLOAD_OPTIONS } from './chat-upload.options';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 function me(req: any): string {
   const id = req?.user?.sub;
@@ -37,6 +38,7 @@ const MIME_BY_EXT: Record<string, string> = {
 
 @Controller('chat')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('conversation membership (MessageService / isMember), legacy flat keys are unguessable')
 export class ChatController {
   constructor(
     private readonly messageService: MessageService,

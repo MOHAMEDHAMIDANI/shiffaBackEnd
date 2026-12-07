@@ -11,6 +11,7 @@ import {
   Delete,
   Param,
   Query,
+  ParseUUIDPipe,
   ParseIntPipe,
   HttpStatus,
   Logger,
@@ -35,8 +36,11 @@ import { AppointmentAvailabilityService } from './services/appointment-availabil
 import { CreateRecurringPatternDto } from './dto/create-recurring_pattern.dto';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
+import { BookMergeService, parseBookMode } from './services/book-merge.service';
 
 @Controller('appointment')
+@AuthorizedInHandler('AppointmentService: isMyAppointment / own recurring series / facility of the appointment, others via @Scope')
 export class AppointmentController {
   private readonly logger = new Logger(AppointmentController.name);
 
@@ -45,7 +49,31 @@ export class AppointmentController {
     private readonly calendarService: CalenderService,
     private readonly appointmentAvailabilityService: AppointmentAvailabilityService,
     private readonly dataSource: DataSource,
+    private readonly bookMerge: BookMergeService,
   ) {}
+
+  // ==========================================
+  // ONE BOOK PER BRANCH (shared ↔ per doctor)
+  // ==========================================
+
+  /** Upcoming bookings that are not in the book of `mode` (default: the branch's own), with doctor suggestions. */
+  @Get('branch/:branchId/book')
+  @UseGuards(AuthGuard)
+  @Scope({ kind: 'clinic', key: 'branchId', level: 'manage' })
+  bookPreview(@Param('branchId', new ParseUUIDPipe()) branchId: string, @Query('mode') mode?: string) {
+    return this.bookMerge.preview(branchId, mode ? parseBookMode(mode) : undefined);
+  }
+
+  /** Switches the branch to `mode` (if needed) and moves those bookings into its book. */
+  @Post('branch/:branchId/book')
+  @UseGuards(AuthGuard)
+  @Scope({ kind: 'clinic', key: 'branchId', level: 'manage' })
+  bookApply(
+    @Param('branchId', new ParseUUIDPipe()) branchId: string,
+    @Body() body: { mode?: string; doctors?: Record<string, string | null> },
+  ) {
+    return this.bookMerge.apply(branchId, parseBookMode(body?.mode), body?.doctors ?? {});
+  }
 
   // ==========================================
   // APPOINTMENT MANAGEMENT
@@ -422,6 +450,8 @@ export class AppointmentController {
   // ==========================================
 
   @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
+  // Read-only agenda view, kept open all day by staff (several tabs, live refresh)
+  @Throttle({ default: { limit: 300, ttl: 60000 } })
   @Get('calendar/month')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -445,6 +475,8 @@ export class AppointmentController {
   }
 
   @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
+  // Read-only agenda view, kept open all day by staff (several tabs, live refresh)
+  @Throttle({ default: { limit: 300, ttl: 60000 } })
   @Get('calendar/week')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
@@ -466,6 +498,8 @@ export class AppointmentController {
   }
 
   @Scope({ kind: 'clinic', in: 'query', key: 'clinicId', optional: true }, { kind: 'clinic', in: 'query', key: 'branchId', optional: true }, { kind: 'doctor', in: 'query', key: 'doctorId', level: 'access', optional: true })
+  // Read-only agenda view, kept open all day by staff (several tabs, live refresh)
+  @Throttle({ default: { limit: 300, ttl: 60000 } })
   @Get('calendar/day')
   @UseGuards(AuthGuard)
   @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)

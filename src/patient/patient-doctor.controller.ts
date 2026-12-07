@@ -20,6 +20,7 @@ import {
   UpdatePatientDoctorDto,
 } from './dto/patient-doctor.dto';
 import { PatientAccessService } from './patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * Patient ↔ doctor junction. Every route is access-checked:
@@ -27,6 +28,7 @@ import { PatientAccessService } from './patient-access.service';
  * (or being the doctor of the relation).
  */
 @Controller('patient-doctors')
+@AuthorizedInHandler('canClinicalPatient / canReadPatient / canAccessDoctorPatients / assertCanWrite')
 export class PatientDoctorController {
   constructor(
     private readonly service: PatientDoctorService,

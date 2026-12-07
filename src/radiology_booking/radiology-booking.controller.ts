@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { RequireFeature } from 'src/common/decorators/require-feature.decorator';
+import { FacilityScoped } from 'src/common/decorators/facility-scoped.decorator';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { radiology_modality } from 'src/common/enum/all.enum';
 import { Public } from 'src/common/decorators/public.decorator';
@@ -34,6 +35,7 @@ const MODALITIES: string[] = Object.values(radiology_modality);
 // ═════════════════════════════════════════════════════════════════════════════
 @Controller('radiology/:clinicId')
 @UseGuards(AuthGuard)
+@FacilityScoped() // member() / can() / canQueue() against :clinicId in every handler
 export class RadiologyDepartmentController {
   constructor(
     private readonly svc: RadiologyBookingService,

@@ -30,6 +30,9 @@ interface DeliveryJobData {
   phoneNumber?: string;
 }
 
+/** Pause after each bulk email (≈2 per second). */
+const BULK_EMAIL_PAUSE_MS = 500;
+
 @Injectable()
 export class NotificationDeliveryWorker implements OnModuleInit {
   private readonly logger = new Logger(NotificationDeliveryWorker.name);
@@ -58,6 +61,15 @@ export class NotificationDeliveryWorker implements OnModuleInit {
         await this.process(job);
       }
     });
+
+    // Mass mailings: one at a time, paced (≈2 emails/s) to stay under the mail
+    // provider's rate limit. Runs beside the main queue, never in front of it.
+    await this.boss.work('notification-bulk', { batchSize: 1, pollingIntervalSeconds: 5 }, async (jobs: any[]) => {
+      for (const job of jobs) {
+        await this.process(job);
+        await new Promise((resolve) => setTimeout(resolve, BULK_EMAIL_PAUSE_MS));
+      }
+    });
   }
 
   private async process(job: {
@@ -82,6 +94,7 @@ export class NotificationDeliveryWorker implements OnModuleInit {
       title: job.data.title,
       message: job.data.message,
       category: job.data.category as any,
+      type: job.data.type,
       data: job.data.data,
       email: job.data.email,
       phoneNumber: job.data.phoneNumber,

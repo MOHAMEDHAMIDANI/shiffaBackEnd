@@ -17,6 +17,7 @@ import {
   DoctorSignatureAssetsService,
   SignatureAssetKind,
 } from './doctor-signature-assets.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * The logged-in doctor's own signature / stamp images. No role guard: the
@@ -25,6 +26,7 @@ import {
  */
 @Controller('doctor/me/signature-assets')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('own signature assets only (req.user.sub)')
 export class DoctorSignatureAssetsController {
   constructor(private readonly assets: DoctorSignatureAssetsService) {}
 

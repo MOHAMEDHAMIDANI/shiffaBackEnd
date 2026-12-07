@@ -42,6 +42,7 @@ import { ShareDocumentsDto, RespondRequestDto } from './dto/share-documents.dto'
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 import { NotificationChannel, role_type, uploader_type } from 'src/common/enum/all.enum';
 
 /**
@@ -53,6 +54,7 @@ import { NotificationChannel, role_type, uploader_type } from 'src/common/enum/a
  */
 @Controller('permissions')
 @UseGuards(AuthGuard, RolesGuard)
+@AuthorizedInHandler('assertSelfOrAdmin, assertControlsDocuments, assertCanManagePermission (admin routes also @Roles)')
 export class DocumentPermissionController {
   constructor(
     private readonly permissionService: DocumentPermissionService,
@@ -136,7 +138,7 @@ export class DocumentPermissionController {
     const recipients = patientUserId ? [patientUserId] : await this.custodianManagers(docs);
     await this.notifyRecipients('document.access_requested', recipients,
       { requesterName: await this.callerName(c), count: body.documentIds.length },
-      { requestId: request.id, url: '/User/accessRequests' });
+      { requestId: request.id, url: `/User/accessRequests?request=${request.id}` });
 
     const [presented] = await this.presenter.presentRequests([request]);
     return presented;
@@ -207,6 +209,7 @@ export class DocumentPermissionController {
   }
 
   @Get('requests/pending')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getPendingRequests(@Req() req: Request) {
     this.assertAdmin(req);
     return this.presenter.presentRequests(await this.permissionService.getPendingRequests());
@@ -349,7 +352,7 @@ export class DocumentPermissionController {
     if (recipient && recipient !== c.sub) {
       await this.notifyRecipients('document.emergency_access', [recipient],
         { accessorName: await this.callerName(c), count: body.documentIds.length },
-        { documentId: body.documentIds[0], url: '/User/accessRequests' });
+        { documentId: body.documentIds[0], url: '/User/accessRequests?tab=emergency' });
       await this.emergencyRepo.markPatientNotified?.(result.access.id).catch?.(() => undefined);
     }
     return result;
@@ -371,12 +374,14 @@ export class DocumentPermissionController {
   }
 
   @Get('emergency-access/pending-review')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getEmergencyPendingReviews(@Req() req: Request) {
     this.assertAdmin(req);
     return this.presenter.presentEmergency(await this.emergencyAccessService.getPendingReviews());
   }
 
   @Post('emergency-access/:id/review')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async reviewEmergencyAccess(
     @Req() req: Request,
     @Param('id') accessId: string,
@@ -395,36 +400,42 @@ export class DocumentPermissionController {
   // ── Security / compliance (platform admins) ──────────────────────
 
   @Get('security/events')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getSecurityEvents(@Req() req: Request) {
     this.assertAdmin(req);
     return this.securityMonitoringService.getSecurityEvents({});
   }
 
   @Get('security/events/:id')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getSecurityEvent(@Req() req: Request, @Param('id') eventId: string) {
     this.assertAdmin(req);
     return this.securityMonitoringService.getSecurityEventById(eventId);
   }
 
   @Get('security/user/:userId/risk-score')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getUserRiskScore(@Req() req: Request, @Param('userId') userId: string) {
     this.assertAdmin(req);
     return { userId, riskScore: await this.securityMonitoringService.calculateUserRiskScore(userId) };
   }
 
   @Post('compliance/reports/generate')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async generateComplianceReport(@Req() req: Request, @Body() body: ComplianceReportDto) {
     this.assertAdmin(req);
     return this.complianceService.generateComplianceReport(body);
   }
 
   @Get('compliance/reports')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async listComplianceReports(@Req() req: Request) {
     this.assertAdmin(req);
     return this.complianceService.listReports();
   }
 
   @Get('compliance/reports/:id')
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
   async getComplianceReport(@Req() req: Request, @Param('id') reportId: string) {
     this.assertAdmin(req);
     return this.complianceService.getReportById(reportId);

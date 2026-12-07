@@ -733,6 +733,10 @@ export class PatientAccessService implements OnModuleInit {
       `SELECT d.user_id, cb.clinic_id FROM doctor d
        LEFT JOIN doctor_branch_associations dba ON dba.doctor_id = d.id AND dba."isActive" = true
        LEFT JOIN clinic_branch cb ON cb.id = dba.branch_id
+       WHERE d.id = $1
+       UNION ALL
+       SELECT d.user_id, pb.clinic_id FROM doctor d
+       JOIN clinic_branch pb ON pb.id = d.primary_branch_id
        WHERE d.id = $1`,
       [doctorId],
     );

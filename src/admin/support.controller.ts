@@ -11,6 +11,7 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { SubscriptionRenewalService } from 'src/subscription/subscription-renewal.service';
 import { AdminSupportService } from './admin-support.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * Facility side of the support chat. Owners and clinic admins open their
@@ -22,6 +23,7 @@ import { AdminSupportService } from './admin-support.service';
 @Controller('support')
 @UseGuards(AuthGuard)
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+@AuthorizedInHandler('resolveManagedClinicId (owner / manager of the facility)')
 export class SupportController {
   constructor(
     private readonly support: AdminSupportService,

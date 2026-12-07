@@ -10,10 +10,12 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TypingIndicatorService } from './typing_indicator.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller('typing')
+@AuthorizedInHandler('assertParticipant in every handler')
 export class TypingIndicatorController {
   constructor(
     private readonly typingService: TypingIndicatorService,

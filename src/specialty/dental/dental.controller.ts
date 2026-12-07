@@ -46,6 +46,7 @@ import {
 } from './dto/dental.dto';
 import { DentalDevisPdfService, devisNumber } from './dental-devis-pdf.service';
 import { DentalPerioPdfService } from './dental-perio-pdf.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /**
  * Dental specialty REST controller.
@@ -84,6 +85,7 @@ export class DentalController {
   // ════════════════════════════════════════════════════════════════
 
   /** Patient portal: read-only access to their own tooth chart */
+  @AuthorizedInHandler('own record only (GetUserId)')
   @Get('my-teeth')
   async getMyTeeth(
     @GetUserId() userId: string,

@@ -48,6 +48,12 @@ export class SpecialtyRecordEntity {
   @Column({ type: 'text', transformer: getEncryptionTransformer() }) data: Record<string, any>;
   /** Medical document ids (ECG trace, ultrasound images…). */
   @Column({ type: 'uuid', array: true, default: () => "'{}'" }) attachments: string[];
+  /**
+   * Pictures of the 3D charts in fixed views, per chart field ({ location: 'data:image/jpeg;base64,…' }),
+   * printed in the PDF. Heavy: not loaded with the record, read only for printing.
+   */
+  @Column({ name: 'chart_images', type: 'text', nullable: true, select: false, transformer: getEncryptionTransformer() })
+  chartImages: Record<string, string> | null;
   @Column({ name: 'facility_id', type: 'uuid', nullable: true }) facilityId: string | null;
   @Column({ name: 'doctor_id', type: 'uuid', nullable: true }) doctorId: string | null;
   @Column({ name: 'recorded_by_user_id', type: 'uuid' }) recordedByUserId: string;

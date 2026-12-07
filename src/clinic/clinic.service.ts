@@ -1,4 +1,5 @@
 import { AvailabilityService } from 'src/working_hours/availability.service';
+import { settleQueuesForModeSwitch } from 'src/clinic_queue/queue-mode-switch';
 import { applySchedulingSettings } from 'src/clinic_branch/scheduling-mode';
 import {
   BadRequestException,
@@ -8,6 +9,8 @@ import {
   Logger,
   NotFoundException,
   InternalServerErrorException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SubscriptionLifecycleService } from 'src/subscription/subscription-lifecycle.service';
@@ -49,6 +52,7 @@ import { isOwnerRole } from 'src/common/ownership/owner-roles';
 import { DataSource } from 'typeorm';
 import { SearchIndexerService } from 'src/search/search.indexer.service';
 import { error } from 'console';
+import { REOPEN_DAYS } from './facility-archive.service';
 
 @Injectable()
 export class ClinicService {
@@ -93,23 +97,16 @@ export class ClinicService {
       (updates.openDays !== undefined &&
         JSON.stringify(updates.openDays) !== JSON.stringify(branch.openDays)) ||
       (updates.appointmentDuration !== undefined &&
-        updates.appointmentDuration !== branch.appointmentDuration)
+        updates.appointmentDuration !== branch.appointmentDuration) ||
+      this.slotPrefsChanged(branch.appointmentPreferences, (updates as any).appointmentPreferences)
     );
   }
 
-  private async flagDoctorsForScheduleReset(
-    manager: typeof this.dataSource.manager,
-    branchId: string,
-  ): Promise<void> {
-    const associations = await manager.find(DoctorBranchAssociationEntity, {
-      where: { branchId },
-    });
-    if (associations.length === 0) return;
-
-    for (const assoc of associations) {
-      assoc.scheduleNeedsReset = true;
-    }
-    await manager.save(DoctorBranchAssociationEntity, associations);
+  /** Slot length, patients per slot and the pause between slots shape the agenda. */
+  private slotPrefsChanged(before: any, after: any): boolean {
+    if (!after) return false;
+    const keys = ['defaultSlotDuration', 'maxPatientsPerSlot', 'bufferTimeBetweenSlots'];
+    return keys.some((k) => after[k] !== undefined && Number(after[k] || 0) !== Number(before?.[k] || 0));
   }
 
   async createClinicWithFirstBranch(
@@ -669,6 +666,26 @@ export class ClinicService {
 
       // Update branch fields
       const { schedulingMode, branchQueueSettings, ...plainFields } = updateBranchDto as any;
+      // Changing the agenda mode moves the upcoming bookings into the new book: that
+      // goes through POST /appointment/branch/:id/book (staff pick doctors), not here.
+      if ((schedulingMode === 'SHARED' || schedulingMode === 'PER_DOCTOR') && schedulingMode !== branch.schedulingMode) {
+        const [booked] = await manager.query(
+          `SELECT count(*)::int AS n FROM appointment a
+             JOIN appointment_slot s ON s.id = a.slot_id JOIN appointment_day d ON d.id = s.appointment_day_id
+            WHERE d.branch_id = $1 AND d.date >= CURRENT_DATE
+              AND a.status IN ('PENDING', 'CONFIRMED', 'BOOKED', 'RESCHEDULED')`,
+          [branchId],
+        );
+        if (booked?.n) {
+          throw new HttpException(
+            { code: 'BOOK_MERGE_REQUIRED', message: 'Upcoming appointments must be moved to the new agenda', count: booked.n },
+            HttpStatus.CONFLICT,
+          );
+        }
+        // The queue layout follows the mode: waiting patients stop the switch,
+        // empty open queues are closed (none left behind, invisible).
+        await settleQueuesForModeSwitch(manager, branchId);
+      }
       Object.assign(branch, plainFields);
       const modeBefore = branch.schedulingMode;
       applySchedulingSettings(branch, { schedulingMode, branchQueueSettings });
@@ -809,58 +826,6 @@ export class ClinicService {
 
     return branch;
   }
-  async deleteBranch(
-    clinicId: string,
-    branchId: string,
-    request: Request,
-    response: Response,
-  ): Promise<Response> {
-    await this.dataSource.transaction(async (manager) => {
-      const clinic_owner = await this.clinicOwnerRepository.findOneById(
-        request.user.sub,
-      );
-      if (!clinic_owner) {
-        throw new Error('Clinic owner not found');
-      }
-      const clinic = await this.clinicRepository.findOneById(
-        clinicId,
-        clinic_owner.id,
-      );
-      if (!clinic) {
-        throw new Error('Clinic not found');
-      }
-
-      const branch = await manager.findOne(ClinicBranchEntity, {
-        where: { id: branchId },
-      });
-      if (!branch) {
-        throw new Error('Branch not found');
-      }
-
-      await manager.delete(ClinicBranchEntity, branchId);
-
-      clinic.branches = clinic.branches.filter(
-        (branch) => branch.id !== branchId,
-      );
-      await manager.save(ClinicEntity, clinic);
-    });
-
-    this.eventEmitter.emit('branch.deleted', {
-      branchId,
-      clinicId,
-      clinicOwnerId: request.user.sub,
-    });
-
-    // Post-commit removal from index
-    try {
-      await this.searchIndexer.removeBranchById(branchId, clinicId);
-    } catch (err) {
-      this.logger.error(`Failed to remove branch from index: ${err.message}`);
-    }
-
-    return response.send({ message: 'Branch deleted successfully' });
-  }
-
   /** Facilities the user owns: legacy clinic_owner.clinics + facility_ownership rows. */
   private async findOwnedClinics(userId: string): Promise<ClinicEntity[]> {
     const clinicOwner = await this.clinicOwnerRepository.findOneById(userId);
@@ -975,7 +940,34 @@ export class ClinicService {
     return clinics;
   }
 
+  /**
+   * Facilities of the user, without closed ones; their branches without closed
+   * ones. Owners also get `closedBranches` (Manage page: reopen within 90 days).
+   */
   async findAllClinics(request: Request): Promise<ClinicEntity[]> {
+    const role = (request.user as any).activeRole ?? request.user.role;
+    const owner = isOwnerRole(role);
+    return (await this.findAllClinicsIncludingClosed(request))
+      .filter((c) => !c.closedAt)
+      .map((c) => {
+        const all = c.branches ?? [];
+        if (owner) {
+          (c as any).closedBranches = all
+            .filter((b) => b.closedAt)
+            .map((b) => ({
+              id: b.id,
+              name: [b.address, b.commune, b.wilaya].filter(Boolean).join(', '),
+              closedAt: b.closedAt,
+              closeReason: b.closeReason,
+              reopenUntil: new Date(new Date(b.closedAt!).getTime() + REOPEN_DAYS * 86400000),
+            }));
+        }
+        c.branches = all.filter((b) => !b.closedAt);
+        return c;
+      });
+  }
+
+  private async findAllClinicsIncludingClosed(request: Request): Promise<ClinicEntity[]> {
     const userId = request.user.sub;
     // The session's role wins: an owner approved on a patient/doctor account keeps
     // user.role PATIENT/DOCTOR, and a hospital owner may be HOSPITAL_OWNER.
@@ -1017,7 +1009,12 @@ export class ClinicService {
     return this.findClinicsForStaffUser(userId);
   }
 
-  async findAllBranches(
+  /** Branches of a facility the user may see, without closed ones. */
+  async findAllBranches(request: Request, clinic_id: string): Promise<ClinicBranchEntity[]> {
+    return (await this.findAllBranchesIncludingClosed(request, clinic_id)).filter((b) => !b?.closedAt);
+  }
+
+  private async findAllBranchesIncludingClosed(
     request: Request,
     clinic_id: string,
   ): Promise<ClinicBranchEntity[]> {
@@ -1127,6 +1124,7 @@ export class ClinicService {
     userId: string,
     dto: UpdateClinicDto,
   ): Promise<ClinicEntity> {
+    let rescheduleBranchId: string | null = null;
     const updated = await this.dataSource.transaction(async (manager) => {
       const clinic_owner = await this.clinicOwnerRepository.findOneById(userId);
       if (!clinic_owner) {
@@ -1153,7 +1151,8 @@ export class ClinicService {
           await manager.save(ClinicBranchEntity, mainBranch);
 
           if (scheduleChanged) {
-            await this.flagDoctorsForScheduleReset(manager, mainBranch.id);
+            // Rebuilt automatically after commit (branch.schedule.changed).
+            rescheduleBranchId = mainBranch.id;
           }
         }
         delete dto.firstBranch;
@@ -1167,6 +1166,9 @@ export class ClinicService {
       clinicId: updated.id,
       clinicOwnerId: userId,
     });
+    if (rescheduleBranchId) {
+      this.eventEmitter.emit('branch.schedule.changed', { branchId: rescheduleBranchId, clinicId: updated.id });
+    }
 
     // Post-commit reindexing
     try {
@@ -1224,45 +1226,23 @@ export class ClinicService {
     return updated;
   }
 
-  async deleteClinic(
-    id: string,
-    request: Request,
-    response: Response,
-  ): Promise<Response> {
-    const branchIds = await this.dataSource.transaction(async (manager) => {
-      const clinic_owner = await this.clinicOwnerRepository.findOneById(
-        request.user.sub,
-      );
-      const clinic = await manager.findOne(ClinicEntity, {
-        where: { id, ownerId: clinic_owner.id },
-        relations: ['branches'],
-      });
-      if (!clinic) {
-        throw new Error('You do not own this clinic or it does not exist');
-      }
-
-      const ids = clinic.branches?.map((branch) => branch.id) ?? [];
-
-      // TypeORM delete does not trigger subscribers/listeners but we are doing reindexing manually
+  /**
+   * Removes a facility row for good. Called by FacilityArchiveService.deleteFacility
+   * once it checked ownership and that nothing (patients, visits…) points at it.
+   */
+  async hardDeleteClinic(id: string, userId?: string): Promise<void> {
+    const branchIds: string[] = (
+      await this.dataSource.query(`SELECT id FROM clinic_branch WHERE clinic_id = $1`, [id])
+    ).map((r: { id: string }) => r.id);
+    await this.dataSource.transaction(async (manager) => {
       await manager.delete(ClinicEntity, id);
-
-      return ids;
     });
-
-    this.eventEmitter.emit('clinic.deleted', {
-      clinicId: id,
-      clinicOwnerId: request.user.sub,
-      branchIds,
-    });
-
-    // Post-commit removal from index
+    this.eventEmitter.emit('clinic.deleted', { clinicId: id, clinicOwnerId: userId, branchIds });
     try {
       await this.searchIndexer.removeClinicById(id, branchIds);
     } catch (err) {
       this.logger.error(`Failed to remove clinic from index: ${err.message}`);
     }
-
-    return response.send({ message: 'Clinic deleted successfully' });
   }
 
   async uploadImage(

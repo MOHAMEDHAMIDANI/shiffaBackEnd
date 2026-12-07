@@ -27,6 +27,7 @@ import { ClinicStockModule } from './clinic_stock/clinic_stock.module';
 import { ClinicMedicationStockModule } from './clinic_medication_stock/clinic_medication_stock.module';
 import { PharmacyModule } from './pharmacy/pharmacy.module';
 import { DoctorLeaveModule } from './doctor_leave/doctor_leave.module';
+import { LeaveModule } from './leave/leave.module';
 import { ChatSystemModule } from './chat_message/chat_system.module';
 import { DoctorAvailabilityModule } from './doctor_availability/doctor_availability.module';
 import { NoteModule } from './note/note.module';
@@ -189,6 +190,7 @@ import { LabBookingModule } from './lab_booking/lab-booking.module';
     ClinicMedicationStockModule,
     PharmacyModule,
     DoctorLeaveModule,
+    LeaveModule,
     ChatSystemModule,
     DoctorAvailabilityModule,
     NoteModule,

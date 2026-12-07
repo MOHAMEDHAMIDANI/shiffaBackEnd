@@ -18,6 +18,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '../auth/auth.guard';
 import { MessageService } from './message.service';
 import { CHAT_UPLOAD_OPTIONS } from './chat-upload.options';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 function me(req: any): string {
   const id = req?.user?.sub;
@@ -32,6 +33,7 @@ function me(req: any): string {
  */
 @Controller('conversations/:conversationId/messages')
 @UseGuards(AuthGuard)
+@AuthorizedInHandler('MessageService: verifyParticipant / assertCanSend, sender-only edit and delete')
 export class MessageController {
   constructor(private readonly messageService: MessageService) {}
 

@@ -1,6 +1,7 @@
 import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
 import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { FacilityScoped } from 'src/common/decorators/facility-scoped.decorator';
 import { ImagingStudyService } from './imaging-study.service';
 import { AttachStudyDto, PublicLinkDto, RegisterStudyDto, StudySharingDto } from './dto/imaging-study.dto';
 
@@ -12,6 +13,7 @@ const uuid = new ParseUUIDPipe();
  */
 @Controller('imaging-studies')
 @UseGuards(AuthGuard)
+@FacilityScoped() // ImagingStudyService checks facility + patient access on every route
 export class ImagingStudyController {
   constructor(private readonly svc: ImagingStudyService) {}
 
@@ -50,12 +52,12 @@ export class ImagingStudyController {
   }
 
   @Post(':id/public-link')
-  publicLink(@Param('id', uuid) id: string, @Body() dto: PublicLinkDto, @Req() req: any) {
-    return this.svc.createPublicLink(req.user, id, dto?.days);
+  publicLink(@Param('id', uuid) id: string, @Body() dto: PublicLinkDto, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.createPublicLink(req.user, id, dto?.days, clinicId);
   }
 
   @Delete(':id/public-link')
-  revokePublicLink(@Param('id', uuid) id: string, @Req() req: any) {
-    return this.svc.revokePublicLink(req.user, id);
+  revokePublicLink(@Param('id', uuid) id: string, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.revokePublicLink(req.user, id, clinicId);
   }
 }

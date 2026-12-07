@@ -14,6 +14,8 @@ export class PublicDoctorBranchDto {
   clinicName: string;
   clinicSubdomain: string;
   clinicLogoUrl: string | null;
+  /** CLINIC | HOSPITAL: a hospital place is information only (no online booking / ticket). */
+  facilityType: string | null;
   associationType: string;
   consultationFee: number | null;
   workingHours: any;

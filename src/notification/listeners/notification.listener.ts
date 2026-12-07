@@ -1,5 +1,7 @@
 import { NotificationGateway } from '../notification.gateway';
 import { patientNotificationRecipients } from 'src/patient/patient-recipients';
+import { links, portalOfRole, subjectIdOf } from '../notification-links';
+import { PatientEntity } from 'src/patient/entity/patient.entity';
 // Clean import section
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -193,6 +195,32 @@ export class NotificationListener {
       `[APPT-NOTIF] Recipients resolved: ${recipientIds.join(', ')}`,
     );
 
+    // Where each reader opens it: doctor / staff agenda on that day, or the patient's facility page.
+    const [appt] = event.appointmentId
+      ? await this.userRepo.manager
+          .query(
+            `SELECT COALESCE(s.branch_id, a.clinic_id) AS facility_id, to_char(d.date, 'YYYY-MM-DD') AS day, a.doctor_id
+               FROM appointment a
+               LEFT JOIN appointment_slot s ON s.id = a.slot_id
+               LEFT JOIN appointment_day d ON d.id = s.appointment_day_id
+              WHERE a.id = $1`,
+            [event.appointmentId],
+          )
+          .catch(() => [])
+      : [];
+    const staffIds = new Set(await this.appointmentStaffIds(event));
+    const linkFor = (recipientId: string): string | null => {
+      if (!event.appointmentId) return null;
+      const opts = {
+        date: appt?.day ?? null,
+        clinicId: appt?.facility_id ?? event.branchId ?? event.clinicId ?? null,
+        doctorId: appt?.doctor_id ?? null,
+      };
+      if (recipientId === event.doctorId) return links.appointment('Doctor', event.appointmentId, opts);
+      if (staffIds.has(recipientId) && recipientId !== event.patientId) return links.appointment('Clinic', event.appointmentId, opts);
+      return links.appointment('User', event.appointmentId, opts);
+    };
+
     for (const recipientId of recipientIds) {
       const user = await this.userRepo.findOne({
         where: { id: recipientId },
@@ -233,6 +261,8 @@ export class NotificationListener {
         message: body,
         data: {
           ...event.data,
+          appointmentId: event.appointmentId,
+          ...(event.data?.link ? {} : { link: linkFor(recipientId) }),
           email: user.email,
           phoneNumber: user.phoneNumber,
         },
@@ -252,6 +282,14 @@ export class NotificationListener {
     // and delegates may ask for a copy.
     recipients.push(...(await this.familyRecipientsFor('appointment', event.appointmentId)));
 
+    recipients.push(...(await this.appointmentStaffIds(event)));
+
+    return [...new Set(recipients)]; // deduplicate
+  }
+
+  /** Facility staff told about an appointment (not for confirmations). */
+  private async appointmentStaffIds(event: AppointmentNotificationPayload): Promise<string[]> {
+    const recipients: string[] = [];
     // Do not notify all clinic staff for confirmations (unless they are the doctor)
     if (event.clinicId && event.eventName !== 'appointment.confirmed') {
       try {
@@ -368,6 +406,7 @@ export class NotificationListener {
       message: body,
       data: {
         ...event.data,
+        ...(event.ticketId ? { link: links.ticket(event.ticketId) } : {}),
         email: user.email,
         phoneNumber: user.phoneNumber,
       },
@@ -404,9 +443,46 @@ export class NotificationListener {
       channels: [NotificationChannel.IN_APP],
       title,
       message: body,
-      data: event.data,
+      data: { ...event.data, ...(event.ticketId ? { link: links.ticket(event.ticketId) } : {}) },
       groupKey: `queue:${event.ticketId}:service-started`,
       priority: notification_priority.NORMAL,
+    });
+  }
+
+  /** "You're next" and "your ticket was cancelled": to the ticket holder, opening the ticket. */
+  @OnEvent('queue.turn.approaching')
+  async handleTurnApproaching(event: QueueNotificationPayload) {
+    await this.notifyTicketHolder(event, 'queue.turn.approaching', notification_category.QUEUE_TURN_APPROACHING, notification_priority.HIGH);
+  }
+
+  @OnEvent('queue.ticket.cancelled')
+  async handleTicketCancelled(event: QueueNotificationPayload) {
+    await this.notifyTicketHolder(event, 'queue.ticket.cancelled', notification_category.QUEUE_TICKET_CANCELLED, notification_priority.HIGH);
+  }
+
+  private async notifyTicketHolder(
+    event: QueueNotificationPayload,
+    type: string,
+    category: notification_category,
+    priority: notification_priority,
+  ) {
+    if (!event?.patientId) return;
+    const user = await this.userRepo.findOne({
+      where: { id: event.patientId },
+      select: ['id', 'preferredLanguage'],
+    });
+    if (!user) return;
+    const { title, body } = this.templateService.render(type, user.preferredLanguage || 'ar', event.context);
+    await this.orchestrator.dispatch({
+      type,
+      category,
+      recipientIds: [event.patientId],
+      channels: [NotificationChannel.IN_APP],
+      title,
+      message: body,
+      data: { ...event.data, ...(event.ticketId ? { link: links.ticket(event.ticketId) } : {}) },
+      groupKey: `queue:${event.ticketId}:${type}`,
+      priority,
     });
   }
 
@@ -419,6 +495,12 @@ export class NotificationListener {
 
     const recipientIds = [event.patientId];
     if (event.doctorId) recipientIds.push(event.doctorId);
+
+    const [rx] = event.prescriptionId
+      ? await this.userRepo.manager
+          .query(`SELECT patient_id FROM prescription WHERE id = $1`, [event.prescriptionId])
+          .catch(() => [])
+      : [];
 
     for (const recipientId of [...new Set(recipientIds)]) {
       const user = await this.userRepo.findOne({
@@ -447,6 +529,14 @@ export class NotificationListener {
         message: body,
         data: {
           ...event.data,
+          ...(event.data?.link || !event.prescriptionId
+            ? {}
+            : {
+                link:
+                  recipientId === event.doctorId && rx?.patient_id
+                    ? links.doctorPrescription(rx.patient_id)
+                    : links.patientPrescription(event.prescriptionId),
+              }),
           email: user.email,
           phoneNumber: user.phoneNumber,
         },
@@ -468,7 +558,7 @@ export class NotificationListener {
 
       const user = await this.userRepo.findOne({
         where: { id: recipientId },
-        select: ['id', 'preferredLanguage'],
+        select: ['id', 'preferredLanguage', 'role'],
       });
 
       if (!user) continue;
@@ -482,6 +572,9 @@ export class NotificationListener {
       const category =
         EVENT_CATEGORY_MAP[event.eventName] ||
         notification_category.NEW_MESSAGE;
+      const link = event.conversationId
+        ? links.conversation(portalOfRole(user.role), event.conversationId)
+        : null;
 
       await this.orchestrator.dispatch({
         type: event.eventName,
@@ -490,7 +583,7 @@ export class NotificationListener {
         channels: event.channels,
         title,
         message: body,
-        data: event.data,
+        data: { ...event.data, conversationId: event.conversationId, ...(link ? { link } : {}) },
         groupKey: `chat:${event.conversationId}:${recipientId}`,
       });
     }
@@ -498,7 +591,7 @@ export class NotificationListener {
 
   // ==================== Clinic ====================
 
-  @OnEvent('clinic.*')
+  @OnEvent('clinic.**')
   async handleClinicEvent(event: ClinicNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);
@@ -529,8 +622,18 @@ export class NotificationListener {
         channels: event.channels,
         title,
         message: body,
-        data: event.data,
-        groupKey: `clinic:${event.clinicId}:${event.eventName}`,
+        data: {
+          ...event.data,
+          // Join requests: the doctor answers in their portal, the facility sees the answer in its own.
+          ...(event.data?.link
+            ? {}
+            : event.eventName === 'clinic.join.requested'
+              ? { link: '/Doctor/JoinRequests' }
+              : event.eventName.startsWith('clinic.join.')
+                ? { link: '/Clinic/JoinRequests' }
+                : {}),
+        },
+        groupKey: `clinic:${event.clinicId}:${event.eventName}:${(event as any).requestId ?? ''}`,
       });
     }
   }
@@ -724,7 +827,7 @@ export class NotificationListener {
 
   // ==================== Video Consultation ====================
 
-  @OnEvent('video.*')
+  @OnEvent('video.**')
   async handleVideoEvent(event: VideoNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);
@@ -865,7 +968,7 @@ export class NotificationListener {
 
   // ==================== Security ====================
 
-  @OnEvent('security.*')
+  @OnEvent('security.**')
   async handleSecurityEvent(event: SecurityNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
     this.logger.debug(`Handling ${event.eventName}`);
@@ -905,82 +1008,82 @@ export class NotificationListener {
 
   // ==================== Billing ====================
 
-  @OnEvent('billing.*')
+  @OnEvent('billing.**')
   async handleBillingEvent(event: BillingNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
+    // Automatic drafts (visit completed) are not the patient's business until finalized.
+    if (!['billing.invoice.finalized', 'billing.payment.confirmed'].includes(event.eventName)) return;
     this.logger.debug(`Handling ${event.eventName}`);
 
-    const user = await this.userRepo.findOne({
-      where: { id: event.patientId },
-      select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
-    });
+    // patientId is a patient record: tell its account and guardians.
+    const recipients = await patientNotificationRecipients(this.userRepo.manager, event.patientId);
+    // The patient's facility page is per branch.
+    const [inv] = await this.userRepo.manager
+      .query(`SELECT COALESCE(branch_id, clinic_id) AS facility_id FROM billing_invoice WHERE id = $1`, [event.invoiceId])
+      .catch(() => []);
+    const link = links.invoice('User', event.invoiceId, inv?.facility_id ?? (event as any).clinicId ?? null);
+    for (const recipientId of recipients) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email', 'phoneNumber'],
+      });
+      if (!user) continue;
 
-    if (!user) return;
-
-    const lang = user.preferredLanguage || 'ar';
-    const { title, body } = this.templateService.render(
-      event.eventName,
-      lang,
-      event.context,
-    );
-    const category =
-      EVENT_CATEGORY_MAP[event.eventName] ||
-      notification_category.INVOICE_GENERATED;
-
-    await this.orchestrator.dispatch({
-      type: event.eventName,
-      category,
-      recipientIds: [event.patientId],
-      channels: event.channels,
-      title,
-      message: body,
-      data: {
-        ...event.data,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-      },
-      groupKey: `billing:${event.invoiceId}:${event.eventName}`,
-    });
+      const { title, body } = this.templateService.render(event.eventName, user.preferredLanguage || 'fr', event.context);
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: EVENT_CATEGORY_MAP[event.eventName] || notification_category.INVOICE_GENERATED,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: {
+          ...event.data,
+          invoiceId: event.invoiceId,
+          link,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+        },
+        groupKey: `billing:${event.invoiceId}:${event.eventName}:${(event.data as any)?.paymentId ?? ''}`,
+      });
+    }
   }
 
   // ==================== Inpatient ====================
 
-  @OnEvent('inpatient.*')
+  @OnEvent('inpatient.**')
   async handleInpatientEvent(event: InpatientNotificationPayload) {
     if (!event?.eventName || !event?.channels) return;
+    if (!['inpatient.admission.confirmed', 'inpatient.discharge.ready'].includes(event.eventName)) return;
     this.logger.debug(`Handling ${event.eventName}`);
 
-    const user = await this.userRepo.findOne({
-      where: { id: event.patientId },
-      select: ['id', 'preferredLanguage', 'email'],
-    });
+    const recipients = await patientNotificationRecipients(this.userRepo.manager, event.patientId);
+    const clinicId = (event as any).clinicId as string | undefined;
+    for (const recipientId of recipients) {
+      const user = await this.userRepo.findOne({
+        where: { id: recipientId },
+        select: ['id', 'preferredLanguage', 'email'],
+      });
+      if (!user) continue;
 
-    if (!user) return;
-
-    const lang = user.preferredLanguage || 'ar';
-    const { title, body } = this.templateService.render(
-      event.eventName,
-      lang,
-      event.context,
-    );
-    const category =
-      EVENT_CATEGORY_MAP[event.eventName] ||
-      notification_category.ADMISSION_CONFIRMED;
-
-    await this.orchestrator.dispatch({
-      type: event.eventName,
-      category,
-      recipientIds: [event.patientId],
-      channels: event.channels,
-      title,
-      message: body,
-      data: {
-        ...event.data,
-        email: user.email,
-      },
-      groupKey: `inpatient:${event.admissionId}:${event.eventName}`,
-      priority: notification_priority.HIGH,
-    });
+      const { title, body } = this.templateService.render(event.eventName, user.preferredLanguage || 'fr', event.context);
+      await this.orchestrator.dispatch({
+        type: event.eventName,
+        category: EVENT_CATEGORY_MAP[event.eventName] || notification_category.ADMISSION_CONFIRMED,
+        recipientIds: [recipientId],
+        channels: event.channels,
+        title,
+        message: body,
+        data: {
+          ...event.data,
+          admissionId: event.admissionId,
+          ...(clinicId ? { link: `/User/clinic/${clinicId}` } : {}),
+          email: user.email,
+        },
+        groupKey: `inpatient:${event.admissionId}:${event.eventName}`,
+        priority: notification_priority.HIGH,
+      });
+    }
   }
 
   // ==================== Subscription ====================
@@ -1267,8 +1370,10 @@ export class NotificationListener {
           email: user.email,
           phoneNumber: user.phoneNumber,
         },
-        groupKey: event.groupKey || `dispatch:${event.type}:${recipientId}`,
+        // Default key names the subject: a second result / request within minutes is a new notification.
+        groupKey: event.groupKey || `dispatch:${event.type}:${recipientId}:${subjectIdOf(event.data)}`,
         priority: event.priority || notification_priority.NORMAL,
+        bulk: event.bulk,
       });
     }
   }
@@ -1418,6 +1523,8 @@ export class NotificationListener {
       EVENT_CATEGORY_MAP[event.eventName] ||
       notification_category.GENERAL_ALERT;
 
+    const target = await this.orderTarget(event);
+
     for (const recipientId of event.recipientIds) {
       const user = await this.userRepo.findOne({
         where: { id: recipientId },
@@ -1431,17 +1538,22 @@ export class NotificationListener {
         continue;
       }
 
-      let title = 'New Document Request';
+      let title = 'Mise à jour de la demande';
       let message =
         event.context?.orderDescription ||
-        'You have a new request from your doctor.';
+        (target?.accessionNumber ? `Demande n° ${target.accessionNumber}` : '');
 
       if (this.templateService.hasTemplate(event.eventName)) {
         const lang = user.preferredLanguage || 'fr';
         const rendered = this.templateService.render(
           event.eventName,
           lang,
-          { ...event.data, ...event.context },
+          {
+            ...event.data,
+            ...event.context,
+            accessionNumber: event.accessionNumber ?? event.context?.accessionNumber ?? target?.accessionNumber ?? '',
+            patientName: target?.patientName ?? '',
+          },
         );
         title = rendered.title;
         message = rendered.body;
@@ -1457,22 +1569,82 @@ export class NotificationListener {
         data: {
           ...event.data,
           ...event.context,
-          orderType: event.data?.orderType ?? event.orderType,
-          // The prescriber lands on the patient's requests with this one open (its result inside).
-          ...(event.eventName === NOTIFICATION_EVENTS.ORDER_RESULT_READY &&
-          recipientId === event.requesterId &&
-          event.patientId &&
-          !event.data?.link
-            ? {
-                link: `/Doctor/PatientManagement?patientId=${encodeURIComponent(event.patientId)}&profileTab=orders&order=${encodeURIComponent(event.orderId)}`,
-              }
-            : {}),
+          orderId: target?.orderId ?? event.orderId ?? event.data?.orderId,
+          orderType: target?.orderType ?? event.data?.orderType ?? event.orderType,
+          // The exact place for this reader: the prescriber's patient file with the order
+          // open, the patient's result page, or the lab / radiology desk.
+          ...(event.data?.link ? {} : target ? { link: this.orderLinkFor(event.eventName, recipientId, target) } : {}),
           email: user.email,
           phoneNumber: user.phoneNumber,
         },
-        groupKey: `order:${event.orderId}:${recipientId}`,
+        // Per event: a status change minutes before the result must not swallow it.
+        groupKey: `order:${event.orderId ?? event.data?.orderId}:${event.eventName}:${recipientId}`,
         priority: notification_priority.HIGH,
       });
     }
+  }
+
+  /** The order a notification is about, with what is needed to pick each reader's page. */
+  private async orderTarget(event: any): Promise<{
+    orderId: string;
+    orderType: string | null;
+    patientId: string | null;
+    requesterId: string | null;
+    patientUsers: string[];
+    accessionNumber: string | null;
+    patientName: string | null;
+  } | null> {
+    const orderId: string | undefined = event.orderId ?? event.data?.orderId;
+    if (!orderId) return null;
+    let patientId: string | null = event.patientId ?? null;
+    let requesterId: string | null = event.requesterId ?? null;
+    let orderType: string | null = event.data?.orderType ?? event.orderType ?? null;
+    const [row] = await this.userRepo.manager
+      .query(`SELECT patient_id, requester_id, type, accession_number FROM ancillary_order WHERE id = $1`, [orderId])
+      .catch(() => []);
+    if (row) {
+      // The order row wins: some emitters pass the ordering clinic's patient id.
+      patientId = row.patient_id ?? patientId;
+      requesterId = row.requester_id ?? requesterId;
+      orderType = row.type ?? orderType;
+    }
+    const patientUsers = await patientNotificationRecipients(this.userRepo.manager, patientId);
+    // Names are encrypted columns: read them through the entity.
+    const patient = patientId
+      ? await this.userRepo.manager
+          .getRepository(PatientEntity)
+          .findOne({ where: { id: patientId }, select: ['id', 'firstName', 'lastName'] })
+          .catch(() => null)
+      : null;
+    const patientName = patient ? `${patient.lastName ?? ''} ${patient.firstName ?? ''}`.trim() || null : null;
+    return {
+      orderId,
+      orderType,
+      patientId,
+      requesterId,
+      patientUsers,
+      accessionNumber: row?.accession_number ?? event.accessionNumber ?? null,
+      patientName,
+    };
+  }
+
+  private orderLinkFor(
+    eventName: string,
+    recipientId: string,
+    t: { orderId: string; orderType: string | null; patientId: string | null; requesterId: string | null; patientUsers: string[] },
+  ): string | null {
+    if (recipientId === t.requesterId) return links.doctorOrder(t.patientId, t.orderId);
+    if (t.patientUsers.includes(recipientId)) return links.patientOrder(t.orderType, t.orderId);
+    // Staff of the performing facility.
+    const type = String(t.orderType ?? '').toUpperCase();
+    if (type === 'LAB') {
+      return eventName.includes('critical') ? links.labResult(t.orderId) : links.labOrder(t.orderId);
+    }
+    if (type === 'RADIOLOGY') {
+      return eventName === NOTIFICATION_EVENTS.ORDER_SUBMITTED
+        ? links.radiologyScheduling(t.orderId)
+        : links.radiologyOrder(t.orderId);
+    }
+    return null;
   }
 }

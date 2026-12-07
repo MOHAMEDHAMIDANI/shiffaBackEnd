@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import * as Sentry from '@sentry/node';
+import { errorCodeFor } from '../errors/error-catalog';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -86,6 +87,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
         undefined,
         `${request.method} ${request.url}`,
       );
+    }
+
+    // Plain-sentence errors get their code from the catalog, so the app and the site can say why
+    // in the user's language (apiErrors.codes.<code>), with the sentence's values as params.
+    if (!code && status >= 400 && status < 500) {
+      const sentence = typeof message === 'string' ? message : Array.isArray(message) && message.length === 1 ? String(message[0]) : null;
+      const hit = sentence ? errorCodeFor(sentence) : null;
+      if (hit) {
+        code = hit.code;
+        if (hit.params) extra = { ...hit.params, ...extra };
+      }
     }
 
     const errorResponse = {

@@ -1,4 +1,5 @@
 import { ActingPatientAware, ActingPatientId } from 'src/patient/acting-patient';
+import { ALLOWED_UPLOAD_EXTENSIONS } from './upload-rules';
 import {
   Controller,
   Inject,
@@ -43,6 +44,7 @@ import { AuditInterceptor } from 'src/document_permission/interceptors/audit.int
 import { AuthGuard } from 'src/auth/auth.guard';
 import { PatientAccessGuard, PatientAccess } from 'src/patient/patient-access.guard';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('medical-documents')
 @UseGuards(AuthGuard)
@@ -150,6 +152,7 @@ export class MedicalDocumentController {
    * service once all parts have been parsed (on 'close'). This avoids the
    * classic busboy pitfall where the 'file' event fires before 'field' events.
    */
+  @AuthorizedInHandler('canContributePatient on the target patient, own account otherwise')
   @Post('upload-stream')
   async uploadFileStream(@Req() req: any): Promise<MedicalDocumentEntity> {
     const Busboy = require('busboy');
@@ -218,6 +221,11 @@ export class MedicalDocumentController {
         if (!targetPatientId && metadata.userId) {
           if (metadata.userId !== req.user?.sub) {
             targetPatientId = await this.patientAccessService.resolvePatientFromUser(metadata.userId);
+            // Someone else's account without a patient record: nothing to check access against.
+            if (!targetPatientId && !this.patientAccessService.isPlatformAdmin(req.user)) {
+              file.resume();
+              return reject(new ForbiddenException('You do not have permission to access this resource'));
+            }
           }
         }
 
@@ -236,19 +244,7 @@ export class MedicalDocumentController {
           const fileExtension =
             parts.length > 1 ? parts.pop()!.toLowerCase() : '';
 
-          const ALLOWED = [
-            'pdf',
-            'jpg',
-            'jpeg',
-            'png',
-            'dicom',
-            'dcm',
-            'tiff',
-            'tif',
-            'doc',
-            'docx',
-            'zip',
-          ];
+          const ALLOWED = ALLOWED_UPLOAD_EXTENSIONS;
           if (!ALLOWED.includes(fileExtension)) {
             file.resume(); // drain stream to prevent backpressure/stall
             return reject(
@@ -363,10 +359,14 @@ export class MedicalDocumentController {
     return this.documentService.streamDocumentRange(payload.doc, range, res);
   }
 
+  @AuthorizedInHandler('platform admins only, never in production')
   @Get('test-crypto')
-  async testCrypto() {
+  async testCrypto(@Req() req: any) {
     if (process.env.NODE_ENV === 'production') {
       throw new ForbiddenException('Endpoint disabled in production');
+    }
+    if (!this.patientAccessService.isPlatformAdmin(req.user)) {
+      throw new ForbiddenException('Platform administrators only');
     }
     const manifest = {
       version: 2,
@@ -695,6 +695,7 @@ export class MedicalDocumentController {
     return this.documentService.getDocumentsByTags(userId, tags, page, limit);
   }
 
+  @AuthorizedInHandler('platform admins only')
   @Get('unverified/list')
   async getUnverifiedDocuments(
     @Req() req: any,

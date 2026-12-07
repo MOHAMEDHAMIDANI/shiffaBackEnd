@@ -40,6 +40,7 @@ import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entit
 import { Public } from 'src/common/decorators';
 import { ForbiddenException } from '@nestjs/common';
 import { PatientAccessService } from 'src/patient/patient-access.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @ApiTags('Clinic Queue')
 @Controller('clinic-queue')
@@ -72,6 +73,7 @@ export class ClinicQueueController {
    * Before taking a ticket: the day / hours of the queue the ticket would go
    * to (tonight → next opening) and its live numbers. Read-only.
    */
+  @AuthorizedInHandler('public: next ticket number of a branch, no personal data')
   @Get('preview')
   @UseGuards(AuthGuard)
   previewTicket(@Query('branchId') branchId: string, @Query('doctorId') doctorId?: string) {
@@ -145,6 +147,8 @@ export class ClinicQueueController {
     return this.queueService.getSessionWithTickets(id);
   }
 
+  // Same rule as opening a session: staff / doctors of that branch (no cross-tenant listing).
+  @Scope({ kind: 'clinic', in: 'query', key: 'branchId' })
   @Get('sessions')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'List sessions (filter by branch/doctor/date)' })
@@ -439,6 +443,7 @@ export class ClinicQueueController {
   }
 
   @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @AuthorizedInHandler('position and wait estimate only, no personal data')
   @Get('position/:ticketId')
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'Real-time position & ETA' })

@@ -38,7 +38,18 @@ export class PushService {
     return { ok: true };
   }
 
+  /**
+   * Alarm notifications (dose due, blood needed nearby) go to the app's "alarm_v1" Android channel:
+   * its own ringtone and full priority. A phone whose app has no such channel shows it as usual.
+   */
+  static alarmKind(data?: Record<string, any>): 'dose' | 'blood' | null {
+    if (data?.type === 'MEDICATION_DOSE_REMINDER') return 'dose';
+    if (data?.category === 'BLOOD_DONATION' && data?.requestId) return 'blood';
+    return null;
+  }
+
   async sendToUser(userId: string, msg: { title: string; body: string; data?: Record<string, any> }) {
+    const alarm = PushService.alarmKind(msg.data);
     try {
       const rows = await this.devices.find({ where: { userId } });
       if (!rows.length) return;
@@ -46,10 +57,10 @@ export class PushService {
         to: d.token,
         title: msg.title?.slice(0, 120),
         body: msg.body?.slice(0, 500),
-        data: msg.data ?? {},
-        sound: 'default',
+        data: alarm ? { ...(msg.data ?? {}), alarm } : (msg.data ?? {}),
+        sound: alarm ? 'shiffa_alarm.wav' : 'default',
         priority: 'high',
-        channelId: 'default',
+        channelId: alarm ? 'alarm_v1' : 'default',
       }));
       const res = await fetch(EXPO_PUSH_URL, {
         method: 'POST',

@@ -30,6 +30,7 @@ import {
 } from 'src/common/enum/all.enum';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
 import { ExternalResultOtpEntity, ExternalResultSubmissionEntity } from './external-result.entity';
+import { links } from 'src/notification/notification-links';
 
 const MAX_FILES = 10;
 const MAX_REPORT_BYTES = 20 * 1024 * 1024;
@@ -311,7 +312,7 @@ export class ExternalResultService {
           recipientIds,
           title: 'Un résultat a été déposé',
           message: `${who} · ${order.accessionNumber}`,
-          data: { orderId: order.id },
+          data: { orderId: order.id, link: links.patientOrder(order.type, order.id) },
           channels: [NotificationChannel.IN_APP],
         });
       }

@@ -76,7 +76,7 @@ export class RxJourneyListeners {
           recipientIds: [userId],
           channels: [NotificationChannel.IN_APP],
           context: { count: created.length, pharmacyName: event.context?.pharmacyName ?? '' },
-          data: { prescriptionId: event.prescriptionId, route: 'User-Medications', needsReview: created.some((r) => r.needsReview) },
+          data: { prescriptionId: event.prescriptionId, link: `/User/Medications?prescription=${event.prescriptionId}`, needsReview: created.some((r) => r.needsReview) },
         });
       }
     } catch (err: any) {

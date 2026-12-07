@@ -1,10 +1,12 @@
 import { BadRequestException, Body, Controller, Delete, Post, Req, SetMetadata } from '@nestjs/common';
 import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { isExpoPushToken, PushService } from './push.service';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 /** The Shiffa app registers the phone's push token after login (and removes it at logout). */
 @Controller('push/devices')
 @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
+@AuthorizedInHandler('own push tokens only (req.user.sub)')
 export class PushController {
   constructor(private readonly push: PushService) {}
 

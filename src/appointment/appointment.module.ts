@@ -1,3 +1,5 @@
+import { BookMergeService } from './services/book-merge.service';
+import { BranchClosingListener } from './listeners/branch-closing.listener';
 import { BranchScheduleListener } from './listeners/branch-schedule.listener';
 import { PatientResolverModule } from 'src/patient/patient-resolver.module';
 import { Module, forwardRef } from '@nestjs/common';
@@ -87,6 +89,8 @@ import { DoctorBranchAssociationModule } from 'src/doctor-branch-association/doc
     AppointmentReminderWorker,
     ScheduleResetService,
     BranchScheduleListener,
+    BranchClosingListener,
+    BookMergeService,
     RecurringGenerationService,
     ScheduleResetWorker,
   ],

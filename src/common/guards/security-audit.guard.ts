@@ -12,11 +12,14 @@ import { ROLES_KEY } from 'src/common/decorators/roles.decorator';
 import { ACTING_PATIENT_KEY } from 'src/patient/acting-patient/acting-patient.decorator';
 import { FACILITY_SCOPED_KEY } from 'src/common/decorators/facility-scoped.decorator';
 import { PHARMACY_PERMISSIONS_KEY } from 'src/pharmacy/common/pharmacy-access.guard';
+import { AUTHORIZED_IN_HANDLER_KEY } from 'src/common/decorators/authorized-in-handler.decorator';
+import { SCOPE_KEY, ScopeRule } from 'src/common/scope/scope.decorator';
 
 /**
  * Report-only security audit guard.
  * Inspects all executed routes and logs a warning for any endpoint that
- * lacks explicit domain-level authorization metadata (@PatientAccess, @ClinicAccess, @Roles, @Action, @PharmacyPermission, @Public).
+ * lacks explicit domain-level authorization metadata (@PatientAccess, @ClinicAccess, @Roles, @Action,
+ * @PharmacyPermission, @ActingPatientAware, @Scope, @FacilityScoped, @AuthorizedInHandler, @Public).
  * Never blocks requests (always returns true).
  */
 @Injectable()
@@ -77,8 +80,20 @@ export class SecurityAuditGuard implements CanActivate {
     const actingPatient = this.reflector.getAllAndOverride(ACTING_PATIENT_KEY, [handler, controller]);
 
     const facilityScoped = this.reflector.getAllAndOverride(FACILITY_SCOPED_KEY, [handler, controller]);
+    const inHandler = this.reflector.getAllAndOverride(AUTHORIZED_IN_HANDLER_KEY, [handler, controller]);
 
-    const hasExplicitAuth = !!(patientAccess || clinicAccess || roles || action || pharmacyPermissions || actingPatient || facilityScoped);
+    // @Scope(...) is enforced by the global ScopeGuard. A rule read from the request context
+    // (in: 'context') only verifies an overriding header, so it does not count on its own.
+    const scopeRules = [
+      ...(this.reflector.get<ScopeRule[]>(SCOPE_KEY, handler) ?? []),
+      ...(this.reflector.get<ScopeRule[]>(SCOPE_KEY, controller) ?? []),
+    ];
+    const scoped = scopeRules.some((r) => r.in !== 'context');
+
+    const hasExplicitAuth = !!(
+      patientAccess || clinicAccess || roles || action || pharmacyPermissions ||
+      actingPatient || facilityScoped || inHandler || scoped
+    );
 
     if (!hasExplicitAuth) {
       const request = context.switchToHttp().getRequest();
@@ -90,7 +105,7 @@ export class SecurityAuditGuard implements CanActivate {
       if (!this.warnedRoutes.has(routeKey)) {
         this.warnedRoutes.add(routeKey);
         this.logger.warn(
-          `[AUDIT] Route '${routeKey}' (${controller.name}.${handler.name}) has no domain authorization decorator (@PatientAccess, @ClinicAccess, @Roles, @Action, @Public). Ensure route performs authoritative checks.`,
+          `[AUDIT] Route '${routeKey}' (${controller.name}.${handler.name}) has no domain authorization decorator (@PatientAccess, @ClinicAccess, @Roles, @Action, @Scope, @FacilityScoped, @AuthorizedInHandler, @Public). Ensure route performs authoritative checks.`,
         );
       }
     }

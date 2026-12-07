@@ -15,8 +15,10 @@ import { ParseUUIDPipe } from '@nestjs/common';
 import { CategoryService } from './category.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
+import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('category')
+@AuthorizedInHandler('public reference data')
 export class CategoryController {
   constructor(private readonly service: CategoryService) {}
 
