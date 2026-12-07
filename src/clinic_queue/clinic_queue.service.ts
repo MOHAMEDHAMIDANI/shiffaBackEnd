@@ -28,7 +28,8 @@ import { PatientEntity } from 'src/patient/entity/patient.entity';
 import { EventPublisher } from 'src/events/event.publisher';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { forwardRef, Inject } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
+import { staleLayoutCondition, UNSERVED_TICKET } from './queue-mode-switch';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
 import { SmsService } from './sms.service';
 import { VisitService } from 'src/visit/visit.service';
@@ -1403,6 +1404,139 @@ export class ClinicQueueService {
     });
 
     return this.queueRepo.getTicket(newTicket.id);
+  }
+
+  // ==================== Agenda mode switch ====================
+
+  /**
+   * The branch switched between one shared queue and one queue per doctor.
+   * Empty queues of the old layout were closed by the switch; patients still
+   * waiting in one are moved here into today's queue of the new layout: same
+   * order (joined time kept), same status (a patient with the doctor stays
+   * with him), the doctor who took them kept. They get the next numbers of the
+   * new queue; the old ticket is marked TRANSFERRED and the old queue closes.
+   */
+  @OnEvent('branch.mode.changed', { async: true })
+  async onBranchModeChanged(p: { branchId: string }) {
+    try {
+      const moved = await this.carryOverAfterModeSwitch(p.branchId);
+      if (moved) this.logger.log(`Mode switch of ${p.branchId}: ${moved} waiting patient(s) moved to the new queues`);
+    } catch (e: any) {
+      this.logger.error(`Queue carry-over after mode switch failed for ${p.branchId}: ${e?.message}`);
+    }
+  }
+
+  async carryOverAfterModeSwitch(branchId: string): Promise<number> {
+    const branch = await this.branchRepo.findOne({ where: { id: branchId } });
+    if (!branch) return 0;
+    const shared = isSharedBranch(branch);
+    const stale: { id: string; doctor_id: string | null }[] = await this.dataSource.query(
+      `SELECT s.id, s.doctor_id FROM queue_session s
+        WHERE s.branch_id = $1 AND s.service_id IS NULL AND s.status::text IN ('OPEN', 'PAUSED')
+          AND ${staleLayoutCondition(shared ? 'SHARED' : 'PER_DOCTOR')}`,
+      [branchId],
+    );
+    if (!stale.length) return 0;
+
+    let onlyDoctor: string | null = null;
+    if (!shared) {
+      const docs: { doctor_id: string }[] = await this.dataSource.query(
+        `SELECT doctor_id FROM doctor_branch_associations WHERE branch_id = $1 AND "isActive" = true`,
+        [branchId],
+      );
+      if (docs.length === 1) onlyDoctor = docs[0].doctor_id;
+    }
+
+    const today = algeriaNow().date;
+    const targets = new Map<string, QueueSessionEntity>();
+    const target = async (doctorId: string | null) => {
+      const key = doctorId ?? 'shared';
+      if (!targets.has(key)) {
+        let session = doctorId
+          ? await this.queueRepo.findOrCreateSession(doctorId, branch.id, branch.clinicId, today, undefined, queue_session_status.OPEN)
+          : await this.queueRepo.findOrCreateBranchSession(branch.clinicId, branch.id, today, undefined, queue_session_status.OPEN);
+        if (session.status !== queue_session_status.OPEN) {
+          // patients are already waiting: their queue is open, whatever the hour
+          await this.dataSource.query(
+            `UPDATE queue_session SET status = 'OPEN', "closedAt" = NULL, "openedAt" = COALESCE("openedAt", now()) WHERE id = $1`,
+            [session.id],
+          );
+        }
+        session = await this.queueRepo.getSession(session.id);
+        targets.set(key, session);
+      }
+      return targets.get(key)!;
+    };
+
+    const ticketRepo = this.dataSource.getRepository(QueueTicketEntity);
+    let moved = 0;
+    for (const old of stale) {
+      const tickets = await ticketRepo.find({
+        where: { queueSessionId: old.id, status: In(UNSERVED_TICKET as queue_ticket_status[]) },
+        relations: ['priorityCategory'],
+        order: { priorityScore: 'ASC', joinedAt: 'ASC' },
+      });
+      for (const t of tickets) {
+        const doctorId = shared ? null : (t.assignedDoctorId ?? onlyDoctor);
+        if (!shared && !doctorId) continue; // the switch refuses this case; stays where it is
+        const to = await target(doctorId);
+        const number = await this.queueRepo.getNextTicketNumber(to.id);
+        const code = t.priorityCategory?.code || 'N';
+        const display = to.doctorId
+          ? `${code}-${String(number).padStart(3, '0')}-Dr${to.doctor?.user?.lastName || 'Doctor'}`
+          : `${code}-${String(number).padStart(3, '0')}`;
+        // the old ticket leaves first: a patient may hold one active ticket per queue only
+        await this.queueRepo.updateTicket(t.id, {
+          status: queue_ticket_status.TRANSFERRED,
+          notes: `Moved to queue ${to.id} (agenda mode changed)`,
+        } as any);
+        await this.queueRepo.createTicket({
+          queueSessionId: to.id,
+          patientId: t.patientId,
+          userId: t.userId,
+          appointmentId: t.appointmentId,
+          ticketNumber: number,
+          ticketDisplay: display,
+          priorityCategoryId: t.priorityCategoryId,
+          priorityScore: t.priorityScore,
+          status: t.status,
+          entryType: t.entryType,
+          patientName: t.patientName,
+          patientPhone: t.patientPhone,
+          patientBirthDate: t.patientBirthDate,
+          joinedAt: t.joinedAt,
+          calledAt: t.calledAt,
+          serviceStartAt: t.serviceStartAt,
+          holdAt: t.holdAt,
+          holdReason: t.holdReason,
+          calledBy: t.calledBy,
+          assignedDoctorId: t.assignedDoctorId ?? old.doctor_id ?? null,
+          counterNumber: t.counterNumber,
+          notes: t.notes,
+          isOnlineJoin: t.isOnlineJoin,
+          hasArrived: t.hasArrived,
+          ancillaryOrderId: t.ancillaryOrderId,
+        } as any);
+        moved++;
+      }
+      const [left] = await this.dataSource.query(
+        `SELECT count(*)::int AS n FROM queue_ticket WHERE queue_session_id = $1 AND status::text = ANY($2)`,
+        [old.id, UNSERVED_TICKET],
+      );
+      if (!left?.n) {
+        await this.dataSource.query(`UPDATE queue_session SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [old.id]);
+        await this.eventPublisher.publishQueue('queue:sessionClosed', { sessionId: old.id, branchId });
+      }
+    }
+    for (const to of targets.values()) {
+      await this.queueRepo.recalculatePositions(to.id);
+      await this.eventPublisher.publishQueue('queue:sessionOpened', {
+        sessionId: to.id,
+        doctorId: to.doctorId,
+        branchId,
+      });
+    }
+    return moved;
   }
 
   // ==================== Query Methods ====================

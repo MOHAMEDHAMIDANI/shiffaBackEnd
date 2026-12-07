@@ -5,7 +5,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { settleQueuesForModeSwitch } from 'src/clinic_queue/queue-mode-switch';
+import {
+  patientsWithoutDoctor,
+  settleQueuesForModeSwitch,
+  staleLayoutCondition,
+  UNSERVED_TICKET,
+} from 'src/clinic_queue/queue-mode-switch';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource, In } from 'typeorm';
 import { AppointmentEntity } from '../entity/appointment.entity';
@@ -168,6 +173,18 @@ export class BookMergeService {
     return free ?? null;
   }
 
+  /** Patients waiting in an open queue of the layout the switch leaves (they move to the new queues). */
+  private async waitingToMove(branchId: string, target: BookMode, current: BookMode): Promise<number> {
+    if (target === current) return 0;
+    const [row] = await this.dataSource.query(
+      `SELECT count(*)::int AS n FROM queue_ticket t JOIN queue_session s ON s.id = t.queue_session_id
+        WHERE s.branch_id = $1 AND s.service_id IS NULL AND s.status::text IN ('OPEN', 'PAUSED')
+          AND ${staleLayoutCondition(target)} AND t.status::text = ANY($2)`,
+      [branchId, UNSERVED_TICKET],
+    );
+    return row?.n ?? 0;
+  }
+
   /** What would move into the book of `target` (default: the branch's current book). */
   async preview(branchId: string, target?: BookMode) {
     const b = await this.branch(branchId);
@@ -211,15 +228,19 @@ export class BookMergeService {
       x.outcome = !hit ? 'RESCHEDULE' : hit.same ? 'SAME' : 'MOVED';
       x.newTime = hit?.startTime ?? null;
     }
-    const [q] = await this.dataSource.query(
-      `SELECT count(*)::int AS n FROM queue_session WHERE branch_id = $1 AND status IN ('OPEN', 'PAUSED')`,
-      [branchId],
-    );
+    // Only waiting patients no doctor took stop a switch to per doctor; every
+    // other open queue is closed or carried over by the switch itself.
+    const blocked =
+      mode === 'PER_DOCTOR' && mode !== (b.mode ?? 'PER_DOCTOR')
+        ? await patientsWithoutDoctor(this.dataSource, branchId)
+        : 0;
     return {
       branchId,
       currentMode: b.mode ?? 'PER_DOCTOR',
       mode,
-      openQueue: (q?.n ?? 0) > 0,
+      openQueue: blocked > 0,
+      queuePatientsWithoutDoctor: blocked,
+      queueWaitingToMove: await this.waitingToMove(branchId, mode, b.mode ?? 'PER_DOCTOR'),
       bookings,
       doctors,
     };
@@ -238,8 +259,9 @@ export class BookMergeService {
     const b = await this.branch(branchId);
     const switching = (b.mode ?? 'PER_DOCTOR') !== mode;
     if (switching) {
-      // patients waiting stop the switch; empty open queues are closed
-      await settleQueuesForModeSwitch(this.dataSource, branchId);
+      // empty queues of the old layout close now; waiting patients are carried
+      // into the new layout after the switch (branch.mode.changed)
+      await settleQueuesForModeSwitch(this.dataSource, branchId, mode);
       // the new book must exist before bookings can move into it (a shared day needs SHARED mode)
       await this.dataSource.query(
         `UPDATE clinic_branch

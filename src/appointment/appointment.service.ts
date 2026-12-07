@@ -1468,6 +1468,7 @@ export class AppointmentService {
     status: string | undefined,
     res: Response,
     userId?: string,
+    branchId?: string,
   ) {
     try {
       const skip = (page - 1) * limit;
@@ -1494,12 +1495,14 @@ export class AppointmentService {
             skip,
             limit,
             userId,
+            branchId,
           );
         total =
           await this.appointmentRepository.countAppointmentsByClinicAndStatus(
             clinicId,
             appointment_status.NEEDS_RESCHEDULING,
             userId,
+            branchId,
           );
       } else {
         appointments =

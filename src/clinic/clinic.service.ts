@@ -682,9 +682,9 @@ export class ClinicService {
             HttpStatus.CONFLICT,
           );
         }
-        // The queue layout follows the mode: waiting patients stop the switch,
-        // empty open queues are closed (none left behind, invisible).
-        await settleQueuesForModeSwitch(manager, branchId);
+        // The queue layout follows the mode: empty queues of the old layout close
+        // now, waiting patients are carried over after commit (branch.mode.changed).
+        await settleQueuesForModeSwitch(manager, branchId, schedulingMode);
       }
       Object.assign(branch, plainFields);
       const modeBefore = branch.schedulingMode;
