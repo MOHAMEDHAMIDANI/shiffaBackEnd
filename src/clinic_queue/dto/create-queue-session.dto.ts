@@ -2,10 +2,10 @@ import { IsDateString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateQueueSessionDto {
-  @ApiProperty({ description: 'Doctor UUID' })
+  @ApiPropertyOptional({ description: 'Doctor UUID (ignored in a branch with one shared queue)' })
   @IsUUID()
-  @IsNotEmpty()
-  doctorId: string;
+  @IsOptional()
+  doctorId?: string;
 
   @ApiProperty({ description: 'Branch UUID' })
   @IsUUID()

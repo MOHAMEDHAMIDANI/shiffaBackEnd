@@ -424,98 +424,74 @@ export class ClinicQueueService {
 
   // ==================== Session Management ====================
 
-  async openQueue(
-    dto: CreateQueueSessionDto,
-    userId: string,
-  ): Promise<QueueSessionEntity> {
-    // Use local date instead of UTC ISO split to align with the clinic's local day
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    const date = dto.date || `${year}-${month}-${day}`;
+  /**
+   * Staff open the queue of today (button "open" / "new session").
+   * - Shared branch: always the facility queue (a doctor queue there would be
+   *   invisible, and would block the next agenda mode switch).
+   * - Per-doctor branch: that doctor's queue (doctorId required).
+   * - One queue per doctor (or facility) per day keeps the day's ticket numbers:
+   *   opening again the same day reopens it (numbers continue); paused or not
+   *   yet opened (night tickets) → open. A past day cannot be reopened.
+   */
+  async openQueue(dto: CreateQueueSessionDto, userId: string): Promise<QueueSessionEntity> {
+    const today = algeriaNow().date;
+    const date = dto.date || today;
 
-    const branch = await this.branchRepo.findOne({
-      where: { id: dto.branchId },
-    });
+    const branch = await this.branchRepo.findOne({ where: { id: dto.branchId } });
     if (!branch) throw new NotFoundException('Branch not found');
+    const shared = isSharedBranch(branch);
+    const doctorId = shared ? null : dto.doctorId ?? null;
+    if (!shared && !doctorId) {
+      throw new BadRequestException({ code: 'QUEUE_DOCTOR_REQUIRED', message: 'Choose the doctor whose queue to open' });
+    }
+    if (date < today) {
+      throw new BadRequestException({ code: 'QUEUE_DAY_OVER', message: 'A past day queue cannot be reopened' });
+    }
 
-    // Auto-close any existing active sessions from past dates for this doctor+branch
+    // Auto-close leftover active sessions of past days for this queue
     try {
-      const pastActive = await this.queueRepo.findSessions({
-        branchId: dto.branchId,
-        doctorId: dto.doctorId,
-      });
-
+      const pastActive = await this.queueRepo.findSessions({ branchId: dto.branchId, doctorId: doctorId ?? undefined } as any);
       for (const s of pastActive) {
-        if (
-          s.date < date &&
-          (s.status === queue_session_status.OPEN ||
-            s.status === queue_session_status.PAUSED)
-        ) {
-          this.logger.log(
-            `Auto-closing leftover session ${s.id} from ${s.date}`,
-          );
+        if ((s.doctorId ?? null) !== doctorId) continue;
+        if (s.date < date && (s.status === queue_session_status.OPEN || s.status === queue_session_status.PAUSED)) {
+          this.logger.log(`Auto-closing leftover session ${s.id} from ${s.date}`);
           await this.closeQueue(s.id);
         }
       }
     } catch (err) {
-      this.logger.warn(
-        `Failed to auto-close leftover sessions: ${err.message}`,
-      );
+      this.logger.warn(`Failed to auto-close leftover sessions: ${err.message}`);
     }
 
-    const session = await this.queueRepo.findOrCreateSession(
-      dto.doctorId,
-      dto.branchId,
-      branch.clinicId,
-      date,
-      userId,
-    );
+    const session = doctorId
+      ? await this.queueRepo.findOrCreateSession(doctorId, dto.branchId, branch.clinicId, date, userId)
+      : await this.queueRepo.findOrCreateBranchSession(branch.clinicId, dto.branchId, date, userId, queue_session_status.OPEN);
 
-    // Initial setup for average service time from historical visit duration
-    if (!session.avgServiceTimeMinutes || session.avgServiceTimeMinutes <= 0) {
+    if (session.status !== queue_session_status.OPEN) {
+      // closed earlier today → reopened (ticket numbers continue); paused / not opened yet → open
+      await this.queueRepo.updateSession(session.id, {
+        status: queue_session_status.OPEN,
+        closedAt: null,
+        ...(session.openedAt ? {} : { openedAt: new Date(), openedBy: userId }),
+      } as any);
+    }
+
+    // Average service time from past visits (doctor queues)
+    if (doctorId && (!session.avgServiceTimeMinutes || session.avgServiceTimeMinutes <= 0)) {
       try {
-        const historicalAvg =
-          await this.visitService.getAverageConsultationDuration(
-            branch.clinicId,
-            dto.doctorId,
-            dto.branchId,
-          );
-        if (historicalAvg > 0) {
-          await this.queueRepo.updateSession(session.id, {
-            avgServiceTimeMinutes: historicalAvg,
-          });
-          session.avgServiceTimeMinutes = historicalAvg;
-        }
+        const historicalAvg = await this.visitService.getAverageConsultationDuration(branch.clinicId, doctorId, dto.branchId);
+        if (historicalAvg > 0) await this.queueRepo.updateSession(session.id, { avgServiceTimeMinutes: historicalAvg });
       } catch (err) {
-        this.logger.warn(
-          `Failed to seed historical avg time for session ${session.id}: ${err.message}`,
-        );
+        this.logger.warn(`Failed to seed historical avg time for session ${session.id}: ${err.message}`);
       }
-    }
-
-    if (session.status === queue_session_status.CLOSED) {
-      throw new BadRequestException({ code: 'QUEUE_CLOSED_TODAY', message: 'Session for this date was already closed. Cannot reopen.' });
     }
 
     const settings = branch.branchQueueSettings;
     if (settings?.holdBehavior) {
-      await this.queueRepo.updateSession(session.id, {
-        holdBehavior: settings.holdBehavior as queue_hold_behavior,
-      });
+      await this.queueRepo.updateSession(session.id, { holdBehavior: settings.holdBehavior as queue_hold_behavior });
     }
 
-    await this.eventPublisher.publishQueue('queue:sessionOpened', {
-      sessionId: session.id,
-      branchId: dto.branchId,
-      doctorId: dto.doctorId,
-      date,
-    });
-
-    this.logger.log(
-      `Queue session opened: ${session.id} for doctor ${dto.doctorId} at branch ${dto.branchId}`,
-    );
+    await this.eventPublisher.publishQueue('queue:sessionOpened', { sessionId: session.id, branchId: dto.branchId, doctorId, date });
+    this.logger.log(`Queue session opened: ${session.id} (${doctorId ? `doctor ${doctorId}` : 'shared'}) at branch ${dto.branchId}`);
     return this.queueRepo.getSession(session.id);
   }
 
