@@ -74,8 +74,9 @@ describe('PrescriptionSigningService', () => {
       prescriptionNumber: 'RX-2026-0001',
       doctorId: 'doctor-uuid-101',
       patientId: 'patient-uuid-201',
-      prescriptionDate: new Date('2026-09-20'),
-      expiryDate: new Date('2026-12-20'),
+      // Always running: a fixed expiry date made these tests fail once it had passed
+      prescriptionDate: new Date(Date.now() - 86_400_000),
+      expiryDate: new Date(Date.now() + 90 * 86_400_000),
       status: prescription_status.FINALIZED,
       dispensingStatus: dispensing_status.NOT_DISPENSED,
       items: [
