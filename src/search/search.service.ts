@@ -6,7 +6,7 @@ import {
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Brackets } from 'typeorm';
+import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import { DoctorEntity } from 'src/doctor/entity/doctor.entity';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { ClinicBranchEntity } from 'src/clinic_branch/entity/clinic_branch.entity';
@@ -15,6 +15,9 @@ import { stock_status } from 'src/common/enum/all.enum';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
 
 import { SearchDto } from './dto/search.dto';
+import { facilityBasePath, facilityPagePath, isInternalSubdomain } from 'src/common/utils/facility-page';
+import { isOpenNow } from 'src/common/utils/open-now';
+import { foldSql, tokens, wilayaNames } from './directory/directory.text';
 import { SearchDoctorsDto } from './dto/search-doctors.dto';
 
 @Injectable()
@@ -153,21 +156,7 @@ export class SearchService {
     // Free-text search across name, specialization, clinic name
     const searchText = params.doctorName || params.q;
     if (searchText) {
-      query.andWhere(
-        new Brackets((qb) => {
-          qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('doctor.specialization ILIKE :text', {
-              text: `%${searchText}%`,
-            })
-            .orWhere('LOWER(doctor.specialization) IN (:...textSpecs)', {
-              textSpecs: textSpecialties(searchText),
-            })
-            .orWhere('primaryClinic.name ILIKE :text', {
-              text: `%${searchText}%`,
-            });
-        }),
-      );
+      andDoctorWords(query, searchText, 'primaryClinic.name');
     }
 
     // Specialty filter: the catalog key and its sub-specialties
@@ -196,9 +185,7 @@ export class SearchService {
     }
 
     if (params.wilaya) {
-      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', {
-        wilaya: `%${params.wilaya}%`,
-      });
+      andWilaya(query, params.wilaya, 'primaryBranch.wilaya');
     }
 
     const [doctors, total] = await query
@@ -292,19 +279,7 @@ export class SearchService {
 
     const searchText = params.doctorName || params.q;
     if (searchText) {
-      query.andWhere(
-        new Brackets((qb) => {
-          qb.where('user.firstName ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('user.lastName ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('doctor.specialization ILIKE :text', {
-              text: `%${searchText}%`,
-            })
-            .orWhere('LOWER(doctor.specialization) IN (:...textSpecs)', {
-              textSpecs: textSpecialties(searchText),
-            })
-            .orWhere('clinic.name ILIKE :text', { text: `%${searchText}%` });
-        }),
-      );
+      andDoctorWords(query, searchText, 'clinic.name');
     }
 
     // Specialty filter (catalog key or alias): the specialty and its sub-specialties.
@@ -325,9 +300,7 @@ export class SearchService {
 
     if (params.wilaya) {
       // Join with branches to check wilaya if needed, or check primary branch
-      query.andWhere('primaryBranch.wilaya ILIKE :wilaya', {
-        wilaya: `%${params.wilaya}%`,
-      });
+      andWilaya(query, params.wilaya, 'primaryBranch.wilaya');
     }
 
     if (branchIds.length > 0) {
@@ -357,6 +330,7 @@ export class SearchService {
       latitude: d.primaryBranch?.latitude,
       longitude: d.primaryBranch?.longitude,
       primaryBranchSubdomain: (d.primaryBranch as any)?.clinic?.subdomain,
+      pagePath: doctorPage((d.primaryBranch as any)?.clinic?.subdomain, d.id),
       logoImageUrl:
         (d.primaryBranch as any)?.clinic?.logoImageUrl ||
         d.user?.profileImageUrl,
@@ -417,21 +391,22 @@ export class SearchService {
   }
 
   /**
-   * Public page of a search result. An internal facility (lab, radiology,
-   * pharmacy inside a clinic / hospital) has no page of its own: it opens its
-   * parent's page (the branch it sits in). Internal subdomains never leak.
+   * Public page of a search result. An internal department (lab, radiology, pharmacy inside a
+   * clinic or a hospital) opens its OWN page, under its parent's address. Internal subdomains
+   * never leak.
    */
-  private pageOf(b: any): { subdomain: string | null; branchId: string | null; isDepartment: boolean } {
-    const isPublic = (sub?: string | null) => !!sub && !sub.startsWith('internal-');
+  private pageOf(b: any): { subdomain: string | null; branchId: string | null; isDepartment: boolean; pagePath: string | null } {
     const clinic = b.clinic;
-    if (!clinic?.parentClinicId) {
-      return { subdomain: isPublic(clinic?.subdomain) ? clinic.subdomain : null, branchId: b.id, isDepartment: false };
-    }
-    const parentSub = clinic.parentClinic?.subdomain;
+    const isDepartment = !!clinic?.parentClinicId;
+    const sub = isDepartment ? clinic.parentClinic?.subdomain : clinic?.subdomain;
     return {
-      subdomain: isPublic(parentSub) ? parentSub : null,
-      branchId: clinic.parentBranchId ?? clinic.parentClinic?.mainBranchId ?? null,
-      isDepartment: true,
+      subdomain: isInternalSubdomain(sub) ? null : sub,
+      branchId: b.id,
+      isDepartment,
+      pagePath: facilityPagePath({
+        clinicId: b.clinicId, branchId: b.id, subdomain: clinic?.subdomain,
+        parentClinicId: clinic?.parentClinicId, parentSubdomain: clinic?.parentClinic?.subdomain,
+      }),
     };
   }
 
@@ -448,24 +423,17 @@ export class SearchService {
       .leftJoinAndSelect('branch.clinic', 'clinic')
       .leftJoinAndSelect('clinic.parentClinic', 'parentClinic')
       .addSelect(['branch.latitude', 'branch.longitude'])
-      .where('branch.isActive = :isActive', { isActive: true });
+      .where('branch.isActive = :isActive', { isActive: true })
+      .andWhere('clinic.isActive = true')
+      .andWhere('(parentClinic.id IS NULL OR parentClinic.isActive = true)');
 
     const searchText = params.q || params.clinicName;
     if (searchText) {
-      query.andWhere(
-        new Brackets((qb) => {
-          qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
-        }),
-      );
+      andWords(query, searchText, FACILITY_TEXT);
     }
 
     if (params.wilaya) {
-      query.andWhere('branch.wilaya ILIKE :wilaya', {
-        wilaya: `%${params.wilaya}%`,
-      });
+      andWilaya(query, params.wilaya, 'branch.wilaya');
     }
 
     if (params.clinicType) {
@@ -499,8 +467,9 @@ export class SearchService {
       clinicId: b.clinicId,
       clinicName: b.clinic.name,
       clinicType: b.clinic.facilityType,
-      // internal department → its parent's page
       clinicSubdomain: this.pageOf(b).subdomain,
+      pagePath: this.pageOf(b).pagePath,
+      openNow: !closedNow.has(b.clinicId) && isOpenNow(b),
       pageBranchId: this.pageOf(b).branchId,
       isDepartment: this.pageOf(b).isDepartment,
       parentName: (b.clinic as any).parentClinic?.name ?? null,
@@ -539,25 +508,19 @@ export class SearchService {
     const query = this.branchRepo
       .createQueryBuilder('branch')
       .leftJoin('branch.clinic', 'clinic')
+      .leftJoin('clinic.parentClinic', 'parentClinic')
       .where('branch.isActive = :isActive', { isActive: true })
+      .andWhere('clinic.isActive = true')
+      .andWhere('(parentClinic.id IS NULL OR parentClinic.isActive = true)')
       .andWhere('clinic.facilityType = :facilityType', { facilityType });
 
     const searchText = params.q || params.clinicName;
     if (searchText) {
-      query.andWhere(
-        new Brackets((qb) => {
-          qb.where('clinic.name ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.address ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.wilaya ILIKE :text', { text: `%${searchText}%` })
-            .orWhere('branch.commune ILIKE :text', { text: `%${searchText}%` });
-        }),
-      );
+      andWords(query, searchText, FACILITY_TEXT);
     }
 
     if (params.wilaya) {
-      query.andWhere('branch.wilaya ILIKE :wilaya', {
-        wilaya: `%${params.wilaya}%`,
-      });
+      andWilaya(query, params.wilaya, 'branch.wilaya');
     }
 
     if (latitude !== undefined && longitude !== undefined) {
@@ -582,7 +545,6 @@ export class SearchService {
     const query = this.branchRepo
       .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.clinic', 'clinic')
-      // internal pharmacies (departments) open their parent clinic's page
       .leftJoinAndSelect('clinic.parentClinic', 'parentClinic')
       .where('branch.isActive = :active', { active: true })
       .andWhere('clinic.isActive = :cActive', { cActive: true })
@@ -590,10 +552,7 @@ export class SearchService {
 
     const searchText = params.q;
     if (searchText) {
-      query.andWhere(
-        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
-        { text: `%${searchText}%` },
-      );
+      andWords(query, searchText, FACILITY_TEXT);
     }
 
     if (latitude !== undefined && longitude !== undefined) {
@@ -610,27 +569,18 @@ export class SearchService {
       .take(limit)
       .skip(skip)
       .getManyAndCount();
-    const isPublic = (sub?: string | null) => !!sub && !sub.startsWith('internal-');
     const data = results.map((b) => {
-      const clinic: any = b.clinic;
-      const own = isPublic(clinic?.subdomain);
-      // A pharmacy inside a clinic (department) has no page of its own:
-      // "View pharmacy" opens the parent clinic's branch page instead.
-      const parentSub = clinic?.parentClinic?.subdomain;
-      const page =
-        own
-          ? { subdomain: clinic.subdomain, branchId: b.id }
-          : isPublic(parentSub) && clinic?.parentBranchId
-            ? { subdomain: parentSub, branchId: clinic.parentBranchId }
-            : null;
+      const page = this.pageOf(b);
       return {
       id: b.id,
       pharmacyId: b.clinicId, // Map for backward compatibility
       branchId: b.id,
-      // Public page /<subdomain>/branches/<pageBranchId>
-      clinicSubdomain: page?.subdomain ?? null,
-      pageBranchId: page?.branchId ?? null,
-      isDepartment: !!clinic?.parentClinicId,
+      clinicSubdomain: page.subdomain,
+      pageBranchId: page.branchId,
+      pagePath: page.pagePath,
+      isDepartment: page.isDepartment,
+      parentName: (b.clinic as any).parentClinic?.name ?? null,
+      openNow: isOpenNow(b),
       type: 'pharmacy',
       name: b.clinic.name,
       address: b.address,
@@ -669,10 +619,7 @@ export class SearchService {
 
     const searchText = params.q;
     if (searchText) {
-      query.andWhere(
-        '(clinic.name ILIKE :text OR branch.address ILIKE :text OR branch.wilaya ILIKE :text)',
-        { text: `%${searchText}%` },
-      );
+      andWords(query, searchText, FACILITY_TEXT);
     }
 
     if (latitude !== undefined && longitude !== undefined) {
@@ -695,6 +642,8 @@ export class SearchService {
       // and prices); an internal lab uses its parent's public address in the URL.
       clinicSubdomain: this.pageOf(b).subdomain,
       pageBranchId: b.id,
+      pagePath: this.pageOf(b).pagePath,
+      openNow: isOpenNow(b),
       isDepartment: this.pageOf(b).isDepartment,
       parentName: (b.clinic as any).parentClinic?.name ?? null,
       type: 'laboratory',
@@ -814,4 +763,31 @@ function textSpecialties(text: string): string[] {
   const keys = matchSpecialtyKeys(text);
   const vals = keys.flatMap((k) => specialtyStoredValues(k));
   return vals.length ? Array.from(new Set(vals)) : ['__none__'];
+}
+
+/** Where the words of a facility search are looked for. */
+const FACILITY_TEXT = ["clinic.name", "branch.address", "branch.wilaya", "branch.commune", "parentClinic.name"];
+
+const doctorPage = (subdomain: string | null | undefined, doctorId: string) => {
+  const base = facilityBasePath(subdomain);
+  return base ? `${base}/branches/Doctors/${doctorId}` : null;
+};
+
+/** Every word typed must be found, in any order, whatever the accents. */
+function andWords(query: SelectQueryBuilder<any>, text: string, columns: string[], or: (i: number) => string = () => '') {
+  const hay = foldSql(`concat_ws(' ', ${columns.join(', ')})`);
+  tokens(text).forEach((word, i) => {
+    query.andWhere(`(${hay} LIKE :word${i}${or(i)})`, { [`word${i}`]: `%${word}%` });
+  });
+}
+
+/** Doctors: by name, clinic or specialty ("cardiologue benali"). */
+function andDoctorWords(query: SelectQueryBuilder<any>, text: string, clinicColumn: string) {
+  andWords(query, text, ['user.firstName', 'user.lastName', 'doctor.specialization', clinicColumn], (i) => ` OR LOWER(doctor.specialization) IN (:...spec${i})`);
+  tokens(text).forEach((word, i) => query.setParameter(`spec${i}`, textSpecialties(word)));
+}
+
+/** "Alger", "Algiers" and "الجزائر" are the same wilaya. */
+function andWilaya(query: SelectQueryBuilder<any>, wilaya: string, column: string) {
+  query.andWhere(`${foldSql(column)} LIKE ANY(:wilayaNames)`, { wilayaNames: wilayaNames(wilaya).map((n) => `%${n}%`) });
 }

@@ -1,3 +1,5 @@
+import { isOpenNow } from 'src/common/utils/open-now';
+import { facilityBasePath } from 'src/common/utils/facility-page';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -8,6 +10,7 @@ import {
   PublicSiblingBranchDto,
   PublicBranchDoctorDto,
   PublicPharmacyInfoDto,
+  PublicDepartmentDto,
 } from './dto/public-branch.dto';
 import { ClinicBranchEntity } from './entity/clinic_branch.entity';
 import { DoctorBranchAssociationEntity } from 'src/doctor-branch-association/doctor_branch_associations.entity';
@@ -86,6 +89,7 @@ export class ClinicBranchService {
       openDays: branch.openDays ?? null,
       closedDays: branch.closedDays ?? null,
       openState: closure ? false : branch.openState,
+      openNow: !closure && isOpenNow(branch),
       appointmentPreferences: branch.appointmentPreferences ?? null,
       schedulingMode: branch.schedulingMode ?? 'PER_DOCTOR',
       queue: {
@@ -122,11 +126,36 @@ export class ClinicBranchService {
    */
   private async hierarchy(clinicId: string, parentClinicId?: string | null) {
     const ds = this.dataSource;
-    const departments: { id: string; name: string; facilityType: string }[] = await ds.query(
-      `SELECT id, name, facility_type AS "facilityType" FROM clinic
-        WHERE parent_clinic_id = $1 AND "isActive" IS NOT FALSE ORDER BY name`,
+    // What each department is, when it is open and a taste of what it does (its card on the page).
+    const rows: any[] = await ds.query(
+      `SELECT c.id, c.name, c.facility_type::text AS "facilityType",
+              COALESCE(c."bannerImageUrl", c."logoImageUrl", b."bannerImageUrl", b."logoImageUrl") AS image,
+              b.address, b.commune, b."phoneNumber", b."openingTime", b."closingTime", b."openDays", b."openState", b."openStatus",
+              o.n AS "offerCount", o.sample AS offers
+         FROM clinic c
+         LEFT JOIN LATERAL (
+           SELECT * FROM clinic_branch x WHERE x.clinic_id = c.id AND x."isActive" ORDER BY x."isMainBranch" DESC LIMIT 1
+         ) b ON true
+         LEFT JOIN LATERAL (
+           SELECT count(*)::int AS n, to_json((array_agg(to_json(q) ORDER BY q.price IS NULL, q."nameFr"))[1:3]) AS sample
+             FROM (
+               SELECT e.name AS "nameFr", NULL::text AS "nameEn", NULL::text AS "nameAr", NULLIF(e.price, 0)::float AS price
+                 FROM radiology_exam e WHERE e.clinic_id = c.id AND e.is_active
+               UNION ALL
+               SELECT COALESCE(p.name_fr, t.name_fr), COALESCE(p.name_en, t.name_en), COALESCE(p.name_ar, t.name_ar), NULLIF(i.price, 0)::float
+                 FROM lab_catalog_item i LEFT JOIN lab_panel p ON p.id = i.panel_id LEFT JOIN lab_test t ON t.id = i.test_id
+                WHERE i.clinic_id = c.id AND i.active
+             ) q
+         ) o ON true
+        WHERE c.parent_clinic_id = $1 AND c."isActive" IS NOT FALSE ORDER BY c.name`,
       [clinicId],
     );
+    const departments: PublicDepartmentDto[] = rows.map(({ openState, openStatus, ...d }) => ({
+      ...d,
+      address: d.address === 'Internal Department' ? null : d.address,
+      offers: d.offers ?? [],
+      openNow: isOpenNow({ ...d, openState, openStatus }),
+    }));
     let parent = null;
     if (parentClinicId) {
       const [p] = await ds.query(
@@ -134,7 +163,7 @@ export class ClinicBranchService {
         [parentClinicId],
       );
       parent = p
-        ? { id: p.id, name: p.name, subdomain: p.subdomain, logoImageUrl: p.logoImageUrl ?? null, facilityType: p.facilityType }
+        ? { id: p.id, name: p.name, subdomain: p.subdomain, path: facilityBasePath(p.subdomain), logoImageUrl: p.logoImageUrl ?? null, facilityType: p.facilityType }
         : null;
     }
     return { departments, parent };
@@ -204,6 +233,12 @@ export class ClinicBranchService {
       openDays: mainBranch?.openDays ?? null,
       closedDays: mainBranch?.closedDays ?? null,
       openState: closure ? false : (mainBranch?.openState ?? false),
+      openNow: !closure && !!mainBranch && isOpenNow(mainBranch),
+      schedulingMode: mainBranch?.schedulingMode ?? 'PER_DOCTOR',
+      queue: {
+        onlineJoinEnabled: mainBranch?.branchQueueSettings?.onlineJoinEnabled !== false,
+        maxQueueSize: mainBranch?.branchQueueSettings?.maxQueueSize ?? null,
+      },
       acceptedInsurance: mainBranch?.acceptedInsurance ?? [],
       logoImageUrl: clinic.logoImageUrl ?? mainBranch?.logoImageUrl ?? null,
       bannerImageUrl:
@@ -281,6 +316,7 @@ export class ClinicBranchService {
       closingTime: b.closingTime,
       openDays: b.openDays ?? null,
       openState: b.openState,
+      openNow: isOpenNow(b),
       appointmentPreferences: b.appointmentPreferences ?? null,
     };
   }

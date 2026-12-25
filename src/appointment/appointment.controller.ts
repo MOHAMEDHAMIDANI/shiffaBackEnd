@@ -140,6 +140,15 @@ export class AppointmentController {
     return this.appointmentService.getUpcomingAppointments(limit, req, res, actingPatientId);
   }
 
+  /** How a patient may come to this branch / doctor: APPOINTMENTS, QUEUE or BOTH (booking screens). */
+  @Get('booking-mode')
+  @Public()
+  async bookingMode(@Query('branchId') branchId?: string, @Query('doctorId') doctorId?: string) {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!branchId || !uuid.test(branchId) || (doctorId && !uuid.test(doctorId))) return { mode: 'BOTH' };
+    return { mode: await resolveBookingMode(this.dataSource, branchId, doctorId || null) };
+  }
+
   @Get(':id')
   @UseGuards(AuthGuard)
   async getAppointmentById(
@@ -520,15 +529,6 @@ export class AppointmentController {
       new Date(date),
       res,
     );
-  }
-
-  /** How a patient may come to this branch / doctor: APPOINTMENTS, QUEUE or BOTH (booking screens). */
-  @Get('booking-mode')
-  @Public()
-  async bookingMode(@Query('branchId') branchId?: string, @Query('doctorId') doctorId?: string) {
-    const uuid = /^[0-9a-f-]{36}$/i;
-    if (!branchId || !uuid.test(branchId) || (doctorId && !uuid.test(doctorId))) return { mode: 'BOTH' };
-    return { mode: await resolveBookingMode(this.dataSource, branchId, doctorId || null) };
   }
 
   @Get('slots/available')

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { haversineKm } from 'src/pharmacy/matching/matching-math';
+import { facilityPagePath } from 'src/common/utils/facility-page';
 
 /** Accent / case folding usable in SQL (same as the radiology center search). */
 const FOLD = (expr: string) =>
@@ -33,7 +34,7 @@ export class OfferSearchService {
       `SELECT DISTINCT ON (c.id) c.id AS "clinicId", c.name,
               -- An internal department has no public address of its own: its parent's is used in the URL.
               CASE WHEN c.subdomain LIKE 'internal-%' THEN pc.subdomain ELSE c.subdomain END AS subdomain,
-              c."logoImageUrl" AS "logoImageUrl",
+              pc.id AS "parentId", pc.name AS "parentName", c."logoImageUrl" AS "logoImageUrl",
               b.id AS "branchId", b.address, b.commune, b.wilaya, b.latitude, b.longitude
          FROM clinic c JOIN clinic_branch b ON b.clinic_id = c.id AND COALESCE(b."isActive", true)
          LEFT JOIN clinic pc ON pc.id = c.parent_clinic_id
@@ -51,6 +52,7 @@ export class OfferSearchService {
     return rows
       .map((r) => ({
         ...r,
+        pagePath: facilityPagePath({ clinicId: r.clinicId, branchId: r.branchId, subdomain: r.subdomain, parentClinicId: r.parentId, parentSubdomain: r.subdomain }),
         distanceKm: o && r.latitude != null ? Math.round(haversineKm(o, { lat: Number(r.latitude), lng: Number(r.longitude) }) * 10) / 10 : null,
         matches: matches.get(r.clinicId) ?? [],
       }))

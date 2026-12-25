@@ -1,3 +1,4 @@
+import { facilityPagePath } from 'src/common/utils/facility-page';
 import { algeriaNow } from 'src/clinic_branch/scheduling-mode';
 import { PatientResolverService } from 'src/patient/patient-resolver.service';
 import { AvailabilityService } from 'src/working_hours/availability.service';
@@ -134,11 +135,7 @@ export class RadiologyBookingService {
     return rows.map(({ subdomain, parentSubdomain, branchId, ...r }) => ({
       ...r,
       // Public page: a department lives under its parent's address
-      pageUrl: parentSubdomain
-        ? `/${parentSubdomain}/departments/${r.id}`
-        : subdomain && branchId
-          ? `/${subdomain}/branches/${branchId}`
-          : null,
+      pageUrl: facilityPagePath({ clinicId: r.id, branchId, subdomain, parentClinicId: r.parentName ? r.id : null, parentSubdomain }),
     }));
   }
 
