@@ -2,9 +2,11 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { randomUUID } from 'crypto';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Repository } from 'typeorm';
 import { ImagingStudyEntity, ImagingStudySource } from './entity/imaging_study.entity';
 import { AncillaryOrderEntity } from 'src/orders/entity/ancillary_order.entity';
+import { ExamRedoService } from 'src/orders/exam-redo.service';
+import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
 import { RadiologyResultEntity } from 'src/orders/entity/radiology_result.entity';
 import { MedicalDocumentEntity } from 'src/medical_document/entity/medical_document.entity';
 import { PatientEntity } from 'src/patient/entity/patient.entity';
@@ -21,6 +23,17 @@ export interface StudyInfo {
   bodyPart?: string | null;
   studyDate?: string | Date | null;
 }
+
+type NewStudy = StudyInfo & {
+  source: ImagingStudySource;
+  patientId: string | null;
+  orderId: string | null;
+  branchId: string | null;
+  createdBy?: string | null;
+};
+
+/** Neither replaced by a redo nor waiting for a decision: what doctors and patients see. */
+const CURRENT = `s.superseded_at IS NULL AND s.review_state IS DISTINCT FROM 'PENDING'`;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const clip = (v: unknown, n: number) => (v === undefined || v === null || v === '' ? null : String(v).slice(0, n));
@@ -48,6 +61,7 @@ export class ImagingStudyService {
     private readonly access: PatientAccessService,
     private readonly dataSource: DataSource,
     private readonly events: EventEmitter2,
+    private readonly redo: ExamRedoService,
   ) {}
 
   // ─── Gateway ─────────────────────────────────────────────────────────────
@@ -57,13 +71,20 @@ export class ImagingStudyService {
    * linked to their order (report row + order status); unmatched ones stay
    * on the facility's main branch so staff can open and attach them.
    */
-  async recordGatewayStudy(clinicId: string, info: StudyInfo, order: AncillaryOrderEntity | null) {
-    if (order) await this.linkToOrder(order, info);
-    const branchId = order?.branchId ?? (await this.mainBranchId(clinicId));
+  async recordGatewayStudy(clinicId: string, info: StudyInfo, matched: AncillaryOrderEntity | null) {
+    const known = await this.knownStudy(clinicId, info.studyInstanceUid);
+    // Staff already put this study somewhere: more of its images follow it, whatever number the scanner sends.
+    let order = matched;
+    if (known?.orderId && known.orderId !== matched?.id) {
+      order = (await this.orderRepo.findOne({ where: { id: known.orderId }, relations: ['patient'] })) ?? matched;
+    } else if (known && !known.orderId && known.reviewState === 'RESOLVED') {
+      order = null; // "wrong exam": stays in the unmatched list
+    }
+    const branchId = order?.branchId ?? known?.branchId ?? (await this.mainBranchId(clinicId));
     if (!order && info.documentId && branchId) {
       await this.docRepo.update(info.documentId, { branchId });
     }
-    return this.upsertStudy(clinicId, {
+    return this.store(clinicId, order, known, {
       ...info,
       source: 'SCANNER',
       patientId: order?.patientId ?? null,
@@ -72,8 +93,70 @@ export class ImagingStudyService {
     });
   }
 
-  /** Images of an order received: result row, archive ownership, order status. */
-  async linkToOrder(order: AncillaryOrderEntity, info: StudyInfo) {
+  /** The current row of a study: the one waiting for a decision, else the latest not replaced. */
+  private async knownStudy(clinicId: string, uid?: string | null): Promise<ImagingStudyEntity | null> {
+    const studyInstanceUid = clip(uid, 128);
+    if (!studyInstanceUid) return null;
+    const rows = await this.repo.find({
+      where: { clinicId, studyInstanceUid, supersededAt: IsNull() },
+      order: { createdAt: 'DESC' },
+    });
+    return rows.find((r) => r.reviewState === 'PENDING') ?? rows[0] ?? null;
+  }
+
+  /**
+   * One path for every arrival (scanner, attach, import). An exam already sent or signed is
+   * never changed: its new images wait for a staff decision. Before that they become the
+   * exam's images, and other studies of the exam are kept as replaced.
+   */
+  private async store(
+    clinicId: string,
+    order: AncillaryOrderEntity | null,
+    known: ImagingStudyEntity | null,
+    data: NewStudy,
+    /** The row itself changes exam (staff decision). Otherwise a study of another exam stays there. */
+    move = false,
+  ) {
+    if (!order) return this.writeStudy(clinicId, known, data);
+    const elsewhere = !move && !!known?.orderId && known.orderId !== order.id;
+    if (await this.redo.isDelivered(order.id)) return this.holdForReview(clinicId, order, elsewhere ? null : known, data);
+    await this.linkToOrder(order, data);
+    const study = elsewhere
+      ? await this.writeStudy(clinicId, null, data, 'RESOLVED')
+      : await this.writeStudy(clinicId, known, data);
+    await this.repo.query(
+      `UPDATE imaging_study SET superseded_at = now(), superseded_reason = NULL, updated_at = now()
+        WHERE order_id = $1 AND id <> $2 AND superseded_at IS NULL AND review_state IS DISTINCT FROM 'PENDING'`,
+      [order.id, study.id],
+    );
+    return study;
+  }
+
+  private async holdForReview(clinicId: string, order: AncillaryOrderEntity, known: ImagingStudyEntity | null, data: NewStudy) {
+    const onThisExam = known?.orderId === order.id;
+    // The gateway sent again what the exam already has.
+    if (
+      onThisExam &&
+      (!data.documentId ||
+        data.documentId === known!.documentId ||
+        (known!.documentId && !!data.imageCount && data.imageCount === known!.imageCount))
+    ) {
+      return known!;
+    }
+    // Same study with more images: a second row, so the archive the doctor received stays linked.
+    const row = known && (known.reviewState === 'PENDING' || !onThisExam) ? known : null;
+    const firstTime = !(row?.reviewState === 'PENDING' && onThisExam);
+    if (data.documentId && data.branchId) await this.docRepo.update(data.documentId, { branchId: data.branchId });
+    const study = await this.writeStudy(clinicId, row, data, 'PENDING');
+    if (firstTime) {
+      this.logger.log(`New images for exam ${order.accessionNumber}, already sent: waiting for a decision`);
+      await this.redo.notifyLateImages(order).catch((e) => this.logger.warn(`Late images notice failed: ${e?.message}`));
+    }
+    return study;
+  }
+
+  /** Images of an exam not sent yet: result row, archive ownership, order status. */
+  private async linkToOrder(order: AncillaryOrderEntity, info: StudyInfo) {
     let result = await this.resultRepo.findOne({ where: { orderId: order.id, parentResultId: IsNull() } });
     if (!result) result = this.resultRepo.create({ orderId: order.id });
     if (info.studyInstanceUid) result.dicomStudyInstanceUid = info.studyInstanceUid;
@@ -83,15 +166,7 @@ export class ImagingStudyService {
     if (info.documentId) result.resultDocumentId = info.documentId;
     await this.resultRepo.save(result);
 
-    if (info.documentId) {
-      const patient = order.patient ?? (await this.patientRepo.findOne({ where: { id: order.patientId }, select: ['id', 'userId'] }));
-      await this.docRepo.update(info.documentId, {
-        ...(order.patientId ? { patientId: order.patientId } : {}),
-        ...(patient?.userId ? { userId: patient.userId } : {}),
-        ...(order.branchId ? { branchId: order.branchId } : {}),
-        ...(order.requesterId ? { uploaderId: order.requesterId } : {}),
-      });
-    }
+    await this.claimDocument(order, info.documentId);
 
     // Images received: ready to read. Never move a finished order backwards.
     if (
@@ -111,13 +186,28 @@ export class ImagingStudyService {
     }
   }
 
-  private async upsertStudy(
-    clinicId: string,
-    data: StudyInfo & { source: ImagingStudySource; patientId: string | null; orderId: string | null; branchId: string | null; createdBy?: string | null },
-  ) {
-    const uid = clip(data.studyInstanceUid, 128);
-    let study = uid ? await this.repo.findOne({ where: { clinicId, studyInstanceUid: uid } }) : null;
-    if (!study) study = this.repo.create({ clinicId, studyInstanceUid: uid, source: data.source, createdBy: data.createdBy ?? null });
+  /** The archive belongs to the exam's patient and branch. */
+  private async claimDocument(order: AncillaryOrderEntity, documentId?: string | null) {
+    if (!documentId) return;
+    const patient = order.patient ?? (await this.patientRepo.findOne({ where: { id: order.patientId }, select: ['id', 'userId'] }));
+    await this.docRepo.update(documentId, {
+      ...(order.patientId ? { patientId: order.patientId } : {}),
+      ...(patient?.userId ? { userId: patient.userId } : {}),
+      ...(order.branchId ? { branchId: order.branchId } : {}),
+      ...(order.requesterId ? { uploaderId: order.requesterId } : {}),
+    });
+  }
+
+  private async writeStudy(clinicId: string, known: ImagingStudyEntity | null, data: NewStudy, reviewState?: 'PENDING' | 'RESOLVED') {
+    const study =
+      known ??
+      this.repo.create({
+        clinicId,
+        studyInstanceUid: clip(data.studyInstanceUid, 128),
+        source: data.source,
+        createdBy: data.createdBy ?? null,
+      });
+    if (reviewState) study.reviewState = reviewState;
     study.patientId = data.patientId ?? study.patientId ?? null;
     study.orderId = data.orderId ?? study.orderId ?? null;
     study.branchId = data.branchId ?? study.branchId ?? null;
@@ -152,7 +242,7 @@ export class ImagingStudyService {
     }
     const clinicId = await this.access.resolveToClinicId(facilityId);
     return this.query(
-      `s.patient_id = $1 AND (
+      `s.patient_id = $1 AND ${CURRENT} AND (
          s.clinic_id = $2 OR o.clinic_id = $2 OR o.ordering_clinic_id = $2
          OR EXISTS (SELECT 1 FROM radiology_result_share sh WHERE sh.order_id = o.id AND sh.shared_with_clinic_id = $2)
        )`,
@@ -181,10 +271,16 @@ export class ImagingStudyService {
         relations: ['patient'],
       });
       if (!order || order.type !== ancillary_order_type.RADIOLOGY) throw new NotFoundException('Exam not found in this facility');
-      await this.linkToOrder(order, { ...study, studyDate: study.studyDate, studyDescription: study.description });
-      study.orderId = order.id;
-      study.patientId = order.patientId;
-      study.branchId = order.branchId ?? study.branchId;
+      if (study.orderId) {
+        throw new BadRequestException({ code: 'STUDY_ALREADY_ATTACHED', message: 'These images already belong to an exam.' });
+      }
+      return this.store(clinicId, order, study, {
+        ...study,
+        studyDescription: study.description,
+        orderId: order.id,
+        patientId: order.patientId,
+        branchId: order.branchId ?? study.branchId,
+      });
     } else if (body?.patientId) {
       if (!(await this.access.canReadPatient(user, body.patientId))) throw new ForbiddenException('No access to this patient');
       const patient = await this.patientRepo.findOne({ where: { id: body.patientId }, select: ['id', 'userId'] });
@@ -227,14 +323,20 @@ export class ImagingStudyService {
       if (!order || !ownsOrder || order.patientId !== dto.patientId || order.type !== ancillary_order_type.RADIOLOGY) {
         throw new BadRequestException('Exam not found for this patient');
       }
-      await this.linkToOrder(order, dto);
     } else if (!doc.patientId) {
       const patient = await this.patientRepo.findOne({ where: { id: dto.patientId }, select: ['id', 'userId'] });
       await this.docRepo.update(doc.id, { patientId: dto.patientId, ...(patient?.userId ? { userId: patient.userId } : {}) });
     }
 
+    const known = await this.knownStudy(clinicId, dto.studyInstanceUid);
+    if (known?.patientId && known.patientId !== dto.patientId) {
+      throw new BadRequestException({ code: 'STUDY_OTHER_PATIENT', message: "These images are already in another patient's record." });
+    }
+    // The same images are already in an exam: its rules apply.
+    if (!order && known?.orderId) order = await this.orderRepo.findOne({ where: { id: known.orderId }, relations: ['patient'] });
+
     const source: ImagingStudySource = dto.source === 'DEVICE' ? 'DEVICE' : 'UPLOAD';
-    const study = await this.upsertStudy(clinicId, {
+    const study = await this.store(clinicId, order, known, {
       ...dto,
       source,
       patientId: dto.patientId,
@@ -247,6 +349,106 @@ export class ImagingStudyService {
       await this.repo.save(study);
     }
     return study;
+  }
+
+  // ─── Redo ────────────────────────────────────────────────────────────────
+
+  /** Images waiting for a decision in this facility, with the exam they arrived for. */
+  async waiting(user: any, facilityId: string) {
+    const clinicId = await this.assertPerform(user, facilityId);
+    const rows = await this.query(`s.clinic_id = $1 AND s.review_state = 'PENDING' AND s.order_id IS NOT NULL`, [clinicId]);
+    if (!rows.length) return [];
+    // Names are encrypted in the database: read through the entity.
+    const patients = await this.patientRepo.find({ where: { id: In([...new Set(rows.map((r) => r.patientId).filter(Boolean))]) } });
+    const names = new Map(patients.map((p) => [p.id, [p.lastName, p.firstName].filter(Boolean).join(' ')]));
+    return rows.map((r) => ({ ...r, patientName: names.get(r.patientId) ?? '' }));
+  }
+
+  /** Every set of images of an exam, with the replaced and waiting ones: its imaging team only. */
+  async forExam(user: any, orderId: string) {
+    await this.assertExamTeam(user, orderId);
+    return this.query(`s.order_id = $1`, [orderId]);
+  }
+
+  /** What to do with images that arrived after the exam was sent. */
+  async resolve(user: any, studyId: string, action: 'REDO' | 'EXTRA' | 'WRONG_EXAM') {
+    const study = await this.repo.findOne({ where: { id: studyId } });
+    if (!study) throw new NotFoundException('Study not found');
+    if (study.orderId) await this.assertExamTeam(user, study.orderId);
+    else await this.assertPerform(user, study.clinicId);
+    // Two people deciding at once: the first wins.
+    const claimed = await this.repo.update({ id: studyId, reviewState: 'PENDING' }, { reviewState: 'RESOLVED' });
+    if (!claimed.affected || !study.orderId) {
+      throw new BadRequestException({ code: 'STUDY_ALREADY_RESOLVED', message: 'Someone already decided what to do with these images.' });
+    }
+    try {
+      return await this.applyDecision(study, action);
+    } catch (e) {
+      await this.repo.update({ id: studyId, orderId: study.orderId }, { reviewState: 'PENDING' });
+      throw e;
+    }
+  }
+
+  private async applyDecision(study: ImagingStudyEntity, action: 'REDO' | 'EXTRA' | 'WRONG_EXAM') {
+    const first = await this.orderRepo.findOne({ where: { id: study.orderId! }, relations: ['patient'] });
+    if (!first) throw new NotFoundException('Exam not found in this facility');
+    study.reviewState = 'RESOLVED';
+
+    if (action === 'WRONG_EXAM') {
+      study.orderId = null;
+      // Scanner images go back to the unmatched list; files staff imported stay in the patient's record.
+      if (study.source === 'SCANNER') study.patientId = null;
+      else study.sharedWithPatient = false;
+      return this.repo.save(study);
+    }
+
+    if (action === 'EXTRA') {
+      await this.claimDocument(first, study.documentId);
+      const saved = await this.repo.save(study);
+      this.redo.notifyRequester(NOTIFICATION_EVENTS.ORDER_IMAGES_ADDED, first);
+      return saved;
+    }
+
+    // A redo already asked for (the technician scanned with the first number): these are its images.
+    const target =
+      (await this.redo.openRedo(first.id)) ??
+      (await this.redo.createLinkedExam(first, 'Redone on the machine', true));
+    const saved = await this.store(study.clinicId, target, study, {
+      ...study,
+      studyDescription: study.description,
+      orderId: target.id,
+      patientId: target.patientId,
+      branchId: target.branchId ?? study.branchId,
+    }, true);
+    this.redo.notifyRequester(NOTIFICATION_EVENTS.ORDER_REDO_IMAGES, target, { firstAccessionNumber: first.accessionNumber });
+    return saved;
+  }
+
+  /** Puts replaced images back as the exam's images (they were extra, not a redo). The others stay current. */
+  async restore(user: any, studyId: string) {
+    const study = await this.repo.findOne({ where: { id: studyId } });
+    if (!study?.orderId || !study.supersededAt) throw new NotFoundException('Study not found');
+    await this.assertExamTeam(user, study.orderId);
+    if (await this.redo.isDelivered(study.orderId)) {
+      throw new BadRequestException({ code: 'EXAM_ALREADY_SENT', message: 'This exam was already sent to the doctor: its images can no longer change.' });
+    }
+    const twin = await this.knownStudy(study.clinicId, study.studyInstanceUid);
+    if (twin) {
+      throw new BadRequestException({ code: 'STUDY_NEWER_VERSION', message: 'A more complete version of these images is already in the exam.' });
+    }
+    const order = await this.orderRepo.findOne({ where: { id: study.orderId }, relations: ['patient'] });
+    study.supersededAt = null;
+    study.supersededReason = null;
+    const saved = await this.repo.save(study);
+    await this.linkToOrder(order!, { ...study, studyDescription: study.description });
+    return saved;
+  }
+
+  private async assertExamTeam(user: any, orderId: string) {
+    const ok =
+      (await this.access.canActOnImagingOrder(user, orderId, 'perform')) ||
+      (await this.access.canActOnImagingOrder(user, orderId, 'report'));
+    if (!ok) throw new ForbiddenException('Imaging permission required');
   }
 
   async setSharing(user: any, studyId: string, shared: boolean) {
@@ -266,7 +468,7 @@ export class ImagingStudyService {
       : await this.patientRepo.find({ where: { userId }, select: ['id'] });
     if (!patients.length) return [];
     return this.query(
-      `s.patient_id = ANY($1::uuid[]) AND s.shared_with_patient = true
+      `s.patient_id = ANY($1::uuid[]) AND ${CURRENT} AND s.shared_with_patient = true
        AND (s.order_id IS NULL OR r.report_status IN ('FINAL', 'ADDENDUM') OR o.status = 'COMPLETED')`,
       [patients.map((p) => p.id)],
     );
@@ -363,7 +565,11 @@ export class ImagingStudyService {
               s.order_id AS "orderId", s.source, s.document_id AS "documentId", s.study_instance_uid AS "studyInstanceUid",
               s.modality, s.body_part AS "bodyPart", s.description, s.study_date AS "studyDate",
               s.series_count AS "seriesCount", s.image_count AS "imageCount", s.shared_with_patient AS "sharedWithPatient",
-              s.created_at AS "createdAt",
+              s.created_at AS "createdAt", s.superseded_at AS "supersededAt", s.superseded_reason AS "supersededReason",
+              s.review_state AS "reviewState",
+              (SELECT p.accession_number FROM ancillary_order p WHERE p.id = o.repeat_of_order_id) AS "redoOfNumber",
+              (SELECT n.accession_number FROM ancillary_order n WHERE n.repeat_of_order_id = o.id AND n.status = 'COMPLETED'
+                ORDER BY n.created_at DESC LIMIT 1) AS "redoneByNumber",
               o.accession_number AS "accessionNumber", o.status AS "orderStatus",
               r.id AS "resultId", r.report_status AS "reportStatus", r.signed_at AS "signedAt",
               (d.public_token IS NOT NULL AND d.public_token_expires_at > now()) AS "hasPublicLink",

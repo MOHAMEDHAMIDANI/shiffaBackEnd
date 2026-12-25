@@ -312,11 +312,17 @@ export const NOTIFICATION_EVENTS = {
 
   // Ancillary Orders
   ORDER_SUBMITTED: 'order.submitted',
+  ORDER_SUBMITTED_URGENT: 'order.submitted_urgent',
   ORDER_RECEIVED: 'order.received',
   ORDER_IN_PROGRESS: 'order.in_progress',
   ORDER_RESULT_READY: 'order.result_ready',
   /** Clinic imaging without a report: the images are the result. */
   ORDER_IMAGES_READY: 'order.images_ready',
+  ORDER_REDO_REQUESTED: 'order.redo_requested',
+  ORDER_REDO_PLANNED: 'order.redo_planned',
+  ORDER_REDO_IMAGES: 'order.redo_images',
+  ORDER_IMAGES_PENDING: 'order.images_pending',
+  ORDER_IMAGES_ADDED: 'order.images_added',
   ORDER_CRITICAL_FINDING: 'order.critical_finding',
   CRITICAL_FINDING_ALERT: 'order.critical_finding_alert',
   ORDER_REJECTED: 'order.rejected',
@@ -469,6 +475,7 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
 
   // Ancillary Orders
   [NOTIFICATION_EVENTS.ORDER_SUBMITTED]: notification_category.ORDER_SUBMITTED,
+  [NOTIFICATION_EVENTS.ORDER_SUBMITTED_URGENT]: notification_category.ORDER_SUBMITTED,
   [NOTIFICATION_EVENTS.ORDER_RECEIVED]: notification_category.ORDER_RECEIVED,
   [NOTIFICATION_EVENTS.ORDER_IN_PROGRESS]:
     notification_category.ORDER_IN_PROGRESS,
@@ -476,6 +483,11 @@ export const EVENT_CATEGORY_MAP: Record<string, notification_category> = {
     notification_category.ORDER_RESULT_READY,
   [NOTIFICATION_EVENTS.CRITICAL_FINDING_ALERT]: notification_category.ORDER_CRITICAL_FINDING,
   [NOTIFICATION_EVENTS.ORDER_IMAGES_READY]: notification_category.ORDER_RESULT_READY,
+  [NOTIFICATION_EVENTS.ORDER_REDO_REQUESTED]: notification_category.ORDER_SUBMITTED,
+  [NOTIFICATION_EVENTS.ORDER_REDO_PLANNED]: notification_category.ORDER_IN_PROGRESS,
+  [NOTIFICATION_EVENTS.ORDER_REDO_IMAGES]: notification_category.ORDER_IN_PROGRESS,
+  [NOTIFICATION_EVENTS.ORDER_IMAGES_PENDING]: notification_category.ORDER_SUBMITTED,
+  [NOTIFICATION_EVENTS.ORDER_IMAGES_ADDED]: notification_category.ORDER_RESULT_READY,
   [NOTIFICATION_EVENTS.ORDER_CRITICAL_FINDING]:
     notification_category.ORDER_CRITICAL_FINDING,
   [NOTIFICATION_EVENTS.ORDER_REJECTED]: notification_category.ORDER_REJECTED,

@@ -35,6 +35,8 @@ export class PublicSiblingBranchDto {
   closingTime: string;
   openDays: any;
   openState: boolean;
+  /** Open right now (Algeria time, opening days and hours) */
+  openNow?: boolean;
   /** closed today (vacation, holiday, suspension): shown as a banner; null when open */
   closure?: { reason?: string; until: string | null; kind: string | null; note: string | null } | null;
   appointmentPreferences: AppointmentPreferences | null;
@@ -68,6 +70,17 @@ export class PublicDepartmentDto {
   id: string;
   name: string;
   facilityType: string;
+  image: string | null;
+  address: string | null;
+  commune: string | null;
+  phoneNumber: string | null;
+  openingTime: string | null;
+  closingTime: string | null;
+  openDays: unknown;
+  openNow: boolean;
+  /** Active tests / exams, and the first three (with a price first) */
+  offerCount: number;
+  offers: { nameFr: string; nameEn: string | null; nameAr: string | null; price: number | null }[];
 }
 
 export class PublicBranchProfileDto {
@@ -86,6 +99,7 @@ export class PublicBranchProfileDto {
   openDays: any;
   closedDays: any;
   openState: boolean;
+  openNow?: boolean;
   /** closed today (vacation, holiday, suspension): shown as a banner; null when open */
   closure?: { reason?: string; until: string | null; kind: string | null; note: string | null } | null;
   acceptedInsurance: string[];
@@ -107,7 +121,7 @@ export class PublicBranchProfileDto {
   /** Internal departments (radiology, lab, pharmacy) of this facility, for the "Departments" section. */
   departments?: PublicDepartmentDto[];
   /** Set when this facility is an internal department: the facility it belongs to. */
-  parent?: { id: string; name: string; subdomain: string; logoImageUrl: string | null } | null;
+  parent?: { id: string; name: string; subdomain: string; path: string | null; logoImageUrl: string | null; facilityType: string } | null;
   /** Public position of the branch (map + directions on the public page) */
   latitude?: number | null;
   longitude?: number | null;

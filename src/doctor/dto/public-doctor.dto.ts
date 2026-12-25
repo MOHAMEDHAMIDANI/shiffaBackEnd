@@ -1,4 +1,5 @@
 import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { BookingMode } from 'src/clinic_branch/booking-mode';
 import { Rating } from 'src/rating/rating.entity';
 
 export class PublicDoctorBranchDto {
@@ -20,6 +21,12 @@ export class PublicDoctorBranchDto {
   consultationFee: number | null;
   workingHours: any;
   scheduleNeedsReset: boolean;
+  /** The doctor's own working days here ("HH:MM"); empty when he never set them. */
+  schedule: Array<{ day: number; start: string; end: string; breakStart: string | null; breakEnd: string | null }>;
+  /** Weekdays (0 = Sunday) that can have slots, by the same rule as the slots themselves. */
+  bookableDays: number[];
+  /** Owner's choice for this doctor here: appointments, queue tickets or both. */
+  bookingMode: BookingMode;
 }
 
 export class PublicDoctorProfileDto {

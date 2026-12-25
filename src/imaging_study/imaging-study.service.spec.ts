@@ -29,7 +29,7 @@ function build(opts: { study?: any; own?: boolean; perform?: boolean; doc?: any;
     ),
   };
   const none: any = {};
-  const svc = new ImagingStudyService(repo, none, none, docRepo, patientRepo, access, dataSource, { emit: jest.fn() } as any);
+  const svc = new ImagingStudyService(repo, none, none, docRepo, patientRepo, access, dataSource, { emit: jest.fn() } as any, none);
   return { svc, docUpdates, repo, access };
 }
 

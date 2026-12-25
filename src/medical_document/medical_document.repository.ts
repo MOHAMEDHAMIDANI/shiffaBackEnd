@@ -395,7 +395,8 @@ export class MedicalDocumentRepository {
            LEFT JOIN clinic c ON c.id = COALESCE(o.destination_clinic_id, o.clinic_id)
           WHERE r.report_status IN ('FINAL', 'ADDENDUM')
             AND (r.result_document_id = $1
-                 OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = $1 AND s.order_id IS NOT NULL))
+                 OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = $1 AND s.order_id IS NOT NULL
+                                   AND s.superseded_at IS NULL AND s.review_state IS DISTINCT FROM 'PENDING'))
           ORDER BY r.version DESC, r.finalized_at DESC NULLS LAST
           LIMIT 1`,
         [documentId],

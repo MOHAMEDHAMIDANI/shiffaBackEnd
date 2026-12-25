@@ -67,7 +67,8 @@ import { HealthModule } from './health/health.module';
 import { configValidationSchema } from './config/config.validation';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { CsrfController } from './common/middleware/csrf.middleware';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { RequestActorInterceptor } from './common/request-actor';
 import { ScopeGuard } from './common/scope/scope.guard';
 import { ActingPatientGuard, ActingPatientModule } from './patient/acting-patient';
 import { ScopeResolver } from './common/scope/scope-resolver.service';
@@ -286,6 +287,11 @@ import { LabBookingModule } from './lab_booking/lab-booking.module';
       // x-acting-patient-id: act for a family member on @ActingPatientAware routes
       provide: APP_GUARD,
       useClass: ActingPatientGuard,
+    },
+    {
+      // Who is acting (currentActorId): nobody is notified of their own action
+      provide: APP_INTERCEPTOR,
+      useClass: RequestActorInterceptor,
     },
     ScopeResolver,
     PatientAccessService,

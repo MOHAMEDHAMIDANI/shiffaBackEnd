@@ -4,6 +4,8 @@ import { SearchDto } from './dto/search.dto';
 import { SearchDoctorsDto } from './dto/search-doctors.dto';
 import { SearchIndexerService } from './search.indexer.service';
 import { OfferSearchService } from './offer-search.service';
+import { DirectoryService } from './directory/directory.service';
+import { DirectorySearchDto, DirectorySuggestDto } from './directory/directory.dto';
 import { Throttle } from '@nestjs/throttler';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
@@ -16,7 +18,24 @@ export class SearchController {
     private readonly searchService: SearchService,
     private readonly searchIndexerService: SearchIndexerService,
     private readonly offers: OfferSearchService,
+    private readonly directory: DirectoryService,
   ) {}
+
+  /** While typing: specialties, doctors, facilities, tests / exams and medicines. */
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  @Get('suggest')
+  suggest(@Query() query: DirectorySuggestDto) {
+    return this.directory.suggest(query.q, query.wilaya);
+  }
+
+  /** Results page: every kind together, with filters and counts. */
+  @Public()
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  @Get('directory')
+  searchDirectory(@Query() query: DirectorySearchDto) {
+    return this.directory.results(query);
+  }
 
   /** Labs by name or by a test / panel they offer (with price). */
   @Public()

@@ -34,6 +34,24 @@ export class DocumentRecordLinkController {
     return this.linkService.createLink(createDto);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
+  @Get('relationship/:relationshipType')
+  async getLinksByRelationshipType(
+    @Param('relationshipType') relationshipType: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
+  ): Promise<{ data: DocumentRecordLinkEntity[]; total: number }> {
+    if (page < 1 || limit < 1) {
+      throw new BadRequestException('Page and limit must be positive integers');
+    }
+    return this.linkService.getLinksByRelationshipType(
+      relationshipType,
+      page,
+      limit,
+    );
+  }
+
   @Scope({ kind: 'patient_document', key: 'documentId' }, { kind: 'patient_record', key: 'recordId' })
   @Get(':documentId/:recordId')
   async getLink(
@@ -67,24 +85,6 @@ export class DocumentRecordLinkController {
   ): Promise<{ message: string }> {
     await this.linkService.deleteLink(documentId, recordId);
     return { message: 'Link deleted successfully' };
-  }
-
-  @UseGuards(RolesGuard)
-  @Roles(role_type.ADMIN, role_type.SUPER_ADMIN)
-  @Get('relationship/:relationshipType')
-  async getLinksByRelationshipType(
-    @Param('relationshipType') relationshipType: string,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number = 1,
-    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number = 10,
-  ): Promise<{ data: DocumentRecordLinkEntity[]; total: number }> {
-    if (page < 1 || limit < 1) {
-      throw new BadRequestException('Page and limit must be positive integers');
-    }
-    return this.linkService.getLinksByRelationshipType(
-      relationshipType,
-      page,
-      limit,
-    );
   }
 
   @Scope({ kind: 'patient_document', key: 'documentId', patient: 'contribute' }, { kind: 'patient_record', key: 'recordId', patient: 'contribute' })

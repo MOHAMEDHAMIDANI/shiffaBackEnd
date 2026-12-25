@@ -15,6 +15,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  *   availability / doctors  doctor leave requests waiting for approval (facility)
  *   dispensing   patient prescriptions sent to this pharmacy, not handled yet
  *   requests / orders  new radiology / lab orders sent to this centre
+ *   invitations  facilities inviting me as a doctor, not answered yet
  *   worklist     radiology: patients waiting in today's queue
  * Every count is scoped to the caller; failures return 0, never an error.
  */
@@ -42,7 +43,7 @@ export class NavCountsController {
     // A doctor sees his own work; staff / owners see the whole branch.
     const asDoctor = !!doctorId && ['DOCTOR'].includes(req.user?.activeRole || req.user?.role);
 
-    const [queue, appointments, records, patients] = await Promise.all([
+    const [queue, appointments, records, patients, invitations] = await Promise.all([
       branch
         ? q(
             `SELECT COUNT(*) AS n FROM queue_ticket t
@@ -70,6 +71,7 @@ export class NavCountsController {
         [userId],
       ),
       doctorId ? q(`SELECT COUNT(*) AS n FROM referral WHERE to_doctor_id = $1 AND status = 'SENT'`, [doctorId]) : 0,
+      doctorId ? q(`SELECT COUNT(*) AS n FROM clinic_join_request WHERE doctor_id = $1 AND status = 'PENDING'`, [doctorId]) : 0,
     ]);
     // Facility-level counts only for people who work there.
     let clinic: string | null = null;
@@ -101,6 +103,7 @@ export class NavCountsController {
       appointments,
       records,
       patients,
+      invitations,
       staff: staffLeave,
       availability: doctorLeave,
       doctors: doctorLeave,

@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Po
 import { AuthGuard } from 'src/auth/auth.guard';
 import { FacilityScoped } from 'src/common/decorators/facility-scoped.decorator';
 import { ImagingStudyService } from './imaging-study.service';
-import { AttachStudyDto, PublicLinkDto, RegisterStudyDto, StudySharingDto } from './dto/imaging-study.dto';
+import { AttachStudyDto, PublicLinkDto, RegisterStudyDto, ResolveStudyDto, StudySharingDto } from './dto/imaging-study.dto';
 
 const uuid = new ParseUUIDPipe();
 
@@ -44,6 +44,30 @@ export class ImagingStudyController {
   @Post(':id/attach')
   attach(@Param('id', uuid) id: string, @Body() dto: AttachStudyDto, @Headers('x-clinic-id') clinicId: string, @Req() req: any) {
     return this.svc.attach(req.user, clinicId, id, dto);
+  }
+
+  /** Images that arrived for exams already sent, waiting for a decision. */
+  @Get('waiting')
+  waiting(@Headers('x-clinic-id') clinicId: string, @Req() req: any) {
+    return this.svc.waiting(req.user, clinicId);
+  }
+
+  /** Every set of images of an exam, replaced and waiting ones included (imaging team). */
+  @Get('exam/:orderId')
+  forExam(@Param('orderId', uuid) orderId: string, @Req() req: any) {
+    return this.svc.forExam(req.user, orderId);
+  }
+
+  /** Images that arrived after the exam was sent: a redo, extra images, or the wrong exam. */
+  @Post(':id/resolve')
+  resolve(@Param('id', uuid) id: string, @Body() dto: ResolveStudyDto, @Req() req: any) {
+    return this.svc.resolve(req.user, id, dto.action);
+  }
+
+  /** Replaced images become current again (exam not sent yet). */
+  @Post(':id/restore')
+  restore(@Param('id', uuid) id: string, @Req() req: any) {
+    return this.svc.restore(req.user, id);
   }
 
   @Patch(':id/sharing')

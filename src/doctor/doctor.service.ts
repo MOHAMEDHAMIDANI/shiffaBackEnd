@@ -1,5 +1,8 @@
 import { resolveSpecialty } from 'src/specialty/catalog/specialty-catalog.service';
 import { DataSource } from 'typeorm';
+import { DoctorAvailabilityEntity } from 'src/doctor_availability/entity/doctor_availability.entity';
+import { pickBookingMode } from 'src/clinic_branch/booking-mode';
+import { resolveWorkingDay } from 'src/working_hours/working-hours.service';
 import { ensurePatientProfile } from 'src/patient/ensure-patient-profile';
 import {
   BadRequestException,
@@ -527,7 +530,8 @@ export class DoctorService {
     const bookable = (doctor.associations ?? []).filter(
       (a) => a.isActive && a.branch && !['RADIOLOGY', 'LABORATORY', 'PHARMACY'].includes((a.branch as any).clinic?.facilityType),
     );
-    const branches: PublicDoctorBranchDto[] = bookable.map((a) => this.mapAssociation(a));
+    const schedules = await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id);
+    const branches: PublicDoctorBranchDto[] = bookable.map((a) => this.mapAssociation(a, schedules));
     const bookableIds = new Set(bookable.map((a) => a.branchId));
     const cityBranch = bookableIds.has(doctor.primaryBranchId as any) ? doctor.primaryBranch : bookable[0]?.branch;
     const primaryCity = cityBranch?.wilaya ?? cityBranch?.commune ?? null;
@@ -552,9 +556,7 @@ export class DoctorService {
       profileImageUrl: doctor.user.profileImageUrl ?? null,
       primaryBranchCity: primaryCity,
       branches,
-      availability: (
-        await this.doctorAvailabilityRepository.findSchedulesForDoctor(doctor.id)
-      ).filter((x: any) => !x.branchId || bookableIds.has(x.branchId)),
+      availability: schedules.filter((x: any) => !x.branchId || bookableIds.has(x.branchId)),
       reviews: reviews.map((r) => ({
         rating: r.rating,
         comment: r.comment,
@@ -569,9 +571,16 @@ export class DoctorService {
 
   private mapAssociation(
     a: DoctorBranchAssociationEntity,
+    schedules: DoctorAvailabilityEntity[],
   ): PublicDoctorBranchDto {
     const b = a.branch;
     const c = b?.clinic;
+    // Same rule as the bookable slots (his own days, else those of the branch)
+    const ctx = {
+      branch: b, doctorId: a.doctorId, queueSchedule: null,
+      rows: schedules.filter((r) => r.branchId === b.id && (!c?.id || r.clinicId === c.id)),
+    };
+    const days = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, ...resolveWorkingDay(ctx, day) })).filter((d) => d.open);
     return {
       id: b.id,
       clinicId: c?.id ?? null,
@@ -590,6 +599,12 @@ export class DoctorService {
       consultationFee: a.consultationFee ? Number(a.consultationFee) : null,
       workingHours: a.workingHours ?? null,
       scheduleNeedsReset: a.scheduleNeedsReset ?? false,
+      schedule: days.filter((d) => d.source === 'doctor').map((d) => ({
+        day: d.day, start: d.start.slice(0, 5), end: d.end.slice(0, 5),
+        breakStart: d.breaks?.[0]?.start.slice(0, 5) ?? null, breakEnd: d.breaks?.[0]?.end.slice(0, 5) ?? null,
+      })),
+      bookableDays: days.map((d) => d.day),
+      bookingMode: pickBookingMode(a.bookingMode, b.appointmentPreferences?.bookingMode),
     };
   }
 

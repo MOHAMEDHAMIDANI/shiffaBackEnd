@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { facilityPagePath } from 'src/common/utils/facility-page';
 import { ClinicEntity } from 'src/clinic/entity/clinic.entity';
 import { PatientClinicEntity } from './entity/patient-clinic.entity';
 import { ClinicBranchRepository } from 'src/clinic_branch/clinic_branch.repository';
@@ -72,6 +73,13 @@ export class PatientClinicRepository {
         facilityType: b.clinic?.facilityType ?? 'CLINIC',
         parentName: parent?.name ?? null,
         parentSubdomain: parent?.subdomain ?? null,
+        pagePath: facilityPagePath({
+          clinicId: b.clinicId,
+          branchId: b.id,
+          subdomain: b.clinic?.subdomain,
+          parentClinicId: b.clinic?.parentClinicId,
+          parentSubdomain: parent?.subdomain,
+        }),
       });
     });
   }

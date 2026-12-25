@@ -20,6 +20,10 @@ export class AttachStudyDto {
   @IsOptional() @IsUUID() patientId?: string;
 }
 
+export class ResolveStudyDto {
+  @IsIn(['REDO', 'EXTRA', 'WRONG_EXAM']) action: 'REDO' | 'EXTRA' | 'WRONG_EXAM';
+}
+
 export class StudySharingDto {
   @IsBoolean() shared: boolean;
 }

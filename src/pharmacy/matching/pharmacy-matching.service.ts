@@ -1,3 +1,4 @@
+import { facilityPagePath, isInternalSubdomain } from 'src/common/utils/facility-page';
 import { AvailabilityService } from 'src/working_hours/availability.service';
 import { chifaLineSplit } from '../chifa/chifa-math';
 import { PharmacyBranchStockEntity } from '../stock/entity/pharmacy-branch-stock.entity';
@@ -47,8 +48,11 @@ export interface PharmacyResult {
   commune: string | null;
   phone: string | null;
   logo: string | null;
-  /** Public page: /<subdomain>/branches/<branchId> (null for hospital pharmacies) */
   subdomain: string | null;
+  /** Its public page (a pharmacy inside a clinic / hospital has its own, under the parent's address) */
+  pagePath: string | null;
+  /** The clinic / hospital this pharmacy is inside */
+  parentName: string | null;
   lat: number;
   lng: number;
   distanceKm: number;
@@ -84,8 +88,6 @@ export interface MatchResult {
 
 const DEFAULT_RADIUS = 15;
 
-/** Internal (hospital) pharmacies have a generated `internal-…` subdomain and no public page. */
-const publicSubdomain = (s?: string | null) => (s && !s.startsWith('internal-') ? s : null);
 const MAX_RADIUS = 50;
 const MAX_CANDIDATES = 30;
 
@@ -171,7 +173,12 @@ export class PharmacyMatchingService {
         commune: b.commune ?? null,
         phone: b.phoneNumber ?? null,
         logo: b.logoImageUrl || (b as any).clinic?.logoImageUrl || null,
-        subdomain: publicSubdomain((b as any).clinic?.subdomain),
+        subdomain: isInternalSubdomain(b.clinic?.subdomain) ? null : b.clinic.subdomain,
+        pagePath: facilityPagePath({
+          clinicId: c.clinicId, branchId: b.id, subdomain: b.clinic?.subdomain,
+          parentClinicId: (b.clinic as any)?.parentClinicId, parentSubdomain: (b.clinic as any)?.parentClinic?.subdomain,
+        }),
+        parentName: (b.clinic as any)?.parentClinic?.name ?? null,
         lat: b.latitude,
         lng: b.longitude,
         distanceKm: Math.round(c.distanceKm * 100) / 100,
@@ -273,6 +280,7 @@ export class PharmacyMatchingService {
       .getRepository(ClinicBranchEntity)
       .createQueryBuilder('b')
       .innerJoinAndSelect('b.clinic', 'c')
+      .leftJoinAndSelect('c.parentClinic', 'pc')
       .where('c.facilityType = :ft', { ft: FacilityType.PHARMACY })
       .andWhere('c.isActive = true')
       .andWhere('b.isActive = true');

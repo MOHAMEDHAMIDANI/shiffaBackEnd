@@ -27,12 +27,15 @@ import {
   ancillary_order_type,
   ancillary_order_status,
   destination_mode,
+  order_priority,
   radiology_report_status,
   mwl_sync_status,
   NotificationChannel,
   ParticipantType,
 } from 'src/common/enum/all.enum';
 import { NOTIFICATION_EVENTS } from 'src/notification/events/notification-events';
+import { redoLinks } from './redo-links';
+import { facilityRequestRecipients } from './request-recipients';
 import { UserEntity } from 'src/user/entity/user.entity';
 import { ConversationService } from 'src/chat_message/conversation.service';
 import { MessageService } from 'src/chat_message/message.service';
@@ -118,9 +121,12 @@ export class OrdersService implements OnModuleInit {
   async createOrder(
     data: Partial<AncillaryOrderEntity>,
     detail?: any,
+    /** notifyFacility: false when the performing team itself registers the exam. */
+    opts: { notifyFacility?: boolean; skipOpenCheck?: boolean } = {},
   ): Promise<AncillaryOrderEntity> {
     // A request is never sent to a facility that is closed (vacation, suspended…)
     if (
+      !opts.skipOpenCheck &&
       data.destinationClinicId &&
       data.destinationMode !== destination_mode.EXTERNAL &&
       data.destinationMode !== destination_mode.PATIENT
@@ -180,10 +186,16 @@ export class OrdersService implements OnModuleInit {
     }
 
     // Fire notification based on destination
-    this.emitOrderNotification(savedOrder);
+    if (opts.notifyFacility !== false) {
+      this.emitOrderNotification(savedOrder).catch((e) =>
+        this.logger.error(`Notification of order ${savedOrder.accessionNumber} failed: ${e?.message}`),
+      );
+    }
 
     // Paper lab / imaging order: the patient is offered nearby facilities (order_place module).
+    // A redo is done where the exam was done.
     if (
+      !savedOrder.repeatOfOrderId &&
       [ancillary_order_type.LAB, ancillary_order_type.RADIOLOGY].includes(savedOrder.type) &&
       [destination_mode.EXTERNAL, destination_mode.PATIENT, destination_mode.PAPER_REFERRAL].includes(
         savedOrder.destinationMode as destination_mode,
@@ -586,6 +598,15 @@ export class OrdersService implements OnModuleInit {
         o['reportFinalizedAt'] = r.finalized_at;
         o['externalResults'] = r.external;
       }
+      // Redone exams point at each other. Replaced or waiting images and the staff's reason are not for this list.
+      const redo = await redoLinks(this.orderRepo.manager, ids);
+      for (const o of orders) {
+        const r = redo.get(o.id);
+        delete o.repeatReason;
+        if (r?.redoOf || r?.redoneBy) {
+          o['redo'] = { redoOf: r.redoOf ? { ...r.redoOf, reason: null } : null, redoneBy: r.redoneBy };
+        }
+      }
     }
     return orders;
   }
@@ -632,7 +653,20 @@ export class OrdersService implements OnModuleInit {
     if (type) where.type = type;
 
     const orders = await this.orderRepo.find({
-      where,
+      // A clinic's own imaging request may carry only the clinic, without a destination.
+      where:
+        type === ancillary_order_type.RADIOLOGY
+          ? [
+              where,
+              {
+                clinicId: destinationClinicId,
+                destinationClinicId: IsNull(),
+                destinationMode: destination_mode.INTERNAL,
+                type,
+                ...(status ? { status } : {}),
+              },
+            ]
+          : where,
       relations: ['patient', 'requester'],
       order: { createdAt: 'DESC' },
     });
@@ -650,7 +684,7 @@ export class OrdersService implements OnModuleInit {
   private async hydrateOrders(orders: AncillaryOrderEntity[]): Promise<void> {
     const radIds = orders.filter((o) => o.type === ancillary_order_type.RADIOLOGY).map((o) => o.id);
     const labIds = orders.filter((o) => o.type === ancillary_order_type.LAB).map((o) => o.id);
-    const [radDetails, labDetails, results] = await Promise.all([
+    const [radDetails, labDetails, results, redo] = await Promise.all([
       radIds.length ? this.radiologyDetailRepo.find({ where: { orderId: In(radIds) } }) : [],
       labIds.length ? this.labDetailRepo.find({ where: { orderId: In(labIds) } }) : [],
       radIds.length
@@ -659,6 +693,7 @@ export class OrdersService implements OnModuleInit {
             relations: ['radiologist'],
           })
         : [],
+      redoLinks(this.orderRepo.manager, radIds),
     ]);
     const radMap = new Map<string, RadiologyOrderDetailEntity>(
       (radDetails as RadiologyOrderDetailEntity[]).map((d) => [d.orderId, d] as const),
@@ -672,6 +707,7 @@ export class OrdersService implements OnModuleInit {
     for (const order of orders) {
       if (order.type === ancillary_order_type.RADIOLOGY) {
         order['detail'] = radMap.get(order.id) ?? null;
+        order['redo'] = redo.get(order.id) ?? null;
         const r = resMap.get(order.id);
         order['result'] = r
           ? {
@@ -954,8 +990,9 @@ export class OrdersService implements OnModuleInit {
       );
     }
 
-    // Writing a report means the exam is done.
-    if (order.status === ancillary_order_status.IN_PROGRESS) {
+    // Writing a report means the exam is done, unless it is being redone (draft autosaved
+    // from a reading room still open): then the new images are awaited.
+    if (order.status === ancillary_order_status.IN_PROGRESS && !(await this.awaitsRedoImages(saved))) {
       await this.updateOrderStatus(
         orderId,
         ancillary_order_status.RESULT_READY,
@@ -966,6 +1003,16 @@ export class OrdersService implements OnModuleInit {
     // Critical findings are announced through notifyCriticalFinding() only,
     // so the referring doctor gets exactly one alert.
     return saved;
+  }
+
+  /** Its images were replaced by a redo and the new ones are not there yet. */
+  private async awaitsRedoImages(result: RadiologyResultEntity): Promise<boolean> {
+    if (result.resultDocumentId || result.dicomStudyInstanceUid) return false;
+    const [row] = await this.orderRepo.query(
+      `SELECT 1 FROM imaging_study WHERE order_id = $1 AND superseded_at IS NOT NULL LIMIT 1`,
+      [result.orderId],
+    );
+    return !!row;
   }
 
   /**
@@ -980,7 +1027,8 @@ export class OrdersService implements OnModuleInit {
            FROM medical_document d
            JOIN radiology_result r
              ON r.result_document_id = d.id
-             OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = d.id AND s.order_id IS NOT NULL)
+             OR r.order_id IN (SELECT s.order_id FROM imaging_study s WHERE s.document_id = d.id AND s.order_id IS NOT NULL
+                               AND s.superseded_at IS NULL AND s.review_state IS DISTINCT FROM 'PENDING')
           WHERE d.public_token = $1
             AND d."isArchived" = false
             AND ((d.public_token_expires_at IS NOT NULL AND d.public_token_expires_at > now())
@@ -1430,6 +1478,7 @@ export class OrdersService implements OnModuleInit {
           AND (r.result_document_id IS NOT NULL OR r.dicom_study_instance_uid IS NOT NULL)
        UNION ALL
        SELECT 1 FROM imaging_study s WHERE s.order_id = $1 AND s.document_id IS NOT NULL
+          AND s.superseded_at IS NULL AND s.review_state IS DISTINCT FROM 'PENDING'
        LIMIT 1`,
       [orderId],
     );
@@ -1837,89 +1886,42 @@ export class OrdersService implements OnModuleInit {
         },
       });
     } else if (
-      order.destinationMode === destination_mode.INTERNAL ||
-      order.destinationMode === destination_mode.PAPER_REFERRAL
+      [
+        destination_mode.INTERNAL,
+        destination_mode.PAPER_REFERRAL,
+        destination_mode.SHIFFA_RADIOLOGY,
+        destination_mode.SHIFFA_LAB,
+      ].includes(order.destinationMode)
     ) {
-      // Notify the facility service staff
-      // The listener will resolve the staff members from the destinationClinicId
-      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
-        eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
-        orderId: order.id,
-        accessionNumber: order.accessionNumber,
-        orderType: order.type,
-        patientId: order.patientId,
-        requesterId: order.requesterId,
-        recipientIds: [], // Resolved by listener based on destinationClinicId
-        channels: [NotificationChannel.IN_APP],
-        context: {
-          orderDescription:
-            order.destinationMode === destination_mode.PAPER_REFERRAL
-              ? `Walk-in paper referral from ${order.externalReferringDoctorName ?? 'external doctor'}: ${order.accessionNumber}`
-              : `Walk-in order: ${order.accessionNumber}`,
-          priority: order.priority,
-          isPaperReferral:
-            order.destinationMode === destination_mode.PAPER_REFERRAL,
-          externalReferringDoctorName: order.externalReferringDoctorName,
-          externalReferringClinicName: order.externalReferringClinicName,
-        },
-        data: {
-          orderId: order.id,
-            destinationClinicId: order.destinationClinicId,
-        },
-      });
-    } else if (order.destinationMode === destination_mode.SHIFFA_RADIOLOGY) {
-      // Notify radiology center staff (scoped to destinationClinicId)
-      this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
-        eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
-        orderId: order.id,
-        accessionNumber: order.accessionNumber,
-        orderType: order.type,
-        patientId: order.patientId,
-        requesterId: order.requesterId,
-        // recipientIds resolved by listener: all RADIOLOGIST + RADIOLOGY_TECHNICIAN staff
-        // in destinationClinicId
-        destinationClinicId: order.destinationClinicId,
-        recipientIds: [], // listener resolves from destinationClinicId
-        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-        context: {
-          orderDescription: `New radiology order from Dr. X: ${order.accessionNumber}`,
-          priority: order.priority,
-          orderingClinicId: order.orderingClinicId,
-        },
-        data: { orderId: order.id, orderType: order.type },
-      });
-    }
-    else if (order.destinationMode === destination_mode.SHIFFA_LAB && order.destinationClinicId) {
-      // A doctor's request sent to a partner lab: tell the lab's team.
-      const staff: Array<{ user_id: string }> = await this.orderRepo
-        .query(
-          `SELECT DISTINCT user_id FROM clinic_staff WHERE clinic_id = $1 AND status = 'ACTIVE'
-           UNION SELECT user_id FROM facility_ownership WHERE clinic_id = $1 AND is_active = true
-           LIMIT 50`,
-          [order.destinationClinicId],
-        )
-        .catch(() => []);
-      const recipientIds = staff.map((s) => s.user_id).filter(Boolean);
-      if (recipientIds.length) {
-        this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
-          eventName: NOTIFICATION_EVENTS.ORDER_SUBMITTED,
-          orderId: order.id,
-          accessionNumber: order.accessionNumber,
-          orderType: order.type,
-          patientId: order.patientId,
-          requesterId: order.requesterId,
-          destinationClinicId: order.destinationClinicId,
-          recipientIds,
-          channels: [NotificationChannel.IN_APP],
-          context: {
-            orderDescription: `Nouvelle demande d'analyses : ${order.accessionNumber}`,
-            priority: order.priority,
-          },
-          data: { orderId: order.id, orderType: order.type },
-        });
-      }
+      await this.notifyPerformingFacility(order);
     }
     // EXTERNAL orders don't send notifications — they generate a QR paper order
+  }
+
+  /** A new lab / imaging request: tells the people who handle it at the performing facility. */
+  private async notifyPerformingFacility(order: AncillaryOrderEntity): Promise<void> {
+    const recipientIds = await facilityRequestRecipients(
+      this.orderRepo.manager,
+      order.destinationClinicId ?? order.clinicId,
+      order.type,
+      order.destinationBranchId ?? order.branchId,
+    );
+    if (!recipientIds.length) return;
+    this.eventEmitter.emit(NOTIFICATION_EVENTS.ORDER_SUBMITTED, {
+      eventName:
+        order.isStat || (order.priority && order.priority !== order_priority.ROUTINE)
+          ? 'order.submitted_urgent'
+          : NOTIFICATION_EVENTS.ORDER_SUBMITTED,
+      orderId: order.id,
+      accessionNumber: order.accessionNumber,
+      orderType: order.type,
+      patientId: order.patientId,
+      requesterId: order.requesterId,
+      recipientIds,
+      channels: [NotificationChannel.IN_APP],
+      context: { priority: order.priority },
+      data: { orderId: order.id, orderType: order.type },
+    });
   }
 
   private emitStatusChangeNotification(
@@ -1972,7 +1974,8 @@ export class OrdersService implements OnModuleInit {
       if (order.scheduledFor && new Date(order.scheduledFor) <= now) {
         order.status = ancillary_order_status.SUBMITTED;
         await this.orderRepo.save(order);
-        this.emitOrderNotification(order);
+        // The facility was told when the request was made; only a request to the patient starts now.
+        if (order.destinationMode === destination_mode.PATIENT) await this.emitOrderNotification(order);
         activated++;
         this.logger.log(`Activated scheduled order ${order.accessionNumber}`);
       }

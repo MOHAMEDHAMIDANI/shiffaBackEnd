@@ -13,6 +13,8 @@ import { NotificationPreferenceService } from './notification-preference.service
 import { NotificationQuietHoursEntity } from '../entity/notification-quiet-hours.entity';
 import { NotificationEvent } from '../events/notification-events';
 import { UserEntity } from 'src/user/entity/user.entity';
+import { currentActorId } from 'src/common/request-actor';
+import { isOwnAction } from '../own-action';
 
 @Injectable()
 export class NotificationOrchestrator {
@@ -36,7 +38,13 @@ export class NotificationOrchestrator {
       `[ORCH] Dispatch called for event.type=${event.type}, recipients=${event.recipientIds.join(', ')}`,
     );
 
+    const actorId = currentActorId();
     for (const recipientId of event.recipientIds) {
+      // Never tell someone what they just did themselves.
+      if (isOwnAction(event.type, recipientId, actorId)) {
+        this.logger.debug(`[ORCH] ${event.type}: own action of ${recipientId}, not notified`);
+        continue;
+      }
       try {
         this.logger.debug(`[ORCH] Dispatching to recipientId=${recipientId}`);
         await this.dispatchToRecipient(recipientId, event);

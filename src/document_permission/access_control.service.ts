@@ -64,6 +64,7 @@ export class AccessControlService {
       const orders: Array<{ order_id: string }> = await manager.query(
         `SELECT order_id FROM radiology_result WHERE result_document_id = $1 OR archived_document_id = $1
          UNION SELECT order_id FROM imaging_study WHERE document_id = $1 AND order_id IS NOT NULL
+                 AND superseded_at IS NULL AND review_state IS DISTINCT FROM 'PENDING'
          UNION SELECT order_id FROM external_result_submission WHERE $1 = ANY(document_ids)
          LIMIT 5`,
         [doc.id],
