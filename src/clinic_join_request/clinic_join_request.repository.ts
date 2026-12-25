@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository } from 'typeorm';
+import { DoctorContact } from './doctor-contact';
+import { queryRows } from 'src/common/utils/query-rows';
 import {
   ClinicJoinRequestEntity,
   JoinRequestStatus,
@@ -27,7 +29,7 @@ export class ClinicJoinRequestRepository {
     const request = this.repository.create({
       clinicId: dto.clinicId,
       branchIds: dto.branchIds,
-      doctorCode: dto.doctorCode.toLowerCase().trim(),
+      doctorCode: dto.doctorCode,
       doctorId,
       message: dto.message,
       proposedFee: dto.proposedFee,
@@ -41,7 +43,7 @@ export class ClinicJoinRequestRepository {
   async findById(id: string): Promise<ClinicJoinRequestEntity | null> {
     return this.repository.findOne({
       where: { id },
-      relations: ['clinic', 'doctor', 'requestedBy', 'clinic.branches'],
+      relations: ['clinic', 'doctor', 'doctor.user', 'requestedBy', 'clinic.branches'],
     });
   }
 
@@ -58,23 +60,30 @@ export class ClinicJoinRequestRepository {
       .getOne();
   }
 
-  // Find requests sent by a clinic owner
-  async findByRequesterId(
-    requestedById: string,
+  /** The doctor account behind an e-mail / phone number. */
+  async findDoctorByContact(c: DoctorContact): Promise<{ doctorId: string; userId: string } | null> {
+    if (!c.email && !c.phoneDigits) return null;
+    const [row] = await this.repository.query(
+      `SELECT d.id, d.user_id FROM "user" u JOIN doctor d ON d.user_id = u.id
+        WHERE ($1::text IS NOT NULL AND lower(u.email) = $1)
+           OR ($2::text IS NOT NULL AND right(regexp_replace(u."phoneNumber", '\\D', '', 'g'), 9) = $2)
+        LIMIT 1`,
+      [c.email, c.phoneDigits],
+    );
+    return row ? { doctorId: row.id, userId: row.user_id } : null;
+  }
+
+  /** Requests sent by a facility, or by one person. */
+  async findSent(
+    by: { clinicId: string } | { requestedById: string },
     status?: JoinRequestStatus,
   ): Promise<ClinicJoinRequestEntity[]> {
-    const query = this.repository
-      .createQueryBuilder('request')
-      .leftJoinAndSelect('request.clinic', 'clinic')
-      .leftJoinAndSelect('request.doctor', 'doctor')
-      .leftJoinAndSelect('doctor.user', 'doctorUser')
-      .where('request.requestedById = :requestedById', { requestedById });
-
-    if (status) {
-      query.andWhere('request.status = :status', { status });
-    }
-
-    return query.orderBy('request.createdAt', 'DESC').getMany();
+    return this.repository.find({
+      where: { ...by, ...(status ? { status } : {}) },
+      relations: ['clinic', 'clinic.branches', 'doctor', 'doctor.user', 'requestedBy'],
+      order: { createdAt: 'DESC' },
+      take: 200,
+    });
   }
 
   // Find requests for a doctor by doctorId
@@ -96,54 +105,21 @@ export class ClinicJoinRequestRepository {
     return query.orderBy('request.createdAt', 'DESC').getMany();
   }
 
-  // Find requests by doctor code (email or phone) - for unresolved requests
-  async findByDoctorCode(
-    doctorCode: string,
-    status?: JoinRequestStatus,
-  ): Promise<ClinicJoinRequestEntity[]> {
-    const normalizedCode = doctorCode.toLowerCase().trim();
-    const query = this.repository
-      .createQueryBuilder('request')
-      .leftJoinAndSelect('request.clinic', 'clinic')
-      .leftJoinAndSelect('clinic.branches', 'branches')
-      .leftJoinAndSelect('request.requestedBy', 'requestedBy')
-      .where('request.doctorCode = :doctorCode', {
-        doctorCode: normalizedCode,
-      });
-
-    if (status) {
-      query.andWhere('request.status = :status', { status });
-    }
-
-    return query.orderBy('request.createdAt', 'DESC').getMany();
-  }
-
-  // Check if a pending request already exists for same clinic + branches + doctor
+  /** A pending request of this facility for this doctor on one of these branches. */
   async findExistingPendingRequest(
     clinicId: string,
     branchIds: string[],
-    doctorCode: string,
+    doctorId: string,
   ): Promise<ClinicJoinRequestEntity | null> {
-    const normalizedCode = doctorCode.toLowerCase().trim();
-
-    // Find pending requests for same clinic and doctor code
     const requests = await this.repository.find({
-      where: {
-        clinicId,
-        doctorCode: normalizedCode,
-        status: JoinRequestStatus.PENDING,
-      },
+      where: { clinicId, doctorId, status: JoinRequestStatus.PENDING },
     });
+    return requests.find((r) => r.branchIds.some((id) => branchIds.includes(id))) ?? null;
+  }
 
-    // Check if any request has overlapping branches
-    for (const request of requests) {
-      const overlap = request.branchIds.some((id) => branchIds.includes(id));
-      if (overlap) {
-        return request;
-      }
-    }
-
-    return null;
+  /** Marks the invitation as sent again now. */
+  async touch(id: string): Promise<void> {
+    await this.repository.update(id, { updatedAt: new Date() });
   }
 
   async updateStatus(
@@ -167,20 +143,17 @@ export class ClinicJoinRequestRepository {
     await this.repository.update(id, { status: JoinRequestStatus.CANCELLED });
   }
 
-  // Link pending requests to a doctor when they register/login
-  async linkPendingRequestsToDoctor(
-    doctorCode: string,
-    doctorId: string,
-  ): Promise<number> {
-    const normalizedCode = doctorCode.toLowerCase().trim();
-    const result = await this.repository.update(
-      {
-        doctorCode: normalizedCode,
-        doctorId: null as any,
-        status: JoinRequestStatus.PENDING,
-      },
-      { doctorId },
+  /** Links the pending requests written to this doctor's e-mail / phone before an account matched. */
+  async linkPendingRequestsToDoctor(email: DoctorContact, phone: DoctorContact, doctorId: string): Promise<number> {
+    const res = await this.repository.query(
+      `UPDATE clinic_join_request SET doctor_id = $3
+        WHERE doctor_id IS NULL AND status = 'PENDING'
+          AND (($1::text IS NOT NULL AND lower("doctorCode") = $1)
+            OR ($2::text IS NOT NULL AND "doctorCode" NOT LIKE '%@%'
+                AND right(regexp_replace("doctorCode", '\\D', '', 'g'), 9) = $2))
+        RETURNING id`,
+      [email.email, phone.phoneDigits, doctorId],
     );
-    return result.affected || 0;
+    return queryRows(res).length;
   }
 }

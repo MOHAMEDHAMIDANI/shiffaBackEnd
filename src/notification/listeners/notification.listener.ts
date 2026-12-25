@@ -140,7 +140,8 @@ export class NotificationListener {
 
     // 2. Notify Patient if registered
     const ticket = await this.queueRepo.getTicket(event.ticketId);
-    if (ticket && ticket.userId) {
+    // The doctor in their own queue: one notification, not two.
+    if (ticket && ticket.userId && ticket.userId !== session.doctor?.userId) {
       const patientUser = await this.userRepo.findOne({
         where: { id: ticket.userId },
         select: ['id', 'email', 'phoneNumber', 'preferredLanguage'],
@@ -604,8 +605,7 @@ export class NotificationListener {
 
       if (!user) continue;
 
-      // Force French for clinic notifications
-      const lang = 'fr';
+      const lang = user.preferredLanguage || 'fr';
       const { title, body } = this.templateService.render(
         event.eventName,
         lang,
@@ -628,9 +628,9 @@ export class NotificationListener {
           ...(event.data?.link
             ? {}
             : event.eventName === 'clinic.join.requested'
-              ? { link: '/Doctor/JoinRequests' }
+              ? { link: '/invitations' }
               : event.eventName.startsWith('clinic.join.')
-                ? { link: '/Clinic/JoinRequests' }
+                ? { link: links.facilityDoctors(null, 'pending') }
                 : {}),
         },
         groupKey: `clinic:${event.clinicId}:${event.eventName}:${(event as any).requestId ?? ''}`,
@@ -1593,6 +1593,7 @@ export class NotificationListener {
     patientUsers: string[];
     accessionNumber: string | null;
     patientName: string | null;
+    facilityType: string | null;
   } | null> {
     const orderId: string | undefined = event.orderId ?? event.data?.orderId;
     if (!orderId) return null;
@@ -1600,7 +1601,12 @@ export class NotificationListener {
     let requesterId: string | null = event.requesterId ?? null;
     let orderType: string | null = event.data?.orderType ?? event.orderType ?? null;
     const [row] = await this.userRepo.manager
-      .query(`SELECT patient_id, requester_id, type, accession_number FROM ancillary_order WHERE id = $1`, [orderId])
+      .query(
+        `SELECT o.patient_id, o.requester_id, o.type, o.accession_number, c.facility_type
+           FROM ancillary_order o LEFT JOIN clinic c ON c.id = COALESCE(o.destination_clinic_id, o.clinic_id)
+          WHERE o.id = $1`,
+        [orderId],
+      )
       .catch(() => []);
     if (row) {
       // The order row wins: some emitters pass the ordering clinic's patient id.
@@ -1625,13 +1631,14 @@ export class NotificationListener {
       patientUsers,
       accessionNumber: row?.accession_number ?? event.accessionNumber ?? null,
       patientName,
+      facilityType: row?.facility_type ?? null,
     };
   }
 
   private orderLinkFor(
     eventName: string,
     recipientId: string,
-    t: { orderId: string; orderType: string | null; patientId: string | null; requesterId: string | null; patientUsers: string[] },
+    t: { orderId: string; orderType: string | null; patientId: string | null; requesterId: string | null; patientUsers: string[]; facilityType?: string | null },
   ): string | null {
     if (recipientId === t.requesterId) return links.doctorOrder(t.patientId, t.orderId);
     if (t.patientUsers.includes(recipientId)) return links.patientOrder(t.orderType, t.orderId);
@@ -1641,7 +1648,9 @@ export class NotificationListener {
       return eventName.includes('critical') ? links.labResult(t.orderId) : links.labOrder(t.orderId);
     }
     if (type === 'RADIOLOGY') {
-      return eventName === NOTIFICATION_EVENTS.ORDER_SUBMITTED
+      // A clinic / hospital doing its own imaging works in the clinic portal.
+      if (['CLINIC', 'HOSPITAL'].includes(String(t.facilityType ?? '').toUpperCase())) return links.clinicImaging(t.orderId);
+      return eventName.startsWith(NOTIFICATION_EVENTS.ORDER_SUBMITTED) || eventName === NOTIFICATION_EVENTS.ORDER_REDO_REQUESTED
         ? links.radiologyScheduling(t.orderId)
         : links.radiologyOrder(t.orderId);
     }

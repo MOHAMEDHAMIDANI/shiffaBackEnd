@@ -234,6 +234,13 @@ export class AncillaryOrderEntity {
   @Column({ type: 'timestamptz', name: 'checked_in_at', nullable: true })
   checkedInAt: Date | null;
 
+  /** This exam redoes another one, already sent (which stays as it is). */
+  @Column({ type: 'uuid', name: 'repeat_of_order_id', nullable: true })
+  repeatOfOrderId: string | null;
+
+  @Column({ type: 'varchar', length: 500, name: 'repeat_reason', nullable: true })
+  repeatReason: string | null;
+
   // Virtual property to hold type-specific details (populated dynamically)
   detail?: any;
 

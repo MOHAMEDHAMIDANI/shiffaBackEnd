@@ -63,6 +63,17 @@ export class ImagingStudyEntity {
   @Column({ type: 'boolean', name: 'shared_with_patient', default: true })
   sharedWithPatient: boolean;
 
+  /** Images replaced by a redo before the exam was sent: kept, imaging staff only. */
+  @Column({ type: 'timestamptz', name: 'superseded_at', nullable: true })
+  supersededAt: Date | null;
+
+  @Column({ type: 'varchar', length: 500, name: 'superseded_reason', nullable: true })
+  supersededReason: string | null;
+
+  /** PENDING: arrived after the exam was sent, staff must decide. RESOLVED: decided (order_id says where it went). */
+  @Column({ type: 'varchar', length: 20, name: 'review_state', nullable: true })
+  reviewState: 'PENDING' | 'RESOLVED' | null;
+
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;
 

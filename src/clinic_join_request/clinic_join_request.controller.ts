@@ -9,16 +9,18 @@ import {
   UseGuards,
   Req,
   ParseUUIDPipe,
+  SetMetadata,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { ClinicJoinRequestService } from './clinic_join_request.service';
 import { CreateClinicJoinRequestDto } from './dto/create-clinic-join-request.dto';
 import { RespondJoinRequestDto } from './dto/respond-join-request.dto';
 import { JoinRequestStatus } from './entity/clinic_join_request.entity';
+import { SKIP_SUBSCRIPTION_CHECK } from 'src/subscription/subscription.guard';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorators/roles.decorator';
-import { ALL_CLINIC_ROLES, role_type } from 'src/common/enum/all.enum';
+import { ALL_CLINIC_ROLES } from 'src/common/enum/all.enum';
 import { AuthorizedInHandler } from 'src/common/decorators/authorized-in-handler.decorator';
 
 @Controller('clinic-join-requests')
@@ -50,7 +52,7 @@ export class ClinicJoinRequestController {
   }
 
   /**
-   * Get all requests sent by the clinic owner
+   * Requests sent by a facility (clinicId), else by the caller
    */
   @Get('sent')
   @UseGuards(RolesGuard)
@@ -58,15 +60,25 @@ export class ClinicJoinRequestController {
   async getSentRequests(
     @Req() req: Request,
     @Query('status') status?: JoinRequestStatus,
+    @Query('clinicId', new ParseUUIDPipe({ optional: true })) clinicId?: string,
   ) {
     const requests = await this.joinRequestService.getSentRequests(
       req.user.sub,
       status,
+      clinicId,
     );
     return {
       success: true,
       data: requests,
     };
+  }
+
+  /** Send a pending invitation again */
+  @Post(':id/resend')
+  @UseGuards(RolesGuard)
+  @Roles(...ALL_CLINIC_ROLES) // owners, and staff allowed to manage doctors (checked in the service)
+  async resendRequest(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    return { success: true, data: await this.joinRequestService.resendRequest(id, req.user.sub) };
   }
 
   /**
@@ -92,8 +104,9 @@ export class ClinicJoinRequestController {
    * Get all requests received by the doctor
    */
   @Get('received')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.DOCTOR)
+  // An owner or staff member may also be a doctor; the subscription of their own facility does not matter here.
+  @AuthorizedInHandler('ClinicJoinRequestService: the invited doctor only')
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async getReceivedRequests(
     @Req() req: Request,
     @Query('status') status?: JoinRequestStatus,
@@ -112,8 +125,9 @@ export class ClinicJoinRequestController {
    * Respond to a join request (Doctor only)
    */
   @Post(':id/respond')
-  @UseGuards(RolesGuard)
-  @Roles(role_type.DOCTOR)
+  // An owner or staff member may also be a doctor; the subscription of their own facility does not matter here.
+  @AuthorizedInHandler('ClinicJoinRequestService: the invited doctor only')
+  @SetMetadata(SKIP_SUBSCRIPTION_CHECK, true)
   async respondToRequest(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RespondJoinRequestDto,

@@ -21,6 +21,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { OrdersService } from './orders.service';
+import { ExamRedoService } from './exam-redo.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import {
   ancillary_order_status,
@@ -43,6 +44,7 @@ export class OrdersController {
     private readonly ancillaryOrderPdfService: AncillaryOrderPdfService,
     private readonly patientAccessService: PatientAccessService,
     private readonly radiologyReportPdf: RadiologyReportPdfService,
+    private readonly examRedo: ExamRedoService,
   ) {}
 
   // --- Live preview & digital signature ---------------------------------
@@ -92,6 +94,7 @@ export class OrdersController {
       destinationClinicId,
       catalogItemId,
       detail,
+      selfPerformed,
     } = body;
 
     if (!patientId) {
@@ -140,7 +143,8 @@ export class OrdersController {
       requesterId: req.user?.sub || req.user?.id,
     };
 
-    return this.ordersService.createOrder(orderData, detail);
+    // selfPerformed: the doctor runs the exam on their own device, nobody else has to act.
+    return this.ordersService.createOrder(orderData, detail, { notifyFacility: selfPerformed !== true });
   }
 
   // ─── Patient Orders ────────────────────────────────────────
@@ -672,6 +676,24 @@ export class OrdersController {
       });
     }
     return this.ordersService.deliverImagesWithoutReport(id, req.user?.sub);
+  }
+
+  /** Links between an exam and its redo, and whether this person may ask for one. */
+  @Get(':id/redo')
+  async redoState(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: any) {
+    if (!(await this.patientAccessService.canAccessOrder(req.user, id, 'read'))) {
+      throw new ForbiddenException('You do not have permission to access this resource');
+    }
+    return this.examRedo.state(id, req.user);
+  }
+
+  /**
+   * Redo an exam. Not sent yet: same exam, new images (imaging team). Already sent or signed:
+   * a new exam linked to it (requesting doctor, or a doctor of the facility). Checked in the service.
+   */
+  @Post(':id/redo')
+  redoExam(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: { reason?: string }, @Req() req: any) {
+    return this.examRedo.redo(id, req.user, body?.reason);
   }
 
   /** `:id` is the radiology RESULT id. Signing doctors only. */

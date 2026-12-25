@@ -393,6 +393,7 @@ export class LabOrderService {
         clinicalIndication: dto.clinicalIndication?.trim() || null,
       } as any,
       { requestedTests: [] },
+      { notifyFacility: false }, // registered by the lab's own desk
     );
     await this.receive(scope, order.id, userId, dto.catalogItemIds);
     return this.orderDetail(scope, order.id);

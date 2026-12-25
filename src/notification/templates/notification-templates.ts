@@ -415,48 +415,21 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
 
   // ==================== Clinic ====================
   'clinic.join.requested': {
-    ar: {
-      title: 'طلب انضمام جديد',
-      body: 'عيادة {{clinicName}} تطلب انضمامك',
-    },
-    fr: {
-      title: "Demande d'adhésion",
-      body: 'La clinique {{clinicName}} souhaite vous recruter',
-    },
-    en: {
-      title: 'Join Request',
-      body: '{{clinicName}} clinic wants you to join',
-    },
+    ar: { title: 'دعوة للانضمام إلى مؤسسة', body: 'تدعوك {{clinicName}} للعمل معها. افتح الدعوة للقبول أو الرفض.' },
+    fr: { title: 'Invitation à rejoindre un établissement', body: '{{clinicName}} vous invite à travailler chez eux. Ouvrez l\'invitation pour accepter ou refuser.' },
+    en: { title: 'Invitation to join a facility', body: '{{clinicName}} invites you to work with them. Open the invitation to accept or decline.' },
   },
 
   'clinic.join.approved': {
-    ar: {
-      title: 'تم قبول طلب الانضمام',
-      body: 'تم قبول طلب الانضمام إلى عيادة {{clinicName}}',
-    },
-    fr: {
-      title: "Demande d'adhésion acceptée",
-      body: "Votre demande d'adhésion à {{clinicName}} a été acceptée",
-    },
-    en: {
-      title: 'Join Request Approved',
-      body: 'Your request to join {{clinicName}} has been approved',
-    },
+    ar: { title: 'تم قبول الدعوة', body: 'قبل الدكتور {{doctorName}} دعوتك إلى {{clinicName}}.' },
+    fr: { title: 'Invitation acceptée', body: 'Dr {{doctorName}} a accepté votre invitation à {{clinicName}}.' },
+    en: { title: 'Invitation accepted', body: 'Dr {{doctorName}} accepted your invitation to {{clinicName}}.' },
   },
 
   'clinic.join.rejected': {
-    ar: {
-      title: 'تم رفض طلب الانضمام',
-      body: 'تم رفض طلب الانضمام إلى عيادة {{clinicName}}',
-    },
-    fr: {
-      title: "Demande d'adhésion refusée",
-      body: "Votre demande d'adhésion à {{clinicName}} a été refusée",
-    },
-    en: {
-      title: 'Join Request Rejected',
-      body: 'Your request to join {{clinicName}} has been rejected',
-    },
+    ar: { title: 'تم رفض الدعوة', body: 'رفض الدكتور {{doctorName}} دعوتك إلى {{clinicName}}.' },
+    fr: { title: 'Invitation refusée', body: 'Dr {{doctorName}} a refusé votre invitation à {{clinicName}}.' },
+    en: { title: 'Invitation declined', body: 'Dr {{doctorName}} declined your invitation to {{clinicName}}.' },
   },
 
   // ==================== Documents ====================
@@ -976,6 +949,11 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     fr: { title: "Nouvelle demande", body: "Nouvelle demande pour {{patientName}} (n° {{accessionNumber}})." },
     en: { title: "New request", body: "New request for {{patientName}} (no. {{accessionNumber}})." },
   },
+  'order.submitted_urgent': {
+    ar: { title: "طلب مستعجل", body: "طلب مستعجل للمريض {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Demande urgente", body: "Demande urgente pour {{patientName}} (n° {{accessionNumber}})." },
+    en: { title: "Urgent request", body: "Urgent request for {{patientName}} (no. {{accessionNumber}})." },
+  },
   'order.received': {
     ar: { title: "تم استلام الطلب", body: "تم استلام طلب {{patientName}} (رقم {{accessionNumber}})." },
     fr: { title: "Demande reçue", body: "La demande de {{patientName}} a été reçue (n° {{accessionNumber}})." },
@@ -995,6 +973,31 @@ export const NOTIFICATION_TEMPLATES: Record<string, LanguageTemplates> = {
     ar: { title: "الصور متاحة", body: "صور {{patientName}} متاحة (رقم {{accessionNumber}})، دون تقرير." },
     fr: { title: "Images disponibles", body: "Les images de {{patientName}} sont disponibles (n° {{accessionNumber}}), sans compte rendu." },
     en: { title: "Images available", body: "The images for {{patientName}} are available (no. {{accessionNumber}}), without a report." },
+  },
+  'order.redo_requested': {
+    ar: { title: "طلب إعادة فحص", body: "يطلب الطبيب إعادة فحص {{patientName}} (رقم {{firstAccessionNumber}}). السبب: {{reason}}" },
+    fr: { title: "Examen à refaire", body: "Le médecin demande de refaire l'examen de {{patientName}} (n° {{firstAccessionNumber}}). Motif : {{reason}}" },
+    en: { title: "Exam to redo", body: "The doctor asks to redo the exam of {{patientName}} (no. {{firstAccessionNumber}}). Reason: {{reason}}" },
+  },
+  'order.redo_planned': {
+    ar: { title: "سيُعاد الفحص", body: "سيُعاد فحص {{patientName}} (رقم {{firstAccessionNumber}}). السبب: {{reason}}. تبقى النتيجة الأولى متاحة." },
+    fr: { title: "L'examen va être refait", body: "L'examen de {{patientName}} (n° {{firstAccessionNumber}}) va être refait. Motif : {{reason}}. Le premier résultat reste disponible." },
+    en: { title: "The exam will be redone", body: "The exam of {{patientName}} (no. {{firstAccessionNumber}}) will be redone. Reason: {{reason}}. The first result stays available." },
+  },
+  'order.redo_images': {
+    ar: { title: "أُعيد الفحص", body: "أُعيد فحص {{patientName}} (رقم {{firstAccessionNumber}}). ستصلك النتيجة الجديدة، وتبقى الأولى متاحة." },
+    fr: { title: "Examen refait", body: "L'examen de {{patientName}} (n° {{firstAccessionNumber}}) a été refait. Le nouveau résultat vous sera envoyé, le premier reste disponible." },
+    en: { title: "Exam redone", body: "The exam of {{patientName}} (no. {{firstAccessionNumber}}) was redone. The new result will be sent to you, the first one stays available." },
+  },
+  'order.images_pending': {
+    ar: { title: "وصلت صور جديدة", body: "وصلت صور جديدة لفحص أُرسل من قبل: {{patientName}} (رقم {{accessionNumber}}). حدّد ما يجب فعله بها." },
+    fr: { title: "Nouvelles images reçues", body: "De nouvelles images sont arrivées pour un examen déjà envoyé : {{patientName}} (n° {{accessionNumber}}). Indiquez quoi en faire." },
+    en: { title: "New images received", body: "New images arrived for an exam already sent: {{patientName}} (no. {{accessionNumber}}). Choose what to do with them." },
+  },
+  'order.images_added': {
+    ar: { title: "صور إضافية", body: "أُضيفت صور إلى فحص {{patientName}} (رقم {{accessionNumber}})." },
+    fr: { title: "Images supplémentaires", body: "Des images ont été ajoutées à l'examen de {{patientName}} (n° {{accessionNumber}})." },
+    en: { title: "Extra images", body: "Images were added to the exam of {{patientName}} (no. {{accessionNumber}})." },
   },
   'order.critical_finding': {
     ar: { title: "⚠ نتيجة حرجة", body: "نتيجة حرجة للمريض {{patientName}} (رقم {{accessionNumber}}): يرجى الاطلاع فورًا." },

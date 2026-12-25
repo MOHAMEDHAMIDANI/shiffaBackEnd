@@ -33,6 +33,8 @@ export const links = {
   labOrder: (orderId: string) => `/Lab/Orders${q({ order: orderId })}`,
   labResult: (orderId: string) => `/Lab/Results${q({ order: orderId })}`,
   radiologyOrder: (orderId: string) => `/Radiology/Reading${q({ orderId })}`,
+  /** Imaging done by a clinic / hospital itself. */
+  clinicImaging: (orderId: string) => `/Clinic/ImagingRequests${q({ orderId })}`,
   radiologyScheduling: (orderId: string) => `/Radiology/Scheduling${q({ orderId })}`,
 
   /** Appointment detail, on its day. */
@@ -74,6 +76,15 @@ export const links = {
     portal === 'User'
       ? clinicId ? `/User/clinic/${clinicId}/billing${q({ invoice: invoiceId })}` : `/User/MyClinics`
       : `/${portal}/Billing${q({ invoice: invoiceId })}`,
+
+  /** A clinic invites a doctor: their invitations, open from any space. */
+  invitation: (requestId: string) => `/invitations${q({ id: requestId })}`,
+  /** Doctors page of a facility, on the active or the pending list. */
+  facilityDoctors: (facilityType: string | null | undefined, tab: 'active' | 'pending') => {
+    const t = String(facilityType ?? '').toUpperCase();
+    const page = t === 'LABORATORY' ? '/Lab/Biologists' : t === 'RADIOLOGY' ? '/Radiology/Radiologists' : '/Clinic/DoctorManagement';
+    return `${page}${q({ tab })}`;
+  },
 
   ticket: (ticketId: string) => `/Ticket/${ticketId}`,
   bedManagement: (portal: 'Doctor' | 'Clinic') => `/${portal}/Inpatient/BedManagement`,

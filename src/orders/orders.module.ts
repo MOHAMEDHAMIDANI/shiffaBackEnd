@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
 import { OrdersService } from './orders.service';
+import { ExamRedoService } from './exam-redo.service';
 import { OrdersController } from './orders.controller';
 import { AncillaryOrderEntity } from './entity/ancillary_order.entity';
 import { RadiologyOrderDetailEntity } from './entity/radiology_order_detail.entity';
@@ -56,6 +57,7 @@ import { RadiologyVerifyController } from './radiology-verify.controller';
   ],
   providers: [
     OrdersService,
+    ExamRedoService,
     ReportTemplateService,
     QrBarcodeService,
     AncillaryOrderPdfService,
@@ -64,6 +66,6 @@ import { RadiologyVerifyController } from './radiology-verify.controller';
     DoctorSignatureAssetsService,
   ],
   controllers: [OrdersController, ReportTemplateController, RadiologyVerifyController],
-  exports: [OrdersService, AncillaryOrderPdfService],
+  exports: [OrdersService, ExamRedoService, AncillaryOrderPdfService],
 })
 export class OrdersModule {}

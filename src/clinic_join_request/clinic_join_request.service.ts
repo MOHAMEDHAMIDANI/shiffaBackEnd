@@ -19,11 +19,35 @@ import { DoctorBranchAssociationRepository } from 'src/doctor-branch-association
 import { UserRepository } from 'src/user/user.repository';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
-  notification_category,
   NotificationChannel,
   ParticipantType,
 } from 'src/common/enum/all.enum';
 import { ConversationService } from 'src/chat_message/conversation.service';
+import { links } from 'src/notification/notification-links';
+import { contactMatches, parseDoctorContact } from './doctor-contact';
+
+const RESEND_COOLDOWN_MS = 10 * 60 * 1000;
+
+const fullName = (u?: { firstName?: string; lastName?: string } | null) =>
+  [u?.firstName, u?.lastName].filter(Boolean).join(' ').trim();
+
+export interface JoinRequestView {
+  id: string;
+  status: JoinRequestStatus;
+  message: string | null;
+  proposedFee: number | null;
+  rejectionReason: string | null;
+  createdAt: Date;
+  /** Last time the invitation was sent (or answered). */
+  sentAt: Date;
+  respondedAt: Date | null;
+  clinic: { id: string; name: string; facilityType: string | null };
+  branches: Array<{ id: string; name: string }>;
+  invitedBy: string;
+  doctor: { id: string; name: string; specialization: string | null } | null;
+  /** E-mail or phone the owner typed (owner side only). */
+  contact?: string;
+}
 
 @Injectable()
 export class ClinicJoinRequestService {
@@ -41,45 +65,40 @@ export class ClinicJoinRequestService {
   ) {}
 
   /**
-   * Clinic Owner creates a join request for a doctor
+   * The facility's doctors are managed by: its owner (legacy clinic_owner row, or an active
+   * facility_ownership, also of the parent facility for an internal department), its manager,
+   * or staff given "Doctors" (MANAGE_DOCTORS, or MANAGE_STAFF from before the split).
+   */
+  private async assertManagesDoctors(clinicId: string, userId: string): Promise<void> {
+    const clinicOwner = await this.clinicOwnerRepository.findByUserId(userId);
+    if (clinicOwner?.clinics?.some((c) => c.id === clinicId)) return;
+    const [row] = await this.joinRequestRepository.query(
+      `SELECT 1 FROM clinic c
+         JOIN facility_ownership fo ON fo.is_active AND fo.user_id = $2
+                                   AND fo.clinic_id IN (c.id, c.parent_clinic_id)
+        WHERE c.id = $1
+       UNION ALL
+       SELECT 1 FROM clinic_staff cs
+         LEFT JOIN clinic_role cr ON cr.id = cs.custom_role_id
+        WHERE cs.user_id = $2 AND cs.clinic_id = $1 AND cs.status = 'ACTIVE'
+          AND (cs.role::text = 'CLINIC_ADMIN'
+               OR cs.permissions::text[] && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF']
+               OR COALESCE(cr.permissions::text[], '{}') && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF'])
+        LIMIT 1`,
+      [clinicId, userId],
+    );
+    if (!row) throw new ForbiddenException('You do not manage the doctors of this facility');
+  }
+
+  /**
+   * Clinic Owner creates a join request for a doctor who already has an account
    */
   async createRequest(
     dto: CreateClinicJoinRequestDto,
     requesterId: string,
-  ): Promise<ClinicJoinRequestEntity> {
-    // 1. Verify requester owns this facility: legacy clinic_owner row, or an active
-    //    facility_ownership (labs, radiology centers, hospitals), also of the parent facility
-    //    for an internal department.
-    const clinicOwner = await this.clinicOwnerRepository.findByUserId(requesterId);
-    let ownsClinic = !!clinicOwner?.clinics?.some((c) => c.id === dto.clinicId);
-    if (!ownsClinic) {
-      const [row] = await this.joinRequestRepository.query(
-        `SELECT 1 FROM clinic c
-           JOIN facility_ownership fo ON fo.is_active AND fo.user_id = $2
-                                     AND fo.clinic_id IN (c.id, c.parent_clinic_id)
-          WHERE c.id = $1 LIMIT 1`,
-        [dto.clinicId, requesterId],
-      );
-      ownsClinic = !!row;
-    }
-    // A manager of the facility, or staff given "Doctors" (MANAGE_DOCTORS — or MANAGE_STAFF
-    // from before the split), may link doctors too.
-    if (!ownsClinic) {
-      const [staff] = await this.joinRequestRepository.query(
-        `SELECT 1 FROM clinic_staff cs
-           LEFT JOIN clinic_role cr ON cr.id = cs.custom_role_id
-          WHERE cs.user_id = $2 AND cs.clinic_id = $1 AND cs.status = 'ACTIVE'
-            AND (cs.role::text = 'CLINIC_ADMIN'
-                 OR cs.permissions::text[] && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF']
-                 OR COALESCE(cr.permissions::text[], '{}') && ARRAY['MANAGE_DOCTORS','MANAGE_STAFF'])
-          LIMIT 1`,
-        [dto.clinicId, requesterId],
-      );
-      ownsClinic = !!staff;
-    }
-    if (!ownsClinic) {
-      throw new ForbiddenException('You do not manage the doctors of this facility');
-    }
+  ): Promise<JoinRequestView> {
+    // 1. Who may invite
+    await this.assertManagesDoctors(dto.clinicId, requesterId);
 
     // 2. Verify all branches belong to this clinic and check max doctors limit
     for (const branchId of dto.branchIds) {
@@ -104,119 +123,154 @@ export class ClinicJoinRequestService {
       }
     }
 
-    // 3. Check for existing pending request with overlapping branches
-    const existingRequest =
-      await this.joinRequestRepository.findExistingPendingRequest(
-        dto.clinicId,
-        dto.branchIds,
-        dto.doctorCode,
-      );
+    // 3. The doctor's account. Nobody found: say it, instead of a request nobody will ever see.
+    const contact = parseDoctorContact(dto.doctorCode);
+    const doctor = await this.joinRequestRepository.findDoctorByContact(contact);
+    if (!doctor) {
+      throw new BadRequestException({
+        code: 'JOIN_DOCTOR_NOT_FOUND',
+        message: 'No doctor on Shiffa uses this e-mail or phone number. Add them as a new doctor instead.',
+      });
+    }
+
+    // 4. Already working in every chosen branch
+    const branchLinks = await Promise.all(
+      dto.branchIds.map((b) => this.doctorBranchAssociationRepository.findByDoctorAndBranch(doctor.doctorId, b)),
+    );
+    if (branchLinks.length && branchLinks.every(Boolean)) {
+      throw new BadRequestException({
+        code: 'JOIN_ALREADY_MEMBER',
+        message: 'This doctor already works in this branch.',
+      });
+    }
+
+    // 5. Already invited
+    const existingRequest = await this.joinRequestRepository.findExistingPendingRequest(
+      dto.clinicId,
+      dto.branchIds,
+      doctor.doctorId,
+    );
     if (existingRequest) {
       throw new BadRequestException(
         'A pending request already exists for this doctor with overlapping branches',
       );
     }
 
-    // 4. Try to find the doctor by email or phone
-    let doctorId: string | undefined;
-    const user = await this.userRepository.findByEmailOrPhone(dto.doctorCode);
-    if (user) {
-      const doctor = await this.doctorRepository.findByUserId(user.id);
-      if (doctor) {
-        doctorId = doctor.id;
-      }
-    }
-
-    // 5. Create the request
     const request = await this.joinRequestRepository.create(
-      dto,
+      { ...dto, doctorCode: contact.code },
       requesterId,
-      doctorId,
+      doctor.doctorId,
     );
-    this.logger.log(
-      `Join request created: ${request.id} for doctor code: ${dto.doctorCode}`,
-    );
+    this.logger.log(`Join request created: ${request.id} for doctor ${doctor.doctorId}`);
 
-    // 6. Send notification if doctor exists
-    if (doctorId && user) {
-      this.eventEmitter.emit('clinic.join.requested', {
-        eventName: 'clinic.join.requested',
-        clinicId: dto.clinicId,
-        requestId: request.id,
-        recipientIds: [user.id],
-        channels: [NotificationChannel.IN_APP],
-        context: { clinicName: '' },
-        data: { requestId: request.id, clinicId: dto.clinicId },
-      });
-    }
-
-    return this.joinRequestRepository.findById(request.id);
+    const full = await this.joinRequestRepository.findById(request.id);
+    this.notifyInvited(full);
+    return this.toView(full);
   }
 
-  /**
-   * Get requests sent by clinic owner
-   */
+  /** Invitation to the doctor: in the app and by e-mail. */
+  private notifyInvited(request: ClinicJoinRequestEntity) {
+    if (!request?.doctor?.userId) return;
+    this.eventEmitter.emit('clinic.join.requested', {
+      eventName: 'clinic.join.requested',
+      clinicId: request.clinicId,
+      requestId: request.id,
+      recipientIds: [request.doctor.userId],
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+      context: { clinicName: request.clinic?.name ?? '' },
+      data: { requestId: request.id, clinicId: request.clinicId, link: links.invitation(request.id) },
+    });
+  }
+
+  /** The doctor's answer, to the person who invited them. */
+  private notifyAnswered(request: ClinicJoinRequestEntity, approved: boolean) {
+    const eventName = approved ? 'clinic.join.approved' : 'clinic.join.rejected';
+    this.eventEmitter.emit(eventName, {
+      eventName,
+      clinicId: request.clinicId,
+      requestId: request.id,
+      recipientIds: [request.requestedById],
+      channels: [NotificationChannel.IN_APP],
+      context: {
+        clinicName: request.clinic?.name ?? '',
+        doctorName: fullName(request.doctor?.user),
+        reason: request.rejectionReason ?? '',
+      },
+      data: {
+        requestId: request.id,
+        doctorId: request.doctorId,
+        link: links.facilityDoctors((request.clinic as any)?.facilityType, approved ? 'active' : 'pending'),
+      },
+    });
+  }
+
+  /** Only what the screens show: never whole user records. */
+  private toView(r: ClinicJoinRequestEntity): JoinRequestView {
+    const wanted = new Set(r.branchIds ?? []);
+    return {
+      id: r.id,
+      status: r.status,
+      message: r.message ?? null,
+      proposedFee: r.proposedFee ?? null,
+      rejectionReason: r.rejectionReason ?? null,
+      createdAt: r.createdAt,
+      sentAt: r.updatedAt,
+      respondedAt: r.respondedAt ?? null,
+      clinic: { id: r.clinicId, name: r.clinic?.name ?? '', facilityType: (r.clinic as any)?.facilityType ?? null },
+      branches: ((r.clinic as any)?.branches ?? [])
+        .filter((b: any) => wanted.has(b.id))
+        .map((b: any) => ({ id: b.id, name: b.name || b.address || '' })),
+      invitedBy: fullName(r.requestedBy),
+      doctor: r.doctor
+        ? { id: r.doctor.id, name: fullName(r.doctor.user), specialization: r.doctor.specialization ?? null }
+        : null,
+      contact: r.doctorCode,
+    };
+  }
+
+  /** Requests sent by a facility (whoever sent them), or by the caller when none is named. */
   async getSentRequests(
     requesterId: string,
     status?: JoinRequestStatus,
-  ): Promise<ClinicJoinRequestEntity[]> {
-    return this.joinRequestRepository.findByRequesterId(requesterId, status);
-  }
-
-  /**
-   * Get requests received by doctor
-   */
-  async getReceivedRequests(
-    userId: string,
-    status?: JoinRequestStatus,
-  ): Promise<ClinicJoinRequestEntity[]> {
-    // Find doctor by user id
-    const doctor = await this.doctorRepository.findByUserId(userId);
-    if (!doctor) {
-      throw new ForbiddenException(
-        'Only doctors can view received join requests',
-      );
-    }
-
-    // Get requests by doctor ID
-    const requestsByDoctorId = await this.joinRequestRepository.findByDoctorId(
-      doctor.id,
+    clinicId?: string,
+  ): Promise<JoinRequestView[]> {
+    if (clinicId) await this.assertManagesDoctors(clinicId, requesterId);
+    const rows = await this.joinRequestRepository.findSent(
+      clinicId ? { clinicId } : { requestedById: requesterId },
       status,
     );
+    return rows.map((r) => this.toView(r));
+  }
 
-    // Also get requests by doctor code (email/phone) that might not be linked yet
-    const user = await this.userRepository.findOneById(userId);
-    let requestsByCode: ClinicJoinRequestEntity[] = [];
+  /** Invitations of the signed-in doctor. An account without a doctor profile has none. */
+  async getReceivedRequests(userId: string, status?: JoinRequestStatus): Promise<JoinRequestView[]> {
+    const doctor = await this.doctorRepository.findByUserId(userId);
+    if (!doctor) return [];
+    // Older requests made before the doctor had an account
+    await this.linkPendingRequestsToDoctor(userId);
+    const rows = await this.joinRequestRepository.findByDoctorId(doctor.id, status);
+    return rows
+      .filter((r) => r.status !== JoinRequestStatus.CANCELLED)
+      .map((r) => ({ ...this.toView(r), contact: undefined }));
+  }
 
-    if (user?.email) {
-      requestsByCode = await this.joinRequestRepository.findByDoctorCode(
-        user.email,
-        status,
-      );
+  /** Sends the invitation again (pending only, not more than once every 10 minutes). */
+  async resendRequest(requestId: string, userId: string): Promise<JoinRequestView> {
+    const request = await this.joinRequestRepository.findById(requestId);
+    if (!request) throw new NotFoundException('Join request not found');
+    await this.assertManagesDoctors(request.clinicId, userId);
+    if (request.status !== JoinRequestStatus.PENDING) {
+      throw new BadRequestException('This request has already been responded to');
     }
-    if (user?.phoneNumber) {
-      const phoneRequests = await this.joinRequestRepository.findByDoctorCode(
-        user.phoneNumber,
-        status,
-      );
-      requestsByCode = [...requestsByCode, ...phoneRequests];
+    if (Date.now() - new Date(request.updatedAt).getTime() < RESEND_COOLDOWN_MS) {
+      throw new BadRequestException({
+        code: 'JOIN_RESEND_TOO_SOON',
+        message: 'This invitation was just sent. Try again in a few minutes.',
+      });
     }
-
-    // Link any unlinked requests to this doctor
-    for (const request of requestsByCode) {
-      if (!request.doctorId) {
-        await this.joinRequestRepository.linkDoctor(request.id, doctor.id);
-      }
-    }
-
-    // Merge and deduplicate
-    const allRequests = [...requestsByDoctorId, ...requestsByCode];
-    const uniqueRequests = allRequests.filter(
-      (request, index, self) =>
-        index === self.findIndex((r) => r.id === request.id),
-    );
-
-    return uniqueRequests;
+    await this.joinRequestRepository.touch(requestId);
+    this.notifyInvited(request);
+    return this.toView(await this.joinRequestRepository.findById(requestId));
   }
 
   /**
@@ -225,22 +279,19 @@ export class ClinicJoinRequestService {
   async getRequestById(
     id: string,
     userId: string,
-  ): Promise<ClinicJoinRequestEntity> {
-    const request = await this.joinRequestRepository.findByIdWithBranches(id);
+  ): Promise<JoinRequestView> {
+    const request = await this.joinRequestRepository.findById(id);
     if (!request) {
       throw new NotFoundException('Join request not found');
     }
 
-    // Check if user is either the requester or the doctor
+    // The invited doctor, or someone who manages the doctors of the facility
     const doctor = await this.doctorRepository.findByUserId(userId);
-    const isDoctor = doctor && request.doctorId === doctor.id;
-    const isRequester = request.requestedById === userId;
-
-    if (!isDoctor && !isRequester) {
-      throw new ForbiddenException('You do not have access to this request');
+    const isDoctor = !!doctor && request.doctorId === doctor.id;
+    if (!isDoctor && request.requestedById !== userId) {
+      await this.assertManagesDoctors(request.clinicId, userId);
     }
-
-    return request;
+    return this.toView(request);
   }
 
   /**
@@ -250,7 +301,7 @@ export class ClinicJoinRequestService {
     requestId: string,
     userId: string,
     dto: RespondJoinRequestDto,
-  ): Promise<ClinicJoinRequestEntity> {
+  ): Promise<JoinRequestView> {
     const request =
       await this.joinRequestRepository.findByIdWithBranches(requestId);
     if (!request) {
@@ -263,8 +314,12 @@ export class ClinicJoinRequestService {
       throw new ForbiddenException('Only doctors can respond to join requests');
     }
 
-    // Link request to doctor if not already linked
+    // Not linked to an account yet: only the doctor it was written to may answer
     if (!request.doctorId) {
+      const user = await this.userRepository.findOneById(userId);
+      if (!user || !contactMatches(request.doctorCode, user)) {
+        throw new ForbiddenException('This request is not for you');
+      }
       await this.joinRequestRepository.linkDoctor(requestId, doctor.id);
       request.doctorId = doctor.id;
     }
@@ -339,17 +394,6 @@ export class ClinicJoinRequestService {
 
       // Add doctor to clinic and branch staff chats with fallback error handling
       await this.addDoctorToChatsWithFallback(doctor.userId, request.branchIds);
-
-      // Notify clinic owner
-      this.eventEmitter.emit('clinic.join.approved', {
-        eventName: 'clinic.join.approved',
-        clinicId: request.clinicId,
-        requestId,
-        recipientIds: [request.requestedById],
-        channels: [NotificationChannel.IN_APP],
-        context: { clinicName: '' },
-        data: { requestId, doctorId: doctor.id },
-      });
     } else {
       // REJECT
       await this.joinRequestRepository.updateStatus(
@@ -357,20 +401,11 @@ export class ClinicJoinRequestService {
         JoinRequestStatus.REJECTED,
         dto.rejectionReason,
       );
-
-      // Notify clinic owner
-      this.eventEmitter.emit('clinic.join.rejected', {
-        eventName: 'clinic.join.rejected',
-        clinicId: request.clinicId,
-        requestId,
-        recipientIds: [request.requestedById],
-        channels: [NotificationChannel.IN_APP],
-        context: { clinicName: '', reason: dto.rejectionReason },
-        data: { requestId },
-      });
     }
 
-    return this.joinRequestRepository.findById(requestId);
+    const answered = await this.joinRequestRepository.findById(requestId);
+    this.notifyAnswered(answered, dto.approve);
+    return this.toView(answered);
   }
 
   /**
@@ -382,9 +417,7 @@ export class ClinicJoinRequestService {
       throw new NotFoundException('Join request not found');
     }
 
-    if (request.requestedById !== userId) {
-      throw new ForbiddenException('You can only cancel your own requests');
-    }
+    await this.assertManagesDoctors(request.clinicId, userId);
 
     if (request.status !== JoinRequestStatus.PENDING) {
       throw new BadRequestException('Only pending requests can be cancelled');
@@ -406,23 +439,11 @@ export class ClinicJoinRequestService {
       return 0;
     }
 
-    let linkedCount = 0;
-
-    if (user.email) {
-      linkedCount +=
-        await this.joinRequestRepository.linkPendingRequestsToDoctor(
-          user.email,
-          doctor.id,
-        );
-    }
-
-    if (user.phoneNumber) {
-      linkedCount +=
-        await this.joinRequestRepository.linkPendingRequestsToDoctor(
-          user.phoneNumber,
-          doctor.id,
-        );
-    }
+    const linkedCount = await this.joinRequestRepository.linkPendingRequestsToDoctor(
+      parseDoctorContact(user.email),
+      parseDoctorContact(user.phoneNumber),
+      doctor.id,
+    );
 
     if (linkedCount > 0) {
       this.logger.log(
